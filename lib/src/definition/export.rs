@@ -105,6 +105,8 @@ struct Exporter<'a> {
     names: BTreeMap<&'a g::ComponentId, &'a str>,
     /// The declared secret stores, by resource.
     secret_stores: BTreeMap<&'a g::ResourceId, &'a str>,
+    /// The producer endpoint each generated bridge source carries (4.6).
+    bridged: BTreeMap<&'a g::ComponentId, &'a g::Endpoint>,
 }
 
 /// The parts of `desired` that describe the instance as a whole, as a
@@ -117,6 +119,7 @@ pub(crate) fn frame(desired: &DesiredInstance, context: &CompileContext<'_>) -> 
     definition.parameters = desired.parameters.clone();
     definition.instance = exporter.instance();
     definition.defaults = desired.defaults.clone();
+    definition.isolation = desired.isolation.clone();
     for provider in &desired.providers {
         exporter.provider(provider, &mut definition);
     }
@@ -173,6 +176,7 @@ impl<'a> Exporter<'a> {
             components,
             names,
             secret_stores,
+            bridged: bridged(desired),
         }
     }
 
@@ -282,6 +286,7 @@ impl<'a> Exporter<'a> {
         definition.parameters = desired.parameters.clone();
         definition.instance = self.instance();
         definition.defaults = desired.defaults.clone();
+        definition.isolation = desired.isolation.clone();
         for provider in &desired.providers {
             self.provider(provider, &mut definition);
         }
@@ -588,6 +593,7 @@ impl<'a> Exporter<'a> {
                 None
             },
             wait_for_readers: topology.readiness_required.contains(id).then_some(true),
+            isolation: record.and_then(|record| record.isolation.clone()),
         })
     }
 
@@ -612,7 +618,11 @@ impl<'a> Exporter<'a> {
             {
                 continue;
             }
-            let Some(producer) = self.components.get(&edge.from.component).copied() else {
+            let from = self
+                .bridged
+                .get(&edge.from.component)
+                .map_or(&edge.from.component, |endpoint| &endpoint.component);
+            let Some(producer) = self.components.get(from).copied() else {
                 // A generated component's connection is generated with it.
                 continue;
             };
@@ -641,13 +651,19 @@ impl<'a> Exporter<'a> {
         for (position, input) in incoming.iter().enumerate() {
             let relationship = input.relationship;
             let edge = &relationship.definition;
-            let Some(producer) = self.components.get(&edge.from.component).copied() else {
+            // A bridged input names the producer its bridge carries (4.6).
+            let source = self
+                .bridged
+                .get(&edge.from.component)
+                .copied()
+                .unwrap_or(&edge.from);
+            let Some(producer) = self.components.get(&source.component).copied() else {
                 continue;
             };
             let from = producer.name.to_string();
             let port = (self.primary(producer, g::PortDirection::Output).as_ref()
-                != Some(&edge.from.port))
-            .then(|| edge.from.port.to_string());
+                != Some(&source.port))
+            .then(|| source.port.to_string());
             let default_label = match &port {
                 Some(port) => format!("{from}.{port}"),
                 None => from.clone(),
@@ -1402,9 +1418,6 @@ impl Values<'_, '_> {
             return Value::String(expression.clone());
         }
         match self.is_nested(position) {
-            // A nested definition is stored as written, with this
-            // definition's parameters filled.
-            Some(NestedKind::Definition) => return self.nested(value, pointer),
             Some(NestedKind::Steps) => {
                 if let Value::Array(items) = value {
                     let stored: Vec<_> = items
@@ -1497,34 +1510,6 @@ impl Values<'_, '_> {
                 }
                 other.clone()
             }
-        }
-    }
-
-    /// A nested definition with each parameter reference written back.
-    fn nested(&self, value: &Value, pointer: &str) -> Value {
-        if let Some(expression) = self.sites.get(pointer) {
-            return Value::String(expression.clone());
-        }
-        match value {
-            Value::Object(members) => Value::Object(
-                members
-                    .iter()
-                    .map(|(key, member)| {
-                        (
-                            key.clone(),
-                            self.nested(member, &format!("{pointer}/{}", escape(key))),
-                        )
-                    })
-                    .collect(),
-            ),
-            Value::Array(items) => Value::Array(
-                items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, each)| self.nested(each, &format!("{pointer}/{index}")))
-                    .collect(),
-            ),
-            other => other.clone(),
         }
     }
 
@@ -1621,6 +1606,51 @@ impl Values<'_, '_> {
 
 /// A stored literal string in its authored spelling: `$${` in front of
 /// each `${` that starts a reference word, which the author escaped.
+/// The producer endpoint each generated bridge source of `desired`
+/// carries: the input of the bridge reaction that sends to it (4.6).
+fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g::Endpoint> {
+    let topology = &desired.topology;
+    let mut bridged = BTreeMap::new();
+    for component in &topology.components {
+        let id = component.descriptor.id();
+        let g::ComponentConstruction::Factory(specification) = &component.construction else {
+            continue;
+        };
+        if specification.implementation.name.as_ref() != super::compile::BRIDGE_REACTION
+            || desired
+                .configuration
+                .origin(id)
+                .is_none_or(|origin| origin.field != super::compile::BRIDGE_FIELD)
+        {
+            continue;
+        }
+        let Some(source) = specification
+            .configuration
+            .get("receiverEndpoint")
+            .and_then(ConfigurationValue::literal)
+            .and_then(|value| value.as_str().map(str::to_owned))
+        else {
+            continue;
+        };
+        let Some(source) = topology
+            .components
+            .iter()
+            .map(|component| component.descriptor.id())
+            .find(|candidate| candidate.as_str() == source)
+        else {
+            continue;
+        };
+        if let Some(edge) = topology
+            .relationships
+            .iter()
+            .find(|relationship| &relationship.definition.to.component == id)
+        {
+            bridged.insert(source, &edge.definition.from);
+        }
+    }
+    bridged
+}
+
 fn escape_literal(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;

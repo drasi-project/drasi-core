@@ -8,7 +8,7 @@ use drasi_bridge_common::{
     client::{BridgeControl, Client},
     protocol::{Receipt, Welcome},
     state::{LogicalInput, MappingFile, SenderState},
-    BridgeConfig, BridgeError, ErrorCode, PortableEnvelopeCodec, TlsResource,
+    BridgeConfig, BridgeError, ErrorCode, PortableEnvelopeCodec, Profile, TlsResource,
 };
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope,
@@ -127,6 +127,19 @@ impl BridgeReaction {
         Ok(())
     }
 
+    /// Whether `error` says the receiver of a volatile link started again,
+    /// keeping nothing of the link; the sender then forgets it, to open a new
+    /// one. A durable link's state is never forgotten.
+    fn restarted_receiver(&mut self, error: &BridgeError) -> anyhow::Result<bool> {
+        if error.code != ErrorCode::StateLost || self.config.profile != Profile::Volatile {
+            return Ok(false);
+        }
+        if let Some(state) = self.state.as_mut() {
+            state.forget_volatile_link()?;
+        }
+        Ok(true)
+    }
+
     async fn release(&mut self) -> anyhow::Result<()> {
         if let Some(client) = &mut self.client {
             client.invalidate().await;
@@ -240,7 +253,18 @@ impl PluginReaction for BridgeReaction {
             let welcome = client.connect(expected.as_ref()).await;
             let error = match welcome {
                 Ok(welcome) => {
-                    self.check_receiver_state(&welcome)?;
+                    if let Err(error) = self.check_receiver_state(&welcome) {
+                        match error.downcast::<BridgeError>() {
+                            Ok(error) if self.restarted_receiver(&error)? => {
+                                if !retry.wait().await {
+                                    return Err(delivery_failure(error));
+                                }
+                                continue;
+                            }
+                            Ok(error) => return Err(error.into()),
+                            Err(error) => return Err(error),
+                        }
+                    }
                     let (Some(state), Some(client)) = (self.state.as_mut(), self.client.as_mut())
                     else {
                         anyhow::bail!("bridge reaction is not started");
@@ -279,7 +303,7 @@ impl PluginReaction for BridgeReaction {
             if let Some(client) = self.client.as_mut() {
                 client.invalidate().await;
             }
-            if !error.retryable() || !retry.wait().await {
+            if !(error.retryable() || self.restarted_receiver(&error)?) || !retry.wait().await {
                 return Err(delivery_failure(error));
             }
         }

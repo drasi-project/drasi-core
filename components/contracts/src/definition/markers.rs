@@ -157,9 +157,6 @@ pub enum RecordNamespace {
 pub enum NestedKind {
     /// A list of step entries ([`super::StepEntry`]).
     Steps,
-    /// A whole graph definition for another instance, which that instance
-    /// compiles.
-    Definition,
 }
 
 impl NestedKind {
@@ -167,7 +164,6 @@ impl NestedKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Steps => "steps",
-            Self::Definition => "definition",
         }
     }
 }

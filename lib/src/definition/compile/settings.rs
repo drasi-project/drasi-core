@@ -515,6 +515,17 @@ impl Compiler<'_, '_> {
             .inputs
             .iter()
             .filter_map(|input| {
+                // A bridged input reads the bridge source beside it (4.6).
+                if let Some(bridge) = &input.bridge {
+                    return Some(View {
+                        component: bridge.source.to_string(),
+                        port: Some(super::isolation::bridge_port().to_string()),
+                        stream: bridge.stream.to_string(),
+                        label: input.label.clone(),
+                        config: input.config.clone(),
+                        config_sites: input.config_sites.clone(),
+                    });
+                }
                 let producer = &self.members[input.producer];
                 Some(View {
                     component: producer.id.as_ref()?.to_string(),

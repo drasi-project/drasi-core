@@ -22,7 +22,7 @@ use drasi_instance_host::{
     config::{ConfigurationStorage, PluginLibrary},
     protocol::{OperationPhase, OperationStatus},
     ChildPhase, ControlClient, ControlCommand, ControlReply, Credentials, HostConfig,
-    HostObservation, HostPhase, StopStage, HOST_LOCAL_CHILD,
+    HostObservation, HostPhase, StopStage,
 };
 use drasi_lib::{definition::RoleSection, graph::*, management::ApplyMode};
 use serde_json::json;
@@ -234,13 +234,67 @@ fn external_ids(config: &mut HostConfig) -> Result<()> {
     Ok(())
 }
 
-fn child(parent: &mut HostConfig, name: &str, config: &HostConfig) -> Result<()> {
-    insert(
-        parent,
-        RoleSection::Services,
-        name,
-        json!({"kind": HOST_LOCAL_CHILD, "config": {"manifest": config}}),
-    )
+/// A parent host with a temporary directory, as isolated components need.
+fn parent(directory: &Directory) -> HostConfig {
+    let mut config = HostConfig::empty("parent", directory.join("a"));
+    config.temporary_directory = Some(directory.join("t"));
+    config
+}
+
+/// Runs component `name` in isolation group `group`, or in the instance
+/// itself for `None` (4.6).
+fn isolate(config: &mut HostConfig, name: &str, group: Option<&str>) {
+    for section in RoleSection::ALL {
+        if let Some(entry) = config.definition.section_mut(section).get_mut(name) {
+            entry.isolation = group.map(str::to_owned);
+        }
+    }
+}
+
+/// The client of the child instance of `group` of the parent `config`.
+fn child_client(config: &HostConfig, group: &str) -> Result<ControlClient> {
+    Ok(ControlClient::new(Credentials::load(
+        &config.state_dir.join("i").join(group),
+    )?))
+}
+
+/// Applies `config`'s definition to the running `host` and waits for it.
+fn apply(host: &HostProcess, config: &HostConfig) -> Result<()> {
+    apply_with(host, config, Vec::new())
+}
+
+/// Applies `config`'s definition with `directives` and waits for it.
+fn apply_with(
+    host: &HostProcess,
+    config: &HostConfig,
+    directives: Vec<drasi_contracts::configuration_change::Directive>,
+) -> Result<()> {
+    let apply = host.operation(ControlCommand::Apply {
+        definition: Box::new(config.definition.clone()),
+        mode: ApplyMode::Replace,
+        expected_revision: None,
+        directives,
+    })?;
+    let applied = host.wait_operation(apply)?;
+    ensure!(
+        applied.phase == OperationPhase::Completed,
+        "the apply failed: {applied:?}"
+    );
+    Ok(())
+}
+
+/// Waits until `path` holds `expected`.
+fn wait_file(path: &Path, expected: &str) -> Result<()> {
+    let deadline = Instant::now() + WATCHDOG;
+    while std::fs::read_to_string(path).unwrap_or_default() != expected {
+        ensure!(
+            Instant::now() < deadline,
+            "{} does not hold {expected}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
 }
 
 /// The ID the instance behind `client` gave its component `name`.
@@ -328,211 +382,140 @@ fn gone(pid: u32) -> Result<()> {
     anyhow::bail!("owned descendant {pid} survived its owner")
 }
 
+/// A component of an isolation group runs in a child instance the parent
+/// starts with its own plugins and the environment it gives it; the child
+/// keeps no configuration of its own, runs under the parent's IDs and names,
+/// and a new parent starts it again with its share.
 #[test]
-fn same_normal_host_hierarchy_uses_child_only_library_and_stable_namespaces() -> Result<()> {
+fn an_isolation_group_runs_in_a_child_the_parent_starts_with_its_share() -> Result<()> {
     let directory = Directory::new()?;
-    let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
-    fixture_component(&mut grandchild, "healthy", directory.join("plugin"), 0, 0)?;
-    let mut child_config = HostConfig::empty("child", directory.join("b"));
-    child(&mut child_config, "grandchild-owner", &grandchild)?;
-    let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(&mut config, "child-owner", &child_config)?;
-    // A memory instance assigns new IDs at each start; the supervisor keeps a
-    // child's stopped intent under its service's ID, so the ID is fixed.
-    external_ids(&mut config)?;
-    config
-        .definition
-        .services
-        .get_mut("child-owner")
-        .context("child service")?
-        .id = Some(id(796));
-    let mut parent = HostProcess::spawn(&config, &directory)?;
-    let status = parent.wait(|status| status.ready)?;
-    assert!(status.loaded_plugins.is_empty());
-    assert_eq!(status.state_dir, config.state_dir);
-    let b = &status.children[0];
-    let child_status = b.last_known.as_ref().context("child observation")?;
-    assert_eq!(child_status.instance_id, "child");
-    assert!(child_status.loaded_plugins.is_empty());
-    let c = &child_status.children[0];
-    let grandchild_status = c.last_known.as_ref().context("grandchild observation")?;
-    assert_eq!(grandchild_status.loaded_plugins, ["instance-host-fixture"]);
+    let mut config = parent(&directory);
+    fixture_component(&mut config, "healthy", directory.join("plugin"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    let status = host.wait(|status| status.ready)?;
+    let child = &status.children[0];
+    assert_eq!(child.group, "gpu");
+    let child_status = child.last_known.as_ref().context("child observation")?;
+    assert_eq!(child_status.instance_id, "parent.gpu");
+    assert_eq!(child_status.state_dir, config.state_dir.join("i/gpu"));
+    assert_eq!(child_status.loaded_plugins, ["instance-host-fixture"]);
+    assert!(!child_status.configuration_persistent);
+    assert_ne!(child_status.generation, status.generation);
+    // The component runs in the child, under the ID the parent gave it, and
+    // the parent reports it.
     assert_eq!(
-        std::fs::read_to_string(directory.join("loads"))?.trim(),
-        grandchild_status.pid.to_string()
+        std::fs::read_to_string(directory.join("plugin"))?,
+        child_status.pid.to_string()
     );
-    assert_eq!(grandchild_status.state_dir, grandchild.state_dir);
-    assert_ne!(status.generation, child_status.generation);
-    assert_ne!(child_status.generation, grandchild_status.generation);
-    let original_generation = status.generation;
-    let original_fingerprint = status.manifest_fingerprint.clone();
+    let plugin = component_id(&host.client()?, "plugin")?;
+    assert_eq!(
+        component_id(&child_client(&config, "gpu")?, "plugin")?,
+        plugin
+    );
+    assert!(status
+        .components
+        .iter()
+        .any(|component| component.id == plugin.to_string() && component.failure.is_none()));
     let child_pid = child_status.pid;
-    let grandchild_pid = grandchild_status.pid;
-    parent.stop()?;
+    host.stop()?;
     gone(child_pid)?;
-    gone(grandchild_pid)?;
     let mut restarted = HostProcess::spawn(&config, &directory)?;
     let status = restarted.wait(|status| status.ready)?;
-    assert_ne!(status.generation, original_generation);
-    assert_eq!(status.manifest_fingerprint, original_fingerprint);
-    assert_eq!(
-        status.children[0].phase,
-        ChildPhase::Stopped,
-        "persistent stopped intent must not auto-restart a child"
-    );
-    assert_eq!(
-        std::fs::read_to_string(directory.join("loads"))?
-            .lines()
-            .count(),
-        1
-    );
+    let pid = status.children[0].pid.context("restarted child")?;
+    assert_ne!(pid, child_pid);
+    wait_file(&directory.join("plugin"), &pid.to_string())?;
     restarted.stop()
 }
 
-/// The child is seeded from the nested definition in its parent's
-/// definition, with the parent's parameters filled in, and a change to that
-/// definition is applied to the running child, in the same process. The
-/// parent never compiles the nested definition: it has no factory for the
-/// child's kind and never loads the child's library.
+/// A change to a component of an isolation group, and a component added to
+/// it, apply in the running child, in the same process.
 #[test]
-fn a_change_to_a_nested_definition_is_applied_to_the_running_child() -> Result<()> {
+fn a_change_inside_a_group_applies_in_the_running_child() -> Result<()> {
     let directory = Directory::new()?;
-    let mut child_config = HostConfig::empty("child", directory.join("b"));
-    fixture_component(&mut child_config, "healthy", "${param:marker}", 0, 0)?;
-    let mut config = HostConfig::empty("parent", directory.join("a"));
-    config.definition.parameters.insert(
-        "marker".into(),
-        serde_json::from_value(json!({"default": directory.join("first")}))?,
-    );
-    child(&mut config, "child-owner", &child_config)?;
-    let mut parent = HostProcess::spawn(&config, &directory)?;
-    let status = parent.wait(|status| status.ready)?;
-    assert!(status.loaded_plugins.is_empty());
+    let mut config = parent(&directory);
+    fixture_component(&mut config, "healthy", directory.join("first"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    let status = host.wait(|status| status.ready)?;
     let seeded = status.children[0].clone();
     let pid = seeded.pid.context("child process")?.to_string();
     assert_eq!(std::fs::read_to_string(directory.join("first"))?, pid);
-    let child_client = ControlClient::new(Credentials::load(&child_config.state_dir)?);
-    component_id(&child_client, "plugin")?;
 
     fixture_service(
-        &mut child_config,
+        &mut config,
         "second",
         "healthy",
         directory.join("second"),
         0,
         0,
     )?;
-    let mut changed = config.clone();
-    child(&mut changed, "child-owner", &child_config)?;
-    let apply = parent.operation(ControlCommand::Apply {
-        definition: Box::new(changed.definition),
-        mode: ApplyMode::Replace,
-        expected_revision: None,
-        directives: Vec::new(),
-    })?;
-    let applied = parent.wait_operation(apply)?;
-    assert_eq!(applied.phase, OperationPhase::Completed, "{applied:?}");
-    let deadline = Instant::now() + WATCHDOG;
-    while std::fs::read_to_string(directory.join("second")).unwrap_or_default() != pid {
-        ensure!(
-            Instant::now() < deadline,
-            "the running child did not apply the changed definition; status={:?}",
-            parent.status()
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    component_id(&child_client, "second")?;
-    // The child's next launch reads the changed definition too.
-    let launch = std::fs::read_dir(directory.join("a/children"))?
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path().join("manifest.json"))
-        .find(|path| path.is_file())
-        .context("the child's launch manifest")?;
-    let launch: HostConfig = serde_json::from_slice(&std::fs::read(launch)?)?;
-    assert!(launch.definition.services.contains_key("second"));
-    let status = parent.wait(|status| status.ready)?;
+    isolate(&mut config, "second", Some("gpu"));
+    apply(&host, &config)?;
+    wait_file(&directory.join("second"), &pid)?;
+    component_id(&child_client(&config, "gpu")?, "second")?;
+    let status = host.wait(|status| status.ready)?;
     assert_eq!(status.children[0].generation, seeded.generation);
-    assert_eq!(
-        status.children[0].manifest_fingerprint,
-        seeded.manifest_fingerprint
-    );
-    parent.stop()
+    host.stop()
 }
 
+/// A component that fails in a child is reported failed in the parent's
+/// status; the child process keeps running.
 #[test]
-fn initialization_failure_is_not_readiness_and_keeps_desired_definition() -> Result<()> {
+fn a_failure_in_a_child_is_reported_in_the_parent() -> Result<()> {
     let directory = Directory::new()?;
-    let mut child_config = HostConfig::empty("child", directory.join("b"));
-    fixture_component(
-        &mut child_config,
-        "start-error",
-        directory.join("failed"),
-        0,
-        0,
-    )?;
-    let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(&mut config, "child-owner", &child_config)?;
-    let mut parent = HostProcess::spawn(&config, &directory)?;
-    let status = parent.wait(|status| {
-        status
-            .children
-            .first()
-            .is_some_and(|child| child.phase == ChildPhase::Failed)
+    let mut config = parent(&directory);
+    fixture_component(&mut config, "start-error", directory.join("failed"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    let plugin = loop {
+        if let Ok(id) = host
+            .client()
+            .and_then(|client| component_id(&client, "plugin"))
+        {
+            break id.to_string();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let status = host.wait(|status| {
+        status.components.iter().any(|component| {
+            component.id == plugin
+                && component
+                    .failure
+                    .as_deref()
+                    .is_some_and(|failure| failure.contains("deliberate initialization failure"))
+        })
     })?;
     assert!(!status.ready);
-    let observation = status.children[0]
-        .last_known
-        .as_ref()
-        .context("failed child remains observable")?;
-    assert!(!observation.ready);
-    assert!(observation.components.iter().any(|component| component
-        .failure
-        .as_deref()
-        .is_some_and(|failure| failure.contains("deliberate initialization failure"))));
-    let credentials = Credentials::load(&child_config.state_dir)?;
-    let client = ControlClient::new(credentials);
-    let ControlReply::Configuration { configuration } =
-        client.request(Uuid::new_v4(), ControlCommand::Configuration)?
-    else {
-        panic!("configuration reply")
-    };
-    assert_eq!(configuration.desired.topology.components.len(), 1);
-    let old_generation = status.children[0].generation;
+    assert!(!status.healthy);
+    let generation = status.children[0].generation;
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
-        parent.status()?.children[0].generation,
-        old_generation,
-        "no implicit crash restart"
+        host.status()?.children[0].generation,
+        generation,
+        "a failed component is no reason to start the child again"
     );
-    parent.stop()
+    host.stop()
 }
 
 #[test]
 fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() -> Result<()> {
     let directory = Directory::new()?;
-    let mut child_config = HostConfig::empty("child", directory.join("b"));
-    child_config.runtime.operation_timeout_ms = 300;
-    fixture_component(
-        &mut child_config,
-        "pending-stop",
-        directory.join("pending"),
-        0,
-        0,
-    )?;
-    let mut config = HostConfig::empty("parent", directory.join("a"));
+    let mut config = parent(&directory);
     config.runtime.operation_timeout_ms = 500;
-    child(&mut config, "child-owner", &child_config)?;
+    fixture_component(&mut config, "pending-stop", directory.join("pending"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let status = parent.wait(|status| status.ready)?;
     let generation = status.children[0].generation.unwrap();
     let pid = status.children[0].pid.unwrap();
-    let owner = status.children[0].component.clone();
+    let group = status.children[0].group.clone();
     let credentials = parent.client()?.credentials;
     let operation_id = Uuid::new_v4();
     let request = serde_json::to_vec(&json!({
-        "version":1, "instance_id":credentials.instance_id, "generation":credentials.generation,
+        "version":2, "instance_id":credentials.instance_id, "generation":credentials.generation,
         "token":credentials.token, "request_id":operation_id,
-        "command":{"kind":"stop_child", "component":owner.to_string(), "generation":generation}
+        "command":{"kind":"stop_child", "group":group, "generation":generation}
     }))?;
     let mut socket = UnixStream::connect(&credentials.endpoint)?;
     socket.write_all(&(request.len() as u32).to_be_bytes())?;
@@ -544,7 +527,7 @@ fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() 
         "timed-out stop must retain, not silently kill"
     );
     let forced = parent.operation(ControlCommand::ForceChild {
-        component: owner.clone(),
+        group: group.clone(),
         generation,
     })?;
     let outcome = parent.wait_operation(forced)?;
@@ -555,40 +538,47 @@ fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() 
     parent.stop()
 }
 
+/// A child that stops unexpectedly has its components reported failed, is
+/// started again under supervision and sent its share again; a request for
+/// the old process generation cannot reach the new one.
 #[test]
-fn terminal_crash_requires_explicit_repair_and_stale_generation_cannot_kill_replacement(
-) -> Result<()> {
+fn a_child_that_crashes_is_restarted_and_sent_its_share_again() -> Result<()> {
     let directory = Directory::new()?;
-    let child_config = HostConfig::empty("child", directory.join("b"));
-    let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(&mut config, "child-owner", &child_config)?;
+    let mut config = parent(&directory);
+    fixture_component(&mut config, "healthy", directory.join("plugin"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let status = parent.wait(|status| status.ready)?;
     let old = status.children[0].clone();
-    let old_credentials = Credentials::load(&child_config.state_dir)?;
+    let plugin = component_id(&parent.client()?, "plugin")?.to_string();
+    let old_credentials = Credentials::load(&config.state_dir.join("i/gpu"))?;
     unsafe {
         libc::kill(old.pid.unwrap() as i32, libc::SIGKILL);
     }
     parent.wait(|status| {
-        status.children[0].phase == ChildPhase::Failed && status.children[0].reaped
+        status.children[0].generation == old.generation
+            && status.children[0].reaped
+            && status.components.iter().any(|component| {
+                component.id == plugin
+                    && component
+                        .failure
+                        .as_deref()
+                        .is_some_and(|failure| failure.contains("isolation group `gpu`"))
+            })
     })?;
-    let repair = parent.operation(ControlCommand::RepairChild {
-        component: old.component.clone(),
-        generation: old.generation.unwrap(),
-    })?;
-    let operation = parent.wait_operation(repair)?;
-    assert_eq!(operation.phase, OperationPhase::Completed, "{operation:?}");
-    let replaced = parent.wait(|status| status.children[0].phase == ChildPhase::Ready)?;
-    assert_ne!(replaced.children[0].generation, old.generation);
+    let replaced =
+        parent.wait(|status| status.ready && status.children[0].generation != old.generation)?;
+    let pid = replaced.children[0].pid.context("restarted child")?;
+    wait_file(&directory.join("plugin"), &pid.to_string())?;
     assert_eq!(
-        replaced.children[0].manifest_fingerprint,
-        old.manifest_fingerprint
+        component_id(&child_client(&config, "gpu")?, "plugin")?.to_string(),
+        plugin
     );
     assert!(ControlClient::new(old_credentials)
         .request(Uuid::new_v4(), ControlCommand::StopTree)
         .is_err());
     let stale = parent.operation(ControlCommand::ForceChild {
-        component: old.component.clone(),
+        group: old.group.clone(),
         generation: old.generation.unwrap(),
     })?;
     assert_ne!(
@@ -603,16 +593,12 @@ fn terminal_crash_requires_explicit_repair_and_stale_generation_cannot_kill_repl
 }
 
 #[test]
-fn abrupt_parent_death_terminates_noncooperative_grandchild_without_graph_heartbeat() -> Result<()>
-{
+fn abrupt_parent_death_terminates_a_noncooperative_child_without_graph_heartbeat() -> Result<()> {
     let directory = Directory::new()?;
-    let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
-    grandchild.runtime.worker_threads = 1;
-    fixture_component(&mut grandchild, "block", directory.join("busy"), 0, 0)?;
-    let mut child_config = HostConfig::empty("child", directory.join("b"));
-    child(&mut child_config, "grandchild-owner", &grandchild)?;
-    let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(&mut config, "child-owner", &child_config)?;
+    let mut config = parent(&directory);
+    config.runtime.worker_threads = 1;
+    fixture_component(&mut config, "block", directory.join("busy"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let deadline = Instant::now() + WATCHDOG;
     while !directory.join("busy.blocked").exists() && Instant::now() < deadline {
@@ -622,16 +608,12 @@ fn abrupt_parent_death_terminates_noncooperative_grandchild_without_graph_heartb
         directory.join("busy.blocked").exists(),
         "fixture did not enter genuine noncooperative run"
     );
-    let grandchild_pid: u32 = std::fs::read_to_string(directory.join("busy.blocked"))?.parse()?;
-    let child_pid = ControlClient::new(Credentials::load(&child_config.state_dir)?)
-        .status()?
-        .pid;
+    let child_pid: u32 = std::fs::read_to_string(directory.join("busy.blocked"))?.parse()?;
     // Health/control is independently serviceable even with one blocked graph worker.
-    let busy = ControlClient::new(Credentials::load(&grandchild.state_dir)?).status()?;
-    assert_eq!(busy.pid, grandchild_pid);
+    let busy = child_client(&config, "gpu")?.status()?;
+    assert_eq!(busy.pid, child_pid);
     parent.kill()?;
     gone(child_pid)?;
-    gone(grandchild_pid)?;
     Ok(())
 }
 
@@ -749,8 +731,9 @@ fn persisted_management_applies_the_manifest_and_excludes_duplicate_owner() -> R
 async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<()> {
     let directory = Directory::new()?;
     let mut config = HostConfig::empty("embedded", directory.join("a"));
-    let child_config = HostConfig::empty("child", directory.join("b"));
-    child(&mut config, "child-owner", &child_config)?;
+    config.temporary_directory = Some(directory.join("t"));
+    fixture_component(&mut config, "healthy", directory.join("plugin"), 0, 0)?;
+    isolate(&mut config, "plugin", Some("gpu"));
     let credentials = Credentials::new(&config)?;
     let client = ControlClient::new(credentials.clone());
     let task = tokio::spawn(drasi_instance_host::run(
@@ -775,12 +758,7 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
     let pid = pid.context("embedded host did not start its real child")?;
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
-    let observation_path = std::fs::read_dir(directory.join("a/children"))?
-        .filter_map(|entry| entry.ok())
-        .find(|entry| entry.path().is_dir())
-        .context("supervisor observation directory")?
-        .path()
-        .join("observation.json");
+    let observation_path = directory.join("a/children/gpu/observation.json");
     while Instant::now() < deadline {
         if let Ok(bytes) = std::fs::read(&observation_path) {
             if let Ok(observed) =
@@ -887,18 +865,21 @@ fn bridge(
     insert(config, section, name, entry)
 }
 
+/// Authored bridges between the instance and its isolation group's child,
+/// stopped through ordered cuts: the child's own cut is the parent's quiesce
+/// stage that names only the child's components. Both ends of each link run
+/// under the parent's instance ID.
 #[test]
 fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<()> {
     use drasi_bridge_common::{
         BridgeConfig, Limits, Namespace, PortableDelivery, Profile, Transport,
     };
     let directory = Directory::new()?;
-    let mut parent_config = HostConfig::empty("parent", directory.join("a"));
-    let mut child_config = HostConfig::empty("child", directory.join("b"));
+    let mut parent_config = parent(&directory);
     let outgoing = BridgeConfig {
         link_id: "input".into(),
         sender_instance: "parent".into(),
-        receiver_instance: "child".into(),
+        receiver_instance: "parent".into(),
         sender_endpoint: id(798).clone(),
         receiver_endpoint: id(799).clone(),
         stream: StreamId::try_new("p/input")?,
@@ -923,7 +904,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
     std::mem::swap(&mut incoming.stream, &mut incoming.peer_stream);
     let returning = BridgeConfig {
         link_id: "output".into(),
-        sender_instance: "child".into(),
+        sender_instance: "parent".into(),
         receiver_instance: "parent".into(),
         sender_endpoint: id(800).clone(),
         receiver_endpoint: id(801).clone(),
@@ -939,7 +920,6 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
     std::mem::swap(&mut returned.stream, &mut returned.peer_stream);
     let name = |value: &str| ComponentName::try_new(value);
     external_ids(&mut parent_config)?;
-    external_ids(&mut child_config)?;
     standard(
         &mut parent_config,
         RoleSection::Sources,
@@ -971,21 +951,21 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         &[],
     )?;
     bridge(
-        &mut child_config,
+        &mut parent_config,
         "from-parent",
         &incoming,
         ComponentRole::Source,
         &[],
     )?;
     bridge(
-        &mut child_config,
+        &mut parent_config,
         "to-parent",
         &returning,
         ComponentRole::Reaction,
         &["arithmetic"],
     )?;
     standard(
-        &mut child_config,
+        &mut parent_config,
         RoleSection::Transformers,
         "arithmetic",
         json!({
@@ -993,20 +973,22 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
             "inputs": ["from-parent"], "streams": {"out": "c/output"}
         }),
     )?;
-    child_config.stop_stages = vec![StopStage::Quiesce {
-        components: vec![
-            name("from-parent")?,
-            name("arithmetic")?,
-            name("to-parent")?,
-        ],
-    }];
-    child(&mut parent_config, "child-owner", &child_config)?;
+    for name in ["from-parent", "arithmetic", "to-parent"] {
+        isolate(&mut parent_config, name, Some("child"));
+    }
     parent_config.stop_stages = vec![
+        StopStage::Quiesce {
+            components: vec![
+                name("from-parent")?,
+                name("arithmetic")?,
+                name("to-parent")?,
+            ],
+        },
         StopStage::Quiesce {
             components: vec![name("input")?, name("to-child")?],
         },
         StopStage::StopChild {
-            component: name("child-owner")?,
+            group: "child".into(),
         },
         StopStage::Quiesce {
             components: vec![name("from-child")?, name("capture")?],
@@ -1163,4 +1145,172 @@ fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Resu
             Ok::<_, anyhow::Error>(())
         })?;
     host.stop()
+}
+
+/// Each value the capture at `path` holds, as the counter's sequence of
+/// its element and the difference from the counter's value there.
+fn deltas(path: &Path) -> Result<Vec<(u64, i64)>> {
+    let codec = FactoryRegistry::standard()
+        .envelope_codec(std::num::NonZeroUsize::new(1024 * 1024).unwrap())?;
+    let mut deltas = Vec::new();
+    for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
+        // A line being written is complete at the next read.
+        let Ok(envelope) = codec.decode(line.as_bytes()) else {
+            continue;
+        };
+        for change in GraphChangeCodec::decode_changes(&envelope)? {
+            let drasi_core::models::SourceChange::Insert {
+                element:
+                    drasi_core::models::Element::Node {
+                        metadata,
+                        properties,
+                    },
+            } = change
+            else {
+                anyhow::bail!("expected a graph insertion");
+            };
+            let sequence: u64 = metadata.reference.element_id.parse()?;
+            let Some(drasi_core::models::ElementValue::Integer(value)) = properties.get("value")
+            else {
+                anyhow::bail!("expected an arithmetic value");
+            };
+            deltas.push((sequence, value - (sequence as i64 - 1)));
+        }
+    }
+    Ok(deltas)
+}
+
+/// Waits until the capture at `path` holds a value later than `after` with
+/// difference `delta`, and returns the latest sequence it holds.
+fn wait_delta(path: &Path, after: u64, delta: i64) -> Result<u64> {
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let captured = deltas(path)?;
+        if captured
+            .iter()
+            .any(|(sequence, each)| *sequence > after && *each == delta)
+        {
+            return Ok(captured
+                .iter()
+                .map(|(sequence, _)| *sequence)
+                .max()
+                .unwrap_or(after));
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "no value after {after} differs by {delta}; captured={:?}",
+            captured.last(),
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Data crosses into an isolation group and back through generated bridges;
+/// a change inside the group applies in its child; the component moves out
+/// of its group and into another, a new component each time, and its child
+/// restarts after a crash, and the data keeps flowing.
+#[test]
+fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut config = parent(&directory);
+    standard(
+        &mut config,
+        RoleSection::Sources,
+        "input",
+        json!({"kind": "drasi.standard/counter", "config": {"count": 100000, "intervalMs": 20}}),
+    )?;
+    standard(
+        &mut config,
+        RoleSection::Transformers,
+        "arithmetic",
+        json!({
+            "kind": "drasi.standard/arithmetic", "config": {"add": 10},
+            "inputs": ["input"], "isolation": "gpu"
+        }),
+    )?;
+    let output = directory.join("results");
+    standard(
+        &mut config,
+        RoleSection::Reactions,
+        "capture",
+        json!({"kind": "drasi.standard/capture", "config": {"path": output}, "inputs": ["arithmetic"]}),
+    )?;
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    let status = host.wait(|status| status.ready)?;
+    assert_eq!(status.children[0].group, "gpu");
+    let generation = status.children[0].generation;
+    let seen = wait_delta(&output, 0, 10)?;
+    assert!(deltas(&output)?.iter().all(|(_, delta)| *delta == 10));
+
+    // A change inside the group is planned as one outside it would be:
+    // arithmetic is updated only by building it again.
+    let mut changed = config.clone();
+    changed
+        .definition
+        .transformers
+        .get_mut("arithmetic")
+        .context("arithmetic")?
+        .config = Some(serde_json::from_value(json!({"add": 20}))?);
+    let refused = apply(&host, &changed).unwrap_err().to_string();
+    assert!(refused.contains("`replace` directive"), "{refused}");
+    // The group's components change in the running child.
+    let mut arithmetic = config
+        .definition
+        .transformers
+        .remove("arithmetic")
+        .context("arithmetic")?;
+    arithmetic.config = Some(serde_json::from_value(json!({"add": 20}))?);
+    config
+        .definition
+        .transformers
+        .insert("plus-twenty".into(), arithmetic);
+    config
+        .definition
+        .reactions
+        .get_mut("capture")
+        .context("capture")?
+        .inputs = vec![serde_json::from_value(json!("plus-twenty"))?];
+    apply(&host, &config)?;
+    let seen = wait_delta(&output, seen, 20)?;
+    assert_eq!(host.status()?.children[0].generation, generation);
+
+    // Out of its group: the group's child stops and the data stays local,
+    // through a new component.
+    let isolated = component_id(&host.client()?, "plus-twenty")?;
+    isolate(&mut config, "plus-twenty", None);
+    apply(&host, &config)?;
+    host.wait(|status| status.children.is_empty())?;
+    let seen = wait_delta(&output, seen, 20)?;
+    let local = component_id(&host.client()?, "plus-twenty")?;
+    assert_ne!(local, isolated);
+
+    // Into another group: a new child runs another new component.
+    isolate(&mut config, "plus-twenty", Some("cpu"));
+    apply(&host, &config)?;
+    assert_ne!(component_id(&host.client()?, "plus-twenty")?, local);
+    let status = host
+        .wait(|status| status.ready && status.children.iter().any(|child| child.group == "cpu"))?;
+    let old = status.children[0].clone();
+    let seen = wait_delta(&output, seen, 20)?;
+
+    // A crash: the child starts again, receives its share and the data
+    // flows again.
+    unsafe {
+        libc::kill(old.pid.context("child process")? as i32, libc::SIGKILL);
+    }
+    host.wait(|status| status.children[0].generation != old.generation)?;
+    wait_delta(&output, seen, 20)?;
+    host.wait(|status| status.ready)?;
+
+    // The instance stops sending into its children before they stop: the
+    // tree stops cleanly while data flows both ways.
+    let stop = host.operation(ControlCommand::StopTree)?;
+    let outcome = host.wait_operation(stop)?;
+    ensure!(
+        outcome.phase == OperationPhase::Completed,
+        "tree stop failed: {:?}",
+        outcome.error
+    );
+    ensure!(host.wait_exit()?.success(), "normal host shutdown failed");
+    Ok(())
 }

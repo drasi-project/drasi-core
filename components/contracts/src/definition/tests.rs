@@ -325,10 +325,6 @@ fn component_and_namespace_positions_carry_their_markers() {
     assert_eq!(steps.schema()[NESTED_KEYWORD], json!("steps"));
     assert!(steps.accepts(&json!([{"name": "clean", "kind": "drasi.standard/arithmetic"}])));
     assert!(!steps.accepts(&json!([{"name": "clean"}])));
-    let nested = crate::ConfigurationConstraint::nested_definition();
-    assert_eq!(nested.schema()[NESTED_KEYWORD], json!("definition"));
-    assert!(nested.accepts(&json!({"version": 1})));
-    assert!(!nested.accepts(&json!({"version": 1, "parameters": {}})));
 }
 
 /// The committed schema is the one the types generate. Regenerate it with

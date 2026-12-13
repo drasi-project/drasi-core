@@ -335,6 +335,16 @@ impl SenderState {
         Ok(())
     }
 
+    /// Forgets the link of a volatile sender whose receiver started again: a
+    /// volatile receiver keeps nothing of the link, so the sender opens a new
+    /// one. A durable sender keeps its link.
+    pub fn forget_volatile_link(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.store.is_none(), "a durable sender keeps its link");
+        self.ledger.session = None;
+        self.ledger.last = None;
+        Ok(())
+    }
+
     pub fn session(&self) -> Option<&ProducerSession> {
         self.ledger.session.as_ref()
     }

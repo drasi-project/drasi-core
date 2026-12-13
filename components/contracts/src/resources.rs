@@ -177,8 +177,6 @@ pub enum ResourceEntry {
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
         component: ComponentId,
     },
-    /// The host's ability to run child instances.
-    ChildSupervisor {},
     /// Storage shared by a producer and its QoS journals in one transaction
     /// group, from a named host index provider.
     SharedStorage {
@@ -274,7 +272,6 @@ impl ResourceEntry {
             Self::QueryRecovery { .. } => "queryRecovery",
             Self::DeliveryProgress { .. } => "deliveryProgress",
             Self::Scheduling { .. } => "scheduling",
-            Self::ChildSupervisor {} => "childSupervisor",
             Self::SharedStorage { .. } => "sharedStorage",
             Self::SharedQos(_) => "sharedQos",
             Self::Custom { name, .. } => name,

@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
-use drasi_contracts::configuration_change::Directive;
+use drasi_contracts::configuration_change::{ChangeDirective, ConfigurationOperation, Directive};
 use drasi_lib::{
     definition::GraphDefinition,
     graph::ComponentId,
@@ -121,6 +121,15 @@ pub enum ControlCommand {
         #[serde(default)]
         directives: Vec<Directive>,
     },
+    /// Applies configuration operations and directives by ID without
+    /// compiling (`DrasiLib::apply_operations`): how the child instance of
+    /// an isolation group receives its share from its parent (4.6).
+    ApplyOperations {
+        expected_revision: u64,
+        operations: Vec<ConfigurationOperation>,
+        #[serde(default)]
+        directives: Vec<ChangeDirective>,
+    },
     Reconcile,
     Start,
     StartComponents {
@@ -130,16 +139,17 @@ pub enum ControlCommand {
         components: Vec<ComponentId>,
     },
     StopTree,
+    /// Starts the exited child of an isolation group again.
     RepairChild {
-        component: drasi_lib::ComponentId,
+        group: String,
         generation: Uuid,
     },
     StopChild {
-        component: drasi_lib::ComponentId,
+        group: String,
         generation: Uuid,
     },
     ForceChild {
-        component: drasi_lib::ComponentId,
+        group: String,
         generation: Uuid,
     },
     /// CLI process boundary only; never a DrasiLib component cancellation mode.

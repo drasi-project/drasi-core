@@ -252,6 +252,10 @@ impl Driver {
         let control = self.graph.get().await?.control().management_control();
         let mut completed = Vec::new();
         for directive in self.current.pending_directives.clone() {
+            // A child instance carries out a directive for what it runs.
+            if self.isolated_directive(&directive) {
+                continue;
+            }
             let id = &directive.component_id;
             let node = self
                 .applied
@@ -495,6 +499,15 @@ impl Driver {
             if drained.is_some_and(|drained| drained.components().contains(id)) {
                 continue;
             }
+            // A child instance plans and carries out the updates of what it
+            // runs; its factory's plan is checked here too, so that the
+            // change is refused before it is accepted (4.6).
+            if crate::management::isolation::group_of(desired, id).is_some() {
+                if !replace.contains(id) {
+                    self.check_isolated_update(id, desired)?;
+                }
+                continue;
+            }
             let Some(current) = self
                 .current
                 .desired
@@ -630,6 +643,39 @@ impl Driver {
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));
         Ok(updates)
+    }
+
+    /// Refuses a change to the isolated component `id` that its factory
+    /// cannot plan, as its child instance would refuse it (7.3).
+    fn check_isolated_update(&self, id: &ComponentId, desired: &DesiredInstance) -> Result<()> {
+        let find = |state: &DesiredInstance| {
+            state
+                .topology
+                .components
+                .iter()
+                .find(|component| component.descriptor.id() == id)
+                .cloned()
+        };
+        let (Some(current), Some(proposed)) = (find(&self.current.desired), find(desired)) else {
+            return Ok(());
+        };
+        let (ComponentConstruction::Factory(current), ComponentConstruction::Factory(proposed)) =
+            (&current.construction, &proposed.construction)
+        else {
+            return Ok(());
+        };
+        if current == proposed {
+            return Ok(());
+        }
+        let factory = self
+            .factories
+            .get(&current.implementation)
+            .ok_or_else(|| anyhow::anyhow!("update factory is not registered"))?;
+        let plan = factory.plan_update(current, proposed).with_context(|| {
+            format!("component {id} runs in an isolation group, and its change cannot be applied there without the `replace` directive")
+        })?;
+        validate_plan(plan)?;
+        factory.validate_update_plan(current, proposed, plan)
     }
 
     /// The planned updates of a request whose change to a protected recovery

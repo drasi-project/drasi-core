@@ -54,6 +54,11 @@ impl ConfigurationRecord {
         self.components.get(id)?.origin.as_ref()
     }
 
+    /// The isolation group that runs `id`; none for the instance itself.
+    pub fn isolation(&self, id: &ComponentId) -> Option<&str> {
+        self.components.get(id)?.isolation.as_deref()
+    }
+
     /// Puts the record in its stored form: reference sites sorted and
     /// without duplicates, and no empty component record.
     pub(crate) fn canonicalize(&mut self) {
@@ -149,6 +154,10 @@ pub struct ComponentRecord {
     /// Set only on a component DrasiLib generated for another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<GeneratedFor>,
+    /// The isolation group whose child instance runs the component; none
+    /// for the instance itself (4.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<String>,
     /// The connections into the component in the order its `inputs` are
     /// written, their rank (3.4). Kept for a component with more than one
     /// input whose plugin takes no derived setting that keeps their order

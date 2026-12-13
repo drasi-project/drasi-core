@@ -97,6 +97,8 @@ impl Management {
             temporary: options.temporary,
             application_stores: options.application_stores,
             applications: options.applications,
+            isolation: options.isolation,
+            isolated_applied: None,
         };
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
@@ -555,7 +557,6 @@ impl Management {
             .await
     }
     /// Accepts `desired` with one-time `directives`.
-    #[cfg(test)]
     pub(crate) async fn apply_directed(
         &self,
         expected: u64,

@@ -517,7 +517,6 @@ async fn kinds_the_host_does_not_resolve_are_refused_by_name() -> Result<()> {
         ResourceEntry::Scheduling {
             component: component_id(1),
         },
-        ResourceEntry::ChildSupervisor {},
     ] {
         let Err(error) = resolver
             .resolve("instance", "graph", &specification, &entry)

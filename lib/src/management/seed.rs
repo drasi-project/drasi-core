@@ -51,6 +51,8 @@ pub(crate) struct Seed<'a> {
     pub(crate) stores: &'a BTreeSet<String>,
     /// Whether this process accepts component IDs DrasiLib did not allocate.
     pub(crate) allow_external_ids: bool,
+    /// Whether the host runs isolated components in child instances.
+    pub(crate) isolation: bool,
 }
 
 /// An opened configuration session and what it holds.
@@ -93,7 +95,8 @@ async fn seeded(
                 let mut context = CompileContext::new(seed.factories, instance_id)
                     .with_provider_registry(seed.providers)
                     .with_parameters(seed.parameters)
-                    .with_application_components(seed.applications);
+                    .with_application_components(seed.applications)
+                    .with_isolation(seed.isolation);
                 if let Some(directory) = seed.temporary_directory {
                     context = context.with_temporary_directory(directory);
                 }

@@ -168,15 +168,6 @@ fn authored(schema: &mut Value) {
             *schema = typed(replacement);
             return;
         }
-        Some(NestedKind::Definition) => {
-            let mut replacement = object(json!({"$ref": "#"}));
-            replacement.insert(
-                NESTED_KEYWORD.into(),
-                NestedKind::Definition.as_str().into(),
-            );
-            *schema = typed(replacement);
-            return;
-        }
         None => {}
     }
     if let Some(target) = members

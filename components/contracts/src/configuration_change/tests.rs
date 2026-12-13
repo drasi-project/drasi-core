@@ -49,6 +49,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
             ..ComponentBindings::default()
         },
         origin: None,
+        isolation: None,
         input_order: Vec::new(),
         references: Vec::new(),
     })

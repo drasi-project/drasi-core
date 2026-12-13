@@ -105,8 +105,23 @@ impl Drop for ConnectionObservation {
 
 #[derive(Default)]
 struct VolatileState {
+    /// The client sequence of the session's last admitted frame.
     head: u64,
     last: Option<([u8; 32], AdmissionReceipt)>,
+    /// How many sessions came before the current one.
+    sessions: u64,
+    /// The position of the last frame admitted in earlier sessions: the
+    /// source's sequence continues across sessions.
+    base: u64,
+}
+
+impl VolatileState {
+    /// The position of the frame with client `sequence` of the session.
+    fn position(&self, sequence: u64) -> Result<u64> {
+        self.base
+            .checked_add(sequence)
+            .ok_or_else(|| BridgeError::invalid("volatile receiver positions exhausted"))
+    }
 }
 
 /// Where admitted frames go: the Host's admission journal (durable), or this
@@ -262,7 +277,7 @@ impl Receiver {
                 (
                     self.session.lock().await.clone(),
                     state.head,
-                    state.head,
+                    state.position(state.head)?,
                     Vec::new(),
                 )
             }
@@ -306,7 +321,7 @@ impl Receiver {
         };
         let dequeued = *self.source_dequeued.borrow();
         let queued = volatile.queue.max_capacity() - volatile.queue.capacity();
-        let drained = queued == 0 && dequeued == expected.client_sequence;
+        let drained = queued == 0 && dequeued == expected.position;
         Ok(IngressDrainStatus {
             cut: expected.clone(),
             drained,
@@ -315,8 +330,8 @@ impl Receiver {
         })
     }
 
-    /// Records that the source took the frame with client `sequence` from
-    /// the volatile queue, waking drain waits.
+    /// Records that the source took the frame at `sequence`, its position,
+    /// from the volatile queue, waking drain waits.
     pub fn dequeued(&self, sequence: u64) {
         self.source_dequeued.send_replace(sequence);
     }
@@ -421,11 +436,26 @@ impl Receiver {
                         error.into()
                     }
                 })?,
-            (Ingress::Volatile(volatile), _) => ProducerSession {
-                incarnation: volatile.identity.incarnation(),
-                producer,
-                epoch: 1,
-            },
+            (Ingress::Volatile(volatile), _) => {
+                let mut state = volatile.state.lock().await;
+                // A volatile sender keeps nothing of its link: one that
+                // arrives without a session started again, and opens a new
+                // session that continues the source's positions.
+                if expected.is_none() && state.head > 0 {
+                    state.base = state.position(state.head)?;
+                    state.head = 0;
+                    state.last = None;
+                    state.sessions = state
+                        .sessions
+                        .checked_add(1)
+                        .ok_or_else(|| BridgeError::invalid("volatile sessions exhausted"))?;
+                }
+                ProducerSession {
+                    incarnation: volatile.identity.incarnation(),
+                    producer,
+                    epoch: state.sessions.saturating_add(1),
+                }
+            }
         };
         if expected
             .as_ref()
@@ -646,8 +676,9 @@ impl Receiver {
                         BridgeError::new(ErrorCode::Closed, "volatile ingress queue is closed")
                     }
                 })?;
+                let position = state.position(request.sequence)?;
                 let stream = self.contract.receiver_stream.clone();
-                let mut system = SystemMetadata::new(stream.clone(), request.sequence)
+                let mut system = SystemMetadata::new(stream.clone(), position)
                     .with_ordering(input.system().ordering());
                 if let Some(timestamp) = input.system().timestamp() {
                     system = system.with_timestamp(timestamp);
@@ -659,16 +690,16 @@ impl Receiver {
                     system = system.with_control(control.clone());
                 }
                 let mut output = input.derive(
-                    emission_id(&stream, request.sequence).map_err(BridgeError::invalid_cause)?,
+                    emission_id(&stream, position).map_err(BridgeError::invalid_cause)?,
                     input.changes().clone(),
                     system,
                 );
-                GraphProducerProgress::annotate(&mut output, &volatile.identity, request.sequence)
+                GraphProducerProgress::annotate(&mut output, &volatile.identity, position)
                     .map_err(BridgeError::invalid_cause)?;
                 let receipt = AdmissionReceipt {
                     session: request.session.clone(),
                     sequence: request.sequence,
-                    position: request.sequence,
+                    position,
                 };
                 permit.send(OutputEnvelope {
                     execution_context: drasi_plugin_sdk::telemetry::ExecutionContext::current(),

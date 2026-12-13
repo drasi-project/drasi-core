@@ -155,7 +155,6 @@ transformers:
       target: orders
       readers: [{component: feed}]
       namespace: orders
-      child: {version: 1, sources: {x: {kind: "${env:ANYTHING}"}}}
 "#;
     let desired = compile_yaml(text).unwrap();
     let late = configuration(&desired, "late");
@@ -166,24 +165,11 @@ transformers:
         literal(json!([{"component": id(&desired, "feed").to_string()}]))
     );
     assert_eq!(late["namespace"], literal(json!(orders.to_string())));
-    assert_eq!(
-        late["child"],
-        literal(json!({"version": 1, "sources": {"x": {"kind": "${env:ANYTHING}"}}}))
-    );
 
-    let error = compile_yaml(
-        &text
-            .replace("target: orders", "target: missing")
-            .replace("{version: 1, sources", "{version: 1, unknown: 1, sources"),
-    )
-    .unwrap_err();
+    let error = compile_yaml(&text.replace("target: orders", "target: missing")).unwrap_err();
     assert_eq!(
         refused_at(&error, "transformers.late.config.target"),
         "`missing` names no component declared in this definition"
-    );
-    assert_eq!(
-        refused_at(&error, "transformers.late.config.child.unknown"),
-        "unknown key"
     );
     // A namespace is filled once the producer is described, so its refusal
     // comes from a definition without other problems.

@@ -48,7 +48,7 @@ drasi.<family>/<name>
 Examples: `drasi.postgres/transactions`, `drasi.mssql/coordinated-bootstrap`,
 `drasi.sqlite/snapshot`, `drasi.network/http-source`,
 `drasi.standard/capture`, `drasi.rocksdb/indexes`, `drasi.lib/source-time-merge`,
-`drasi.host/local-child`, `drasi.query/indexed`.
+`drasi.query/indexed`.
 
 A plugin has one kind per output it produces; a host never derives a kind
 from another. The query plugin has one kind, `drasi.query/indexed`: through

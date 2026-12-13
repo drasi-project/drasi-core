@@ -3,7 +3,7 @@
 
 //! Plugin settings as stored values: `${...}` references, the `$${` escape,
 //! positions that name components or a producer's record namespace, and
-//! nested definitions (3.10, 3.11, 4.1 to 4.3).
+//! nested step lists (3.10, 3.11, 4.1 to 4.3).
 //!
 //! An environment or secret reference is stored as a reference and resolved
 //! when the component is built. A parameter reference, as the whole value or
@@ -123,30 +123,12 @@ pub(super) fn convert(
 ) -> ConfigurationValue {
     let location = &at.location;
     let position = &at.position;
-    if let Some(nested) = position
+    if position
         .keyword(NESTED_KEYWORD)
         .and_then(|value| serde_json::from_value::<NestedKind>(value.clone()).ok())
+        .is_some()
     {
-        let filled = fill_parameters(value, at, scope, issues);
-        if nested == NestedKind::Definition {
-            // The instance it is for compiles it; only its structure is checked.
-            if filled.get("parameters").is_some() {
-                issues.push(DefinitionIssue::new(
-                    location.key("parameters").as_str(),
-                    "a nested definition has no `parameters` section; `${param:NAME}` inside it is a parameter of this definition",
-                ));
-            }
-            for issue in drasi_contracts::definition::check_structure(&filled) {
-                let inner = Location::of_pointer(&filled, &issue.pointer);
-                let at = if inner.as_str().is_empty() {
-                    location.clone()
-                } else {
-                    location.key(inner.as_str())
-                };
-                issues.push(DefinitionIssue::new(at.as_str(), issue.message));
-            }
-        }
-        return ConfigurationValue::Literal(filled);
+        return ConfigurationValue::Literal(fill_parameters(value, at, scope, issues));
     }
     let target = position
         .keyword(REFERENCE_KEYWORD)
@@ -313,7 +295,7 @@ fn string(
 }
 
 /// A nested value with its parameter references filled; every other
-/// reference is left for the instance it is for.
+/// reference is left for the component that reads it.
 fn fill_parameters(
     value: &Value,
     at: &At<'_>,

@@ -5,10 +5,12 @@ instance, including a parent, child or grandchild, embeds the **same normal
 DrasiLib**. There is no child evaluator, remote transformer, `next` RPC, or
 cross-process Rust resource interface.
 
-The portless service factory `drasi.host/local-child`, implementation
-version `"1"` and configuration version `1`, owns a **local process**. The
-`drasi.bridge/source` and `drasi.bridge/reaction` plugins are linked statically
-(`PluginLibrary::from_definition`) and carry data. Supervision relationships do not define the data-flow graph.
+A component that names an isolation group (`isolation: <group>`, spec 4.6)
+runs in the group's **child instance**: this executable in its own local
+process, started and supervised by the parent. The `drasi.bridge/source` and
+`drasi.bridge/reaction` plugins are linked statically
+(`PluginLibrary::from_definition`) and carry the data that crosses an
+isolation boundary. Supervision relationships do not define the data-flow graph.
 
 ## Configuration and persistent identity
 
@@ -16,7 +18,7 @@ A minimal manifest is:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "instanceId": "orders",
   "stateDir": "/absolute/private/orders",
   "plugins": [],
@@ -36,7 +38,7 @@ a Unix socket (`stateDir/c.sock`, at most 100 bytes). A process-exclusive file
 lock prevents overlapping instance owners. `identity.json` permanently binds
 the directory to `instanceId`; a new generation never deletes or resets it.
 
-The manifest version is `3`; any other version is refused. Manifest keys and
+The manifest version is `4`; any other version is refused. Manifest keys and
 enum values are camelCase, and unknown keys are refused. `definition` is the
 instance's graph definition and is required.
 
@@ -45,6 +47,7 @@ Additional fields:
 | Field | Meaning |
 |---|---|
 | `definition` | The instance's graph definition (`drasi_lib::definition::GraphDefinition`). It is not part of the manifest fingerprint. |
+| `temporaryDirectory` | Optional absolute directory for the instance's temporary content: its temporary stores and, for isolated components, the generated bridge sockets and each child instance's temporary directory beneath it. Isolated components need it, and its socket paths must stay within 100 bytes. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
 | `configurationStore` | Optional `{"keyFile":"/absolute/private/key"}`. Uses existing encrypted redb management, at `stateDir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
 | `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Resource entries name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
@@ -60,8 +63,8 @@ seeds the instance only when the store holds no configuration; otherwise the
 host applies it as the desired state (`DrasiLib::apply_definition`), so the
 stored configuration moves to the manifest's definition at every start. A
 definition applied through the control channel therefore lasts until the next
-start only if the manifest holds it too. The host passes no parameter values
-and no temporary directory.
+start only if the manifest holds it too. The host passes no parameter values;
+it passes `temporaryDirectory` when the manifest has one.
 
 Host/child manifests are privileged, owner-only JSON, not encrypted
 processing-state backups. Prefer unresolved secret references instead of
@@ -97,70 +100,51 @@ resolved QoS journals, so composition shutdown can read a durable ingress
 journal's subscriber progress. Use one resolver per instance/graph. See the
 [bridge contract](../bridge-common/README.md).
 
-### Declaring an owned child
+### Isolated components and child instances
 
-A `drasi.host/local-child` service in the definition declares a child. Its one
-setting, `manifest`, is the child's complete manifest; the child's graph is
-the manifest's `definition`, a nested definition:
+A component runs in an isolation group's child instance when its entry names
+the group (`isolation: gpu`); the definition's top-level `isolation` section
+holds each group's settings (a `description` for now). The parent is in total
+control (spec 4.6):
 
-```yaml
-services:
-  orders:
-    kind: drasi.host/local-child
-    config:
-      manifest:
-        version: 3
-        instanceId: orders
-        stateDir: /private/instances/orders
-        plugins: [{path: /opt/drasi/plugins/libdrasi_source_postgres.so}]
-        definition:
-          version: 1
-          sources: {...}
-        stopStages: [{kind: quiesce, components: [orders-in]}]
-```
+- It compiles the whole definition, assigns every name and ID, stores one
+  configuration and journals one change. Connections across an isolation
+  boundary are generated bridge pairs (a bridge reaction beside the
+  producer, a bridge source beside the reader); they are never authored or
+  exported. The parent's graph runs only its own share.
+- Each group's child is this executable, launched with a manifest the parent
+  derives from its own: ID `<parent>.<group>`, state directory
+  `stateDir/i/<group>`, the parent's `plugins`, `providers` and `runtime`, the
+  parent's quiesce stages that name only the group's components, no
+  definition and no configuration store. Its environment arrives in the
+  launch frame: the parent's instance ID (its DrasiLib runs under it, with
+  the parent's component IDs), the run's parameter values and a temporary
+  directory beneath the parent's. Environment variables are inherited.
+- The child keeps no configuration of its own. A task per group sends the
+  child its share whenever the share changes and whenever the child starts:
+  it reads the child's configuration (`Configuration`), computes the
+  operations that make it the share, and sends them with the `replace` and
+  `restart` directives for the child's components (`ApplyOperations`, applied
+  by `DrasiLib::apply_operations` without compiling). A child that refuses
+  its share fails the parent's reconciliation with the child's reason.
+- Moving a component into, out of or between groups deletes it and creates
+  a new component, with a new ID, in the other instance; it starts fresh. A
+  group no component names any more has its child stopped and released.
+- A child that exits unexpectedly is started again under supervision (100 ms
+  backoff, doubling to 5 s while it fails to become ready) and receives its
+  share again; meanwhile its components are reported failed in the parent's
+  status. A volatile generated bridge carries on after either end starts
+  again (see the [bridge contract](../bridge-common/README.md)); what was in
+  flight is lost.
 
-The parent checks only the nested definition's structure: the child compiles
-it with its own factories. `${param:NAME}` inside it is a parameter of the
-parent's definition, filled when the parent builds the service; every other
-reference is left for the child. It has no `parameters` section. The
-manifest's host settings (everything but `definition`) are literal. Names in
-the child's manifest, such as its stop stages, name the child's components.
-Nested manifests are bounded and checked for distinct instance/state
-identities. Construction only reserves a supervisor slot; the normal `start`
-hook launches the process.
+Generated bridges are volatile Unix-socket links under the parent's
+temporary directory; a connection whose pipe asks for durable delivery
+(`qos`) is refused at its field for now.
 
-The child seeds from its definition when it has no configuration and applies
-it otherwise. A change to the definition alone is an in-place update of the
-service: the supervisor keeps it for every later launch and applies it to a
-running child through the child's control channel (`Apply`), without a new
-process. A change to the host settings needs a new child process and is
-refused without the `replace` directive. A directive the child's apply needs
-(for example `eraseData` for a removed component holding durable data) is not
-carried from the parent: the child refuses the apply, the parent's update
-fails, and the operator applies the same definition with the directive
-through the child's own control channel, after which the parent's update
-changes nothing.
-
-The child receives its own manifest and loads **only its own** allowlist.
-Parent validation never opens child libraries, discovers child factory
-metadata, or invokes child executable schema validators. All transaction and
-shared-storage resources stay inside their owning instance. Matching names,
-paths or serialized recipes cannot transfer a transaction domain.
-
-`factories()` exports only the supervisor factory, never bridge factories.
-The factory's `owner` slot is bound to the graph's `childSupervisor` entry,
-which `InstanceResources::with_child_supervisor(supervisor)` resolves to a
-process-local `ChildSupervisorResource` (resource role `Component`); the
-generic CLI does this with its own supervisor. The capability chooses the
-executable, namespaces and budgets outside the manifest, and the host keeps
-owning it: the graph never stops or closes it. A resolver without a supervisor
-refuses the entry, so registration alone does not grant a Server
-process-launch authority. It is not a serialized Rust handle or a new core
-runtime.
-
-The generic executable supplies its own executable path when launching children,
-without a shell. Library embedders explicitly supply their host executable to
-`ChildSupervisor::new` / `run`; manifests cannot choose arbitrary commands.
+The generic executable supplies its own executable path when launching
+children, without a shell. Library embedders explicitly supply their host
+executable to `ChildSupervisor::new` / `run`; manifests cannot choose
+arbitrary commands.
 
 ## Control and lifecycle
 
@@ -214,16 +198,15 @@ stop timeout and force requests retain the handle until `wait`/`try_wait` proves
 exit and reaps it. Diagnostics are bounded. Definitions and last-known
 observations remain on disk after failure.
 
-Terminal crashes have no automatic restart policy. Repair is explicit and
-requires the exact old, reaped generation. Successful stop persists stopped
-intent, including across parent reconstruction. A changed host process UUID
+A child that exits unexpectedly is restarted automatically with backoff;
+`RepairChild` starts an exited child explicitly and requires the exact old,
+reaped generation. Successful stop persists stopped intent, including across
+parent reconstruction. A changed host process UUID
 does not change instance identity, graph namespace, state directory, or bridge
 stream identity. Old-generation control requests cannot operate a replacement.
 Updating a child manifest does not silently clear a previous stopped intent;
 starting a new process after that stop requires explicit repair/start intent.
-The supervisor keeps this state under the service's component ID: a memory
-parent assigns new IDs at each start unless the definition fixes the
-service's `id`.
+The supervisor keeps this state under the isolation group's name.
 After abrupt owner loss, a newly started parent has **lost ownership**, not a
 reaped handle. Explicit repair verifies absence of the old PID and exclusive
 access to the stable child state directory before launch. This is recorded
@@ -237,8 +220,11 @@ The host offers `stop_tree` as a **hosting protocol over normal local APIs**.
 It never adds a secret core shutdown mode or infers global drain from empty
 local queues.
 
-For a graph without bridges, the default is child-first graceful stop/reap,
-then ordinary local `DrasiLib::shutdown`.
+For a graph without authored bridges, the default is to stop the generated
+bridge reactions that send into children, then a child-first graceful
+stop/reap, then ordinary local `DrasiLib::shutdown`: nothing the parent sends
+is left without a receiver, and the children's bridges into the parent
+deliver until the children stop.
 
 For inter-instance data, ordered cuts can be described and validated:
 
@@ -246,7 +232,7 @@ For inter-instance data, ordered cuts can be described and validated:
 {
   "stopStages": [
     {"kind": "quiesce", "components": ["orders-in", "enrich", "to-child"]},
-    {"kind": "stopChild", "component": "child"},
+    {"kind": "stopChild", "group": "child"},
     {"kind": "quiesce", "components": ["from-child", "results"]}
   ]
 }
@@ -256,9 +242,10 @@ Stages name components of this instance's definition by name; the host
 resolves each name to its component ID from the stored configuration when it
 stops, and refuses a name that is no component. In this example the first
 stage quiesces the external input, the outgoing transformer and the bridge
-reaction to the child; the second stops the child's `drasi.host/local-child`
-service; the third quiesces the bridge source from the child and the result
-reaction.
+reaction to the child; the second stops the child instance of isolation
+group `child`; the third quiesces the bridge source from the child and the
+result reaction. A quiesce stage that names only isolated components is the
+child's: the child receives it with its manifest.
 
 Quiesce uses public `GraphControl::quiesce_components` at processing boundaries.
 Select the complete local upstream path that must drain, not just a queue
@@ -372,9 +359,10 @@ The fixture is a **real separately loaded plugin SDK library**, not a shell
 process or a fake data bridge. A missing library is a test failure with the
 build prerequisite. `DRASI_INSTANCE_HOST_FIXTURE` may select a built fixture.
 Tests launch the actual same host binary in separate processes and cover:
-hierarchical identity and namespaces; child-only native code loading; a child
-seeded from a nested definition and a change to it applied to the running
-child; actual initialization failure/health; a durable host applying its
+an isolation group's child started with its share, a change inside the group
+applied in the running child, data crossing isolation boundaries both ways
+while a component moves out of its group and into another and its child
+crashes and restarts; a failure in a child reported in the parent; a durable host applying its
 manifest's definition at each start; disconnected control callers; retained timed-out
 native cleanup; explicit force/reaping; crash repair and generation fencing;
 and abrupt parent death with genuinely non-yielding native grandchild work.

@@ -17,10 +17,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
-use async_trait::async_trait;
-use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
-use sha2::Digest;
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
@@ -28,8 +25,13 @@ use crate::{
     config::{HostConfig, RuntimeBudget},
     platform,
     protocol::{ControlClient, ControlCommand, ControlReply, Credentials, OperationPhase},
-    state, HostObservation, HOST_LOCAL_CHILD,
+    state, HostObservation,
 };
+
+/// The first delay before an exited child is started again; it doubles on
+/// each further exit, up to [`MAX_RESTART_DELAY`], until the child is ready.
+const FIRST_RESTART_DELAY: Duration = Duration::from_millis(100);
+const MAX_RESTART_DELAY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,7 +56,8 @@ pub enum ChildIntent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChildObservation {
-    pub component: drasi_lib::ComponentId,
+    /// The isolation group the child instance runs.
+    pub group: String,
     pub instance_id: String,
     pub manifest_fingerprint: String,
     pub generation: Option<Uuid>,
@@ -77,6 +80,20 @@ pub struct ChildObservation {
 pub(crate) struct Launch {
     pub credentials: Credentials,
     pub owner_instance: String,
+    pub environment: ChildEnvironment,
+}
+
+/// What a parent gives the child instance of an isolation group when it
+/// starts it (4.6), besides its manifest and environment variables.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChildEnvironment {
+    /// The instance ID its DrasiLib runs under: the parent's.
+    pub instance_id: String,
+    /// The parameter values of the parent's run.
+    pub parameters: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Its temporary directory, beneath the parent's.
+    pub temporary_directory: PathBuf,
 }
 
 type Reply = oneshot::Sender<std::result::Result<ChildObservation, String>>;
@@ -91,32 +108,31 @@ enum Action {
 
 enum Request {
     Register {
-        component: drasi_lib::ComponentId,
+        group: String,
         config: Box<HostConfig>,
+        environment: Box<ChildEnvironment>,
         reply: oneshot::Sender<Result<Registration>>,
     },
     Action {
-        component: drasi_lib::ComponentId,
+        group: String,
         registration: Option<Uuid>,
         generation: Option<Uuid>,
         action: Action,
         reply: Reply,
     },
-    /// A new definition for a registered child: kept for every later
-    /// launch, and answered with the control client of a running process.
-    Update {
-        component: drasi_lib::ComponentId,
-        registration: Uuid,
-        config: Box<HostConfig>,
-        reply: oneshot::Sender<Result<Option<ControlClient>>>,
+    /// Releases a child whose process has exited.
+    Release {
+        group: String,
+        reply: oneshot::Sender<Result<()>>,
     },
 }
 
+/// A registered child: its group and the observations of its process.
 #[derive(Clone)]
-struct Registration {
-    component: drasi_lib::ComponentId,
-    token: Uuid,
-    observed: watch::Receiver<ChildObservation>,
+pub(crate) struct Registration {
+    pub(crate) group: String,
+    pub(crate) token: Uuid,
+    pub(crate) observed: watch::Receiver<ChildObservation>,
 }
 
 struct Process {
@@ -132,7 +148,11 @@ struct Process {
 struct Slot {
     registration: Uuid,
     config: HostConfig,
+    environment: ChildEnvironment,
     directory: PathBuf,
+    /// When an exited child is started again, under the supervision policy.
+    restart_at: Option<Instant>,
+    restart_delay: Duration,
     observed: watch::Sender<ChildObservation>,
     process: Option<Process>,
     pending: Vec<Reply>,
@@ -141,7 +161,9 @@ struct Slot {
 }
 
 struct Shared {
-    observations: Mutex<BTreeMap<drasi_lib::ComponentId, ChildObservation>>,
+    observations: Mutex<BTreeMap<String, ChildObservation>>,
+    /// The control client of each child's running process.
+    clients: Mutex<BTreeMap<String, ControlClient>>,
     leases: Mutex<Vec<Arc<dyn std::any::Any + Send + Sync>>>,
     closing: AtomicBool,
     /// Set by the owner thread when it exits; `close` waits on it.
@@ -201,6 +223,7 @@ impl ChildSupervisor {
         let lease = Arc::new(state::StateDirectory::acquire(&directory, &instance_id)?);
         let shared = Arc::new(Shared {
             observations: Mutex::new(BTreeMap::new()),
+            clients: Mutex::new(BTreeMap::new()),
             leases: Mutex::new(vec![lease]),
             closing: AtomicBool::new(false),
             finished: tokio::sync::watch::channel(false).0,
@@ -243,17 +266,22 @@ impl ChildSupervisor {
             .collect()
     }
 
-    async fn register(
+    /// Registers the child instance of `group`, to be started with
+    /// [`Self::start`]; a registered child keeps its slot until it is
+    /// released.
+    pub(crate) async fn register(
         &self,
-        component: drasi_lib::ComponentId,
+        group: String,
         config: HostConfig,
+        environment: ChildEnvironment,
     ) -> Result<Registration> {
         let (reply, receive) = oneshot::channel();
         self.0
             .requests
             .try_send(Request::Register {
-                component,
+                group,
                 config: Box::new(config),
+                environment: Box::new(environment),
                 reply,
             })
             .map_err(|_| anyhow::anyhow!("child owner queue is full or closed"))?;
@@ -262,34 +290,29 @@ impl ChildSupervisor {
             .context("child owner stopped during registration")?
     }
 
-    async fn update(
-        &self,
-        component: &drasi_lib::ComponentId,
-        registration: Uuid,
-        config: HostConfig,
-    ) -> Result<Option<ControlClient>> {
-        ensure!(
-            !self.0.shared.closing.load(Ordering::Acquire),
-            "child owner is shutting down"
-        );
+    /// The control client of the running process of `group`'s child.
+    pub(crate) fn client(&self, group: &str) -> Option<ControlClient> {
+        self.0.shared.clients.lock_recover().get(group).cloned()
+    }
+
+    /// Releases the slot of `group`'s child, whose process has exited.
+    pub(crate) async fn release(&self, group: &str) -> Result<()> {
         let (reply, receive) = oneshot::channel();
         self.0
             .requests
-            .try_send(Request::Update {
-                component: component.to_owned(),
-                registration,
-                config: Box::new(config),
+            .try_send(Request::Release {
+                group: group.to_owned(),
                 reply,
             })
             .map_err(|_| anyhow::anyhow!("child owner queue is full or closed"))?;
         receive
             .await
-            .context("child owner stopped while an update was pending")?
+            .context("child owner stopped during release")?
     }
 
     async fn action(
         &self,
-        component: &drasi_lib::ComponentId,
+        group: &str,
         registration: Option<Uuid>,
         generation: Option<Uuid>,
         action: Action,
@@ -302,7 +325,7 @@ impl ChildSupervisor {
         self.0
             .requests
             .try_send(Request::Action {
-                component: component.to_owned(),
+                group: group.to_owned(),
                 registration,
                 generation,
                 action,
@@ -315,51 +338,61 @@ impl ChildSupervisor {
             .map_err(anyhow::Error::msg)
     }
 
-    pub async fn stop(
+    /// Starts the registered child of `registration` and waits until it is
+    /// ready.
+    pub(crate) async fn start(&self, registration: &Registration) -> Result<ChildObservation> {
+        self.action(
+            &registration.group,
+            Some(registration.token),
+            None,
+            Action::Start,
+        )
+        .await
+    }
+
+    /// Stops the registered child of `registration`, whatever its process
+    /// generation.
+    pub(crate) async fn stop_registered(
         &self,
-        component: &drasi_lib::ComponentId,
-        generation: Uuid,
+        registration: &Registration,
     ) -> Result<ChildObservation> {
-        self.action(component, None, Some(generation), Action::Stop)
+        self.action(
+            &registration.group,
+            Some(registration.token),
+            None,
+            Action::Stop,
+        )
+        .await
+    }
+
+    pub async fn stop(&self, group: &str, generation: Uuid) -> Result<ChildObservation> {
+        self.action(group, None, Some(generation), Action::Stop)
             .await
     }
 
-    pub async fn force(
-        &self,
-        component: &drasi_lib::ComponentId,
-        generation: Uuid,
-    ) -> Result<ChildObservation> {
-        self.action(component, None, Some(generation), Action::Force)
+    pub async fn force(&self, group: &str, generation: Uuid) -> Result<ChildObservation> {
+        self.action(group, None, Some(generation), Action::Force)
             .await
     }
 
-    pub async fn repair(
-        &self,
-        component: &drasi_lib::ComponentId,
-        generation: Uuid,
-    ) -> Result<ChildObservation> {
-        self.action(component, None, Some(generation), Action::Repair)
+    pub async fn repair(&self, group: &str, generation: Uuid) -> Result<ChildObservation> {
+        self.action(group, None, Some(generation), Action::Repair)
             .await
     }
 
     pub(crate) async fn confirm_previous_exit(
         &self,
-        component: &drasi_lib::ComponentId,
+        group: &str,
         generation: Uuid,
     ) -> Result<ChildObservation> {
-        self.action(
-            component,
-            None,
-            Some(generation),
-            Action::ConfirmPreviousExit,
-        )
-        .await
+        self.action(group, None, Some(generation), Action::ConfirmPreviousExit)
+            .await
     }
 
     pub async fn stop_all(&self) -> Result<()> {
         for child in self.observations() {
             if let Some(generation) = child.generation {
-                self.stop(&child.component, generation).await?;
+                self.stop(&child.group, generation).await?;
             }
         }
         Ok(())
@@ -394,7 +427,7 @@ struct Worker {
     directory: PathBuf,
     instance_id: String,
     budget: RuntimeBudget,
-    slots: BTreeMap<drasi_lib::ComponentId, Slot>,
+    slots: BTreeMap<String, Slot>,
     shared: Arc<Shared>,
 }
 
@@ -425,12 +458,34 @@ impl Worker {
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
             }
-            for slot in self.slots.values_mut() {
+            for (group, slot) in &mut self.slots {
+                if !closing
+                    && slot.process.is_none()
+                    && slot
+                        .restart_at
+                        .is_some_and(|restart| Instant::now() >= restart)
+                {
+                    slot.restart_at = None;
+                    if let Err(error) = Self::start(&self.executable, &self.instance_id, slot, true)
+                    {
+                        set_error(slot, &format!("restarting the child: {error:#}"));
+                    }
+                }
                 Self::poll_slot(&self.budget, slot);
-                self.shared.observations.lock_recover().insert(
-                    slot.observed.borrow().component.clone(),
-                    slot.observed.borrow().clone(),
-                );
+                let mut clients = self.shared.clients.lock_recover();
+                match &slot.process {
+                    Some(process) => {
+                        clients.insert(group.clone(), client(process, &self.budget));
+                    }
+                    None => {
+                        clients.remove(group);
+                    }
+                }
+                drop(clients);
+                self.shared
+                    .observations
+                    .lock_recover()
+                    .insert(group.clone(), slot.observed.borrow().clone());
             }
             if closing {
                 if self.slots.values().all(|slot| slot.process.is_none()) {
@@ -445,30 +500,37 @@ impl Worker {
     fn handle(&mut self, request: Request) {
         match request {
             Request::Register {
-                component,
+                group,
                 config,
+                environment,
                 reply,
             } => {
-                let result = self.register(component, *config);
+                let result = self.register(group, *config, *environment);
                 let _ = reply.send(result);
             }
-            Request::Update {
-                component,
-                registration,
-                config,
-                reply,
-            } => {
-                let result = self.update(&component, registration, *config);
+            Request::Release { group, reply } => {
+                let result = match self.slots.get(&group) {
+                    Some(slot) if slot.process.is_some() => Err(anyhow::anyhow!(
+                        "the child of isolation group `{group}` still runs"
+                    )),
+                    Some(_) => {
+                        self.slots.remove(&group);
+                        self.shared.observations.lock_recover().remove(&group);
+                        self.shared.clients.lock_recover().remove(&group);
+                        Ok(())
+                    }
+                    None => Ok(()),
+                };
                 let _ = reply.send(result);
             }
             Request::Action {
-                component,
+                group,
                 registration,
                 generation,
                 action,
                 reply,
             } => {
-                let Some(slot) = self.slots.get_mut(&component) else {
+                let Some(slot) = self.slots.get_mut(&group) else {
                     let _ = reply.send(Err("child is not locally owned".into()));
                     return;
                 };
@@ -486,10 +548,19 @@ impl Worker {
                     return;
                 }
                 let result = match action {
-                    Action::Start => Self::start(&self.executable, &self.instance_id, slot, false),
+                    Action::Start => {
+                        slot.restart_at = None;
+                        Self::start(&self.executable, &self.instance_id, slot, false)
+                    }
                     Action::Repair => Self::start(&self.executable, &self.instance_id, slot, true),
-                    Action::Stop => Self::stop(&self.budget, slot),
-                    Action::Force => Self::force(&self.budget, slot),
+                    Action::Stop => {
+                        slot.restart_at = None;
+                        Self::stop(&self.budget, slot)
+                    }
+                    Action::Force => {
+                        slot.restart_at = None;
+                        Self::force(&self.budget, slot)
+                    }
                     Action::ConfirmPreviousExit => Self::confirm_previous_exit(slot),
                 };
                 match result {
@@ -508,17 +579,18 @@ impl Worker {
 
     fn register(
         &mut self,
-        component: drasi_lib::ComponentId,
+        group: String,
         config: HostConfig,
+        environment: ChildEnvironment,
     ) -> Result<Registration> {
         config.validate()?;
         ensure!(
             config.instance_id != self.instance_id
                 && Some(config.state_dir.as_path()) != self.directory.parent(),
-            "an owned child must have a distinct instance and state namespace"
+            "a child must have a distinct instance and state namespace"
         );
         let fingerprint = config.fingerprint()?;
-        let previous = self.slots.get(&component);
+        let previous = self.slots.get(&group);
         ensure!(
             previous.is_none_or(|slot| slot.process.is_none()),
             "previous child generation is still owned"
@@ -527,20 +599,19 @@ impl Worker {
             previous.is_some() || self.slots.len() < self.budget.max_owned_children,
             "owned-child budget exceeded"
         );
-        for (id, slot) in &self.slots {
+        for (other, slot) in &self.slots {
             ensure!(
-                id == &component
+                other == &group
                     || (slot.config.state_dir != config.state_dir
                         && slot.config.instance_id != config.instance_id),
                 "another owned child has this instance identity or state namespace"
             );
         }
-        let key = crate::config::digest(component.as_str().as_bytes());
-        let directory = self.directory.join(key);
+        let directory = self.directory.join(&group);
         state::private_directory(&directory)?;
         let path = directory.join("observation.json");
         let mut observation = ChildObservation {
-            component: component.clone(),
+            group: group.clone(),
             instance_id: config.instance_id.clone(),
             manifest_fingerprint: fingerprint.clone(),
             generation: None,
@@ -569,21 +640,17 @@ impl Worker {
                 );
                 observation.ownership_lost = true;
                 observation.exit_verified = false;
-            }
-        }
-        if observation.manifest_fingerprint != fingerprint {
-            if observation.generation.is_none() {
+            } else {
+                // A new parent starts its children again: the share is sent
+                // to each new process.
                 observation.intent = ChildIntent::Running;
-                observation.phase = ChildPhase::Defined;
-                observation.error = None;
-            } else if observation.intent == ChildIntent::Running && !observation.ownership_lost {
                 observation.phase = ChildPhase::Defined;
                 observation.error = None;
             }
         }
         ensure!(
-            observation.component == component,
-            "supervisor state belongs to another component"
+            observation.group == group,
+            "supervisor state belongs to another isolation group"
         );
         observation.instance_id = config.instance_id.clone();
         observation.manifest_fingerprint = fingerprint;
@@ -592,11 +659,14 @@ impl Worker {
         let (observed, receive) = watch::channel(observation);
         let registration = Uuid::new_v4();
         self.slots.insert(
-            component.clone(),
+            group.clone(),
             Slot {
                 registration,
                 config,
+                environment,
                 directory,
+                restart_at: None,
+                restart_delay: FIRST_RESTART_DELAY,
                 observed,
                 process: None,
                 pending: Vec::new(),
@@ -605,39 +675,14 @@ impl Worker {
             },
         );
         Ok(Registration {
-            component,
+            group,
             token: registration,
             observed: receive,
         })
     }
 
-    fn update(
-        &mut self,
-        component: &drasi_lib::ComponentId,
-        registration: Uuid,
-        config: HostConfig,
-    ) -> Result<Option<ControlClient>> {
-        let slot = self
-            .slots
-            .get_mut(component)
-            .context("child is not locally owned")?;
-        ensure!(
-            slot.registration == registration,
-            "stale child registration"
-        );
-        config.validate()?;
-        ensure!(
-            config.fingerprint()? == slot.observed.borrow().manifest_fingerprint,
-            "a change to the child's host settings needs a new child process; only its definition is applied in place"
-        );
-        state::atomic_json(&slot.directory.join("manifest.json"), &config)?;
-        slot.config = config;
-        Ok(slot
-            .process
-            .as_ref()
-            .map(|process| client(process, &self.budget)))
-    }
-
+    /// Starts the slot's child. `repair` starts it again after an exit:
+    /// an explicit repair, or the supervision policy's restart.
     fn start(executable: &PathBuf, owner: &str, slot: &mut Slot, repair: bool) -> Result<bool> {
         if slot.process.is_some() {
             ensure!(
@@ -724,8 +769,9 @@ impl Worker {
             &Launch {
                 credentials,
                 owner_instance: owner.into(),
+                environment: slot.environment.clone(),
             },
-            8192,
+            crate::config::MAX_MANIFEST_BYTES,
         )?;
         process
             .child
@@ -884,6 +930,12 @@ impl Worker {
                 });
                 slot.process = None;
                 slot.deadline = None;
+                // The supervision policy starts a child that stopped on its
+                // own again, with a growing delay; its share is sent again.
+                if !expected && !forced && slot.observed.borrow().intent == ChildIntent::Running {
+                    slot.restart_at = Some(Instant::now() + slot.restart_delay);
+                    slot.restart_delay = (slot.restart_delay * 2).min(MAX_RESTART_DELAY);
+                }
                 if let Err(error) = persist(slot) {
                     set_error(slot, &format!("persist child exit: {error:#}"));
                 }
@@ -957,6 +1009,7 @@ impl Worker {
                             && slot.deadline.is_some()
                         {
                             slot.deadline = None;
+                            slot.restart_delay = FIRST_RESTART_DELAY;
                             if let Err(error) = persist(slot) {
                                 set_error(slot, &format!("persist child readiness: {error:#}"));
                             }
@@ -1065,490 +1118,3 @@ pub(crate) fn now_ms() -> u64 {
         .try_into()
         .unwrap_or(u64::MAX)
 }
-
-/// The `drasi.host/local-child` factory. Its `owner` slot takes the
-/// [`ChildSupervisorResource`] that a `childSupervisor` entry resolves to.
-pub struct SupervisorFactory {
-    descriptor: FactoryDescriptor,
-}
-
-/// An explicitly granted, process-local hosting capability, never serialized
-/// into a child or passed over the plugin ABI. [`crate::InstanceResources`]
-/// resolves a `childSupervisor` entry to it.
-pub struct ChildSupervisorResource(pub ChildSupervisor);
-
-/// The published settings (4.5): the child's host manifest, whose
-/// `definition` is a nested definition the child compiles.
-// INVARIANT: constant child supervisor settings
-#[allow(clippy::expect_used)]
-fn settings_schema() -> ConfigurationSchema {
-    use drasi_lib::definition::{NestedKind, NESTED_KEYWORD};
-    let number = |description: &str| serde_json::json!({"type": "integer", "minimum": 0, "description": description});
-    let manifest = serde_json::json!({
-        "additionalProperties": false,
-        "required": ["version", "instanceId", "stateDir", "definition"],
-        "properties": {
-            "version": {
-                "type": "integer",
-                "const": crate::config::MANIFEST_VERSION,
-                "description": "The host manifest version; only this one is accepted."
-            },
-            "instanceId": {
-                "type": "string",
-                "description": "The child instance's ID: 1 to 128 ASCII letters, digits, '.', '_' or '-', distinct from every other instance of the hierarchy."
-            },
-            "stateDir": {
-                "type": "string",
-                "description": "Absolute, normalized path of the child's private state directory, exclusively locked by its process and distinct from every other instance's."
-            },
-            "plugins": {
-                "type": "array",
-                "description": "The exact plugin libraries the child loads; the parent never opens them.",
-                "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["path"],
-                    "properties": {
-                        "path": {"type": "string", "description": "Absolute path of the library."},
-                        "sha256": {"type": ["string", "null"], "description": "The library's SHA-256, checked before it is loaded."}
-                    }
-                }
-            },
-            "definition": {
-                "type": "object",
-                NESTED_KEYWORD: NestedKind::Definition.as_str(),
-                "description": "The child's graph definition, compiled by the child with its own factories. It seeds the child when the child has no configuration and is applied to it otherwise, so a change to it reaches the running child. `${param:NAME}` inside it is a parameter of the parent's definition; every other reference is left for the child. It has no `parameters` section."
-            },
-            "runtime": {
-                "type": "object",
-                "additionalProperties": false,
-                "description": "The child host's executor, child, control, diagnostic, deadline and RocksDB budgets.",
-                "properties": {
-                    "workerThreads": number("Graph worker threads, 1 to 64."),
-                    "blockingThreads": number("Tokio blocking threads, 1 to 64."),
-                    "maxOwnedChildren": number("The most children the child itself runs, at most 32."),
-                    "maxControlConnections": number("Concurrent control connections, 1 to 64."),
-                    "maxControlFrameBytes": number("The largest control frame, in bytes."),
-                    "maxControlOperations": number("Control operations kept for lookup, 8 to 1024."),
-                    "diagnosticBytes": number("Diagnostic bytes kept per child, 256 to 65536."),
-                    "indexMemoryBytes": number("The RocksDB cache and write-buffer budget shared by the host's index providers, in bytes."),
-                    "startupTimeoutMs": number("The startup deadline, 100 to 300000 milliseconds."),
-                    "operationTimeoutMs": number("The deadline of a control operation, 100 to 300000 milliseconds."),
-                    "peerTimeoutMs": number("The deadline of one control round trip, 20 to 5000 milliseconds."),
-                    "healthIntervalMs": number("How often a child's health is read, 20 to 5000 milliseconds."),
-                    "requireHardResourceIsolation": {"type": "boolean", "description": "Requests an OS sandbox, which is refused: the budgets are scheduling budgets."},
-                    "requireKernelParentDeath": {"type": "boolean", "description": "Requests kernel-enforced parent-death fencing, which is refused: the watchdog needs OS scheduling."}
-                }
-            },
-            "configurationStore": {
-                "type": ["object", "null"],
-                "additionalProperties": false,
-                "required": ["keyFile"],
-                "description": "Keeps the child's configuration in an encrypted store in its state directory, so that it survives a restart.",
-                "properties": {
-                    "keyFile": {"type": "string", "description": "Absolute path of an owner-only file holding exactly 32 raw key bytes."}
-                }
-            },
-            "providers": {
-                "type": "object",
-                "description": "The child's named host provider instances: secret stores, identity providers and index providers, each `{kind, version?, configurationVersion, configuration}`.",
-                "additionalProperties": {"type": "object"}
-            },
-            "stopStages": {
-                "type": "array",
-                "description": "The child's ordered composition cuts, naming the child's own components by name.",
-                "items": {
-                    "type": "object",
-                    "required": ["kind"],
-                    "properties": {
-                        "kind": {"type": "string", "enum": ["quiesce", "stopChild"], "description": "quiesce stops processing at the named components; stopChild stops the named child service."},
-                        "components": {"type": "array", "items": {"type": "string"}, "description": "The components a quiesce stage cuts, by name."},
-                        "component": {"type": "string", "description": "The local-child service a stopChild stage stops, by name."}
-                    }
-                }
-            }
-        }
-    });
-    ConfigurationSchema {
-        fields: BTreeMap::from([(
-            Arc::from("manifest"),
-            ConfigurationField::described(
-                ConfigurationType::Object,
-                true,
-                "The child's host manifest, in the instance host's own format: its instance ID, state directory, plugin libraries, definition, runtime limits, configuration store, providers and stop stages. Its host settings are literal; a reference is allowed only inside its definition.",
-                manifest,
-            )
-            .expect("constant child supervisor settings"),
-        )]),
-        allow_additional: false,
-    }
-}
-
-impl Default for SupervisorFactory {
-    // INVARIANT: constant identity
-    #[allow(clippy::expect_used)]
-    fn default() -> Self {
-        Self {
-            descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(HOST_LOCAL_CHILD, "1")
-                    .expect("constant identity"),
-                role: ComponentRole::Service,
-                configuration_version: 1,
-                configuration: settings_schema(),
-                dependencies: BTreeMap::from([(
-                    Arc::from("owner"),
-                    ResourceRequirement::exactly_one::<ChildSupervisorResource>(
-                        ResourceRole::Component,
-                    ),
-                )]),
-            },
-        }
-    }
-}
-
-/// The literal manifest of a stored specification.
-fn stored_manifest(specification: &ComponentSpecification) -> Result<HostConfig> {
-    let Some(ConfigurationValue::Literal(value)) = specification.configuration.get("manifest")
-    else {
-        anyhow::bail!(
-            "the manifest's host settings are literal; a reference is allowed only inside its definition"
-        );
-    };
-    Ok(serde_json::from_value(value.clone())?)
-}
-
-#[async_trait]
-impl ComponentFactory for SupervisorFactory {
-    fn describe(
-        &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-
-    fn specification_from_config(
-        &self,
-        id: ComponentId,
-        configuration: ConfigurationValue,
-    ) -> Result<ComponentSpecification> {
-        let configuration = match configuration {
-            ConfigurationValue::Object(members) => members,
-            ConfigurationValue::Literal(serde_json::Value::Object(members)) => members
-                .into_iter()
-                .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
-                .collect(),
-            _ => anyhow::bail!("configuration must be an object"),
-        };
-        self.descriptor.configuration.validate_values(
-            &configuration,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-        )?;
-        let specification = ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id, Vec::new())?,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: self.descriptor.implementation.clone(),
-            configuration_version: self.descriptor.configuration_version,
-            configuration,
-            dependencies: BTreeMap::new(),
-        };
-        stored_manifest(&specification)?.validate()?;
-        Ok(specification)
-    }
-
-    fn validate(&self, specification: &ComponentSpecification) -> Result<()> {
-        ensure!(
-            specification.descriptor.ports().is_empty(),
-            "a child supervisor is portless process control, never a data transformer"
-        );
-        ensure!(
-            specification
-                .dependencies
-                .get("owner")
-                .is_some_and(|ids| ids.len() == 1),
-            "the owner slot must be bound to the host's childSupervisor entry"
-        );
-        stored_manifest(specification)?.validate()
-    }
-
-    /// A change to the definition alone is applied to the running child in
-    /// place; any other change to the manifest needs a new child process.
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> Result<ComponentUpdatePlan> {
-        let current = stored_manifest(current)?;
-        let proposed = stored_manifest(proposed)?;
-        proposed.validate()?;
-        ensure!(
-            current.fingerprint()? == proposed.fingerprint()?,
-            "only the child's definition is updated in place; a change to its host settings needs a new child process, which the `replace` directive starts"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::InPlace,
-            data: ComponentUpdateData::Preserve,
-        })
-    }
-
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        let create = async {
-            let configuration = context
-                .configuration()
-                .get("manifest")
-                .context("missing child manifest")?
-                .clone();
-            let manifest: HostConfig = serde_json::from_value(configuration.clone())?;
-            let supervisor = context
-                .resources::<ChildSupervisorResource>("owner")?
-                .first()
-                .context("supervisor owner resource is unavailable")?
-                .0
-                .clone();
-            let registration = supervisor
-                .register(context.component_id.clone(), manifest)
-                .await?;
-            Ok::<_, anyhow::Error>(ConstructedComponent::service(Box::new(SupervisorService {
-                descriptor: context.specification.descriptor.clone(),
-                configuration: serde_json::json!({"manifest": configuration}),
-                supervisor,
-                registration,
-                control: None,
-            })))
-        };
-        create.await.map_err(ComponentCreationError::terminal)
-    }
-}
-
-struct SupervisorService {
-    descriptor: ComponentDescriptor,
-    configuration: serde_json::Value,
-    supervisor: ChildSupervisor,
-    registration: Registration,
-    control: Option<ComponentControl>,
-}
-
-#[async_trait]
-impl Component for SupervisorService {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn configuration(&self) -> Result<serde_json::Value> {
-        Ok(self.configuration.clone())
-    }
-    fn requires_readiness_confirmation(&self) -> bool {
-        true
-    }
-    fn bind_control(&mut self, control: ComponentControl) {
-        self.control = Some(control);
-    }
-    fn management(&self) -> Option<&dyn ComponentManagement> {
-        Some(self)
-    }
-    fn management_mut(&mut self) -> Option<&mut dyn ComponentManagement> {
-        Some(self)
-    }
-
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-
-    async fn start(&mut self, _context: &StartContext) -> Result<()> {
-        self.supervisor
-            .action(
-                &self.registration.component,
-                Some(self.registration.token),
-                None,
-                Action::Start,
-            )
-            .await?;
-        if let Some(control) = &self.control {
-            control.ready()?;
-        }
-        Ok(())
-    }
-
-    async fn stop(&mut self, _context: &StopContext) -> Result<()> {
-        self.stop_child().await
-    }
-
-    async fn dispose(&mut self, context: &DisposeContext) -> Result<()> {
-        if context.erases_owned_state() {
-            self.stop_child().await?;
-        }
-        Ok(())
-    }
-}
-
-/// How often a running child's apply operation is read while it runs.
-const APPLY_POLL: Duration = Duration::from_millis(20);
-
-/// Applies a changed definition to the child: kept for every later launch,
-/// and applied to a running child through its control channel.
-#[async_trait]
-impl ComponentManagement for SupervisorService {
-    async fn apply(
-        &mut self,
-        _context: &ApplyContext,
-        update: ComponentUpdateContext,
-    ) -> std::result::Result<(), ApplyError> {
-        let configuration = update
-            .proposed
-            .configuration()
-            .get("manifest")
-            .context("missing child manifest")?
-            .clone();
-        let manifest: HostConfig =
-            serde_json::from_value(configuration.clone()).context("the child's manifest")?;
-        manifest.validate()?;
-        if manifest.fingerprint()? != self.registration.observed.borrow().manifest_fingerprint {
-            return Err(ApplyError::Refused {
-                now_requires: Some(UpdateBoundary::Replace),
-                reason:
-                    "the child's host settings changed; only its definition is applied in place"
-                        .into(),
-            });
-        }
-        let definition = manifest.definition.clone();
-        let deadline = Instant::now()
-            + Duration::from_millis(
-                manifest
-                    .runtime
-                    .startup_timeout_ms
-                    .saturating_add(manifest.runtime.operation_timeout_ms),
-            );
-        let client = self
-            .supervisor
-            .update(
-                &self.registration.component,
-                self.registration.token,
-                manifest,
-            )
-            .await?;
-        if let Some(client) = client {
-            apply_to_child(&client, &update.operation_id, definition, deadline).await?;
-        }
-        self.configuration = serde_json::json!({"manifest": configuration});
-        Ok(())
-    }
-}
-
-/// Applies `definition` to a running child and waits for the outcome. The
-/// control request ID derives from the update's operation ID, so a retried
-/// update is the same request to the child.
-async fn apply_to_child(
-    client: &ControlClient,
-    operation: &str,
-    definition: drasi_lib::definition::GraphDefinition,
-    deadline: Instant,
-) -> Result<()> {
-    let digest = sha2::Sha256::digest(operation.as_bytes());
-    let mut bytes = [0_u8; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    let request = Uuid::from_bytes(bytes);
-    let command = ControlCommand::Apply {
-        definition: Box::new(definition),
-        mode: drasi_lib::management::ApplyMode::Replace,
-        expected_revision: None,
-        directives: Vec::new(),
-    };
-    // A child that is still starting has no control endpoint yet.
-    loop {
-        match client.request_async(request, command.clone()).await {
-            Ok(ControlReply::Accepted { operation_id }) if operation_id == request => break,
-            Ok(_) => anyhow::bail!("the child did not accept its definition"),
-            Err(error) => {
-                ensure!(
-                    Instant::now() < deadline,
-                    "the child's control endpoint is unavailable: {error:#}"
-                );
-                tokio::time::sleep(APPLY_POLL).await;
-            }
-        }
-    }
-    loop {
-        if let Ok(ControlReply::Operation { operation }) = client
-            .request_async(
-                Uuid::new_v4(),
-                ControlCommand::Operation {
-                    operation_id: request,
-                },
-            )
-            .await
-        {
-            match operation.phase {
-                OperationPhase::Completed => return Ok(()),
-                OperationPhase::Failed => anyhow::bail!(
-                    "the child did not apply its definition: {}",
-                    operation.error.as_deref().unwrap_or("no reason given")
-                ),
-                // An incomplete operation is still owned and still running.
-                OperationPhase::Accepted | OperationPhase::Running | OperationPhase::Incomplete => {
-                }
-            }
-        }
-        ensure!(
-            Instant::now() < deadline,
-            "the child did not apply its definition within its startup and operation deadlines"
-        );
-        tokio::time::sleep(APPLY_POLL).await;
-    }
-}
-
-impl SupervisorService {
-    async fn stop_child(&mut self) -> Result<()> {
-        if self.supervisor.0.shared.closing.load(Ordering::Acquire) {
-            let mut observed = self.registration.observed.clone();
-            observed
-                .wait_for(|child| child.reaped || child.exit_verified)
-                .await
-                .context("child owner closed before termination was established")?;
-            return Ok(());
-        }
-        self.supervisor
-            .action(
-                &self.registration.component,
-                Some(self.registration.token),
-                None,
-                Action::Stop,
-            )
-            .await?;
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl Service for SupervisorService {
-    async fn run(&mut self) -> Result<()> {
-        loop {
-            let value = self.registration.observed.borrow_and_update().clone();
-            if matches!(
-                value.phase,
-                ChildPhase::Failed | ChildPhase::CleanupRequired
-            ) {
-                anyhow::bail!(
-                    "{}",
-                    value.error.as_deref().unwrap_or("child is not healthy")
-                );
-            }
-            self.registration
-                .observed
-                .changed()
-                .await
-                .context("child supervisor stopped")?;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests;

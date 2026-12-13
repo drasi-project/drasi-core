@@ -363,6 +363,19 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Sets the host that runs the child instances of isolation groups
+    /// (4.6). Without one, a definition that gives a component `isolation`
+    /// is refused at that field.
+    pub fn with_isolation_host(
+        mut self,
+        host: Arc<dyn crate::management::isolation::IsolationHost>,
+    ) -> Self {
+        self.management
+            .get_or_insert_with(Default::default)
+            .isolation = Some(host);
+        self
+    }
+
     /// Sets the parameter values of this run.
     ///
     /// They fill `${param:NAME}` references whether the configuration is
@@ -782,6 +795,7 @@ impl DrasiLibBuilder {
                 temporary_directory: builder.temporary_directory.as_deref(),
                 applications: &applications,
                 stores: &stores,
+                isolation: management.isolation.is_some(),
                 allow_external_ids: builder.allow_external_component_ids.unwrap_or_else(|| {
                     definition
                         .as_ref()

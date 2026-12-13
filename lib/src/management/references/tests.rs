@@ -94,7 +94,7 @@ fn an_expression_is_a_whole_reference_or_text_with_parameters() {
     assert!(evaluate("${secret:KEY}", &run)
         .unwrap_err()
         .contains("only inside a `config` block"));
-    // A nested definition keeps every reference but its parameters.
+    // A nested value keeps every reference but its parameters.
     assert_eq!(
         fill_parameters("${env:HOST}/${param:NAME} $${env:X}", &run),
         Ok(json!("${env:HOST}/east $${env:X}"))

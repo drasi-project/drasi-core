@@ -24,16 +24,49 @@ use crate::graph::{ConfigurationValue, ResourceEntry, ResourceId};
 pub(crate) struct TemporaryArea {
     directory: PathBuf,
     run: PathBuf,
+    /// The sockets of the bridges between isolated components: a short
+    /// path, since a Unix socket path is at most about 100 bytes.
+    bridges: PathBuf,
     removed: AtomicBool,
 }
 
 impl TemporaryArea {
     pub(crate) fn new(directory: &Path) -> Arc<Self> {
+        let run = uuid::Uuid::new_v4().simple().to_string();
         Arc::new(Self {
             directory: directory.to_path_buf(),
-            run: directory.join(format!("drasi-{}", uuid::Uuid::new_v4())),
+            run: directory.join(format!("drasi-{run}")),
+            bridges: directory.join(format!("db-{}", &run[..8])),
             removed: AtomicBool::new(false),
         })
+    }
+
+    /// The directory of this run's bridge sockets, created on first use.
+    pub(crate) fn bridges(&self) -> anyhow::Result<PathBuf> {
+        anyhow::ensure!(
+            !self.removed.load(Ordering::Acquire),
+            "the instance's temporary content was removed at shutdown"
+        );
+        std::fs::create_dir_all(&self.bridges).with_context(|| {
+            format!(
+                "cannot create the bridge directory {}",
+                self.bridges.display()
+            )
+        })?;
+        Ok(self.bridges.clone())
+    }
+
+    /// The temporary directory of the child instance of isolation group
+    /// `group`, beneath this run's, created on first use.
+    pub(crate) fn child(&self, group: &str) -> anyhow::Result<PathBuf> {
+        anyhow::ensure!(
+            !self.removed.load(Ordering::Acquire),
+            "the instance's temporary content was removed at shutdown"
+        );
+        let path = self.run.join("children").join(group);
+        std::fs::create_dir_all(&path)
+            .with_context(|| format!("cannot create the temporary location {}", path.display()))?;
+        Ok(path)
     }
 
     /// The directory the program gave.
@@ -65,14 +98,19 @@ impl TemporaryArea {
     /// Removes this run's temporary content.
     pub(crate) fn remove(&self) -> anyhow::Result<()> {
         self.removed.store(true, Ordering::Release);
-        match std::fs::remove_dir_all(&self.run) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(anyhow::Error::new(error).context(format!(
-                "cannot remove the temporary content {}",
-                self.run.display()
-            ))),
+        for path in [&self.run, &self.bridges] {
+            match std::fs::remove_dir_all(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(anyhow::Error::new(error).context(format!(
+                        "cannot remove the temporary content {}",
+                        path.display()
+                    )))
+                }
+            }
         }
+        Ok(())
     }
 }
 

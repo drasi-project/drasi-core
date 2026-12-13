@@ -37,6 +37,10 @@ pub(super) struct Driver {
     pub(super) application_stores: super::ApplicationStores,
     /// The constructors of application components the program supplies.
     pub(super) applications: crate::application::ApplicationComponents,
+    /// The host that runs the child instances of isolation groups (4.6).
+    pub(super) isolation: Option<Arc<dyn crate::management::isolation::IsolationHost>>,
+    /// The configuration the isolation groups last applied, in this run.
+    pub(super) isolated_applied: Option<DesiredInstance>,
 }
 
 pub(super) struct PendingRealization {
@@ -421,7 +425,10 @@ impl Driver {
                 }
             }
             if *self.running.read().await
-                || !equivalent(&self.applied, &self.current.desired.topology)?
+                || !equivalent(
+                    &self.applied,
+                    &self.local_share(&self.current.desired)?.topology,
+                )?
             {
                 return Err(error);
             }
@@ -537,7 +544,19 @@ impl Driver {
             error: None,
             resource_errors: BTreeMap::new(),
         };
+        let full = configuration;
         let result: Result<()> = async {
+            // The graph runs the instance's own share; each isolation group
+            // runs its share in its child instance (4.6). The children go
+            // first: a link they stop using is removed while its other end
+            // still runs here, and a link they start using waits for its
+            // other end here.
+            let local = self.local_share(full)?;
+            let transition = self.transition(full);
+            let isolated = self
+                .push_shares(transition.as_ref().unwrap_or(full), transition.is_none())
+                .await;
+            let configuration = &local;
             let handle = self.graph.get().await?;
             let public_control = handle.control();
             self.protect(&public_control, configuration).await?;
@@ -714,6 +733,12 @@ impl Driver {
             self.finish_ready_updates().await?;
             self.finish_directives().await?;
             self.protect(&public_control, configuration).await?;
+            let last = match &transition {
+                Some(_) => self.push_shares(full, true).await,
+                None => Ok(()),
+            };
+            isolated.and(last)?;
+            self.finish_isolated(full).await?;
             let observed = control.observed();
             status.resource_errors = resource_errors(&observed, desired);
             status.topology_converged = status.resource_errors.is_empty()

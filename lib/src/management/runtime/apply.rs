@@ -122,7 +122,8 @@ impl Driver {
             .with_parameters(&parameters)
             .with_application_components(&applications)
             .with_current(base)
-            .with_external_ids(control.allows_external_component_ids());
+            .with_external_ids(control.allows_external_component_ids())
+            .with_isolation(self.isolation.is_some());
         if let Some(directory) = &directory {
             context = context.with_temporary_directory(directory);
         }

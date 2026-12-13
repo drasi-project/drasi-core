@@ -18,6 +18,9 @@ use crate::corpus::documents;
 
 /// The fields no document can use in this step, with the reason.
 const EXCLUDED: &[(&str, &str)] = &[
+    ("ComponentEntry.isolation", ISOLATION),
+    ("GraphDefinition.isolation", ISOLATION),
+    ("IsolationGroup.description", ISOLATION),
     ("ComponentEntry.results", DEFERRED),
     ("ResultsSettings.capacity", DEFERRED),
     ("ResultsSettings.mode", DEFERRED),
@@ -26,6 +29,10 @@ const EXCLUDED: &[(&str, &str)] = &[
 ];
 
 const DEFERRED: &str = "`results` is deferred: a definition that sets it is refused (3.3)";
+
+const ISOLATION: &str =
+    "the test host cannot run child instances, so it refuses `isolation` (4.6); \
+     drasi-lib's compile tests and the instance host's process tests cover it";
 
 const ROOT: &str = "GraphDefinition";
 

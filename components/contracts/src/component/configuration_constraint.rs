@@ -174,20 +174,6 @@ impl ConfigurationConstraint {
         .expect("constant nested steps schema")
     }
 
-    // INVARIANT: constant nested definition schema
-    #[allow(clippy::expect_used)]
-    /// Returns the constraint of a position that holds a whole graph
-    /// definition for another instance, which that instance compiles.
-    pub fn nested_definition() -> Self {
-        Self::try_new(json!({
-            "type": "object",
-            crate::definition::NESTED_KEYWORD: crate::definition::NestedKind::Definition.as_str(),
-            "required": ["version"],
-            "not": {"required": ["parameters"]},
-        }))
-        .expect("constant nested definition schema")
-    }
-
     // INVARIANT: constant object; constant query input schema
     #[allow(clippy::expect_used)]
     /// Returns the constraint of ordered, ID-only query execution inputs; no

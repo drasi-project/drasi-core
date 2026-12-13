@@ -43,6 +43,7 @@ impl Compiler<'_, '_> {
         normal.parameters = authored.parameters.clone();
         normal.instance = authored.instance.as_ref().and_then(instance);
         normal.defaults = authored.defaults.as_ref().and_then(defaults);
+        normal.isolation = authored.isolation.clone();
         for (name, entry) in &authored.storage {
             normal.storage.insert(
                 name.clone(),
@@ -234,6 +235,7 @@ impl Compiler<'_, '_> {
                 .collect(),
             completion: written.completion,
             wait_for_readers: written.wait_for_readers.filter(|wait| *wait),
+            isolation: written.isolation.clone(),
         }
     }
 
@@ -460,8 +462,6 @@ impl Compiler<'_, '_> {
             .keyword(NESTED_KEYWORD)
             .and_then(|kind| serde_json::from_value::<NestedKind>(kind.clone()).ok())
         {
-            // A nested definition belongs to the instance it is for.
-            Some(NestedKind::Definition) => return value.clone(),
             Some(NestedKind::Steps) => return self.normal_steps(value),
             None => {}
         }

@@ -289,6 +289,13 @@
               "description": "The graph's ID.",
               "type": "string"
             },
+            "isolation": {
+              "additionalProperties": {
+                "$ref": "#/definitions/IsolationGroup"
+              },
+              "description": "The declared isolation groups, by name.",
+              "type": "object"
+            },
             "parameters": {
               "additionalProperties": {
                 "$ref": "#/definitions/ParameterDefinition"
@@ -492,6 +499,13 @@
                 "$ref": "#/definitions/ConnectionKey"
               },
               "type": "array"
+            },
+            "isolation": {
+              "description": "The isolation group whose child instance runs it; none for the\ninstance itself.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "kind": {
               "description": "The kind of the factory that builds it; none for an object the\nprogram built.",
@@ -1536,6 +1550,20 @@
             "type": "null"
           },
           "then": true
+        }
+      },
+      "type": "object"
+    },
+    "IsolationGroup": {
+      "additionalProperties": false,
+      "description": "The settings of one isolation group: the child instance its components\nrun in.",
+      "properties": {
+        "description": {
+          "description": "Free text.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2601,20 +2629,6 @@
           "required": [
             "kind",
             "component"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The host's ability to run child instances.",
-          "properties": {
-            "kind": {
-              "const": "childSupervisor",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
           ],
           "type": "object"
         },

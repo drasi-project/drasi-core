@@ -1280,7 +1280,6 @@ impl ManagementResourceResolver for HostManagementResources {
             | ResourceEntry::ConfigurationJournal {}
             | ResourceEntry::QueryRecovery { .. }
             | ResourceEntry::Scheduling { .. }
-            | ResourceEntry::ChildSupervisor {}
             | ResourceEntry::Custom { .. } => {
                 return Err(UnsupportedResourceEntry::new(entry).into())
             }

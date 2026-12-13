@@ -11,17 +11,16 @@ use drasi_bridge_common::{BRIDGE_REACTION, BRIDGE_SOURCE};
 use drasi_lib::{
     definition::GraphDefinition,
     graph::{ComponentConstruction, ComponentId, ComponentName, ConfigurationValue},
-    management::DesiredInstance,
+    management::{isolation, DesiredInstance},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 /// The only accepted manifest version.
-pub const MANIFEST_VERSION: u32 = 3;
+pub const MANIFEST_VERSION: u32 = 4;
 /// At most this many named provider instances.
 pub const MAX_PROVIDERS: usize = 32;
-pub const MAX_HIERARCHY_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -140,21 +139,22 @@ impl RuntimeBudget {
     }
 }
 
-/// Host-level cuts, not a special DrasiLib shutdown mode. A stage names
-/// components of this instance's graph by name; the host resolves each name
-/// to its component ID when it stops.
+/// Host-level cuts, not a special DrasiLib shutdown mode. A quiesce stage
+/// names components this instance runs, by name; the host resolves each name
+/// to its component ID when it stops. A child stage names an isolation
+/// group, whose child instance it stops.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum StopStage {
     Quiesce { components: Vec<ComponentName> },
-    StopChild { component: ComponentName },
+    StopChild { group: String },
 }
 
 /// A stop stage with its names resolved to component IDs.
 #[derive(Debug, Clone)]
 pub(crate) enum ResolvedStage {
     Quiesce(Vec<ComponentId>),
-    StopChild(ComponentId),
+    StopChild(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,8 +169,14 @@ pub struct HostConfig {
     /// The instance's graph. It seeds the instance when its configuration
     /// store holds no configuration, and is applied as the desired state
     /// otherwise. It is not part of the manifest fingerprint: a change to it
-    /// reaches a running instance by an apply.
+    /// reaches a running instance by an apply. The child instance of an
+    /// isolation group has none: its parent sends it its share.
     pub definition: GraphDefinition,
+    /// Where the instance may create temporary content: its temporary
+    /// stores, and for isolated components the bridge sockets and each
+    /// child instance's temporary directory, beneath it.
+    #[serde(default)]
+    pub temporary_directory: Option<PathBuf>,
     #[serde(default)]
     pub runtime: RuntimeBudget,
     #[serde(default)]
@@ -194,6 +200,7 @@ impl HostConfig {
             state_dir: state_dir.into(),
             plugins: Vec::new(),
             definition: GraphDefinition::new(),
+            temporary_directory: None,
             runtime: RuntimeBudget::default(),
             configuration_store: None,
             providers: BTreeMap::new(),
@@ -201,27 +208,12 @@ impl HostConfig {
         }
     }
 
-    /// Pure structural validation. In particular this never loads a child's
-    /// library, asks for its factory metadata, or runs its record validators.
+    /// Pure structural validation: this never loads a library or asks for
+    /// factory metadata.
     pub fn validate(&self) -> Result<()> {
         ensure!(
             serde_json::to_vec(self)?.len() <= MAX_MANIFEST_BYTES,
             "manifest exceeds byte budget"
-        );
-        let mut instances = BTreeSet::new();
-        let mut paths = BTreeSet::new();
-        self.validate_tree(0, &mut instances, &mut paths)
-    }
-
-    fn validate_tree(
-        &self,
-        depth: usize,
-        instances: &mut BTreeSet<String>,
-        paths: &mut BTreeSet<PathBuf>,
-    ) -> Result<()> {
-        ensure!(
-            depth <= MAX_HIERARCHY_DEPTH,
-            "instance hierarchy is too deep"
         );
         ensure!(
             self.version == MANIFEST_VERSION,
@@ -230,14 +222,9 @@ impl HostConfig {
         );
         validate_name(&self.instance_id)?;
         validate_path(&self.state_dir)?;
-        ensure!(
-            instances.insert(self.instance_id.clone()),
-            "instance identity is shared across owned hosts"
-        );
-        ensure!(
-            paths.insert(self.state_dir.clone()),
-            "state directory is shared across owned hosts"
-        );
+        if let Some(directory) = &self.temporary_directory {
+            validate_path(directory)?;
+        }
         self.runtime.validate()?;
         ensure!(self.plugins.len() <= 64, "plugin allowlist exceeds budget");
         let mut plugins = BTreeSet::new();
@@ -268,16 +255,6 @@ impl HostConfig {
                 "provider name {name} is reserved"
             );
         }
-        let children = self.child_configs()?;
-        ensure!(
-            children.len() <= self.runtime.max_owned_children,
-            "owned-child budget exceeded"
-        );
-        for (name, child) in &children {
-            child
-                .validate_tree(depth + 1, instances, paths)
-                .with_context(|| format!("services.{name}.config.manifest"))?;
-        }
         ensure!(self.stop_stages.len() <= 256, "stop-stage budget exceeded");
         Ok(())
     }
@@ -292,30 +269,13 @@ impl HostConfig {
         Ok(digest(&serde_json::to_vec(&value)?))
     }
 
-    /// The manifests of the children the definition declares, by the name
-    /// of their `drasi.host/local-child` service.
-    pub fn child_configs(&self) -> Result<BTreeMap<String, HostConfig>> {
-        let mut children = BTreeMap::new();
-        for (name, entry) in &self.definition.services {
-            if entry.kind != crate::HOST_LOCAL_CHILD {
-                continue;
-            }
-            let manifest = entry
-                .config
-                .as_ref()
-                .and_then(|config| config.get("manifest"))
-                .with_context(|| format!("services.{name}.config.manifest is required"))?;
-            let child = serde_json::from_value(manifest.clone())
-                .with_context(|| format!("services.{name}.config.manifest"))?;
-            children.insert(name.clone(), child);
-        }
-        Ok(children)
-    }
-
     /// The stop stages with their names resolved against the stored
-    /// configuration `desired`, checked as a composition plan when the graph
-    /// has bridge endpoints.
-    pub(crate) fn stop_plan(&self, desired: &DesiredInstance) -> Result<Vec<ResolvedStage>> {
+    /// configuration `stored`, checked as a composition plan when this
+    /// instance runs authored bridge endpoints. The generated bridges of
+    /// isolated components need no plan: their children stop first.
+    pub(crate) fn stop_plan(&self, stored: &DesiredInstance) -> Result<Vec<ResolvedStage>> {
+        let desired = &isolation::share(stored, None);
+        let groups = isolation::groups(stored);
         let id = |name: &ComponentName| {
             desired
                 .topology
@@ -327,19 +287,40 @@ impl HostConfig {
                     format!("stop stage names `{name}`, which is no component of this instance")
                 })
         };
+        // A quiesce stage that names only isolated components is their
+        // child's: the child receives it with its manifest.
+        let isolated = |name: &ComponentName| {
+            stored.topology.components.iter().any(|component| {
+                &component.name == name
+                    && isolation::group_of(stored, component.descriptor.id()).is_some()
+            })
+        };
         let stages = self
             .stop_stages
             .iter()
+            .filter(|stage| match stage {
+                StopStage::Quiesce { components } => !components.iter().all(isolated),
+                StopStage::StopChild { .. } => true,
+            })
             .map(|stage| {
                 Ok(match stage {
                     StopStage::Quiesce { components } => {
                         ResolvedStage::Quiesce(components.iter().map(id).collect::<Result<_>>()?)
                     }
-                    StopStage::StopChild { component } => ResolvedStage::StopChild(id(component)?),
+                    StopStage::StopChild { group } => {
+                        ensure!(
+                            groups.contains(group),
+                            "stop stage names isolation group `{group}`, which runs no component of this instance"
+                        );
+                        ResolvedStage::StopChild(group.clone())
+                    }
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let children = stored_children(desired);
+        let children: BTreeMap<String, String> = groups
+            .iter()
+            .map(|group| (group.clone(), format!("{}/{group}", self.instance_id)))
+            .collect();
         let bridge_components: Vec<_> = desired
             .topology
             .components
@@ -348,10 +329,13 @@ impl HostConfig {
                 let ComponentConstruction::Factory(spec) = &component.construction else {
                     return None;
                 };
-                matches!(
+                (matches!(
                     spec.implementation.name.as_ref(),
                     BRIDGE_SOURCE | BRIDGE_REACTION
-                )
+                ) && desired
+                    .configuration
+                    .origin(component.descriptor.id())
+                    .is_none())
                 .then_some((component, spec))
             })
             .collect();
@@ -399,9 +383,7 @@ impl HostConfig {
                 _ => None,
             }
             .context("composition stop requires a literal bridge peer identity")?;
-            let child = children
-                .iter()
-                .find(|(_, instance)| instance.as_deref() == Some(peer));
+            let child = children.iter().find(|(_, instance)| *instance == peer);
             let own = component.descriptor.id();
             if source {
                 let cut = cuts
@@ -453,35 +435,6 @@ impl HostConfig {
         }
         Ok(stages)
     }
-}
-
-/// The stored configuration's `drasi.host/local-child` components, with the
-/// instance ID of each child where its manifest states it literally.
-fn stored_children(desired: &DesiredInstance) -> BTreeMap<ComponentId, Option<String>> {
-    desired
-        .topology
-        .components
-        .iter()
-        .filter_map(|component| {
-            let ComponentConstruction::Factory(spec) = &component.construction else {
-                return None;
-            };
-            (spec.implementation.name.as_ref() == crate::HOST_LOCAL_CHILD).then(|| {
-                let instance = match spec.configuration.get("manifest") {
-                    Some(ConfigurationValue::Literal(manifest)) => manifest
-                        .get("instanceId")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned),
-                    Some(ConfigurationValue::Object(members)) => members
-                        .get("instanceId")
-                        .and_then(ConfigurationValue::literal)
-                        .and_then(|value| value.as_str().map(str::to_owned)),
-                    _ => None,
-                };
-                (component.descriptor.id().clone(), instance)
-            })
-        })
-        .collect()
 }
 
 pub(crate) fn validate_name(value: &str) -> Result<()> {
@@ -541,7 +494,8 @@ mod tests {
             "configurationStore": {"keyFile": "/stable/key"},
             "runtime": {"workerThreads": 3, "maxOwnedChildren": 2},
             "definition": {"version": 1},
-            "stopStages": [{"kind": "stopChild", "component": "orders"}]
+            "temporaryDirectory": "/stable/tmp",
+            "stopStages": [{"kind": "stopChild", "group": "orders"}]
         }))
         .unwrap();
         assert_eq!(config.runtime.worker_threads, 3);

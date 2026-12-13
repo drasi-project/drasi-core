@@ -26,7 +26,7 @@ use drasi_lib::{
         ComponentHealth, ComponentLifecycle, ComponentRole, GraphSelection, GraphState,
         RealizationState,
     },
-    management::{ApplyOptions, DesiredInstance, SeedOutcome},
+    management::{isolation, ApplyOptions, DesiredInstance, SeedOutcome},
     DrasiLib,
 };
 use serde::{Deserialize, Serialize};
@@ -36,13 +36,14 @@ use uuid::Uuid;
 
 use crate::{
     config::{HostConfig, ResolvedStage, MAX_MANIFEST_BYTES},
+    isolation::ChildInstances,
     platform,
     protocol::{
         self, ControlCommand, ControlReply, ControlRequest, ControlResponse, Credentials,
         OperationPhase, OperationStatus,
     },
     state::{self, StateDirectory},
-    supervisor::{bounded, now_ms, ChildObservation, ChildSupervisor, Launch, SupervisorFactory},
+    supervisor::{bounded, now_ms, ChildEnvironment, ChildObservation, ChildSupervisor, Launch},
     InstanceResources, CONTROL_VERSION,
 };
 
@@ -119,6 +120,9 @@ struct RecordedOperation {
 
 struct Shared {
     config: HostConfig,
+    /// What the parent gave this instance, when it is the child instance
+    /// of an isolation group.
+    environment: Option<ChildEnvironment>,
     credentials: Credentials,
     core: RwLock<Option<Arc<DrasiLib>>>,
     resources: RwLock<Option<Arc<InstanceResources>>>,
@@ -175,12 +179,21 @@ impl Shared {
             return observation;
         };
         observation.configuration_persistent = core.configuration_is_persistent();
+        let mut isolated: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let required = match core.desired_configuration() {
             Ok(configuration) => {
                 observation.configuration_revision = Some(configuration.revision);
+                for component in &configuration.desired.topology.components {
+                    let id = component.descriptor.id();
+                    if let Some(group) = isolation::group_of(&configuration.desired, id) {
+                        isolated
+                            .entry(group.to_owned())
+                            .or_default()
+                            .push(id.to_string());
+                    }
+                }
                 Some(
-                    configuration
-                        .desired
+                    isolation::share(&configuration.desired, None)
                         .topology
                         .components
                         .into_iter()
@@ -265,6 +278,55 @@ impl Shared {
         for resource in actual.resources.values() {
             healthy &= resource.failure.is_none();
             ready &= resource.realization == drasi_lib::graph::ResourceRealization::Created;
+        }
+        // The components of an isolation group are reported from its child
+        // instance, and as failed while the child does not run (4.6).
+        for (group, ids) in isolated {
+            let child = observation
+                .children
+                .iter()
+                .find(|child| child.group == group)
+                .cloned();
+            let running = child
+                .as_ref()
+                .is_some_and(|child| !child.reaped && !child.stale);
+            for id in ids {
+                let reported = child
+                    .as_ref()
+                    .and_then(|child| child.last_known.as_ref())
+                    .and_then(|host| host.components.iter().find(|component| component.id == id))
+                    .filter(|_| running)
+                    .cloned();
+                let component = reported.unwrap_or_else(|| ComponentObservation {
+                    id,
+                    generation: 0,
+                    operation: 0,
+                    realization: "Unknown".into(),
+                    lifecycle: "Unknown".into(),
+                    health: "Unavailable".into(),
+                    started: false,
+                    exhausted: false,
+                    failure: Some(match &child {
+                        Some(child) => format!(
+                            "isolation group `{group}`: its child instance is not running ({:?}{})",
+                            child.phase,
+                            child
+                                .error
+                                .as_deref()
+                                .map(|error| format!(": {error}"))
+                                .unwrap_or_default()
+                        ),
+                        None => {
+                            format!("isolation group `{group}`: its child instance has not started")
+                        }
+                    }),
+                });
+                if component.failure.is_some() {
+                    healthy = false;
+                }
+                ready &= component.started && component.failure.is_none();
+                observation.components.push(component);
+            }
         }
         healthy &= actual
             .relationships
@@ -404,15 +466,12 @@ impl Shared {
                 );
                 platform::kill_instance()
             }
-            ControlCommand::ForceChild {
-                component,
-                generation,
-            } => {
+            ControlCommand::ForceChild { group, generation } => {
                 if self.record(request.request_id, &request.command)? {
                     self.operation(request.request_id, OperationPhase::Running, None, None);
                     // This runs on the independent control executor, not a
                     // potentially blocked graph operation executor.
-                    let result = self.supervisor.force(component, *generation).await;
+                    let result = self.supervisor.force(group, *generation).await;
                     match result {
                         Ok(observation) => self.operation(
                             request.request_id,
@@ -546,11 +605,12 @@ async fn serve(shared: Arc<Shared>, listener: UnixListener) -> Result<()> {
 /// the graph fail to load), the state directory cannot be locked, or the
 /// instance fails or stops uncleanly.
 pub async fn run(config: HostConfig, credentials: Credentials, executable: PathBuf) -> Result<()> {
-    run_inner(config, credentials, executable, false).await
+    run_inner(config, None, credentials, executable, false).await
 }
 
 async fn run_inner(
     config: HostConfig,
+    environment: Option<ChildEnvironment>,
     credentials: Credentials,
     executable: PathBuf,
     allow_force_exit: bool,
@@ -586,6 +646,7 @@ async fn run_inner(
     let (send, mut receive) = mpsc::channel(32);
     let shared = Arc::new(Shared {
         config,
+        environment,
         credentials,
         core: RwLock::new(None),
         resources: RwLock::new(None),
@@ -773,24 +834,42 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let mut factories = plugins.factory_registry()?;
-    factories.register(Arc::new(SupervisorFactory::default()))?;
+    let factories = plugins.factory_registry()?;
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(drasi_middleware::map::MapFactory::new()));
     middleware.register(Arc::new(
         drasi_middleware::relabel::RelabelMiddlewareFactory::new(),
     ));
     let resources = provider_resources(&shared.config, &mut plugins, middleware).await?;
-    let resources = Arc::new(
-        InstanceResources::new(Arc::new(resources))
-            .with_child_supervisor(shared.supervisor.clone()),
-    );
+    let resources = Arc::new(InstanceResources::new(Arc::new(resources)));
     *shared.resources.write_recover() = Some(resources.clone());
+    let children = Arc::new(ChildInstances::new(
+        shared.supervisor.clone(),
+        shared.config.clone(),
+    ));
     let mut builder = DrasiLib::builder()
-        .with_id(&shared.config.instance_id)
         .with_component_factories(factories)
         .with_management_resources(resources)
-        .with_definition(shared.config.definition.clone());
+        .with_isolation_host(children);
+    builder = match &shared.environment {
+        // The child of an isolation group runs under its parent's instance
+        // ID, with the parent's values and IDs, and keeps no configuration
+        // of its own: its parent sends it its share (4.6).
+        Some(environment) => builder
+            .with_id(&environment.instance_id)
+            .with_allow_external_component_ids(true)
+            .with_parameters(environment.parameters.clone())
+            .with_temporary_directory(environment.temporary_directory.clone()),
+        None => {
+            let mut builder = builder
+                .with_id(&shared.config.instance_id)
+                .with_definition(shared.config.definition.clone());
+            if let Some(directory) = &shared.config.temporary_directory {
+                builder = builder.with_temporary_directory(directory.clone());
+            }
+            builder
+        }
+    };
     if let Some(storage) = &shared.config.configuration_store {
         let store = Arc::new(drasi_config_store_redb::RedbConfigurationStore::new(
             shared.config.state_dir.join("configuration.redb"),
@@ -802,7 +881,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     *shared.core.write_recover() = Some(core.clone());
     // A stored configuration moves to the manifest's definition as its
     // desired state (8.2); a seeded one already is.
-    if matches!(core.seed_outcome(), SeedOutcome::Stored { .. }) {
+    if shared.environment.is_none() && matches!(core.seed_outcome(), SeedOutcome::Stored { .. }) {
         core.apply_definition(&shared.config.definition, ApplyOptions::default())
             .await?;
     }
@@ -852,6 +931,20 @@ async fn execute(
                 "change": outcome.change,
             }))
         }
+        ControlCommand::ApplyOperations {
+            expected_revision,
+            operations,
+            directives,
+        } => {
+            let receipt = core
+                .apply_operations(expected_revision, id.to_string(), &operations, directives)
+                .await?;
+            let status = core.reconcile_desired_state().await?;
+            if let Some(error) = &status.error {
+                anyhow::bail!("the share was accepted and did not apply: {error}");
+            }
+            Ok(serde_json::json!({"receipt": receipt}))
+        }
         ControlCommand::Reconcile => {
             Ok(serde_json::to_value(core.reconcile_desired_state().await?)?)
         }
@@ -885,20 +978,14 @@ async fn execute(
                 .await?;
             Ok(serde_json::to_value(stopped)?)
         }
-        ControlCommand::StopChild {
-            component,
-            generation,
-        } => Ok(serde_json::to_value(
-            shared.supervisor.stop(&component, generation).await?,
+        ControlCommand::StopChild { group, generation } => Ok(serde_json::to_value(
+            shared.supervisor.stop(&group, generation).await?,
         )?),
-        ControlCommand::RepairChild {
-            component,
-            generation,
-        } => {
+        ControlCommand::RepairChild { group, generation } => {
             let children = shared.supervisor.observations();
             let current = children
                 .iter()
-                .find(|child| child.component == component)
+                .find(|child| child.group == group)
                 .context("child is not locally owned")?;
             ensure!(
                 current.generation == Some(generation)
@@ -908,13 +995,11 @@ async fn execute(
             if current.ownership_lost {
                 shared
                     .supervisor
-                    .confirm_previous_exit(&component, generation)
+                    .confirm_previous_exit(&group, generation)
                     .await?;
             }
-            core.component_by_id(&component)?.stop().await?;
-            let observation = shared.supervisor.repair(&component, generation).await?;
-            core.component_by_id(&component)?.start().await?;
-            shared.phase(HostPhase::Running, None);
+            // The group's synchronization sends the new process its share.
+            let observation = shared.supervisor.repair(&group, generation).await?;
             Ok(serde_json::to_value(observation)?)
         }
         _ => anyhow::bail!("command is not a plain host operation"),
@@ -1068,6 +1153,8 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     // Without DrasiLib nothing runs that a stage could cut; every child is
     // stopped below.
     let mut stages = Vec::new();
+    // The generated bridge reactions that send into children.
+    let mut into_children = Vec::new();
     if let Some(core) = &core {
         let desired: DesiredInstance = core.desired_configuration()?.desired;
         stages = shared.config.stop_plan(&desired)?;
@@ -1082,11 +1169,28 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             else {
                 continue;
             };
+            // An isolated component's child stops it.
+            if isolation::group_of(&desired, component.descriptor.id()).is_some() {
+                continue;
+            }
             let implementation = spec.implementation.name.as_ref();
+            let generated = desired
+                .configuration
+                .origin(component.descriptor.id())
+                .is_some();
+            if generated && implementation == drasi_bridge_common::BRIDGE_REACTION {
+                into_children.push(component.descriptor.id().clone());
+            }
+            // The generated bridges of isolated components need no cut:
+            // their children stop first.
             if !matches!(
                 implementation,
                 drasi_bridge_common::BRIDGE_SOURCE | drasi_bridge_common::BRIDGE_REACTION
-            ) {
+            ) || desired
+                .configuration
+                .origin(component.descriptor.id())
+                .is_some()
+            {
                 continue;
             }
             let config = bridge_config(component, spec, &desired)?;
@@ -1177,14 +1281,14 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                     }
                 }
             }
-            ResolvedStage::StopChild(component) => {
+            ResolvedStage::StopChild(group) => {
                 let children = shared.supervisor.observations();
                 let child = children
                     .iter()
-                    .find(|child| child.component == *component)
+                    .find(|child| child.group == *group)
                     .context("stop cut child was not realized")?;
                 if let Some(generation) = child.generation {
-                    let stopped = shared.supervisor.stop(&child.component, generation).await?;
+                    let stopped = shared.supervisor.stop(&child.group, generation).await?;
                     if !ingress.is_empty() || !egress.is_empty() {
                         ensure!(
                             stopped.reaped
@@ -1209,6 +1313,16 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                 && input.drained(&mut observer, cut).await?,
             "bridge ingress cut changed before shutdown"
         );
+    }
+    // The instance stops sending into its children before they stop, so
+    // that nothing it sends is left without a receiver; the children's
+    // bridges into the instance deliver until the children stop.
+    if let Some(core) = &core {
+        // One that does not stop here is stopped by the shutdown below,
+        // which reports why.
+        for id in &into_children {
+            let _ = core.stop_reaction_by_id(id).await;
+        }
     }
     shared.supervisor.stop_all().await?;
     if let Some(core) = &core {
@@ -1260,8 +1374,9 @@ pub(crate) fn main_entry() -> Result<()> {
     )?;
     config.validate()?;
     platform::isolate_process_group()?;
-    let credentials = if owned {
-        let launch: Launch = protocol::read_frame(&mut std::io::stdin().lock(), 8192)?;
+    let (credentials, environment) = if owned {
+        let launch: Launch =
+            protocol::read_frame(&mut std::io::stdin().lock(), MAX_MANIFEST_BYTES)?;
         launch.credentials.validate(&config)?;
         crate::config::validate_name(&launch.owner_instance)?;
         // No Tokio task or graph heartbeat participates in parent-death
@@ -1278,9 +1393,9 @@ pub(crate) fn main_entry() -> Result<()> {
                     }
                 }
             })?;
-        launch.credentials
+        (launch.credentials, Some(launch.environment))
     } else {
-        Credentials::new(&config)?
+        (Credentials::new(&config)?, None)
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(config.runtime.worker_threads)
@@ -1288,7 +1403,13 @@ pub(crate) fn main_entry() -> Result<()> {
         .enable_all()
         .build()?;
     let executable = std::env::current_exe()?;
-    let result = runtime.block_on(run_inner(config, credentials, executable, true));
+    let result = runtime.block_on(run_inner(
+        config,
+        environment,
+        credentials,
+        executable,
+        true,
+    ));
     runtime.shutdown_timeout(Duration::from_secs(2));
     result
 }

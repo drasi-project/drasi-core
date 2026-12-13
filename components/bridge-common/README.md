@@ -172,6 +172,11 @@ admission. No fragment gets its own acknowledgement.
 - **Volatile:** success means acceptance into the explicitly bounded receiver
   queue. Stop, process failure or reconstruction of the receiver can lose
   accepted queued work. No process-restart guarantee is inferred.
+  Neither end keeps the link: a volatile sender whose receiver started again
+  (changed receiver incarnation or session) forgets the link and opens a new
+  one, and a volatile receiver that a sender without a session reaches opens
+  a new session whose positions continue the source's sequence. Each side
+  carries on after the other restarts; what was in flight is lost.
 - **Durable:** success means the actual receiver QoS transaction committed both
   the envelope and its retry receipt, at `failureScope`.
 
@@ -201,7 +206,7 @@ Lost acknowledgements resolve through the separate receipt lane or by retrying
 the same session/sequence/content. Changed content conflicts. Older receipts,
 client gaps, changed producer identity, missing sender state with existing
 receiver history, changed receiver incarnation, and changed saved configuration
-fail explicitly. There is no automatic receipt expiry-to-new-input conversion,
+fail explicitly on a durable link. There is no automatic receipt expiry-to-new-input conversion,
 session retirement, state deletion, downgrade, or competing replacement owner.
 A failed mapping write leaves the previous record in place. Exhausted bounded connection/backpressure retries leave the obligation
 unresolved; they never report success.
@@ -480,6 +485,7 @@ codec::complete_transaction_markers_are_scoped_to_their_own_change_set
 integration::factories_exchange_each_portable_schema_between_two_normal_instances
 integration::durable_factories_use_real_acknowledged_pipes_and_preserve_complete_transactions
 integration::full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo
+integration::a_volatile_link_carries_on_after_either_end_starts_again
 integration::lost_wire_ack_and_real_two_sided_reopen_resolve_exact_persisted_mapping
 integration::receiver_state_loss_and_missing_sender_state_never_create_fresh_input
 integration::malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_control_lane

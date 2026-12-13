@@ -11,15 +11,12 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_lib::{graph::*, management::ManagementResourceResolver};
 
-/// The instance's resource resolver. It resolves the `childSupervisor`
-/// entry to the host's child supervisor, when it has one, forwards every
-/// other entry, and keeps weak access to resolved QoS journals, so
-/// composition shutdown can read a durable bridge ingress journal's
-/// subscriber progress. The graph owns the resources.
+/// The instance's resource resolver. It forwards every entry, and keeps
+/// weak access to resolved QoS journals, so composition shutdown can read a
+/// durable bridge ingress journal's subscriber progress. The graph owns the
+/// resources.
 pub struct InstanceResources {
     inner: Arc<dyn ManagementResourceResolver>,
-    #[cfg(unix)]
-    supervisor: Option<crate::ChildSupervisor>,
     scope: Mutex<Option<(String, String)>>,
     journals: Mutex<BTreeMap<ResourceId, Weak<QosChannel>>>,
 }
@@ -28,20 +25,9 @@ impl InstanceResources {
     pub fn new(inner: Arc<dyn ManagementResourceResolver>) -> Self {
         Self {
             inner,
-            #[cfg(unix)]
-            supervisor: None,
             scope: Mutex::new(None),
             journals: Mutex::new(BTreeMap::new()),
         }
-    }
-
-    /// Resolves the `childSupervisor` entry to `supervisor`: the host can
-    /// run child instances. The host keeps owning the supervisor; the graph
-    /// never stops or closes it.
-    #[cfg(unix)]
-    pub fn with_child_supervisor(mut self, supervisor: crate::ChildSupervisor) -> Self {
-        self.supervisor = Some(supervisor);
-        self
     }
 
     /// A live graph-owned QoS journal resolved by this instance.
@@ -98,21 +84,6 @@ impl ManagementResourceResolver for InstanceResources {
             } else {
                 *scope = Some(identity);
             }
-        }
-        #[cfg(unix)]
-        if let (ResourceEntry::ChildSupervisor {}, Some(supervisor)) = (entry, &self.supervisor) {
-            ensure!(
-                dependencies.is_empty(),
-                "a childSupervisor entry has no dependencies"
-            );
-            ensure!(
-                specification.role == ResourceRole::Component,
-                "a childSupervisor entry is a Component resource"
-            );
-            return Ok(ResourceHandle::new(
-                ResourceRole::Component,
-                Arc::new(crate::ChildSupervisorResource(supervisor.clone())),
-            ));
         }
         let handle = self
             .inner

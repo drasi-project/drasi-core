@@ -361,6 +361,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             component: origin.component.clone(),
             field: origin.field.clone(),
         });
+        record.isolation = facts.isolation.clone();
         record.input_order = facts.inputs.iter().map(connection_key).collect();
     }
 
@@ -444,6 +445,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             defaults: desired.defaults.clone(),
             parameters: desired.parameters.clone(),
             pipe_requirements: topology.requirements.required().clone(),
+            isolation: desired.isolation.clone(),
         }),
     );
     records.extend(
@@ -529,6 +531,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         host_plugin: None,
         bindings: change::ComponentBindings::default(),
         origin: None,
+        isolation: None,
         input_order: Vec::new(),
         references: Vec::new(),
     };
@@ -592,6 +595,7 @@ fn compose(
         defaults: None,
         instance: None,
         parameters: BTreeMap::new(),
+        isolation: BTreeMap::new(),
         configuration: super::ConfigurationRecord::default(),
     };
     let mut sites = Vec::new();
@@ -612,6 +616,7 @@ fn compose(
                 desired.defaults = record.defaults;
                 desired.parameters = record.parameters;
                 desired.topology.requirements = PipeRequirements::new(record.pipe_requirements);
+                desired.isolation = record.isolation;
             }
             ChangeRecord::Resource(record) => {
                 let id = record.id;
@@ -794,6 +799,7 @@ fn compose_component(
             component: origin.component,
             field: origin.field,
         }),
+        isolation: record.isolation,
         inputs: record.input_order.iter().map(edge).collect(),
     };
     if !facts.is_empty() {

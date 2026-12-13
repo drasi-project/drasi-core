@@ -23,6 +23,7 @@ mod built_ins;
 mod connections;
 mod generated;
 mod identity;
+mod isolation;
 mod references;
 mod refusals;
 mod run_values;
@@ -317,13 +318,6 @@ pub(crate) fn factories() -> FactoryRegistry {
             T::String,
             Some(json!({"type": "string", "x-drasi-ref": "namespace"})),
         ),
-    )
-    .field(
-        "child",
-        field(
-            T::Object,
-            Some(json!({"type": "object", "x-drasi-nested": "definition"})),
-        ),
     );
     let reaction = Fixture::new("test/reaction", "1", Reaction, vec![data("in", Input)])
         .field("outputs", derived("inputLabels"))
@@ -425,6 +419,34 @@ pub(crate) fn factories() -> FactoryRegistry {
         R::Component,
         0,
     );
+    let mut passthrough = Fixture::new(
+        "test/passthrough",
+        "1",
+        Transformer,
+        vec![data("in", Input), data("out", Output)],
+    )
+    .primaries(Some("in"), Some("out"))
+    .field("inputs", derived("inputs"))
+    .field("stream", derived("stream"));
+    passthrough.namespace = Some(RecordNamespace::FromInput);
+    // The bridge endpoints isolated components connect through (4.6).
+    let mut bridge_source = Fixture::new(
+        super::isolation::BRIDGE_SOURCE,
+        "1",
+        Source,
+        vec![data("out", Output)],
+    )
+    .primaries(None, Some("out"));
+    bridge_source.descriptor.configuration.allow_additional = true;
+    bridge_source.namespace = Some(RecordNamespace::FromInput);
+    let mut bridge_reaction = Fixture::new(
+        super::isolation::BRIDGE_REACTION,
+        "1",
+        Reaction,
+        vec![data("in", Input)],
+    )
+    .primaries(Some("in"), None);
+    bridge_reaction.descriptor.configuration.allow_additional = true;
     let mut registry = FactoryRegistry::default();
     for fixture in [
         source,
@@ -443,6 +465,9 @@ pub(crate) fn factories() -> FactoryRegistry {
         delivering,
         scheduled,
         odd,
+        passthrough,
+        bridge_source,
+        bridge_reaction,
         Fixture::new("test/versioned", "1", Source, vec![data("out", Output)]),
         Fixture::new("test/versioned", "2", Source, vec![data("out", Output)]),
     ] {

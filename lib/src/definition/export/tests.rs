@@ -696,7 +696,6 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
         config["readers"]["items"]["properties"]["component"]["x-drasi-ref"],
         "component"
     );
-    assert_eq!(config["child"]["$ref"], "#");
     assert_eq!(config["token"]["writeOnly"], true);
     let versions = branch("ComponentEntry", "test/versioned");
     assert_eq!(

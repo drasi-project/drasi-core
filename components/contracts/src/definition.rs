@@ -58,6 +58,10 @@ pub struct GraphDefinition {
     /// Graph-wide defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defaults: Option<Defaults>,
+    /// Settings of the isolation groups components name in `isolation`. A
+    /// group used but not declared here takes the defaults.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub isolation: BTreeMap<String, IsolationGroup>,
     /// Named stores for component state. `memory` always exists.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub storage: BTreeMap<String, StoreEntry>,
@@ -307,6 +311,22 @@ pub struct ComponentEntry {
     /// output are ready before it produces. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_for_readers: Option<bool>,
+    /// The isolation group the component runs in: a child DrasiLib instance
+    /// in its own process, shared by every component of the group. Default:
+    /// the instance itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<String>,
+}
+
+/// The settings of one isolation group: the child instance its components
+/// run in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct IsolationGroup {
+    /// Free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// The kind word that declares a component, store or provider the program

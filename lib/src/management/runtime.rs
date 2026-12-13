@@ -25,6 +25,7 @@ mod update_planning;
 mod definitions;
 mod driver;
 mod handle;
+mod isolated;
 
 use definitions::*;
 pub(crate) use definitions::{compose_definition, equivalent};
@@ -37,9 +38,9 @@ pub(crate) enum AuthoringOperation {
     /// current configuration made permanent (8.2).
     Definition(super::DefinitionRequest),
     /// A whole desired state with one-time directives already by ID, which
-    /// the configuration change carries. Constructed only by tests; a
-    /// definition request resolves its directives itself.
-    #[cfg(test)]
+    /// the configuration change carries: the share a child instance of an
+    /// isolation group receives (4.6). A definition request resolves its
+    /// directives itself.
     Directed {
         input: ConfigurationRequest,
         directives: Vec<ChangeDirective>,

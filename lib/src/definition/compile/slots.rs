@@ -66,9 +66,6 @@ enum Binding {
     /// The graph's `configurationJournal` entry, which DrasiLib resolves
     /// itself.
     Journal,
-    /// The graph's `childSupervisor` entry: the host's ability to run child
-    /// instances.
-    ChildSupervisor,
     /// A `sourceTimeMergeStorage` entry on the component's store, when it
     /// is durable.
     TimeMergeStorage,
@@ -100,7 +97,6 @@ impl Binding {
             ("scheduling", R::FutureQueue) => Self::Scheduling,
             ("inspection", R::Inspection) => Self::Inspection,
             ("journal", R::Inspection) => Self::Journal,
-            ("owner", R::Component) => Self::ChildSupervisor,
             ("storage", R::IndexBackend) => Self::TimeMergeStorage,
             ("results", R::LiveResults) => Self::QueryRecovery,
             ("progress", R::IndexBackend) => Self::ReaderProgress,
@@ -724,11 +720,6 @@ impl Compiler<'_, '_> {
                 "configuration-journal",
                 g::ResourceRole::Inspection,
                 g::ResourceEntry::ConfigurationJournal {},
-            )?),
-            Binding::ChildSupervisor => Some(self.graph_resource(
-                "child-supervisor",
-                g::ResourceRole::Component,
-                g::ResourceEntry::ChildSupervisor {},
             )?),
             Binding::TimeMergeStorage => {
                 if volatile {

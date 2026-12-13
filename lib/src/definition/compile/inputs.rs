@@ -34,6 +34,9 @@ pub(super) struct Input {
     /// Where the connection's pipe is written: the input's `pipe`, else the
     /// input.
     pub(super) pipe_location: Location,
+    /// The bridge pair the input reads through when its producer runs in
+    /// another instance (4.6); the connection is then from its source.
+    pub(super) bridge: Option<super::isolation::Bridge>,
 }
 
 /// What the normal form of one resolved input needs (3.13 rules 7 and 8).
@@ -194,7 +197,7 @@ impl Compiler<'_, '_> {
     /// Resolves every component's inputs and bootstrap provider. A
     /// component whose `config` its factory refused has no known ports: its
     /// inputs and bootstrap are checked, and connect nothing.
-    pub(super) fn connect(&mut self) {
+    pub(super) fn connect(&mut self, mut ids: Option<&mut g::ComponentIds>) {
         for index in 0..self.members.len() {
             let member = &self.members[index];
             if member.kept {
@@ -204,7 +207,7 @@ impl Compiler<'_, '_> {
             if !described && !member.config_refused {
                 continue;
             }
-            let inputs = self.inputs(index);
+            let inputs = self.inputs(index, ids.as_deref_mut());
             let supplies = inputs.iter().any(|input| input.supplies);
             let provider = self.bootstrap_provider(index);
             if described {
@@ -215,7 +218,7 @@ impl Compiler<'_, '_> {
         }
     }
 
-    fn inputs(&mut self, index: usize) -> Vec<Input> {
+    fn inputs(&mut self, index: usize, mut ids: Option<&mut g::ComponentIds>) -> Vec<Input> {
         let member = &self.members[index];
         let entry = member.entry;
         let location = member.location.key("inputs");
@@ -471,11 +474,31 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             };
+            let bridge = match self.crossing(producer, index) {
+                false => None,
+                true => {
+                    let crossing = super::isolation::Crossing {
+                        producer,
+                        consumer: index,
+                        from_port: &from_port,
+                        to_port: &to_port,
+                        location: &at,
+                        pipe: settings.pipe.as_ref().map(|_| field("pipe")),
+                    };
+                    match self.bridge(&crossing, settings.pipe.as_ref(), ids.as_deref_mut()) {
+                        Some(bridge) => Some(bridge),
+                        None => continue,
+                    }
+                }
+            };
             let (source, consumer) = (&self.members[producer], &self.members[index]);
-            let lane = source
-                .descriptor
-                .as_ref()
-                .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
+            // Starting state does not cross an isolation boundary: a bridge
+            // carries changes only.
+            let lane = bridge.is_none()
+                && source
+                    .descriptor
+                    .as_ref()
+                    .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
                 && consumer
                     .descriptor
                     .as_ref()
@@ -483,7 +506,12 @@ impl Compiler<'_, '_> {
             let Some(producer_id) = source.id.clone() else {
                 continue;
             };
-            let from = g::Endpoint::new(producer_id, from_port.clone());
+            let from = match &bridge {
+                Some(bridge) => {
+                    g::Endpoint::new(bridge.source.clone(), super::isolation::bridge_port())
+                }
+                None => g::Endpoint::new(producer_id, from_port.clone()),
+            };
             let requested = settings
                 .initial_state
                 .unwrap_or(mode == BootstrapMode::Inputs);
@@ -506,14 +534,14 @@ impl Compiler<'_, '_> {
                 &edge,
             );
             let pipe = match self.members[producer].journal.clone() {
-                Some(journal) => self.journal_pipe(
+                Some(journal) if bridge.is_none() => self.journal_pipe(
                     settings.pipe.as_ref(),
                     &journal,
                     &edge,
                     &field("pipe"),
                     &settings.from,
                 ),
-                None => self.pipe(settings.pipe.as_ref(), producer, &edge, &field("pipe")),
+                _ => self.pipe(settings.pipe.as_ref(), producer, &edge, &field("pipe")),
             };
             let Some(pipe) = pipe else {
                 continue;
@@ -583,6 +611,7 @@ impl Compiler<'_, '_> {
                 } else {
                     at.clone()
                 },
+                bridge,
             });
         }
         self.members[index].facts = facts;

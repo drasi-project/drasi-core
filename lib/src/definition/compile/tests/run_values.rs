@@ -43,7 +43,6 @@ transformers:
       - feed
     config:
       query: "MATCH (o) WHERE o.total > ${param:LIMIT} RETURN o"
-      child: {version: 1, sources: {x: {kind: k, config: {limit: "${param:LIMIT}", host: "${env:HOST}"}}}}
   kept:
     kind: test/stateful
     inputs: [{from: late, pipe: {kind: qos, storage: main, capacity: "${param:CAP}"}}]
@@ -118,12 +117,6 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
         literal(json!("MATCH (o) WHERE o.total > 25 RETURN o"))
     );
     assert_eq!(
-        late_config["child"],
-        literal(
-            json!({"version": 1, "sources": {"x": {"kind": "k", "config": {"limit": 25, "host": "${env:HOST}"}}}})
-        )
-    );
-    assert_eq!(
         configuration(&desired, "orders")["port"],
         literal(json!(5432))
     );
@@ -193,10 +186,6 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
         (
             "transformers.late.config.query".into(),
             vec![configuration("late", "/query", None)],
-        ),
-        (
-            "transformers.late.config.child.sources.x.config.limit".into(),
-            vec![configuration("late", "/child/sources/x/config/limit", None)],
         ),
         (
             "transformers.kept.snapshots.maxReaders".into(),

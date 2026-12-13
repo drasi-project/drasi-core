@@ -47,6 +47,7 @@ pub use transitions::{validate_recovery_resource_changes, RecoveryTransitionRequ
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
+pub mod isolation;
 mod record;
 pub(crate) use record::provider_resource;
 pub use record::{
@@ -77,7 +78,8 @@ use crate::graph::{
     ResourceEntry, ResourceHandle, ResourceId, ResourceSpecification,
 };
 use drasi_contracts::definition::{
-    ComponentEntry, Defaults, InstanceSettings, ParameterDefinition, ProviderSection, RoleSection,
+    ComponentEntry, Defaults, InstanceSettings, IsolationGroup, ParameterDefinition,
+    ProviderSection, RoleSection,
 };
 
 /// A new component for the partial edits ([`crate::DrasiLib::create_managed_component`],
@@ -148,6 +150,9 @@ pub struct DesiredInstance {
     /// The declared parameters. The values of a run are never stored.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parameters: BTreeMap<String, ParameterDefinition>,
+    /// The declared isolation groups, as authored (4.6).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub isolation: BTreeMap<String, IsolationGroup>,
     /// The facts only configuration needs, keyed by the topology's
     /// components and resources; the running graph never receives them.
     #[serde(default, skip_serializing_if = "ConfigurationRecord::is_empty")]
@@ -191,6 +196,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
             "defaults",
             "instance",
             "parameters",
+            "isolation",
             "configuration",
         ];
 
@@ -218,6 +224,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 let mut defaults = None;
                 let mut instance = None;
                 let mut parameters = None;
+                let mut isolation = None;
                 let mut configuration = None;
                 let mut unknown = None;
                 while let Some(key) = map.next_key::<String>()? {
@@ -236,11 +243,12 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                         "parameters" if parameters.is_none() => {
                             parameters = Some(map.next_value()?)
                         }
+                        "isolation" if isolation.is_none() => isolation = Some(map.next_value()?),
                         "configuration" if configuration.is_none() => {
                             configuration = Some(map.next_value()?)
                         }
                         "topology" | "providers" | "defaults" | "instance" | "parameters"
-                        | "configuration" => {
+                        | "isolation" | "configuration" => {
                             return Err(A::Error::custom(format!("duplicate field `{key}`")));
                         }
                         _ => {
@@ -260,6 +268,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                     defaults: defaults.unwrap_or_default(),
                     instance: instance.unwrap_or_default(),
                     parameters: parameters.unwrap_or_default(),
+                    isolation: isolation.unwrap_or_default(),
                     configuration: configuration.unwrap_or_default(),
                 })
             }
@@ -279,6 +288,7 @@ impl Default for DesiredInstance {
             defaults: None,
             instance: None,
             parameters: BTreeMap::new(),
+            isolation: BTreeMap::new(),
             configuration: ConfigurationRecord::default(),
             topology: crate::graph::Graph::empty(
                 crate::graph::instance::components::INSTANCE_GRAPH_ID,
@@ -303,6 +313,7 @@ impl From<DesiredTopology> for DesiredInstance {
             defaults: None,
             instance: None,
             parameters: BTreeMap::new(),
+            isolation: BTreeMap::new(),
             configuration: ConfigurationRecord::default(),
         }
     }
@@ -515,6 +526,8 @@ pub(crate) struct ManagementOptions {
     /// The builder's named index providers, which supply the definition's
     /// `kind: application` stores of the same names.
     pub(crate) application_stores: runtime::ApplicationStores,
+    /// The host that runs the child instances of isolation groups (4.6).
+    pub(crate) isolation: Option<Arc<dyn isolation::IsolationHost>>,
 }
 
 impl Default for ManagementOptions {
@@ -533,6 +546,7 @@ impl Default for ManagementOptions {
             outcome: SeedOutcome::NoDefinition,
             applications: Default::default(),
             application_stores: Default::default(),
+            isolation: None,
         }
     }
 }
@@ -726,6 +740,44 @@ impl crate::DrasiLib {
     ) -> crate::Result<AcceptanceReceipt> {
         self.management()?
             .apply(expected_revision, request_id.into(), desired)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Applies configuration operations by ID, with one-time directives by
+    /// ID, without compiling anything (4.6): the operations change the
+    /// committed configuration, which must be at `expected_revision`, into
+    /// the configuration they describe. A child instance of an isolation
+    /// group receives its share this way; the parent assigned every ID and
+    /// name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration is not at `expected_revision`,
+    /// an operation does not match the configuration
+    /// ([`apply_change`]), a directive names what the change does not do,
+    /// or the request is refused as [`apply_configuration`](Self::apply_configuration)
+    /// is.
+    pub async fn apply_operations(
+        &self,
+        expected_revision: u64,
+        request_id: impl Into<String>,
+        operations: &[drasi_contracts::configuration_change::ConfigurationOperation],
+        directives: Vec<drasi_contracts::configuration_change::ChangeDirective>,
+    ) -> crate::Result<AcceptanceReceipt> {
+        let management = self.management()?;
+        let current = management.configuration()?;
+        if current.revision != expected_revision {
+            return Err(crate::DrasiError::from(anyhow::Error::from(
+                ManagementError::RevisionConflict {
+                    expected: expected_revision,
+                    actual: current.revision,
+                },
+            )));
+        }
+        let desired = apply_change(&current.desired, operations)?;
+        management
+            .apply_directed(expected_revision, request_id.into(), desired, directives)
             .await
             .map_err(Into::into)
     }

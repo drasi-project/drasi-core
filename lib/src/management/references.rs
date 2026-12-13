@@ -183,8 +183,8 @@ pub(crate) fn evaluate(expression: &str, run: &Run<'_>) -> Result<Value, String>
 }
 
 /// `text` with its parameter references filled and everything else as
-/// written, for a nested definition whose other references the instance it
-/// is for resolves.
+/// written, for a nested value whose other references the component that
+/// reads it resolves.
 pub(crate) fn fill_parameters(text: &str, run: &Run<'_>) -> Result<Value, String> {
     let pieces = scan(text)?;
     if let [Piece::Reference {

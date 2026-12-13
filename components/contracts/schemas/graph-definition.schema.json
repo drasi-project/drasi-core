@@ -400,6 +400,13 @@
           },
           "type": "array"
         },
+        "isolation": {
+          "description": "The isolation group the component runs in: a child DrasiLib instance\nin its own process, shared by every component of the group. Default:\nthe instance itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "description": "The registered factory kind, or `application`.",
           "type": "string"
@@ -1050,6 +1057,20 @@
             "type": "null"
           },
           "then": true
+        }
+      },
+      "type": "object"
+    },
+    "IsolationGroup": {
+      "additionalProperties": false,
+      "description": "The settings of one isolation group: the child instance its components\nrun in.",
+      "properties": {
+        "description": {
+          "description": "Free text.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2444,6 +2465,13 @@
         "type": "null"
       },
       "then": true
+    },
+    "isolation": {
+      "additionalProperties": {
+        "$ref": "#/definitions/IsolationGroup"
+      },
+      "description": "Settings of the isolation groups components name in `isolation`. A\ngroup used but not declared here takes the defaults.",
+      "type": "object"
     },
     "parameters": {
       "additionalProperties": {

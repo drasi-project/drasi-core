@@ -31,8 +31,8 @@ use serde_json::Value;
 
 use crate::data::{ComponentId, PortId, ResourceId, StreamId};
 use crate::definition::{
-    Admission, Defaults, Delivery, InputMerge, InstanceSettings, ParameterDefinition,
-    ProviderSection, Publication, ResultsEntry, Setting,
+    Admission, Defaults, Delivery, InputMerge, InstanceSettings, IsolationGroup,
+    ParameterDefinition, ProviderSection, Publication, ResultsEntry, Setting,
 };
 use crate::resources::{OutputSnapshotSelector, ResourceEntry};
 use crate::{
@@ -288,6 +288,9 @@ pub struct GraphRecord {
     /// The capabilities every pipe of the graph must have.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub pipe_requirements: BTreeSet<PipeCapability>,
+    /// The declared isolation groups, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub isolation: BTreeMap<String, IsolationGroup>,
 }
 
 /// A `component` record: one component as stored, with its
@@ -373,6 +376,10 @@ pub struct ComponentRecord {
     /// Set only on a component DrasiLib generated for another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<GeneratedFor>,
+    /// The isolation group whose child instance runs it; none for the
+    /// instance itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<String>,
     /// Its input connections in the order its `inputs` are written, when
     /// nothing else keeps that order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

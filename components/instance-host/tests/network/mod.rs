@@ -481,20 +481,10 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             .join(filename)
             .with_extension("so");
     }
-    child(
-        &mut config,
-        "local-child",
-        &HostConfig::empty("leaf", format!("{root}/leaf")),
-    )?;
     let name = |value: &str| ComponentName::try_new(value);
-    config.stop_stages = vec![
-        StopStage::Quiesce {
-            components: vec![name("bridge-in")?, name("arithmetic")?, name("capture")?],
-        },
-        StopStage::StopChild {
-            component: name("local-child")?,
-        },
-    ];
+    config.stop_stages = vec![StopStage::Quiesce {
+        components: vec![name("bridge-in")?, name("arithmetic")?, name("capture")?],
+    }];
     output(
         Command::new("podman").args([
             "exec",
@@ -515,13 +505,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         None,
     )?;
     peer.start(&config)?;
-    let initial = peer.wait(|status| {
-        status.ready
-            && status
-                .children
-                .iter()
-                .any(|child| child.phase == ChildPhase::Ready)
-    })?;
+    let initial = peer.wait(|status| status.ready)?;
     let mut proxy = Proxy(
         Command::new("python3")
             .args([HELPER, "proxy"])
@@ -728,12 +712,8 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         core.shutdown().await?;
         journal.shutdown().await?;
         let after = peer.status()?;
-        assert_eq!(after.generation, initial.generation);
-        ensure!(
-            after
-                .children
-                .iter()
-                .any(|child| child.phase == ChildPhase::Ready),
+        assert_eq!(
+            after.generation, initial.generation,
             "local shutdown affected independent Linux ownership"
         );
         peer.stop()?;
@@ -777,13 +757,6 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
                     })
         })?;
         assert_ne!(reopened.generation, initial.generation);
-        ensure!(
-            reopened
-                .children
-                .iter()
-                .all(|child| child.phase != ChildPhase::Ready),
-            "reopen undid explicit child stopped intent"
-        );
         let mut endpoint = BridgeEndpointControl::connect(
             outgoing,
             ComponentRole::Reaction,

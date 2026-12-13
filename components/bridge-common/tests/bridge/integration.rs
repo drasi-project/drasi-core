@@ -591,6 +591,63 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
     Ok(())
 }
 
+/// Neither end of a volatile link keeps it: a sender that starts again opens
+/// a new session whose positions continue the source's sequence, and a
+/// sender whose receiver started again opens a new link.
+#[tokio::test(flavor = "current_thread")]
+async fn a_volatile_link_carries_on_after_either_end_starts_again() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut source_config = configuration(
+        &directory,
+        true,
+        Profile::Volatile,
+        PortableDelivery::Events,
+    );
+    let mut reaction_config = configuration(
+        &directory,
+        false,
+        Profile::Volatile,
+        PortableDelivery::Events,
+    );
+    // The sender meets the restarted receiver on a retry.
+    source_config.limits.retry_budget_ms = 2_000;
+    reaction_config.limits.retry_budget_ms = 2_000;
+    let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
+    source.start(&mut contexts::start()).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(graph_input(1, 1)?)).await?;
+    assert_eq!(
+        source.next().await?.unwrap().envelope.system().sequence(),
+        1
+    );
+
+    drop(reaction);
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(graph_input(2, 2)?)).await?;
+    assert_eq!(reaction.last_receipt().unwrap().admission.sequence, 1);
+    assert_eq!(
+        source.next().await?.unwrap().envelope.system().sequence(),
+        2
+    );
+
+    source.stop(&contexts::stop(StopMode::Abort)).await?;
+    let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
+    source.start(&mut contexts::start()).await?;
+    reaction.handle(input(graph_input(3, 3)?)).await?;
+    assert_eq!(reaction.last_receipt().unwrap().admission.sequence, 1);
+    let output = source.next().await?.unwrap().envelope;
+    assert_eq!(output.system().sequence(), 1);
+    assert_eq!(
+        output.changes().operations(),
+        graph_input(3, 3)?.changes().operations()
+    );
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Result<()> {
     let directory = Directory::new()?;

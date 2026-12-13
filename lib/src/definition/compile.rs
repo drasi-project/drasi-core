@@ -60,6 +60,7 @@ use crate::management::{
 
 mod generated;
 mod inputs;
+mod isolation;
 mod normal;
 mod providers;
 mod recovery;
@@ -71,6 +72,7 @@ pub(crate) mod tests;
 mod values;
 
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
+pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE};
 pub(super) use normal::{input_entry, secret_reference};
 pub(crate) use values::CONFIGURATION_RESOURCE;
 
@@ -108,6 +110,8 @@ pub struct CompileContext<'a> {
     /// allocate, which a builder call may set for the process (3.8); `None`
     /// takes the definition's `instance.allowExternalComponentIds`.
     pub(crate) external_ids: Option<bool>,
+    /// Whether the host runs isolated components in child instances (4.6).
+    pub(crate) isolation: bool,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
@@ -128,7 +132,14 @@ impl<'a> CompileContext<'a> {
             parameters: &NO_VALUES,
             temporary_directory: None,
             external_ids: None,
+            isolation: false,
         }
+    }
+
+    /// Whether the host runs isolated components in child instances (4.6).
+    pub(crate) fn with_isolation(mut self, available: bool) -> Self {
+        self.isolation = available;
+        self
     }
 
     /// This process's policy for component IDs DrasiLib did not allocate.
@@ -285,6 +296,9 @@ pub(crate) fn compile_merge(
     merged.parameters.extend(definition.parameters.clone());
     merged.instance = definition.instance.clone().or(frame.instance);
     merged.defaults = definition.defaults.clone().or(frame.defaults);
+    for (name, group) in frame.isolation {
+        merged.isolation.entry(name).or_insert(group);
+    }
     let named: BTreeSet<&String> = definition
         .storage
         .keys()
@@ -417,6 +431,7 @@ fn kept(current: &DesiredInstance) -> Vec<Kept> {
                     kind,
                     version,
                     id: Some(id.clone()),
+                    isolation: current.configuration.isolation(id).map(str::to_owned),
                     storage: bindings.storage,
                     admission: bindings.admission,
                     publication: bindings.publication,
@@ -458,9 +473,10 @@ fn compile_into(
     let mut ids = ids;
     compiler.identify(ids.as_deref_mut());
     compiler.keep();
+    compiler.isolation();
     compiler.describe();
     compiler.admission();
-    compiler.connect();
+    compiler.connect(ids.as_deref_mut());
     compiler.settle();
     compiler.bind();
     compiler.generate(ids);
@@ -521,6 +537,8 @@ struct Member<'d> {
     /// A component of the current state a merge keeps as it is: it can be
     /// named, and is compiled no further.
     kept: bool,
+    /// The isolation group the member runs in; none for the instance itself.
+    isolation: Option<String>,
 }
 
 impl Member<'_> {
@@ -849,6 +867,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 facts: Vec::new(),
                 order: Vec::new(),
                 kept: false,
+                isolation: entry.isolation.clone(),
             };
             if let Err(error) = g::ComponentName::try_new(name.as_str()) {
                 self.issue(&location, format!("invalid component name: {error}"));
@@ -1113,6 +1132,17 @@ impl<'d, 'c> Compiler<'d, 'c> {
             }
             _ => APPLICATION_KIND.to_owned(),
         };
+        // The instance that runs a current component: moving a component to
+        // another one deletes it and creates it again there (4.6).
+        let state = self.context.current;
+        let group_of = |component: &g::DesiredComponent| {
+            state.and_then(|current| {
+                current
+                    .configuration
+                    .isolation(component.descriptor.id())
+                    .map(str::to_owned)
+            })
+        };
         let mut claimed: BTreeMap<g::ComponentId, usize> = BTreeMap::new();
         let allows_external = self.allows_external_ids();
         let mut issues = Vec::new();
@@ -1145,6 +1175,19 @@ impl<'d, 'c> Compiler<'d, 'c> {
                             ),
                         ));
                     }
+                    let group = group_of(component);
+                    if group != member.entry.isolation {
+                        let runs = group.map_or_else(
+                            || "in the instance itself".to_owned(),
+                            |group| format!("in isolation group `{group}`"),
+                        );
+                        issues.push(DefinitionIssue::new(
+                            member.location.key("isolation").as_str(),
+                            format!(
+                                "component {id} runs {runs}; moving a component to another instance deletes it and creates a new one, so remove `id` to move it"
+                            ),
+                        ));
+                    }
                 }
                 None => {
                     let refused = self.mode == Mode::Compile && !allows_external
@@ -1173,7 +1216,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 .iter()
                 .find(|component| component.name.as_str() == member.name);
             let id = match matched {
-                Some(component) if kind_of(component) == member.entry.kind => {
+                Some(component)
+                    if kind_of(component) == member.entry.kind
+                        && group_of(component) == member.entry.isolation =>
+                {
                     let id = component.descriptor.id().clone();
                     if let Some(&other) = claimed.get(&id) {
                         issues.push(DefinitionIssue::new(
@@ -1276,6 +1322,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 facts: Vec::new(),
                 order: Vec::new(),
                 kept: true,
+                isolation: kept.entry.isolation.clone(),
             });
         }
     }
@@ -1432,6 +1479,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     results: entry.results.clone(),
                 },
                 origin: None,
+                isolation: entry.isolation.clone(),
                 inputs: member.order.clone(),
             };
             if !record.is_empty() {
@@ -1497,6 +1545,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             defaults: normal.defaults.clone(),
             instance: normal.instance.clone(),
             parameters: normal.parameters.clone(),
+            isolation: normal.isolation.clone(),
             configuration: std::mem::take(&mut self.configuration),
         };
         // Every site resolves to the value just compiled; a start resolves

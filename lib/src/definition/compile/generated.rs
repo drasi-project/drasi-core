@@ -49,13 +49,14 @@ fn scheduled_specification(
 }
 
 impl Compiler<'_, '_> {
-    /// The scheduled sources.
+    /// The scheduled sources and the bridge pairs of isolated components.
     pub(super) fn generate(&mut self, mut ids: Option<&mut g::ComponentIds>) {
         for (index, scheduling) in std::mem::take(&mut self.scheduled) {
             if self.members[index].valid {
                 self.scheduled_source(index, scheduling, ids.as_deref_mut());
             }
         }
+        self.bridges();
     }
 
     fn scheduled_source(
@@ -155,7 +156,15 @@ impl Compiler<'_, '_> {
                 capacity: usize::try_from(self.pipe_capacity()).unwrap_or(usize::MAX),
             },
         });
-        self.push_generated(&name, source, auto_start, &served_id, SCHEDULING_FIELD);
+        let group = self.members[index].isolation.clone();
+        self.push_generated(
+            &name,
+            source,
+            auto_start,
+            &served_id,
+            SCHEDULING_FIELD,
+            group,
+        );
         if let Some(component) = self.generated.last_mut() {
             component.streams = BTreeMap::from([(out, stream)]);
         }
@@ -163,7 +172,7 @@ impl Compiler<'_, '_> {
 
     /// The ID of a generated component: the current one generated for the
     /// same component and field, else one derived from its owner.
-    fn generated_id(
+    pub(super) fn generated_id(
         &self,
         owner: &g::ComponentId,
         field: &str,
@@ -192,13 +201,14 @@ impl Compiler<'_, '_> {
         }
     }
 
-    fn push_generated(
+    pub(super) fn push_generated(
         &mut self,
         name: &str,
         specification: g::ComponentSpecification,
         auto_start: bool,
         owner: &g::ComponentId,
         field: &str,
+        isolation: Option<String>,
     ) {
         let Ok(name) = g::ComponentName::try_new(name) else {
             return;
@@ -210,6 +220,7 @@ impl Compiler<'_, '_> {
                     component: owner.clone(),
                     field: field.to_owned(),
                 }),
+                isolation,
                 ..Default::default()
             },
         );

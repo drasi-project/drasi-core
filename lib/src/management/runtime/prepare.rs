@@ -93,7 +93,6 @@ impl Driver {
                 }
                 (input, None, request_digest)
             }
-            #[cfg(test)]
             AuthoringOperation::Directed {
                 input,
                 directives: requested,
