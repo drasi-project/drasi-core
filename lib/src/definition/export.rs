@@ -11,9 +11,10 @@
 //! spelling), its inputs from the connections in rank order, and each
 //! structural field only where it differs from its effective default. It
 //! writes no derived setting, generated component, resource entry, port or
-//! stream that is the default, and no ID unless asked for exact identity.
+//! stream that is the default, and no ID unless asked for exact identity or
+//! for the IDs the author wrote.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_contracts::definition::{NestedKind, ReferenceTarget, NESTED_KEYWORD, REFERENCE_KEYWORD};
 use drasi_contracts::resources::QosRecovery as StoredQosRecovery;
@@ -49,6 +50,29 @@ pub struct ExportOptions {
     /// The instance that reads it needs `instance.allowExternalComponentIds`
     /// for IDs it does not already have.
     pub exact: bool,
+    /// Also write the component and step `id`s the author wrote, as the
+    /// configuration record keeps them, and no other: a write-back keeps
+    /// the author's IDs without turning allocated ones into authored ones.
+    /// Implied by `exact`.
+    pub authored_ids: bool,
+}
+
+impl ExportOptions {
+    /// Every ID ([`Self::exact`]).
+    pub fn exact() -> Self {
+        Self {
+            exact: true,
+            ..Self::default()
+        }
+    }
+
+    /// The IDs the author wrote ([`Self::authored_ids`]).
+    pub fn authored_ids() -> Self {
+        Self {
+            authored_ids: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// The stored desired state holds something a definition cannot say (6.2).
@@ -103,7 +127,7 @@ pub(crate) fn export_owned(
     context: &CompileContext<'_>,
     owner: &str,
 ) -> GraphDefinition {
-    let mut exporter = Exporter::new(desired, context, ExportOptions { exact: true }, Some(owner));
+    let mut exporter = Exporter::new(desired, context, ExportOptions::exact(), Some(owner));
     let mut definition = GraphDefinition::new();
     for provider in &desired.providers {
         if provider.owner.as_deref() == Some(owner) {
@@ -142,6 +166,8 @@ struct Exporter<'a> {
     secret_stores: BTreeMap<&'a g::ResourceId, &'a str>,
     /// The producer endpoint each generated bridge source carries (4.6).
     bridged: BTreeMap<&'a g::ComponentId, &'a g::Endpoint>,
+    /// The component and step IDs the author wrote.
+    authored: BTreeSet<&'a g::ComponentId>,
 }
 
 /// The parts of `desired` that describe the instance as a whole, as a
@@ -149,7 +175,7 @@ struct Exporter<'a> {
 /// `defaults` and declared stores, secret stores and identity providers, in
 /// normal form. They are always written as authored, so this never refuses.
 pub(crate) fn frame(desired: &DesiredInstance, context: &CompileContext<'_>) -> GraphDefinition {
-    let mut exporter = Exporter::new(desired, context, ExportOptions { exact: false }, None);
+    let mut exporter = Exporter::new(desired, context, ExportOptions::default(), None);
     let mut definition = GraphDefinition::new();
     definition.parameters = desired.parameters.clone();
     definition.instance = exporter.instance();
@@ -229,7 +255,18 @@ impl<'a> Exporter<'a> {
             names,
             secret_stores,
             bridged: bridged(desired),
+            authored: desired
+                .configuration
+                .components
+                .values()
+                .flat_map(|record| &record.authored_ids)
+                .collect(),
         }
+    }
+
+    /// Whether the export writes the component or step ID `id`.
+    fn writes_id(&self, id: &g::ComponentId) -> bool {
+        self.options.exact || (self.options.authored_ids && self.authored.contains(id))
     }
 
     fn refuse(&mut self, item: impl Into<String>) {
@@ -591,7 +628,7 @@ impl<'a> Exporter<'a> {
                 specification.implementation.name.to_string()
             },
             version: (!application).then(|| specification.implementation.version.to_string()),
-            id: self.options.exact.then(|| id.clone()),
+            id: self.writes_id(id).then(|| id.clone()),
             description: record
                 .and_then(|record| record.description.as_deref())
                 .map(escape_literal),
@@ -1661,13 +1698,10 @@ impl Values<'_, '_> {
                 name,
                 kind: implementation.name.to_string(),
                 version: Some(implementation.version.to_string()),
-                id: if self.exporter.options.exact {
-                    text("id")
-                        .and_then(|value| value.as_str().map(str::to_owned))
-                        .and_then(|id| g::ComponentId::try_new(id).ok())
-                } else {
-                    None
-                },
+                id: text("id")
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .and_then(|id| g::ComponentId::try_new(id).ok())
+                    .filter(|id| self.exporter.writes_id(id)),
                 config: (!config.is_empty()).then_some(config),
             });
         }

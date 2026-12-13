@@ -484,7 +484,7 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
                 normal.to_yaml()
             );
             let exact = core
-                .export_definition(drasi_lib::definition::ExportOptions { exact: true })
+                .export_definition(drasi_lib::definition::ExportOptions::exact())
                 .await?;
             let desired = core.desired_configuration()?.desired;
             for component in &desired.topology.components {

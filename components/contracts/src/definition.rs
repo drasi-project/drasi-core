@@ -531,6 +531,8 @@ pub enum GapPolicy {
 }
 
 /// The durable journal of the writes a source accepts from outside the graph.
+/// It never drops an accepted write: a full journal refuses the submission,
+/// so it has no `retention`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -540,9 +542,6 @@ pub struct Admission {
     /// The journal's capacity. Default 10000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<Setting<u64>>,
-    /// What happens when the journal is full. Default `backpressure`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retention: Option<Setting<Retention>>,
     /// The failure accepted writes survive. Default `processRestart`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_scope: Option<Setting<FailureScope>>,

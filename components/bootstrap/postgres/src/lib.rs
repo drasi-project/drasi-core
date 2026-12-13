@@ -251,6 +251,29 @@ mod tests {
         Ok(())
     }
 
+    /// The snapshot connects with `sslMode` `require` to a remote host
+    /// unless another mode is written, and with `prefer` to a loopback one.
+    #[test]
+    fn an_unwritten_ssl_mode_requires_tls_unless_the_host_is_loopback() -> Result<()> {
+        use drasi_postgres_common::config::TlsMode;
+        for (host, written, effective) in [
+            ("db.example", None, TlsMode::Require),
+            ("localhost", None, TlsMode::Prefer),
+            ("127.0.0.1", None, TlsMode::Prefer),
+            ("db.example", Some("disable"), TlsMode::Disable),
+            ("localhost", Some("require"), TlsMode::Require),
+        ] {
+            let mut value = serde_json::json!({"host": host, "database": "db", "user": "reader", "tables": ["items"]});
+            if let Some(mode) = written {
+                value["sslMode"] = serde_json::json!(mode);
+            }
+            let config = PostgresBootstrapConfig::from_value(&value)?;
+            assert_eq!(config.ssl_mode(), effective, "{host} {written:?}");
+            assert_eq!(config.options().ssl_mode, effective, "{host} {written:?}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn standalone_configuration_is_flat_camel_case_with_published_defaults() -> Result<()> {
         let definition = definition();

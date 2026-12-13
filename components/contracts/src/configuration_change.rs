@@ -402,6 +402,10 @@ pub struct ComponentRecord {
     /// configuration.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ReferenceSite>,
+    /// The IDs its author wrote: its own and its steps' (6.3).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeSet<String>"))]
+    pub authored_ids: BTreeSet<ComponentId>,
 }
 
 fn is_false(value: &bool) -> bool {

@@ -694,6 +694,10 @@ pub(super) struct Compiler<'d, 'c> {
     /// The fresh ID of each new transaction step, by component and step
     /// name, so that every description of the component gives it one ID.
     new_step_ids: std::cell::RefCell<BTreeMap<(usize, String), g::ComponentId>>,
+    /// The step IDs the author wrote, by component.
+    authored_step_ids: std::cell::RefCell<BTreeMap<usize, BTreeSet<g::ComponentId>>>,
+    /// Every step ID, by component.
+    step_ids: std::cell::RefCell<BTreeMap<usize, BTreeSet<g::ComponentId>>>,
     mode: Mode,
     /// The components of the current state a merge keeps.
     kept: &'d [Kept],
@@ -736,6 +740,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
             readiness: BTreeSet::new(),
             scheduled: Vec::new(),
             new_step_ids: Default::default(),
+            authored_step_ids: Default::default(),
+            step_ids: Default::default(),
             mode: Mode::Compile,
             kept: &[],
             framed: BTreeSet::new(),
@@ -1509,7 +1515,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             topology.revision = current.topology.revision;
         }
         let mut locations = BTreeMap::new();
-        for member in std::mem::take(&mut self.members) {
+        for (index, member) in std::mem::take(&mut self.members).into_iter().enumerate() {
             if member.kept {
                 continue;
             }
@@ -1519,6 +1525,39 @@ impl<'d, 'c> Compiler<'d, 'c> {
             };
             locations.insert(id.to_string(), member.location.clone());
             let entry = member.entry;
+            // The IDs written now, and those an author wrote before that
+            // the component and its steps keep (matched by name). A host's
+            // components are never in the author's export, and their entries
+            // are compiled again with every ID written (4.7), so none of
+            // theirs is recorded.
+            let mut authored_ids = self
+                .authored_step_ids
+                .borrow_mut()
+                .remove(&index)
+                .unwrap_or_default();
+            if entry.id.is_some() {
+                authored_ids.insert(id.clone());
+            }
+            let steps = self
+                .step_ids
+                .borrow_mut()
+                .remove(&index)
+                .unwrap_or_default();
+            if self.context.owner.is_some() {
+                authored_ids.clear();
+            } else if let Some(before) = self
+                .context
+                .current
+                .and_then(|current| current.configuration.components.get(&id))
+            {
+                authored_ids.extend(
+                    before
+                        .authored_ids
+                        .iter()
+                        .filter(|kept| **kept == id || steps.contains(*kept))
+                        .cloned(),
+                );
+            }
             let Some(specification) = member.specification else {
                 continue;
             };
@@ -1597,6 +1636,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 isolation: entry.isolation.clone(),
                 owner: self.context.owner.map(str::to_owned),
                 inputs: member.order.clone(),
+                authored_ids,
             };
             if !record.is_empty() {
                 self.configuration.components.insert(id.clone(), record);

@@ -160,7 +160,7 @@ before changing anything.
 |---|---|
 | Stopped, paused, saturated, durable outcome unknown | `UNAVAILABLE` |
 | Admission deadline | `DEADLINE_EXCEEDED` |
-| Rate limited, stream slots exhausted | `RESOURCE_EXHAUSTED` |
+| Rate limited, stream slots exhausted, admission journal full (`AdmissionService`) | `RESOURCE_EXHAUSTED` |
 | Missing or invalid token | `UNAUTHENTICATED` |
 | Invalid request | `INVALID_ARGUMENT` |
 | Other failure | `INTERNAL` |

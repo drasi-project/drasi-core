@@ -551,3 +551,53 @@ fn transaction_refusals_are_located() {
     );
     assert!(message.contains("durable store"), "{message}");
 }
+
+/// The record keeps the step IDs the author wrote, and an export of authored
+/// IDs writes exactly those: a step's allocated ID and the transaction's
+/// own allocated ID stay out.
+#[test]
+fn a_transaction_records_and_exports_only_the_step_ids_the_author_wrote() {
+    let chosen = ComponentId::generate();
+    let text = format!("version: 1\n{STORE}{TRANSACTION}").replace(
+        "        - name: totals\n",
+        &format!("        - name: totals\n          id: {chosen}\n"),
+    );
+    let desired = compile_built_ins(&text, None).unwrap();
+    let stored = steps(&desired, "normalize");
+    assert_eq!(stored[1]["id"], json!(chosen.to_string()));
+    assert_eq!(
+        record(&desired, "normalize").authored_ids,
+        [chosen.clone()].into()
+    );
+    let factories = registry();
+    let providers = providers();
+    let applications = BTreeSet::from(["audit".to_string()]);
+    let context = CompileContext::new(&factories, INSTANCE)
+        .with_provider_registry(&providers)
+        .with_application_components(&applications);
+    let written_ids = |options| {
+        let exported = crate::definition::export(&desired, &context, options).unwrap();
+        let normalize = &exported.transformers["normalize"];
+        let steps = normalize.config.as_ref().unwrap()["steps"].clone();
+        (
+            normalize.id.clone(),
+            steps
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| step.get("id").cloned())
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        written_ids(crate::definition::ExportOptions::default()),
+        (None, vec![None, None])
+    );
+    assert_eq!(
+        written_ids(crate::definition::ExportOptions::authored_ids()),
+        (None, vec![None, Some(json!(chosen.to_string()))])
+    );
+    let (component, all) = written_ids(crate::definition::ExportOptions::exact());
+    assert_eq!(component.as_ref(), Some(&id(&desired, "normalize")));
+    assert!(all.iter().all(Option::is_some));
+}

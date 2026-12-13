@@ -188,10 +188,13 @@ fn a_rename_with_id_updates_only_the_name() {
         ),
     );
     assert_eq!(id(&next, "inventory"), stock);
+    // The author now writes the ID, which the record keeps.
     assert_change(
         &base,
         &next,
-        vec![updated(component(&base, "stock")).field("/name", json!("stock"), json!("inventory"))],
+        vec![updated(component(&base, "stock"))
+            .field("/name", json!("stock"), json!("inventory"))
+            .field("/authoredIds", json!(null), json!([stock.to_string()]))],
     );
 }
 
@@ -235,15 +238,13 @@ fn a_rename_with_id_touches_only_the_renamed_component() {
     let next = apply(&base, &renamed);
     assert_eq!(id(&next, "purchases"), orders);
     // Every fact that names the component names it by ID, so nothing that
-    // refers to it changes.
+    // refers to it changes; the record keeps the ID the author now writes.
     assert_change(
         &base,
         &next,
-        vec![updated(component(&base, "orders")).field(
-            "/name",
-            json!("orders"),
-            json!("purchases"),
-        )],
+        vec![updated(component(&base, "orders"))
+            .field("/name", json!("orders"), json!("purchases"))
+            .field("/authoredIds", json!(null), json!([orders.to_string()]))],
     );
     // The snapshots binding keeps the outputs by ID, with the port only
     // where one was written.
@@ -301,11 +302,14 @@ reactions:
     );
     assert_eq!(id(&next, "watch"), audit);
     // The stored component does not name itself: its constructor is found
-    // by its current name, so a rename is only a rename.
+    // by its current name, so a rename is only a rename (and the record
+    // keeps the ID the author now writes).
     assert_change(
         &base,
         &next,
-        vec![updated(component(&base, "audit")).field("/name", json!("audit"), json!("watch"))],
+        vec![updated(component(&base, "audit"))
+            .field("/name", json!("audit"), json!("watch"))
+            .field("/authoredIds", json!(null), json!([audit.to_string()]))],
     );
 }
 

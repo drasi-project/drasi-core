@@ -464,14 +464,28 @@ reactions:
     );
     converged(&core).await?;
 
-    // The result equals a fresh seed of the second definition, apart from IDs.
+    // The result equals a fresh seed of the second definition, apart from IDs
+    // and the record of the one the author wrote.
     let fresh = instance(
         &second.replace(&format!("    id: {late}\n"), ""),
         &Application::default(),
     )
     .await?;
+    let mut applied = core.desired_configuration()?.desired;
+    let authored = applied
+        .configuration
+        .components
+        .remove(&late)
+        .context("the renamed component's record")?;
     assert_eq!(
-        without_ids(&core.desired_configuration()?.desired),
+        authored,
+        drasi_lib::management::ComponentRecord {
+            authored_ids: [late.clone()].into(),
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        without_ids(&applied),
         without_ids(&fresh.desired_configuration()?.desired)
     );
     fresh.shutdown().await?;

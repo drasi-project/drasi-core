@@ -236,7 +236,8 @@ impl Compiler<'_, '_> {
             ),
         };
         let (capacity, max_producers, receipts) = (capacity?, max_producers?, receipts?);
-        let retention = lit(&admission.retention).unwrap_or(Retention::Backpressure);
+        // An admission journal never drops an accepted write (3.5).
+        let retention = Retention::Backpressure;
         let durable = !volatile;
         let resource = g::ResourceId::try_new(format!("qos/{component}/{port}/{storage}")).ok()?;
         if durable {
@@ -275,7 +276,6 @@ impl Compiler<'_, '_> {
             &resource,
             [
                 (location.key("capacity"), ResourceSetting::Capacity),
-                (location.key("retention"), ResourceSetting::Retention),
                 (
                     location.key("maxEntryBytes"),
                     ResourceSetting::MaxEntryBytes,

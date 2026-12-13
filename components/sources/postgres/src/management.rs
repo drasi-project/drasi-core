@@ -98,7 +98,7 @@ pub(crate) fn plan(
     planner.field("port", c.port != p.port, Stop);
     planner.field("user", c.user != p.user, Stop);
     planner.field("password", c.password != p.password, Stop);
-    planner.field("sslMode", c.ssl_mode != p.ssl_mode, Stop);
+    planner.field("sslMode", c.ssl_mode() != p.ssl_mode(), Stop);
     planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
     planner.field(
         "tlsClientCertificatePem",

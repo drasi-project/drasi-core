@@ -106,8 +106,12 @@ its inputs in rank order, each setting that differs from its default, the
 declared stores and providers, `defaults`, `instance` and `parameters`. It
 writes no generated component, resource entry, port or default stream, never a
 secret (the stored state holds only references) and never the value an
-environment or parameter reference last resolved to. `ExportOptions { exact:
-true }` also writes every component `id` and `instance.id`. A state that holds
+environment or parameter reference last resolved to. `ExportOptions::exact()`
+also writes every component and step `id` and `instance.id`;
+`ExportOptions::authored_ids()` writes only the component and step `id`s the
+author wrote, which the configuration record keeps (`ComponentRecord::authored_ids`),
+so a write-back keeps them without turning an allocated ID into an authored
+one. A state that holds
 what a definition cannot say (a custom resource entry, a resource with no
 recorded origin, an external pipe, an object the program supplied) is refused
 with an `ExportRefused` that lists every item. Seeding an instance from an

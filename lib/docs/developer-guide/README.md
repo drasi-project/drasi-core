@@ -3955,9 +3955,10 @@ Durable input history belongs to source admission: a persistent `QosChannel`
 with admission recovery, bound to the source's `admission` dependency (see
 [Alternative: durable source admission](#alternative-durable-source-admission) below, and a `qos`
 resource entry with `admission` recovery for managed definitions). Its positions are journal
-positions, not element namespaces. Retention is `Backpressure` or
-`PruneOldest`; pruned history fails explicitly for a lagging subscriber unless
-its pipe skips gaps with a notification.
+positions, not element namespaces. The journal never drops an accepted write:
+while it is full, a submission is refused (the network sources' session
+protocols answer HTTP 429 or gRPC `RESOURCE_EXHAUSTED`) and the caller retries
+it.
 
 A reaction that keeps a view does not store a handled position for DrasiLib:
 at every start its snapshot input gives it its inputs' current contents.

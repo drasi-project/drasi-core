@@ -130,8 +130,8 @@ the new keys:
   source and bootstrap provider's `tlsClientCertPem` and `tlsClientKeyPem`,
   and SQL Server's `trustedCaPem`, are refused.
 - **`sslMode`.** The PostgreSQL and MySQL sources and providers take
-  `disable`, `prefer` or `require`, and `require` verifies the server
-  certificate. MySQL's `disabled`, `if_available`, `require_verify_ca` and
+  `disable`, `prefer` or `require` (default `require`, or `prefer` for a
+  loopback host), and `require` verifies the server certificate. MySQL's `disabled`, `if_available`, `require_verify_ca` and
   `require_verify_full` are refused; MySQL adds `tlsVerify` (`full`, `chain`,
   `none`) to weaken verification explicitly. The stored-procedure reactions take
   only `require` and `disable`.
@@ -6354,7 +6354,7 @@ admission path are not yet covered by a real process-kill test.
    paths: the shared and row modes of the database sources (the
    paired-handover matrix covers the single-owner transaction modes), SQL
    Server once its fixture runs in CI, and sources with durable admission
-   journals, including `PruneOldest` retention.
+   journals.
 
 **Example gap:** A producer admits 100 events through lossless QoS into a loaded
 query plugin; the query has committed 60 when the process is SIGKILLed and the

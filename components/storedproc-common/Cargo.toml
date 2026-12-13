@@ -15,6 +15,7 @@ conformance = ["tokio/net", "tokio/io-util", "tokio/rt", "tokio/sync", "tokio/ma
 
 [dependencies]
 drasi-contracts = { workspace = true }
+drasi-network-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-reaction-common = { workspace = true }
 drasi-template-common = { workspace = true }

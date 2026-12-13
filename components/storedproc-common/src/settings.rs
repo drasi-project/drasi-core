@@ -98,7 +98,9 @@ pub fn validate_transport(
     host: &str,
 ) -> Result<()> {
     drasi_contracts::ConfigurationRefusal::ensure(
-        requires_tls || allow_remote_plaintext || is_loopback_host(host),
+        requires_tls
+            || allow_remote_plaintext
+            || drasi_network_common::config::is_loopback_host(host),
         "sslMode",
         format!(
             "sslMode disable sends credentials and data unencrypted to the non-loopback host \
@@ -106,16 +108,6 @@ pub fn validate_transport(
         ),
     )?;
     Ok(())
-}
-
-/// Whether plaintext to `host` stays on this machine.
-pub fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
 }
 
 /// The unsupported-update reason for a changed cursor-identity field.

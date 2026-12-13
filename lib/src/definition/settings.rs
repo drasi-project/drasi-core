@@ -224,7 +224,6 @@ impl<'r> Settings<'r> {
 
     fn admission(&mut self, admission: &mut Admission, at: &Location) {
         self.value(&mut admission.capacity, &at.key("capacity"));
-        self.value(&mut admission.retention, &at.key("retention"));
         self.value(&mut admission.failure_scope, &at.key("failureScope"));
         self.value(&mut admission.max_producers, &at.key("maxProducers"));
         self.value(

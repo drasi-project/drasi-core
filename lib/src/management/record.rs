@@ -174,6 +174,11 @@ pub struct ComponentRecord {
     /// in canonical order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<EdgeDefinition>,
+    /// The IDs the author wrote: the component's own when its entry writes
+    /// `id`, and each of its steps' that writes one. An export that keeps
+    /// only authored IDs writes these and no other (6.3).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored_ids: BTreeSet<ComponentId>,
 }
 
 impl ComponentRecord {

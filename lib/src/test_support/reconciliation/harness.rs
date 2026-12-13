@@ -261,9 +261,7 @@ pub async fn converged(core: &DrasiLib, expected: Option<&GraphDefinition>) -> a
             export == normal,
             "the export is not the definition's normal form:\nexport: {export}\nnormal: {normal}"
         );
-        let exact = core
-            .export_definition(ExportOptions { exact: true })
-            .await?;
+        let exact = core.export_definition(ExportOptions::exact()).await?;
         for (_, name, entry) in exact.components() {
             let stored = committed
                 .desired

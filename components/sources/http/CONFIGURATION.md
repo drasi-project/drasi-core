@@ -138,7 +138,7 @@ or 503 once the source is stopping.
 | Field | Meaning |
 |---|---|
 | `errorBehavior` | `acceptAndLog` (default), `acceptAndSkip` or `reject`. Applies to routing, parsing and mapping problems, never to authentication or capacity failures. Durable requests always reject partial mappings. |
-| `cors` | `enabled`, `allowOrigins`, `allowMethods`, `allowHeaders`, `exposeHeaders`, `allowCredentials`, `maxAgeMs` (milliseconds, default 3600000; sent as whole seconds) |
+| `cors` | `enabled`, `allowOrigins` (default none: a browser on another origin is refused until it is listed; `["*"]` allows every origin), `allowMethods`, `allowHeaders`, `exposeHeaders`, `allowCredentials`, `maxAgeMs` (milliseconds, default 3600000; sent as whole seconds) |
 | `routes[].path` | Path with `:name` parameters. Must not be `/health` or start with `/sources/`. |
 | `routes[].methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
 | `routes[].auth.signature` | `type` (`hmacSha1`, `hmacSha256`), `secret` (secret), `header`, optional `prefix`, `encoding` (`hex`, `base64`) |

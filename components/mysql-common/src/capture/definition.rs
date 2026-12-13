@@ -32,7 +32,7 @@ pub fn options() -> Vec<Field> {
         string("database", true, "Database (schema) to capture. Any MySQL identifier."),
         string("user", true, "Login user. It needs REPLICATION SLAVE, REPLICATION CLIENT and SELECT on the captured tables (see CONFIGURATION.md)."),
         string("password", false, "Login password. A secret reference; omit when the host supplies activation credentials.").secret(),
-        TlsMode::option(default_tls_mode(), "tlsVerify weakens the check explicitly."),
+        TlsMode::option("tlsVerify weakens the check explicitly."),
         ServerVerification::option(),
         Field::new("serverId", ValueType::Integer, false, "Replica server ID used for the binlog dump. Must be unique among the server's replicas.")
             .minimum(1)
@@ -80,6 +80,7 @@ mod tests {
     #[test]
     fn options_describe_exactly_the_settings_and_their_defaults() {
         let mut settings = MySqlSourceSettings::new("h", 3306, "app", "u");
+        settings.ssl_mode = Some(TlsMode::Require);
         settings.tls_ca_pem = Some("x".into());
         settings.tls_client_certificate_pem = Some("x".into());
         settings.tls_client_private_key_pem = Some("x".into());

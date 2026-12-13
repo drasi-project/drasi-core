@@ -133,6 +133,18 @@ impl Compiler<'_, '_> {
                     .or_insert_with(g::ComponentId::generate)
                     .clone(),
             };
+            self.step_ids
+                .borrow_mut()
+                .entry(index)
+                .or_default()
+                .insert(id.clone());
+            if entry.id.is_some() {
+                self.authored_step_ids
+                    .borrow_mut()
+                    .entry(index)
+                    .or_default()
+                    .insert(id.clone());
+            }
             if !ids.insert(id.clone()) {
                 issues.push(DefinitionIssue::new(
                     at.key("id").as_str(),

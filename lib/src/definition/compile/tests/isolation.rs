@@ -316,7 +316,7 @@ fn an_export_writes_isolation_never_the_bridges_and_the_laws_hold() {
     let context = context(&factories, &providers);
     let definition = GraphDefinition::from_yaml(ISOLATED).unwrap();
     let stored = compile_isolated(ISOLATED, None).unwrap();
-    let exported = export(&stored, &context, ExportOptions { exact: false }).unwrap();
+    let exported = export(&stored, &context, ExportOptions::default()).unwrap();
     // Law 1.
     assert_eq!(exported, normalize(&definition, &context).unwrap());
     assert_eq!(
@@ -337,7 +337,7 @@ fn an_export_writes_isolation_never_the_bridges_and_the_laws_hold() {
     // Law 2.
     let second = compile(&exported, &context).unwrap().normalized().unwrap();
     assert_eq!(
-        export(&second, &context, ExportOptions { exact: false }).unwrap(),
+        export(&second, &context, ExportOptions::default()).unwrap(),
         exported
     );
     // Laws 3 and 4.

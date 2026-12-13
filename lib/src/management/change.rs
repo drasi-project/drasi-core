@@ -365,6 +365,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
         record.isolation = facts.isolation.clone();
         record.owner = facts.owner.clone();
         record.input_order = facts.inputs.iter().map(connection_key).collect();
+        record.authored_ids = facts.authored_ids.clone();
     }
 
     let mut connections: BTreeMap<ConnectionKey, change::ConnectionRecord> = BTreeMap::new();
@@ -537,6 +538,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         owner: None,
         input_order: Vec::new(),
         references: Vec::new(),
+        authored_ids: BTreeSet::new(),
     };
     match &component.construction {
         ComponentConstruction::Factory(specification) => {
@@ -806,6 +808,7 @@ fn compose_component(
         isolation: record.isolation,
         owner: record.owner,
         inputs: record.input_order.iter().map(edge).collect(),
+        authored_ids: record.authored_ids,
     };
     if !facts.is_empty() {
         desired.configuration.components.insert(id, facts);

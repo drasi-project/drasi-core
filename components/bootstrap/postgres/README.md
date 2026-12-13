@@ -31,7 +31,7 @@ declares.
 Select `drasi.postgres/snapshot` with one flat camelCase object, like the
 SQLite and MySQL standalone snapshots: `host` (default `localhost`), `port`
 (5432), `database`, `user`, `password` (empty; the only secret, a secret
-reference), `sslMode` (`prefer`), optional `tlsCaPem`, `tlsClientCertificatePem` and
+reference), `sslMode` (`require`; `prefer` for a loopback `host`), optional `tlsCaPem`, `tlsClientCertificatePem` and
 secret `tlsClientPrivateKeyPem` (mutual TLS), explicit `tables`,
 optional `tableKeys` (`[{"table": "...", "keyColumns": [...]}]`), and positive
 `maxTables` (256), `maxProtocolBytes` (16 MiB), `ioTimeoutMs` (30000) and

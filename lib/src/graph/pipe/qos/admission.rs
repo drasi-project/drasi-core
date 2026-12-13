@@ -36,6 +36,11 @@ impl AdmissionOptions {
                 "client admission requires a persistent QoS channel",
             ));
         }
+        if definition.retention != RetentionPolicy::Backpressure {
+            return Err(backend(
+                "client admission never drops an accepted write: its journal needs backpressure retention, which refuses a submission while the journal is full",
+            ));
+        }
         Ok(())
     }
 
@@ -353,17 +358,10 @@ impl QosChannel {
             .as_mut()
             .ok_or(AdmissionRejection::NotEnabled)?;
         let producer = admission.producer(session)?;
-        // Lossy retention has already dropped input below its oldest record;
-        // a subscriber can no longer receive it and only reports the gap.
-        let pruned = self.definition.retention == RetentionPolicy::PruneOldest
-            && state
-                .oldest
-                .is_some_and(|oldest| producer.last_position < oldest);
-        if !pruned
-            && metadata
-                .cursors
-                .values()
-                .any(|cursor| !cursor.retired && cursor.position < producer.last_position)
+        if metadata
+            .cursors
+            .values()
+            .any(|cursor| !cursor.retired && cursor.position < producer.last_position)
         {
             return Err(AdmissionRejection::PendingObligations.into());
         }
@@ -637,6 +635,38 @@ mod tests {
         definition.validate().unwrap();
         definition.graph_id.push('g');
         assert!(definition.validate().is_err());
+    }
+
+    #[test]
+    fn admission_refuses_a_journal_that_could_drop_an_accepted_write() {
+        let definition = |durable, retention| QosChannelDefinition {
+            stream: StreamId::try_new("source/out").unwrap(),
+            capacity: NonZeroUsize::new(4).unwrap(),
+            durable,
+            retention,
+        };
+        let options = options(1, 1);
+        options
+            .validate_channel(&definition(true, RetentionPolicy::Backpressure))
+            .unwrap();
+        for (durable, retention, refusal) in [
+            (
+                true,
+                RetentionPolicy::PruneOldest,
+                "never drops an accepted write",
+            ),
+            (
+                false,
+                RetentionPolicy::Backpressure,
+                "persistent QoS channel",
+            ),
+        ] {
+            let error = options
+                .validate_channel(&definition(durable, retention))
+                .unwrap_err();
+            assert!(error.to_string().contains(refusal), "{error}");
+            assert!(AdmissionState::new(options.clone(), &definition(durable, retention)).is_err());
+        }
     }
 
     #[test]

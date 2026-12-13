@@ -13,7 +13,7 @@ use drasi_postgres_common::{
         validate_client_tls, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
     },
     capture::ConnectionOptions,
-    config::{default_tls_mode, TlsMode},
+    config::TlsMode,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -46,9 +46,10 @@ pub struct PostgresBootstrapConfig {
     /// Login password; a secret.
     #[serde(default)]
     pub password: SecretString,
-    /// `sslMode`: `disable`, `prefer` (the default) or `require`.
-    #[serde(default = "default_tls_mode")]
-    pub ssl_mode: TlsMode,
+    /// The written `sslMode`: `disable`, `prefer` or `require`;
+    /// [`Self::ssl_mode`] gives the effective one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssl_mode: Option<TlsMode>,
     /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
@@ -140,6 +141,13 @@ impl PostgresBootstrapConfig {
         Ok(config)
     }
 
+    /// The effective `sslMode`: the written one, else `require`, or `prefer`
+    /// for a loopback host.
+    pub fn ssl_mode(&self) -> TlsMode {
+        self.ssl_mode
+            .unwrap_or_else(|| TlsMode::default_for_host(&self.host))
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         anyhow::ensure!(
             self.port > 0
@@ -165,7 +173,7 @@ impl PostgresBootstrapConfig {
         );
         validate_client_tls(
             &self.client_tls(),
-            self.ssl_mode,
+            self.ssl_mode(),
             self.max_protocol_bytes.get(),
         )?;
         anyhow::ensure!(
@@ -225,7 +233,7 @@ impl PostgresBootstrapConfig {
             database: &self.database,
             user: &self.user,
             password: self.password.expose(),
-            ssl_mode: self.ssl_mode,
+            ssl_mode: self.ssl_mode(),
             tls: self.client_tls(),
             max_protocol_bytes: self.max_protocol_bytes,
             timeout: self.timeout(),

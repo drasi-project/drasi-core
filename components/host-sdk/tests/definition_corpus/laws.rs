@@ -9,7 +9,8 @@
 //!   the same export.
 //! - Law 3: compiling an export of a stored state gives that state back,
 //!   apart from the IDs DrasiLib assigns; with an exact export, including
-//!   them.
+//!   them (each of which the exact document then writes, so the record
+//!   counts it as authored); with an export of the authored IDs, exactly.
 //! - Law 4: applying `export(current)` to the instance it came from, as a
 //!   whole graph or as a merge, is an empty change and keeps the revision.
 //!
@@ -71,7 +72,15 @@ pub(crate) fn exported(
     exact: bool,
 ) -> Result<GraphDefinition, String> {
     in_context(definition, temporary, None, |context| {
-        export(desired, context, ExportOptions { exact }).map_err(|error| error.to_string())
+        export(
+            desired,
+            context,
+            ExportOptions {
+                exact,
+                ..ExportOptions::default()
+            },
+        )
+        .map_err(|error| error.to_string())
     })
 }
 
@@ -191,10 +200,27 @@ fn law_3_an_exact_export_compiles_to_the_stored_state_it_came_from() {
         let outcome = seed(&definition, temporary.path(), None).and_then(|stored| {
             let export = exported(&stored, &definition, temporary.path(), true)?;
             let again = seed(&export, temporary.path(), Some(&stored))?;
-            Ok((stored, again))
+            let authored = in_context(&definition, temporary.path(), None, |context| {
+                export_with(&stored, context, ExportOptions::authored_ids())
+            })?;
+            let kept = seed(&authored, temporary.path(), Some(&stored))?;
+            Ok((stored, again, kept))
         });
         match outcome {
-            Ok((stored, again)) => compare(&document.name, &stored, &again, &mut failures),
+            Ok((stored, again, kept)) => {
+                compare(
+                    &document.name,
+                    &without_authored_ids(&stored),
+                    &without_authored_ids(&again),
+                    &mut failures,
+                );
+                compare(
+                    &format!("{} (authored IDs)", document.name),
+                    &stored,
+                    &kept,
+                    &mut failures,
+                );
+            }
             Err(error) => failures.push(format!("{}: {error}", document.name)),
         }
     }
@@ -220,10 +246,12 @@ fn law_3_an_export_compiles_to_the_stored_state_apart_from_assigned_ids() {
         match outcome {
             Ok((stored, matched, fresh)) => {
                 compare(&document.name, &stored, &matched, &mut failures);
+                // The export writes no ID, so a fresh instance records none
+                // as authored.
                 let fresh = with_ids_of(&fresh, &stored, &definition);
                 compare(
                     &format!("{} (fresh)", document.name),
-                    &stored,
+                    &without_authored_ids(&stored),
                     &fresh,
                     &mut failures,
                 );
@@ -232,6 +260,27 @@ fn law_3_an_export_compiles_to_the_stored_state_apart_from_assigned_ids() {
         }
     }
     report("law 3", documents.len(), failures);
+}
+
+fn export_with(
+    desired: &DesiredInstance,
+    context: &CompileContext<'_>,
+    options: ExportOptions,
+) -> Result<GraphDefinition, String> {
+    export(desired, context, options).map_err(|error| error.to_string())
+}
+
+/// `desired` without the record of which IDs were authored.
+fn without_authored_ids(desired: &DesiredInstance) -> DesiredInstance {
+    let mut desired = desired.clone();
+    for record in desired.configuration.components.values_mut() {
+        record.authored_ids.clear();
+    }
+    desired
+        .configuration
+        .components
+        .retain(|_, record| !record.is_empty());
+    desired
 }
 
 /// `fresh` with each ID DrasiLib assigned it replaced by the one `stored`

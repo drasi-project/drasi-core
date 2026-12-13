@@ -17,6 +17,9 @@ sources:
       database: ${env:DB_NAME}
       user: ${env:DB_USER}
       password: ${env:DB_PASSWORD}
+      # The compose database (DB_HOST=postgres) offers no TLS; a remote
+      # host otherwise defaults to sslMode require.
+      sslMode: prefer
       publication: ${env:DB_PUBLICATION}
   webhook-receiver:
     kind: drasi.network/http-source
@@ -32,6 +35,9 @@ bootstrapProviders:
       database: ${env:DB_NAME}
       user: ${env:DB_USER}
       password: ${env:DB_PASSWORD}
+      # The compose database (DB_HOST=postgres) offers no TLS; a remote
+      # host otherwise defaults to sslMode require.
+      sslMode: prefer
       # The table the query reads (its label is the table's name).
       tables: [Order]
 transformers:

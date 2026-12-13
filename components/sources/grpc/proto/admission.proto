@@ -5,6 +5,8 @@ import "drasi/v1/common.proto";
 
 // Success means committed graph admission, not completed consumer effects.
 // After transport loss, retry the same session/sequence and unchanged event.
+// An event the full journal refused is the status RESOURCE_EXHAUSTED, whose
+// details are an AdmissionError of kind ERROR_KIND_CAPACITY_EXHAUSTED.
 service AdmissionService {
   rpc RegisterProducer(RegisterRequest) returns (RegisterResponse);
   rpc ProducerStatus(SessionRequest) returns (StatusResponse);

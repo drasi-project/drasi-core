@@ -591,15 +591,16 @@ let receipt = channel.admit(&session, 1, &input).await?;
 The channel must be persistent and backed by a provider explicitly
 guaranteeing the chosen failure scope (`PowerLoss` needs a provider that syncs
 its commits, such as RocksDB with `syncWrites`). Acceptance uses the existing
-atomic transaction and journal, not a second WAL. `Backpressure` retention is
-lossless: a full journal refuses new input. `PruneOldest` retention is durable
-but lossy: a full journal accepts new input
-by dropping its oldest records, a lagging strict subscriber receives
-`PositionUnavailable { requested, oldest }`, and only an explicit
-`SkipWithNotification` edge continues past the gap. Recovery assessments
-report such edges as `LossyDelivery`, and retiring a producer does not wait for
-input that was already pruned. The receipt confirms durable
-acceptance for that scope, **not** downstream processing or an external effect.
+atomic transaction and journal, not a second WAL. Admission never drops an
+accepted write: the channel's retention must be `Backpressure`
+(`enable_admission` refuses `PruneOldest`), so a full journal refuses the
+submission and the caller decides what to do. The network sources' session
+protocols answer HTTP 429 with `Retry-After` or gRPC `RESOURCE_EXHAUSTED`, and
+their server-sequenced requests 503 with `Retry-After` or gRPC `UNAVAILABLE`;
+for an application source, `admit` waits for room until the caller cancels it. Retiring a producer
+waits until every subscriber has read its accepted input. The receipt confirms
+durable acceptance for that scope, **not** downstream processing or an external
+effect.
 
 Registering an active name returns the same saved session. Each client submits
 consecutive sequence numbers starting at one. Retrying a retained number with

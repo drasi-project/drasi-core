@@ -1733,10 +1733,14 @@ async fn grpc_durable_stream_reconstruction_receipts_and_retirement() -> Result<
                     assert_eq!(receipt.session.as_ref(), Some(&session));
                 }
                 // The full journal applies back-pressure until the admission
-                // deadline; the third event is then definitely not committed.
-                let result = output.message().await?.context("full-channel response")?.result.context("result")?;
-                assert!(matches!(&result, proto::admit_response::Result::Error(error) if error.kind == proto::ErrorKind::CapacityExhausted as i32), "{result:?}");
-                assert!(output.message().await?.is_none(), "error terminates stream without admitting later input");
+                // deadline; the third event is then refused with
+                // RESOURCE_EXHAUSTED, whose details carry the typed error,
+                // and the stream ends without admitting it.
+                let refused = output.message().await.expect_err("a full journal refuses the event");
+                assert_eq!(refused.code(), tonic::Code::ResourceExhausted, "{refused:?}");
+                let error = <proto::AdmissionError as prost::Message>::decode(refused.details())?;
+                assert_eq!(error.kind, proto::ErrorKind::CapacityExhausted as i32, "{error:?}");
+                assert_eq!(refused.message(), error.message);
                 assert!(seen.lock().unwrap().is_empty());
                 assert_eq!(channel.progress().await?.accepted, 2);
                 let result = client.retire_producer(proto::SessionRequest { source_id:SOURCE_ID.into(), session:Some(session.clone()) }).await?.into_inner().result;

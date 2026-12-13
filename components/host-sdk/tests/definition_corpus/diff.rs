@@ -482,8 +482,13 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             definition: with_id,
             check: Box::new(move |_, _, operations| {
                 // Nothing stored names a component by its name, not even an
-                // application component's constructor.
-                only_update(operations, &RecordKey::Component(kept.clone()), &["/name"])
+                // application component's constructor. The record keeps the
+                // ID the author now writes.
+                only_update(
+                    operations,
+                    &RecordKey::Component(kept.clone()),
+                    &["/name", "/authoredIds"],
+                )
             }),
         });
 
@@ -567,7 +572,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                 expect(operations, &[], |operation| {
                     kind(operation) == "updated"
                         && if operation.key() == key {
-                            all_under(operation, &["/name"])
+                            all_under(operation, &["/name", "/authoredIds"])
                         } else {
                             // An input label written by default is the
                             // producer's name, a value the consumer's plugin
@@ -1078,6 +1083,13 @@ fn an_export_compiled_against_its_state_is_an_empty_change() {
                 .and_then(|again| diff(stored, &again).map_err(|error| error.to_string()));
             match outcome {
                 Ok(operations) if operations.is_empty() => {}
+                // An exact export writes every ID, so the record then counts
+                // each as authored; nothing else changes.
+                Ok(operations)
+                    if exact
+                        && operations.iter().all(|operation| {
+                            kind(operation) == "updated" && all_under(operation, &["/authoredIds"])
+                        }) => {}
                 Ok(operations) => failures.push(format!(
                     "{} (exact: {exact}): {:?}",
                     document.name,

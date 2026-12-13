@@ -39,7 +39,6 @@ sources:
     admission:
       storage: durable
       capacity: 32
-      retention: backpressure
       failureScope: processRestart
       maxProducers: 1
       receiptsPerProducer: 32

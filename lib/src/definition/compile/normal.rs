@@ -671,7 +671,6 @@ fn normal_policy(entry: Option<&PolicyEntry>, requires_running: bool) -> Option<
 fn admission(written: &Admission) -> Admission {
     let mut admission = written.clone();
     clear(&mut admission.capacity, &ADMISSION_CAPACITY);
-    clear(&mut admission.retention, &Retention::Backpressure);
     clear(&mut admission.failure_scope, &FailureScope::ProcessRestart);
     clear(&mut admission.max_producers, &ADMISSION_MAX_PRODUCERS);
     clear(&mut admission.receipts_per_producer, &ADMISSION_RECEIPTS);

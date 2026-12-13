@@ -81,8 +81,9 @@ pub struct MySqlSourceSettings {
     /// Optional when the host supplies activation credentials.
     #[serde(default)]
     pub password: SecretString,
-    #[serde(default = "default_tls_mode")]
-    pub ssl_mode: TlsMode,
+    /// The written `sslMode`; [`Self::ssl_mode`] gives the effective one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssl_mode: Option<TlsMode>,
     /// How a TLS connection checks the server certificate.
     #[serde(default)]
     pub tls_verify: ServerVerification,
@@ -131,9 +132,10 @@ pub struct MySqlSourceSettings {
     pub reconnect_budget_ms: u64,
 }
 
-/// The default `sslMode`: opportunistic TLS.
-pub fn default_tls_mode() -> TlsMode {
-    TlsMode::Prefer
+/// The default `sslMode` for a connection to `host`: `require`, or
+/// `prefer` for a loopback host.
+pub fn default_tls_mode(host: &str) -> TlsMode {
+    TlsMode::default_for_host(host)
 }
 
 fn default_host() -> String {
@@ -198,6 +200,13 @@ pub fn validate_identifier(kind: &str, value: &str) -> Result<()> {
 }
 
 impl MySqlSourceSettings {
+    /// The effective `sslMode`: the written one, else `require`, or `prefer`
+    /// for a loopback host.
+    pub fn ssl_mode(&self) -> TlsMode {
+        self.ssl_mode
+            .unwrap_or_else(|| default_tls_mode(&self.host))
+    }
+
     /// A configuration with every operational default.
     pub fn new(
         host: impl Into<String>,
@@ -211,7 +220,7 @@ impl MySqlSourceSettings {
             database: database.into(),
             user: user.into(),
             password: SecretString::default(),
-            ssl_mode: default_tls_mode(),
+            ssl_mode: None,
             tls_verify: ServerVerification::default(),
             tls_ca_pem: None,
             tls_client_certificate_pem: None,
@@ -328,7 +337,7 @@ impl MySqlSourceSettings {
         let tls = self.client_tls();
         tls.validate()?;
         drasi_contracts::ConfigurationRefusal::ensure(
-            !tls.has_identity() || self.ssl_mode.uses_tls(),
+            !tls.has_identity() || self.ssl_mode().uses_tls(),
             "sslMode",
             "a TLS client certificate requires an sslMode other than disable",
         )?;
@@ -384,7 +393,7 @@ impl MySqlSourceSettings {
                 database: self.database.clone(),
                 user: self.user.clone(),
                 password: self.password.clone(),
-                ssl_mode: self.ssl_mode,
+                ssl_mode: self.ssl_mode(),
                 tls_verify: self.tls_verify,
                 tls_ca_pem: self.tls_ca_pem.clone(),
                 tls_client_cert_pem: self.tls_client_certificate_pem.clone(),
@@ -446,6 +455,45 @@ mod tests {
             settings,
             MySqlSourceSettings::new("localhost", 3306, "app", "drasi")
         );
+    }
+
+    /// An unwritten `sslMode` is `require`, or `prefer` for a loopback
+    /// host; the effective value reaches the connection, and only a written
+    /// value is written back.
+    #[test]
+    fn an_unwritten_ssl_mode_requires_tls_unless_the_host_is_loopback() {
+        for (host, written, effective) in [
+            ("db.example", None, TlsMode::Require),
+            ("10.1.2.3", None, TlsMode::Require),
+            ("localhost", None, TlsMode::Prefer),
+            ("127.0.0.1", None, TlsMode::Prefer),
+            ("::1", None, TlsMode::Prefer),
+            ("db.example", Some("disable"), TlsMode::Disable),
+            ("db.example", Some("prefer"), TlsMode::Prefer),
+            ("localhost", Some("require"), TlsMode::Require),
+            ("localhost", Some("disable"), TlsMode::Disable),
+        ] {
+            let mut config = base();
+            config["host"] = json!(host);
+            if let Some(mode) = written {
+                config["sslMode"] = json!(mode);
+            }
+            let settings: MySqlSourceSettings = serde_json::from_value(config).unwrap();
+            assert_eq!(settings.ssl_mode(), effective, "{host} {written:?}");
+            let engine = settings
+                .engine_config(
+                    &ComponentId::try_new("00000000-0000-0000-0000-000000000001").unwrap(),
+                    MySqlOutput::Changes,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(engine.connection.ssl_mode, effective, "{host} {written:?}");
+            assert_eq!(
+                serde_json::to_value(&settings).unwrap().get("sslMode"),
+                written.map(|mode| json!(mode)).as_ref(),
+                "{host} {written:?}"
+            );
+        }
     }
 
     #[test]
@@ -520,9 +568,9 @@ mod tests {
         assert!(settings.validate_static().is_err());
         settings.tls_client_private_key_pem = Some(key.as_str().into());
         settings.validate_static().unwrap();
-        settings.ssl_mode = TlsMode::Disable;
+        settings.ssl_mode = Some(TlsMode::Disable);
         assert!(settings.validate_static().is_err());
-        settings.ssl_mode = TlsMode::Require;
+        settings.ssl_mode = Some(TlsMode::Require);
         settings.max_protocol_bytes = std::num::NonZeroUsize::new(256).unwrap();
         assert!(settings.validate_static().is_err(), "maxProtocolBytes");
         let debug = format!("{settings:?}");

@@ -36,7 +36,7 @@
     },
     "Admission": {
       "additionalProperties": false,
-      "description": "The durable journal of the writes a source accepts from outside the graph.",
+      "description": "The durable journal of the writes a source accepts from outside the graph.\nIt never drops an accepted write: a full journal refuses the submission,\nso it has no `retention`.",
       "properties": {
         "capacity": {
           "description": "The journal's capacity. Default 10000.",
@@ -127,25 +127,6 @@
               "format": "uint64",
               "minimum": 0,
               "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "retention": {
-          "description": "What happens when the journal is full. Default `backpressure`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/Retention"
             },
             "if": {
               "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
@@ -367,6 +348,14 @@
           "additionalProperties": false,
           "description": "One component, declared or generated.",
           "properties": {
+            "authoredIds": {
+              "description": "The IDs its author wrote: its own and its steps' (6.3).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
             "autoStart": {
               "description": "Whether it starts with the instance.",
               "type": "boolean"
@@ -2755,21 +2744,6 @@
         "binding"
       ],
       "type": "object"
-    },
-    "Retention": {
-      "description": "What happens when a durable channel is full.",
-      "oneOf": [
-        {
-          "const": "backpressure",
-          "description": "The producer waits.",
-          "type": "string"
-        },
-        {
-          "const": "pruneOldest",
-          "description": "The oldest entries are dropped.",
-          "type": "string"
-        }
-      ]
     },
     "RoleStorage": {
       "additionalProperties": false,

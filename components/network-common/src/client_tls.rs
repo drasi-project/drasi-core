@@ -19,8 +19,10 @@
 //!
 //! **Mode.** The PostgreSQL and MySQL sources, bootstrap providers and reactions
 //! share one `sslMode` setting ([`TlsMode`]: `disable`, `prefer`,
-//! `require`), each with its own documented default; the reactions refuse
-//! `prefer`, which would silently send data unencrypted. SQL Server keeps its
+//! `require`). The sources and bootstrap providers default to `require`, or
+//! `prefer` for a loopback host ([`TlsMode::default_for_host`]); the
+//! reactions default to `require` and refuse `prefer`, which would silently
+//! send data unencrypted. SQL Server keeps its
 //! own `encryption` setting and HTTP and gRPC the URL scheme. When a
 //! connection uses TLS, [`ServerVerification::Full`] (the default) checks the
 //! chain and the host name; only an explicit `tlsVerify`
@@ -79,9 +81,22 @@ impl TlsMode {
         self != Self::Disable
     }
 
-    /// The published `sslMode` option with `default`; `detail` (may be
-    /// empty) is appended to the shared description.
-    pub fn option(default: Self, detail: &str) -> Field {
+    /// The `sslMode` of a connection to `host` that does not write one:
+    /// `require`, or `prefer` when `host` is `localhost` or a loopback
+    /// address. A remote server without TLS needs `disable` (or `prefer`)
+    /// written.
+    pub fn default_for_host(host: &str) -> Self {
+        if crate::config::is_loopback_host(host) {
+            Self::Prefer
+        } else {
+            Self::Require
+        }
+    }
+
+    /// The published `sslMode` option, whose default is
+    /// [`Self::default_for_host`]; `detail` (may be empty) is appended to
+    /// the shared description.
+    pub fn option(detail: &str) -> Field {
         let description = "disable: plaintext. prefer: TLS when the server offers it, \
              plaintext otherwise. require: TLS, refused when the server does not offer it. A \
              TLS connection verifies the certificate chain and the host name.";
@@ -91,7 +106,10 @@ impl TlsMode {
             format!("{description} {detail}")
         };
         Field::new(Self::KEY, ValueType::String, false, &description)
-            .default(default.to_string())
+            .default_description(
+                "require; prefer when host is localhost or a loopback address. A remote server \
+                 without TLS needs disable (or prefer) written.",
+            )
             .allowed(
                 [Self::Disable, Self::Prefer, Self::Require]
                     .map(|mode| serde_json::Value::from(mode.to_string())),
@@ -555,6 +573,31 @@ mod tests {
     fn certificate(name: &str) -> (String, String) {
         let certified = self_signed(&[name]);
         (certified.certificate, certified.private_key)
+    }
+
+    #[test]
+    fn the_default_tls_mode_requires_tls_unless_the_host_is_loopback() {
+        for host in [
+            "localhost",
+            "LOCALHOST",
+            "127.0.0.1",
+            "127.8.9.10",
+            "::1",
+            "[::1]",
+        ] {
+            assert_eq!(TlsMode::default_for_host(host), TlsMode::Prefer, "{host}");
+        }
+        for host in [
+            "db.example",
+            "10.0.0.5",
+            "0.0.0.0",
+            "::",
+            "postgres",
+            "localhost.example",
+            "",
+        ] {
+            assert_eq!(TlsMode::default_for_host(host), TlsMode::Require, "{host}");
+        }
     }
 
     #[test]

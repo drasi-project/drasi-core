@@ -15,7 +15,6 @@ use drasi_postgres_common::storedproc::session::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
 use drasi_reaction_common::OperationType;
-pub use drasi_storedproc_common::settings::is_loopback_host;
 use drasi_storedproc_common::{settings, Commands};
 use drasi_template_common::Placeholder;
 use serde::{Deserialize, Serialize};

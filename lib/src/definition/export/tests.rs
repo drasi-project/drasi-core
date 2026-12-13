@@ -61,8 +61,15 @@ impl Host {
     }
 
     fn export(&self, desired: &DesiredInstance, exact: bool) -> GraphDefinition {
-        export(desired, &self.context(), ExportOptions { exact })
-            .unwrap_or_else(|error| panic!("the state exports: {error}"))
+        export(
+            desired,
+            &self.context(),
+            ExportOptions {
+                exact,
+                ..ExportOptions::default()
+            },
+        )
+        .unwrap_or_else(|error| panic!("the state exports: {error}"))
     }
 
     fn normalize(&self, definition: &GraphDefinition) -> GraphDefinition {
@@ -458,11 +465,110 @@ transformers:
             .and_then(|instance| instance.id.as_deref()),
         Some(INSTANCE)
     );
-    let again = compile(&exact, &host.context().with_current(&stored))
+    let mut again = compile(&exact, &host.context().with_current(&stored))
+        .unwrap()
+        .normalized()
+        .unwrap();
+    // The exact document writes every ID, so each is now an authored one.
+    for component in &stored.topology.components {
+        let id = component.descriptor.id();
+        let record = again.configuration.components.get_mut(id).unwrap();
+        assert_eq!(record.authored_ids, [id.clone()].into());
+        record.authored_ids.clear();
+    }
+    again
+        .configuration
+        .components
+        .retain(|_, record| !record.is_empty());
+    assert_eq!(again, stored);
+}
+
+/// The record keeps which component IDs the author wrote, while the
+/// components keep them, and an export of authored IDs writes exactly those:
+/// an allocated ID never becomes an authored one (P4).
+#[test]
+fn an_export_of_authored_ids_writes_exactly_the_ids_the_author_wrote() {
+    let host = Host::new();
+    let chosen = ComponentId::generate();
+    let definition = GraphDefinition::from_yaml(&format!(
+        r#"
+version: 1
+instance: {{allowExternalComponentIds: true}}
+sources:
+  orders: {{kind: test/source, id: {chosen}}}
+transformers:
+  late: {{kind: test/transformer, inputs: [orders]}}
+"#
+    ))
+    .unwrap();
+    let stored = host.seed(&definition);
+    let late = stored
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == "late")
+        .unwrap()
+        .descriptor
+        .id()
+        .clone();
+    let authored: BTreeSet<ComponentId> = stored
+        .configuration
+        .components
+        .values()
+        .flat_map(|record| record.authored_ids.iter().cloned())
+        .collect();
+    assert_eq!(authored, [chosen.clone()].into());
+    let ids = |options: ExportOptions, desired: &DesiredInstance| {
+        let exported = export(desired, &host.context(), options).unwrap();
+        exported
+            .components()
+            .map(|(_, name, entry)| (name.clone(), entry.id.clone()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        ids(ExportOptions::authored_ids(), &stored),
+        BTreeMap::from([("late".to_string(), None), ("orders".to_string(), Some(chosen.clone())),])
+    );
+    assert!(ids(ExportOptions::default(), &stored)
+        .values()
+        .all(Option::is_none));
+    assert_eq!(
+        ids(ExportOptions::exact(), &stored)["late"].as_ref(),
+        Some(&late)
+    );
+    // The written-back document compiles to the same state, and its export
+    // writes the same IDs again: the allocated ID stays allocated.
+    let written = export(&stored, &host.context(), ExportOptions::authored_ids()).unwrap();
+    let again = compile(&written, &host.context().with_current(&stored))
         .unwrap()
         .normalized()
         .unwrap();
     assert_eq!(again, stored);
+    assert_eq!(
+        export(&again, &host.context(), ExportOptions::authored_ids()).unwrap(),
+        written
+    );
+    // The ID stays authored while the component keeps it, so a change that
+    // leaves `id` out (as the default export does) keeps writing it back; a
+    // component that replaces it under another name gets an allocated ID.
+    let unwritten = |source: &str| {
+        GraphDefinition::from_yaml(&format!(
+            "version: 1\ninstance: {{allowExternalComponentIds: true}}\nsources:\n  {source}: {{kind: test/source}}\ntransformers:\n  late: {{kind: test/transformer, inputs: [{source}]}}\n"
+        ))
+        .unwrap()
+    };
+    let later = compile(&unwritten("orders"), &host.context().with_current(&stored))
+        .unwrap()
+        .normalized()
+        .unwrap();
+    assert_eq!(later, stored);
+    let replaced = compile(&unwritten("stock"), &host.context().with_current(&stored))
+        .unwrap()
+        .normalized()
+        .unwrap();
+    assert!(ids(ExportOptions::authored_ids(), &replaced)
+        .values()
+        .all(Option::is_none));
 }
 
 #[test]

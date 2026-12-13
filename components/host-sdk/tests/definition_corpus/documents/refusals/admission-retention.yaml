@@ -1,0 +1,8 @@
+# An admission journal never drops an accepted write: a full journal refuses
+# the submission, so `admission` has no `retention`.
+# expect: sources.orders.admission.retention :: unknown key
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: /var/lib/drasi/indexes}}
+sources:
+  orders: {kind: application, admission: {storage: durable, retention: pruneOldest}}

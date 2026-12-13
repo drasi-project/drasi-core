@@ -56,7 +56,7 @@ pub fn configuration(settings: &MySqlConfig, stream: &str) -> Result<Value> {
         connection.user.clone(),
     );
     flat.password = connection.password.clone();
-    flat.ssl_mode = connection.ssl_mode;
+    flat.ssl_mode = Some(connection.ssl_mode);
     flat.tls_verify = connection.tls_verify;
     flat.tls_ca_pem = connection.tls_ca_pem.clone();
     flat.tls_client_certificate_pem = connection.tls_client_cert_pem.clone();

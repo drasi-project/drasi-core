@@ -68,7 +68,7 @@ fails when it returns.
 | `database` | string, required | | 1-64 chars, any identifier | | unsupported |
 | `user` | string, required | | | | restart |
 | `password` | string | `""` | no NUL | yes | restart |
-| `sslMode` | `disable`, `prefer`, `require` | `prefer` | see [TLS](#tls) | | restart |
+| `sslMode` | `disable`, `prefer`, `require` | `require`; `prefer` when `host` is `localhost` or a loopback address | see [TLS](#tls) | | restart |
 | `tlsVerify` | `full`, `chain`, `none` | `full` | see [TLS](#tls) | | restart |
 | `tlsCaPem` | PEM | none | ≤ 256 KiB and `maxProtocolBytes` | | restart |
 | `tlsClientCertificatePem` | PEM | none | with `tlsClientPrivateKeyPem`; ≤ 256 KiB; an `sslMode` other than `disable` | | restart |
@@ -93,7 +93,9 @@ fails when it returns.
 `sslMode` has the same values as in the PostgreSQL source and the
 stored-procedure reactions: `disable` (plaintext), `prefer` (TLS when the server
 offers it, plaintext otherwise) and `require` (TLS; a server that does not
-offer it is refused). A TLS connection checks the server certificate as
+offer it is refused). Unwritten, it is `require`, or `prefer` for a loopback
+host; a remote server without TLS needs `disable` (or `prefer`) written. A TLS
+connection checks the server certificate as
 `tlsVerify` says: `full` (the default) checks the chain against the system
 roots plus `tlsCaPem`, and the host name; `chain` checks only the chain;
 `none` checks nothing (encryption without authentication). So `require`

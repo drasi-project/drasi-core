@@ -34,8 +34,9 @@ pub struct CorsConfig {
     /// Whether the CORS layer is applied; defaults to `true`.
     #[serde(default = "default_cors_enabled")]
     pub enabled: bool,
-    /// Allowed origins; defaults to `*`.
-    #[serde(default = "default_cors_origins")]
+    /// Allowed origins; defaults to none, so a browser on another origin is
+    /// refused until it is listed. `["*"]` allows every origin.
+    #[serde(default)]
     pub allow_origins: Vec<String>,
     /// Allowed request methods.
     #[serde(default = "default_cors_methods")]
@@ -59,9 +60,6 @@ pub struct CorsConfig {
 fn default_cors_enabled() -> bool {
     true
 }
-fn default_cors_origins() -> Vec<String> {
-    vec!["*".to_string()]
-}
 fn default_cors_methods() -> Vec<String> {
     ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
         .into_iter()
@@ -82,7 +80,7 @@ impl Default for CorsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            allow_origins: default_cors_origins(),
+            allow_origins: Vec::new(),
             allow_methods: default_cors_methods(),
             allow_headers: default_cors_headers(),
             expose_headers: Vec::new(),

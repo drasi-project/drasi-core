@@ -112,13 +112,29 @@ async fn admit(
         .ok_or_else(|| invalid("admission returned no receipt"))
 }
 
-fn admit_response(result: Result<AdmissionReceipt, AdmissionError>) -> proto::AdmitResponse {
-    proto::AdmitResponse {
+/// The answer to one admitted event. A full journal refuses the event with
+/// the status `RESOURCE_EXHAUSTED`, whose details carry the typed
+/// `AdmissionError`; every other failure is a typed error result.
+fn admit_response(
+    result: Result<AdmissionReceipt, AdmissionError>,
+) -> Result<proto::AdmitResponse, Status> {
+    Ok(proto::AdmitResponse {
         result: Some(match result {
             Ok(value) => proto::admit_response::Result::Receipt(value.into()),
+            Err(error) if error.kind == AdmissionErrorKind::CapacityExhausted => {
+                return Err(journal_full(failed(error)));
+            }
             Err(error) => proto::admit_response::Result::Error(failed(error)),
         }),
-    }
+    })
+}
+
+fn journal_full(error: proto::AdmissionError) -> Status {
+    Status::with_details(
+        tonic::Code::ResourceExhausted,
+        error.message.clone(),
+        prost::Message::encode_to_vec(&error).into(),
+    )
 }
 
 impl AdmissionService {
@@ -250,9 +266,7 @@ impl proto::admission_service_server::AdmissionService for AdmissionService {
     ) -> Result<Response<proto::AdmitResponse>, Status> {
         let _permit = self.permit()?;
         let scope = crate::component::request_scope(&self.0.ingress, &request);
-        Ok(Response::new(admit_response(
-            scope.scope(admit(&self.0, request.into_inner())).await,
-        )))
+        admit_response(scope.scope(admit(&self.0, request.into_inner())).await).map(Response::new)
     }
 
     type StreamEventsStream =
@@ -273,10 +287,43 @@ impl proto::admission_service_server::AdmissionService for AdmissionService {
                 services.ingress.rate_limit(peer).map_err(|error| status(&error))?;
                 let result = scope.scope(admit(&services, request)).await;
                 let failed = result.is_err();
-                yield admit_response(result);
+                yield admit_response(result)?;
                 if failed { break; }
             }
         };
         Ok(Response::new(Box::pin(output)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_journal_is_refused_with_resource_exhausted_and_other_errors_are_typed_results() {
+        let error = |kind| AdmissionError {
+            kind,
+            message: "the journal had no capacity".into(),
+        };
+        let refused = admit_response(Err(error(AdmissionErrorKind::CapacityExhausted)))
+            .expect_err("a full journal refuses the event");
+        assert_eq!(refused.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(refused.message(), "the journal had no capacity");
+        let typed = <proto::AdmissionError as prost::Message>::decode(refused.details()).unwrap();
+        assert_eq!(typed.kind, proto::ErrorKind::CapacityExhausted as i32);
+        for (kind, expected) in [
+            (AdmissionErrorKind::Busy, proto::ErrorKind::Busy),
+            (AdmissionErrorKind::Sequence, proto::ErrorKind::Sequence),
+            (
+                AdmissionErrorKind::AcceptanceUnknown,
+                proto::ErrorKind::AcceptanceUnknown,
+            ),
+        ] {
+            let response = admit_response(Err(error(kind))).unwrap();
+            assert!(
+                matches!(response.result, Some(proto::admit_response::Result::Error(ref typed)) if typed.kind == expected as i32),
+                "{response:?}"
+            );
+        }
     }
 }

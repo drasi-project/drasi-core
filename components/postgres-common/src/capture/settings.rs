@@ -147,8 +147,9 @@ pub struct PostgresTransactionConfig {
     /// Optional when the host supplies activation credentials.
     #[serde(default)]
     pub password: SecretString,
-    #[serde(default = "default_tls_mode")]
-    pub ssl_mode: TlsMode,
+    /// The written `sslMode`; [`Self::ssl_mode`] gives the effective one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssl_mode: Option<TlsMode>,
     /// Additional trusted CA certificates (PEM) for TLS verification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
@@ -245,6 +246,13 @@ impl PostgresTransactionConfig {
         )
     }
 
+    /// The effective `sslMode`: the written one, else `require`, or `prefer`
+    /// for a loopback host.
+    pub fn ssl_mode(&self) -> TlsMode {
+        self.ssl_mode
+            .unwrap_or_else(|| default_tls_mode(&self.host))
+    }
+
     /// A configuration with every operational default, for the given
     /// connection, publication and slot ownership.
     pub fn new(
@@ -260,7 +268,7 @@ impl PostgresTransactionConfig {
             database: database.into(),
             user: user.into(),
             password: SecretString::default(),
-            ssl_mode: default_tls_mode(),
+            ssl_mode: None,
             tls_ca_pem: None,
             tls_client_certificate_pem: None,
             tls_client_private_key_pem: None,
@@ -456,7 +464,7 @@ impl PostgresTransactionConfig {
         )?;
         validate_client_tls(
             &self.client_tls(),
-            self.ssl_mode,
+            self.ssl_mode(),
             self.max_protocol_bytes.get(),
         )?;
         drasi_contracts::ConfigurationRefusal::ensure(
@@ -519,6 +527,35 @@ pub use crate::{quote_identifier, quote_literal};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An unwritten `sslMode` is `require`, or `prefer` for a loopback
+    /// host; only a written value is written back.
+    #[test]
+    fn an_unwritten_ssl_mode_requires_tls_unless_the_host_is_loopback() {
+        for (host, written, effective) in [
+            ("db.example", None, TlsMode::Require),
+            ("10.1.2.3", None, TlsMode::Require),
+            ("localhost", None, TlsMode::Prefer),
+            ("127.0.0.1", None, TlsMode::Prefer),
+            ("::1", None, TlsMode::Prefer),
+            ("db.example", Some("disable"), TlsMode::Disable),
+            ("db.example", Some("prefer"), TlsMode::Prefer),
+            ("localhost", Some("require"), TlsMode::Require),
+            ("localhost", Some("disable"), TlsMode::Disable),
+        ] {
+            let mut config = serde_json::to_value(PostgresTransactionConfig::new(
+                host, 5432, "app", "drasi", "changes",
+            ))
+            .unwrap();
+            assert!(config.get("sslMode").is_none(), "{config}");
+            if let Some(mode) = written {
+                config["sslMode"] = serde_json::json!(mode);
+            }
+            let parsed: PostgresTransactionConfig = serde_json::from_value(config.clone()).unwrap();
+            assert_eq!(parsed.ssl_mode(), effective, "{host} {written:?}");
+            assert_eq!(serde_json::to_value(&parsed).unwrap(), config);
+        }
+    }
 
     #[test]
     fn client_tls_uses_the_shared_rules_within_the_protocol_limit() {

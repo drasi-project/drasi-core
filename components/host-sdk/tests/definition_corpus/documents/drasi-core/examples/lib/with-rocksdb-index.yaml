@@ -42,7 +42,6 @@ sources:
     admission:
       storage: rocksdb
       capacity: 1000
-      retention: backpressure
       failureScope: processRestart
       maxProducers: 4
       receiptsPerProducer: 64

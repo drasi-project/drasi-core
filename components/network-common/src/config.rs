@@ -67,6 +67,17 @@ pub const MAX_HEADER_READ_TIMEOUT_MS: u64 = 600_000;
 /// printed by `Debug` (the shared contracts type).
 pub use drasi_contracts::SecretString;
 
+/// Whether a connection to `host` stays on this machine: `localhost` or a
+/// loopback address (an IPv6 address may be written in brackets).
+pub fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
 /// Per-client admission rate, in requests (and streamed messages) per second.
 #[cfg(feature = "listener")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

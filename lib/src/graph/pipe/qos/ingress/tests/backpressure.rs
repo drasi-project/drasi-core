@@ -931,3 +931,94 @@ async fn quiescing_mutex_waiter_returns_closed_without_consuming_input() {
         .is_none());
     service.channel.shutdown().await.unwrap();
 }
+
+/// Sustained submissions into a full admission journal (capacity 1) with a
+/// slow subscriber: each submission is acknowledged with a receipt or
+/// refused to its caller with `CapacityExhausted` (leaving its sequence
+/// unaccepted, so the caller retries it), and the subscriber reads every
+/// acknowledged write exactly once, in order. Nothing is dropped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sustained_submissions_are_acknowledged_or_refused_and_never_dropped() {
+    const WRITES: u64 = 40;
+    let fixture = Fixture::new().await;
+    let channel = fixture.service.channel.clone();
+    let mut pipe = channel.bind("consumer", ReplayGapPolicy::Strict).unwrap();
+    let mut receiver = pipe.pipe.take_receiver().unwrap();
+    let reader = tokio::spawn(async move {
+        let mut read = Vec::new();
+        while read.len() < WRITES as usize {
+            let (envelope, _, acknowledgement) =
+                receiver.receive().await.unwrap().unwrap().into_parts();
+            let changes = GraphChangeCodec::decode_changes(&envelope).unwrap();
+            let [SourceChange::Insert {
+                element: Element::Node { metadata, .. },
+            }] = changes.as_slice()
+            else {
+                panic!("one inserted node per write");
+            };
+            read.push((
+                envelope.system().sequence(),
+                metadata.reference.element_id.to_string(),
+            ));
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            acknowledgement
+                .unwrap()
+                .complete(HandlingOutcome::Handled)
+                .await
+                .unwrap();
+        }
+        read
+    });
+    let mut acknowledged = Vec::new();
+    let mut refused = 0;
+    for sequence in 1..=WRITES {
+        loop {
+            match channel
+                .admit(&fixture.session, sequence, &input(sequence))
+                .await
+            {
+                Ok(receipt) => {
+                    acknowledged.push((receipt.position, sequence.to_string()));
+                    break;
+                }
+                Err(PipeError::CapacityExhausted) => {
+                    refused += 1;
+                    assert!(channel
+                        .admission_receipt(&fixture.session, sequence)
+                        .await
+                        .unwrap()
+                        .is_none());
+                    tokio::task::yield_now().await;
+                }
+                Err(PipeError::Backend(error))
+                    if error.downcast_ref::<AdmissionRejection>()
+                        == Some(&AdmissionRejection::Busy) =>
+                {
+                    tokio::task::yield_now().await;
+                }
+                Err(error) => panic!("unexpected admission failure: {error}"),
+            }
+        }
+    }
+    let read = tokio::time::timeout(std::time::Duration::from_secs(10), reader)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        refused > 0,
+        "the journal was full while writes were submitted"
+    );
+    assert_eq!(read, acknowledged);
+    assert_eq!(
+        acknowledged
+            .iter()
+            .map(|(position, _)| *position)
+            .collect::<Vec<_>>(),
+        (1..=WRITES).collect::<Vec<_>>()
+    );
+    let progress = channel.progress().await.unwrap();
+    assert_eq!(progress.accepted, WRITES);
+    assert_eq!(progress.processed["consumer"], WRITES);
+    pipe.control.cancel();
+    channel.shutdown().await.unwrap();
+}

@@ -418,6 +418,40 @@ transformers:
     assert_eq!(error.issues.len(), 6, "{error}");
 }
 
+/// An admission journal never drops an accepted write (3.5): it has no
+/// `retention`, so neither value is accepted, and the journal it generates
+/// applies backpressure.
+#[test]
+fn admission_has_no_retention_and_its_journal_never_drops_a_write() {
+    for retention in ["pruneOldest", "backpressure"] {
+        let error = GraphDefinition::from_yaml(&format!(
+            "version: 1\nstorage:\n  main: {{kind: test/indexes, config: {{path: /data}}}}\nsources:\n  api: {{kind: test/admitting, admission: {{storage: main, retention: {retention}}}}}\n"
+        ))
+        .unwrap_err();
+        assert!(
+            refused_at(&error, "sources.api.admission.retention").contains("unknown key"),
+            "{error}"
+        );
+        assert_eq!(error.issues.len(), 1, "{error}");
+    }
+    let desired = compile_yaml(
+        r#"
+version: 1
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
+sources:
+  api: {kind: test/admitting, admission: {storage: main}}
+"#,
+    )
+    .unwrap();
+    let journal = resource(format!("qos/{}/out/main", id(&desired, "api")));
+    let ResourceEntry::Qos { channel, .. } = &desired.topology.resource_configurations[&journal]
+    else {
+        panic!("the admission journal is a QoS channel");
+    };
+    assert_eq!(channel.retention, QosRetention::Backpressure);
+}
+
 #[test]
 fn an_application_source_takes_admission() {
     let desired = compile_against(

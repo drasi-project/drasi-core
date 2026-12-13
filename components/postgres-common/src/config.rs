@@ -16,8 +16,8 @@
 
 pub use drasi_network_common::client_tls::TlsMode;
 
-/// The default `sslMode` of the source and its bootstrap providers:
-/// opportunistic TLS.
-pub fn default_tls_mode() -> TlsMode {
-    TlsMode::Prefer
+/// The default `sslMode` of the source and its bootstrap providers for a
+/// connection to `host`: `require`, or `prefer` for a loopback host.
+pub fn default_tls_mode(host: &str) -> TlsMode {
+    TlsMode::default_for_host(host)
 }

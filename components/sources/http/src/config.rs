@@ -146,7 +146,12 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
             "Whether CORS headers are served.",
         )
         .default(true),
-        strings("allowOrigins", false, "Allowed origins.").default(json!(["*"])),
+        strings(
+            "allowOrigins",
+            false,
+            "Allowed origins; none by default, so a browser on another origin is refused until it is listed. [\"*\"] allows every origin.",
+        )
+        .default(json!([])),
         strings("allowMethods", false, "Allowed methods.")
             .default(json!(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])),
         strings("allowHeaders", false, "Allowed request headers.").default(json!([

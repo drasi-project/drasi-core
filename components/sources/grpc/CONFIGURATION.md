@@ -76,7 +76,7 @@ returns a `NOT_ENABLED` error result):
 | `ProducerStatus` | `{session, next_sequence, earliest_receipt}` |
 | `RetireProducer` | `retired=true` once obligations finish |
 | `AdmissionReceipt` | A receipt, or `not_accepted` for the next unaccepted sequence |
-| `Admit` / `StreamEvents` | A receipt or a typed error per event. A streamed failure ends the stream. |
+| `Admit` / `StreamEvents` | A receipt or a typed error per event; an event refused by a full journal is the status `RESOURCE_EXHAUSTED`. A streamed failure ends the stream. |
 
 Typed error kinds are `NOT_ENABLED`, `BUSY` (also returned while paused),
 `CLOSED`, `CAPACITY_EXHAUSTED`, `SESSION_EXPIRED`, `SEQUENCE`,
@@ -89,7 +89,7 @@ After an unknown outcome, retry the **same** session, sequence and event.
 | Status | Meaning |
 |---|---|
 | `UNAUTHENTICATED` | Missing or invalid token |
-| `RESOURCE_EXHAUSTED` | Rate limit exceeded, or stream slots exhausted |
+| `RESOURCE_EXHAUSTED` | Rate limit exceeded, stream slots exhausted, or (`AdmissionService`) the admission journal stayed full until the deadline; its details are the typed `AdmissionError` (`CAPACITY_EXHAUSTED`) |
 | `UNAVAILABLE` | Paused, stopping, saturated, or durable outcome unknown |
 | `DEADLINE_EXCEEDED` | Admission deadline, or stream idle timeout |
 | `INVALID_ARGUMENT` | Malformed request |
@@ -106,9 +106,10 @@ admission enabled, on the same stream.
 - A momentarily full graph mailbox or journal makes a call wait, up to
   `timeoutMs`, instead of failing; streams are not ended by it. Each event
   commits on its own, and responses always report the committed prefix. An
-  event still waiting for journal capacity at the deadline is refused with
-  `CAPACITY_EXHAUSTED` (`SourceService`: `UNAVAILABLE`) without consuming its
-  sequence; retry it unchanged.
+  event still waiting for journal capacity at the deadline is refused with the
+  status `RESOURCE_EXHAUSTED`, whose details are the typed error
+  `CAPACITY_EXHAUSTED` (`SourceService`: `UNAVAILABLE`), without consuming its
+  sequence; retry it unchanged. The journal never drops an accepted event.
 - While paused, the producer metadata RPCs keep answering so that clients can
   resolve uncertain outcomes; only event admission is refused.
 
