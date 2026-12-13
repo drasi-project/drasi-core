@@ -234,10 +234,11 @@ impl DrasiLibBuilder {
     }
 
     /// Sets where this instance may create temporary content: a new
-    /// subdirectory for each `temporary: true` store, and the files of a
-    /// `temporaryFile` state transfer. The directory is not stored, and is
-    /// required only when the configuration uses temporary content. DrasiLib
-    /// removes what it created there at shutdown.
+    /// subdirectory for each `temporary: true` store. The directory is not
+    /// stored, and is required only when the configuration has a temporary
+    /// store. DrasiLib removes what it created there at shutdown. A
+    /// `temporaryFile` state transfer still uses the system temporary
+    /// directory.
     pub fn with_temporary_directory(mut self, path: impl Into<PathBuf>) -> Self {
         self.temporary_directory = Some(path.into());
         self

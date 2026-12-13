@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Temporary stores and `temporaryFile` state transfers (3.4, 3.7).
+//! Temporary stores (3.7).
 
 use std::path::Path;
 
@@ -56,22 +56,44 @@ fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_d
 }
 
 #[test]
-fn a_temporary_file_transfer_needs_the_temporary_directory() {
-    let text = r#"
+fn a_temporary_store_is_volatile_whatever_its_provider_declares() {
+    let text = |temporary: &str| {
+        format!(
+            r#"
 version: 1
+storage:
+  scratch: {{kind: test/temporary-indexes, {temporary}}}
 sources:
-  orders: {kind: test/source}
+  orders: {{kind: test/feed}}
+  tracked: {{kind: test/progress-source, storage: scratch}}
 transformers:
-  late:
-    kind: test/transformer
-    inputs:
-      - from: orders
-        policy: {stateTransfer: {temporaryFile: {maxFileBytes: 1024}}}
-"#;
-    let error = compile_with_directory(text, None).unwrap_err();
-    assert!(
-        refused_at(&error, "transformers.late.inputs[0].policy.stateTransfer")
-            .contains("with_temporary_directory")
+  totals: {{kind: test/stateful, storage: scratch, inputs: [orders]}}
+"#
+        )
+    };
+    let specification =
+        |desired: &DesiredInstance, name: &str| match &component(desired, name).construction {
+            ComponentConstruction::Factory(specification) => specification.clone(),
+            ComponentConstruction::External { .. } => panic!("`{name}` has no factory"),
+        };
+    let directory = Path::new("/tmp/drasi");
+
+    // The same provider's store, kept: progress is saved and nothing is
+    // volatile.
+    let durable = compile_with_directory(&text("config: {path: /data}"), Some(directory)).unwrap();
+    assert!(specification(&durable, "tracked")
+        .dependencies
+        .contains_key("source_progress"));
+    assert_eq!(
+        configuration(&durable, "totals")["volatile"],
+        literal(json!(false))
     );
-    compile_with_directory(text, Some(Path::new("/tmp/drasi"))).unwrap();
+
+    // Temporary: as on `memory`.
+    let temporary = compile_with_directory(&text("temporary: true"), Some(directory)).unwrap();
+    assert!(specification(&temporary, "tracked").dependencies.is_empty());
+    assert_eq!(
+        configuration(&temporary, "totals")["volatile"],
+        literal(json!(true))
+    );
 }

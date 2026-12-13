@@ -16,7 +16,7 @@ use super::{
     ConfigurationSession, ConfigurationStore, DesiredInstance, InitialConfiguration,
 };
 use crate::definition::{CompileContext, GraphDefinition, ProviderRegistry};
-use crate::graph::{ComponentConstruction, ComponentIds, FactoryRegistry, StateTransfer};
+use crate::graph::{ComponentConstruction, ComponentIds, FactoryRegistry};
 
 /// What [`crate::DrasiLibBuilder::build`] did with the instance's
 /// configuration.
@@ -148,7 +148,8 @@ fn digest(desired: &DesiredInstance) -> anyhow::Result<[u8; 32]> {
 }
 
 /// Refuses a stored configuration this run cannot give what it needs: a
-/// constructor for each application component, and the temporary directory.
+/// constructor for each application component, and the temporary directory
+/// of a temporary store.
 fn check_run(desired: &DesiredInstance, seed: &Seed<'_>) -> anyhow::Result<()> {
     let declared: BTreeSet<String> = desired
         .topology
@@ -185,23 +186,6 @@ fn check_run(desired: &DesiredInstance, seed: &Seed<'_>) -> anyhow::Result<()> {
                     provider.name
                 ));
             }
-        }
-        if let Some(edge) = desired
-            .topology
-            .relationships
-            .iter()
-            .chain(&desired.topology.boundary_relationships)
-            .find(|edge| {
-                matches!(
-                    edge.policy.state_transfer,
-                    StateTransfer::TemporaryFile { .. }
-                )
-            })
-        {
-            problems.push(format!(
-                "the input of {} from {} transfers its starting state as a `temporaryFile`, which needs the instance's temporary directory, and the program gave none (`with_temporary_directory`)",
-                edge.definition.to.component, edge.definition.from.component
-            ));
         }
     }
     anyhow::ensure!(problems.is_empty(), "{}", problems.join("; "));

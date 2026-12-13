@@ -470,15 +470,6 @@ impl Compiler<'_, '_> {
         let state_transfer = match lit(&entry.state_transfer) {
             None => g::StateTransfer::Stream,
             Some(transfer) => match references::state_transfer(&transfer) {
-                Ok(transfer @ g::StateTransfer::TemporaryFile { .. })
-                    if self.context.temporary_directory.is_none() =>
-                {
-                    self.issue(
-                        &location.key("stateTransfer"),
-                        "a `temporaryFile` transfer needs the instance's temporary directory, and the program gave none (`with_temporary_directory`)",
-                    );
-                    transfer
-                }
                 Ok(transfer) => transfer,
                 Err(message) => {
                     let at = location.key("stateTransfer");

@@ -512,26 +512,6 @@ async fn a_temporary_store_gets_a_fresh_subdirectory_removed_at_shutdown() -> an
         .context("the temporary store did not open in time")?
 }
 
-#[tokio::test]
-async fn a_temporary_file_transfer_needs_the_temporary_directory() -> anyhow::Result<()> {
-    let calls = Arc::new(Calls::default());
-    let text = PIPELINE.replace(
-        "inputs: [orders]",
-        "inputs: [{from: orders, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 4096}}}}]",
-    );
-    let error = with_constructors(DrasiLib::builder().with_definition_yaml(text), &calls)
-        .build()
-        .await
-        .err()
-        .context("a temporary file transfer needs the temporary directory")?;
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("transformers.relay.inputs[0].policy.stateTransfer"),
-        "{message}"
-    );
-    Ok(())
-}
-
 fn late_provider() -> anyhow::Result<ProviderDescriptor> {
     Ok(ProviderDescriptor {
         section: ProviderSection::Storage,

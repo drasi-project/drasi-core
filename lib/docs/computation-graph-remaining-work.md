@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -795,6 +795,34 @@ or `drasi-core/lib`.
 **Done when:** an instance can be seeded from a definition, migrated to a
 second definition and exported back to an equivalent definition, with tests
 for each step and for a refused definition.
+
+<a id="cw-136"></a>
+
+### Write temporary state-transfer files into the instance's temporary directory (CW-136)
+
+**Kind:** Improvement. **Area:** Core (`lib`). **Priority:** Low.
+**Effort:** Small.
+
+A connection whose policy has `stateTransfer: {temporaryFile: ...}` seals its
+starting state in an anonymous file in the system temporary directory, even
+when the program gave the instance a temporary directory
+(`DrasiLibBuilder::with_temporary_directory`), which temporary stores already
+use.
+
+**What remains:** when the instance has a temporary directory, write these
+files into it (`tempfile_in` instead of `tempfile`). The graph engine does not
+know the directory, so it must be passed from the instance's graph through
+`engine/state_lane.rs` (`file_lane`), `output/state_transfer/lane.rs`
+(`FileWriter::open`), `output/catalogue.rs` (`seal_stream`) and
+`output/state_transfer/file.rs`. Without a directory, the system temporary
+directory stays the default.
+
+**Evidence:** `FileWriter::open` calls `tempfile::tempfile`
+(`lib/src/graph/output/state_transfer/file.rs`).
+
+**Done when:** a `temporaryFile` transfer of an instance built with a
+temporary directory writes inside that directory, and one without keeps
+using the system temporary directory, with a test for each.
 
 <a id="cw-119"></a>
 

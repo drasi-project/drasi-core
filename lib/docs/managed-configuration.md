@@ -88,7 +88,10 @@ A `temporary: true` store gets a new subdirectory of this run's area of the
 temporary directory, filled into the setting its plugin marks with
 `x-drasi-location` when the store is constructed; DrasiLib removes the area at
 shutdown. The stored entry never holds the location, so each run uses a fresh
-one.
+one. A temporary store is volatile whatever its provider declares, as `memory`
+is: its components get no saved source progress and their derived `volatile`
+setting is `true`. `temporaryFile` state transfers still use the system
+temporary directory (CW-136).
 
 Hosts that initialize from a startup file only once can also use
 `RedbConfigurationStore::initialize_if_absent` before building the instance.

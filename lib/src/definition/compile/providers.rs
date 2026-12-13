@@ -279,20 +279,23 @@ impl Compiler<'_, '_> {
                 origin,
             ),
             ProviderSection::Storage => {
-                let volatile = match &reference {
-                    ProviderReference::Factory(selector) => self
-                        .offered
-                        .iter()
-                        .find(|descriptor| {
-                            descriptor.section == ProviderSection::Storage
-                                && descriptor.implementation.name.as_ref() == selector.kind
-                                && selector.version.as_deref().is_none_or(|version| {
-                                    descriptor.implementation.version.as_ref() == version
-                                })
-                        })
-                        .is_some_and(|descriptor| descriptor.volatile),
-                    ProviderReference::Instance(_) => false,
-                };
+                // A temporary store is removed at shutdown, so its data is lost
+                // at restart whatever its provider declares.
+                let volatile = provider.temporary == Some(true)
+                    || match &reference {
+                        ProviderReference::Factory(selector) => self
+                            .offered
+                            .iter()
+                            .find(|descriptor| {
+                                descriptor.section == ProviderSection::Storage
+                                    && descriptor.implementation.name.as_ref() == selector.kind
+                                    && selector.version.as_deref().is_none_or(|version| {
+                                        descriptor.implementation.version.as_ref() == version
+                                    })
+                            })
+                            .is_some_and(|descriptor| descriptor.volatile),
+                        ProviderReference::Instance(_) => false,
+                    };
                 self.stores.insert(
                     provider.name.to_owned(),
                     Store {
