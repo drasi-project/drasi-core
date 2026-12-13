@@ -134,7 +134,20 @@ pub(super) fn observed_status(
     observed: &ObservedComponent,
     initial: ComponentStatus,
 ) -> ComponentStatus {
-    if observed.failure.is_some() || observed.lifecycle == ComponentLifecycle::Failed {
+    // A component retrying its processing in place (a reaction retrying a
+    // delivery) has not failed: its health is Degraded and the failure holds
+    // the last error.
+    let retrying = observed.failure.as_ref().is_some_and(|failure| {
+        failure.phase == FailurePhase::Processing
+            && failure.disposition == FailureDisposition::Retryable
+            && matches!(
+                observed.lifecycle,
+                ComponentLifecycle::Running
+                    | ComponentLifecycle::Quiescing
+                    | ComponentLifecycle::Quiesced
+            )
+    });
+    if observed.failure.is_some() && !retrying || observed.lifecycle == ComponentLifecycle::Failed {
         ComponentStatus::Error
     } else if observed.lifecycle == ComponentLifecycle::Starting {
         ComponentStatus::Starting

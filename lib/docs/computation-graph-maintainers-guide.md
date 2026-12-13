@@ -30,7 +30,7 @@ require changing graph matching.
 
 Read the first five sections in order: they cover the code layout, ownership,
 the shared data boundary and one change followed end to end. Each later section
-is a reference for one subsystem: descriptions, lifecycle, sink failures,
+is a reference for one subsystem: descriptions, lifecycle, reaction failures,
 bootstrap, reads, recovery, cleanup, configuration changes, plugin hosting,
 observability and diagnosis. [Making and validating a change](#making-and-validating-a-change)
 explains how to test and measure a change, and an appendix maps the
@@ -60,7 +60,7 @@ Related documents:
 5. [Data contracts, identity and ordering](#data-contracts-identity-and-ordering)
 6. [Component descriptions and connection checks](#component-descriptions-and-connection-checks)
 7. [Scheduling, readiness and lifecycle](#scheduling-readiness-and-lifecycle)
-8. [Sink delivery failures](#sink-delivery-failures)
+8. [Reaction delivery failures](#reaction-delivery-failures)
 9. [Query execution, bootstrap and scheduled work](#query-execution-bootstrap-and-scheduled-work)
 10. [Reading state without running another query](#reading-state-without-running-another-query)
 11. [Stateful processing outside a query](#stateful-processing-outside-a-query)
@@ -91,7 +91,7 @@ relying on line numbers, which move with edits.
 | `drasi-plugin-abi` | [`components/plugin-abi/`](../../components/plugin-abi/src/lib.rs) | The C ABI of plugin libraries: versions, tables and extension symbols |
 | `drasi-plugin-sdk` | [`components/plugin-sdk/`](../../components/plugin-sdk/README.md) | The traits plugin authors implement, the export machinery and the conformance kit |
 | `drasi-host-sdk` | [`components/host-sdk/`](../../components/host-sdk/README.md) | Loading plugin libraries, the proxies that drive them, Host services and managed recipes |
-| Plugins | [`components/{sources,bootstrappers,transformers,reactions}/`](../../components/PLUGINS.md) | Sources, bootstrap providers, transformers and sinks |
+| Plugins | [`components/{sources,bootstrappers,transformers,reactions}/`](../../components/PLUGINS.md) | Sources, bootstrap providers, transformers and reactions |
 | `drasi-instance-host` | [`components/instance-host/`](../../components/instance-host/README.md) | Running a `DrasiLib` instance in a separate process |
 
 Dependencies point one way. Plugins and the Host SDK may depend on `drasi-lib`
@@ -108,7 +108,7 @@ tests that need those crates live in
 | [`computation/instance.rs`](../src/computation/instance.rs), [`instance_ops.rs`](../src/computation/instance_ops.rs) | The instance's root graph, its driver, startup and shutdown coordination, component lookup and renaming |
 | [`computation/runtime/`](../src/computation/runtime) | The `DrasiLib` APIs: translating query and component registrations into graph declarations, lifecycle events and removal |
 | [`computation/v1/graph.rs`](../src/computation/v1/graph.rs) | `ComputationGraphBuilder`, `GraphControl` and `run_node`, the processing loop of one node |
-| [`computation/v1/graph/`](../src/computation/v1/graph) | The controller, reconciliation, the registry, factory contracts ([`specification.rs`](../src/computation/v1/graph/specification.rs)), resources, task ownership, sink delivery and batching, retirement and recovery assessment |
+| [`computation/v1/graph/`](../src/computation/v1/graph) | The controller, reconciliation, the registry, factory contracts ([`specification.rs`](../src/computation/v1/graph/specification.rs)), resources, task ownership, reaction delivery and batching, retirement and recovery assessment |
 | [`component.rs`](../src/computation/v1/component.rs), [`hooks.rs`](../src/computation/v1/hooks.rs), [`lifecycle.rs`](../src/computation/v1/lifecycle.rs) | Component traits, lifecycle hook contexts and the observed state model |
 | [`query.rs`](../src/computation/v1/query.rs) and the other `query_*.rs` files, [`pipeline.rs`](../src/computation/v1/pipeline.rs) | The query component and its recovery, bootstrap, scheduling, catalogue and API; assembly of configured queries |
 | [`graph_bootstrap.rs`](../src/computation/v1/graph_bootstrap.rs), [`bootstrap_ports.rs`](../src/computation/v1/bootstrap_ports.rs), [`output_bootstrap.rs`](../src/computation/v1/output_bootstrap.rs), [`composite_bootstrap.rs`](../src/computation/v1/composite_bootstrap.rs) | Bootstrap sessions and bootstrap providers |
@@ -138,7 +138,7 @@ The graph's vocabulary:
 
 | Term | Meaning |
 |---|---|
-| Component | A lifecycle-owned unit with one execution role (`ComponentRole`): `Source`, `Transformer`, `Sink`, `Service` or `BootstrapProvider`. Its semantic kind (`ComponentSemanticKind`) says what it means to users, such as `Query` for a transformer or `Reaction` for a sink. |
+| Component | A lifecycle-owned unit with one execution role (`ComponentRole`): `Source`, `Transformer`, `Reaction`, `Service` or `BootstrapProvider`. Its semantic kind (`ComponentSemanticKind`) says what it means to users, such as `Query` for a transformer or `Reaction` for a reaction. |
 | Port | A named input or output with a declared schema. Data ports carry the live change stream; bootstrap ports carry addressed bootstrap sessions (`PortKind`). |
 | Edge | A declared connection from an output port to an input port |
 | Pipe | The object that carries envelopes along an edge, with its own capacity and delivery policy |
@@ -155,7 +155,7 @@ Keep three relationship types apart:
 
 | Relationship | Example | Runtime consequence |
 |---|---|---|
-| Data | A query output feeds a sink input | Schema, routing, capacity and acknowledgement rules |
+| Data | A query output feeds a reaction input | Schema, routing, capacity and acknowledgement rules |
 | Ownership or resource dependency | A journal uses a storage group; a producer reads its own port view of its subscribers' progress | Create prerequisites first; keep them until their users finish cleanup |
 | Control or readiness | A connected component reports availability or sends a control request | Bounded control delivery that does not wait behind a full data pipe |
 
@@ -163,7 +163,7 @@ Data paths are acyclic. Resource dependencies have their own validation and
 cleanup order and are not inferred from data edges. Control relationships do not
 turn readiness notifications into data records.
 
-Sources, transformers and sinks are graph components at the root: built-in
+Sources, transformers and reactions are graph components at the root: built-in
 application components, in-process components and plugin proxies. Configured
 query APIs assemble the registered
 query component and its subscription, timer and output helpers directly in the
@@ -180,7 +180,7 @@ flowchart TB
     D[DrasiLib] -->|owns| R[Root ComputationGraph]
     R -->|owns| S[Source components]
     R -->|owns| Q[Selected query plugin component]
-    R -->|owns| A[Sink components]
+    R -->|owns| A[Reaction components]
     R -->|owns| N[Transformers and services]
     Q -->|uses| EV[Shared drasi-core query evaluator]
     R --> TM[Scheduled-work source]
@@ -233,7 +233,7 @@ The type system keeps them apart: a UUID-shaped name is still a name.
 | Public operations come in pairs, such as `start_query_by_id` and `start_query_by_name`. The `_by_name` form resolves the current name, then calls the `_by_id` form. | [`lib_core_ops/`](../src/lib_core_ops) |
 
 Components receive their inputs as bindings (the producing component's ID, port
-and stream), not names; a sink names its inputs by operator-chosen output
+and stream), not names; a reaction names its inputs by operator-chosen output
 aliases, which do not change when a component is renamed. No name-to-ID
 directory service is offered to plugins.
 
@@ -262,7 +262,7 @@ belongs here or in their runtime adapter, not in the core evaluator.
 ### Assembly shares execution and ownership
 
 Components implement the graph contracts directly. Their data paths can
-connect a source to a transformer to a sink without an `Query` builder.
+connect a source to a transformer to a reaction without an `Query` builder.
 Ordinary and explicitly assembled queries use the same query component.
 Explicit assembly can omit ordinary configuration metadata and API adapters;
 neither path creates a private query graph or another execution host. An
@@ -454,10 +454,10 @@ recovery fails at startup and `AutoReset` can act. The work is tracked as
 
 ## Following one change through the runtime
 
-Two paths carry a change from a source to its consumers:
+Two paths carry a change from a source to its subscribers:
 
 ```text
-source output -> transformer/query input -> sink or another query
+source output -> transformer/query input -> reaction or another query
                          query component -> outlet -> result subscribers
 ```
 
@@ -496,7 +496,7 @@ Consider a source update that makes a product enter the low-stock result:
    an external effect completed.
 
 For a fully pipeline, replace steps 1, 2 and 6 with the source's and
-sink's direct envelope contracts. The query's output is the same graph-change
+reaction's direct envelope contracts. The query's output is the same graph-change
 data, so step 5 can feed another query's input without an adapter. Every
 envelope also carries a transient execution context (trace context) beside the
 data; a transformer copies its input's context to its outputs (see
@@ -510,10 +510,10 @@ edge, validates output batches before forwarding, and completes an input's
 acknowledgement only after the relevant processing, forwarding and continuation
 work succeeds. A buffering transformer can return no output; if that return
 acknowledges recoverable input, the transformer must already have persisted it.
-Sinks take a separate path through
+Reactions take a separate path through
 [`graph/sink_batching.rs`](../src/computation/v1/graph/sink_batching.rs), which
 retains each unacknowledged input until it is delivered (see
-[Sink delivery failures](#sink-delivery-failures)).
+[Reaction delivery failures](#reaction-delivery-failures)).
 
 The codec boundaries are in
 [`graph_codec.rs`](../../components/contracts/src/graph_codec.rs) and
@@ -584,7 +584,7 @@ trips and meaning, not only successful deserialization.
 Standard sources, middleware and queries publish `drasi.graph-change` schema
 version 2, encoded as `drasi-element-msgpack-v2`. Custom formats are supported
 on ports whose factories implement them. For standard graph data, a
-query's output can feed a compatible sink, middleware or another query directly,
+query's output can feed a compatible reaction, middleware or another query directly,
 without a separate query-row decoder. When maintaining this path, keep these
 rules:
 
@@ -677,10 +677,10 @@ The receiving component's protocol matters as well as its schema:
 
 | Boundary | What it accepts |
 |---|---|
-| HTTP, gRPC and SSE notification sinks | Source, transformer or query graph-change data; output identity comes from declared input bindings |
+| HTTP, gRPC and SSE notification reactions | Source, transformer or query graph-change data; output identity comes from declared input bindings |
 | Application reaction and result subscribers | The query projection converted to a `QueryResult`, for a subscribed query |
 | Query input | Graph changes plus its explicitly supported control, bootstrap and complete-transaction protocols |
-| Snapshot-replacing sink input | Recovery snapshots, only when that input registers a replacement handler |
+| Snapshot-replacing reaction input | Recovery snapshots, only when that input registers a replacement handler |
 
 The network path does not require a query annotation. It also does not
 treat scheduling controls or snapshot and progress recovery frames as ordinary
@@ -692,7 +692,7 @@ application reaction and result subscribers.
 
 **There is no mandatory state store or materializer.** Each component owns
 whatever storage it needs: a query keeps indexes and result nodes, and a
-stateless transformer or sink may keep none. Durability is declared per
+stateless transformer or reaction may keep none. Durability is declared per
 component (see [Component descriptions](#component-descriptions-and-connection-checks)),
 not imposed by the framework. Do not add a framework-wide materialized view as a
 prerequisite for a node.
@@ -884,7 +884,7 @@ in the developer guide.
 | Part | Type | Meaning |
 |---|---|---|
 | `component.progress` | `ProgressPersistence` | Whether the component's own progress survives a restart: `Undeclared`, `Stateless`, `Volatile` or `Durable` |
-| `component.on_permanent_failure` | `PermanentFailurePolicy` | What a sink does with an input that can never be delivered: `Stall` (default) or `Skip`. See [Sink delivery failures](#sink-delivery-failures). |
+| `component.on_permanent_failure` | `PermanentFailurePolicy` | What a reaction does with an input that can never be delivered: `Stall` (default) or `Skip`. See [Reaction delivery failures](#reaction-delivery-failures). |
 | `ports` | `PortDescription` per port | Facts about each data and bootstrap port |
 | `dependencies` | `DependencyRequirement` per named dependency | The durability the component requires of resources bound to that dependency (`Any` or `Durable`) |
 | `coordination`, `element_identity` | `BootstrapCoordination`, `ElementIdentity` | A source's offer to coordinate bootstrap with paired providers, and how it identifies its elements |
@@ -1020,7 +1020,7 @@ joined when the graph is disposed. Both runtime flavors protect this case in
 Successful force cleanup does not repair a damaged generation, and recovery
 retirement must still reject it. Reconstruct a fresh owner from the accepted
 configuration and recover the producer before changing its output bindings;
-construction alone is not recovery. Drasi Server's held-Handled sink tests keep
+construction alone is not recovery. Drasi Server's held-Handled reaction tests keep
 pending output through that sequence instead of aborting handling under a
 successful graceful-stop claim.
 
@@ -1230,9 +1230,9 @@ implicit retry restarts an unchanged terminal failure.
 
 Managed reconciliation attempts a retryable member at most once per explicit
 reconciliation request, and there is no background reconstruction scheduler. A
-running sink that is retrying a delivery in place is excluded: it recovers by
-itself ([Sink delivery failures](#sink-delivery-failures)). `DeliveryRunner`
-makes one attempt per delivery; retries belong to the sink's node.
+running reaction that is retrying a delivery in place is excluded: it recovers by
+itself ([Reaction delivery failures](#reaction-delivery-failures)). `DeliveryRunner`
+makes one attempt per delivery; retries belong to the reaction's node.
 
 Control-handler errors are recorded with `FailurePhase::Control` and degraded
 health. The inbox is rearmed so a rejected custom message cannot disable later
@@ -1284,21 +1284,21 @@ reducing every outcome to one status string. Instance-wide stop and shutdown are
 described in
 [Stopping and shutting down an instance](#stopping-and-shutting-down-an-instance).
 
-## Sink delivery failures
+## Reaction delivery failures
 
-### One failure model for every sink
+### One failure model for every reaction
 
-A sink's `handle` (or `handle_batch`) can fail because the destination is down,
-throttling or rejecting content. Every sink node applies the same model, in
+A reaction's `handle` (or `handle_batch`) can fail because the destination is down,
+throttling or rejecting content. Every reaction node applies the same model, in
 [`graph/sink_delivery.rs`](../src/computation/v1/graph/sink_delivery.rs) and
 [`graph/sink_batching.rs`](../src/computation/v1/graph/sink_batching.rs). Every
-sink, batching or not, keeps its unacknowledged inputs on the instance lease, so
+reaction, batching or not, keeps its unacknowledged inputs on the instance lease, so
 a failed input survives cancellation of the processing future and can be
 delivered again in place. The developer guide's
 [Handle delivery failures](developer-guide/README.md#handle-delivery-failures)
-shows the model from a sink author's side.
+shows the model from a reaction author's side.
 
-A sink classifies a failure by putting a `DeliveryFailure`
+A reaction classifies a failure by putting a `DeliveryFailure`
 ([`delivery_failure.rs`](../../components/contracts/src/delivery_failure.rs))
 anywhere in the error chain:
 
@@ -1306,8 +1306,8 @@ anywhere in the error chain:
 |---|---|---|
 | `DeliveryFailure::transient(e)` | `Transient` | Retry the same input |
 | `DeliveryFailure::transient_after(e, delay)` | `Transient` with a retry-after hint | Retry the same input, waiting at least the hint (capped at 600 seconds) |
-| `DeliveryFailure::permanent(e)` | `Permanent` | Apply the sink's declared `PermanentFailurePolicy` |
-| `DeliveryFailure::skipped(e)` | `Skipped` | The sink already recorded the skip with its destination-side progress, atomically; treated as permanent |
+| `DeliveryFailure::permanent(e)` | `Permanent` | Apply the reaction's declared `PermanentFailurePolicy` |
+| `DeliveryFailure::skipped(e)` | `Skipped` | The reaction already recorded the skip with its destination-side progress, atomically; treated as permanent |
 | Plain error with no `DeliveryFailure` | Transient | Retry the same input |
 
 Some failures mean the activation itself can no longer deliver. A panic
@@ -1320,14 +1320,14 @@ Some failures mean the activation itself can no longer deliver. A panic
 A transient failure keeps the input and retries it after a backoff
 (`sink_delivery::backoff`). The ceiling starts at 200 ms and doubles with each
 attempt up to 30 seconds; each wait is a random time between half the ceiling
-and the full ceiling, so retrying sinks do not synchronize. A wait is never
+and the full ceiling, so retrying reactions do not synchronize. A wait is never
 shorter than the destination's retry-after hint, which is capped at 600 seconds.
 Pause and stop end the wait at once without acknowledging the input; after a
 pause, the retained input is delivered first when processing resumes. Retries
 continue until delivery succeeds or the component stops; there is no attempt
 limit.
 
-While a sink retries, the controller publishes, through the graph's metadata
+While a reaction retries, the controller publishes, through the graph's metadata
 notification and without an extra task:
 
 | Field of `ObservedComponent` | Value while retrying | After the input is delivered |
@@ -1336,12 +1336,12 @@ notification and without an extra task:
 | `health` | `Degraded` | `Healthy` |
 | `failure` | The last error, as a retryable `FailurePhase::Processing` failure | Cleared |
 
-Reconciliation does not restart a running sink that is retrying; it recovers by
+Reconciliation does not restart a running reaction that is retrying; it recovers by
 itself.
 
 ### Permanent failures follow the declared policy
 
-A sink declares its policy in its description
+A reaction declares its policy in its description
 (`ComponentDescription::with_permanent_failure`); plugins expose it as their
 `onPermanentFailure` setting. An undeclared policy is `Stall`.
 
@@ -1359,17 +1359,17 @@ only the input that can never be delivered is subject to the policy.
 The opt-in `DeliveryRunner` ([`delivery.rs`](../src/computation/v1/delivery.rs))
 records exact input identity and content before destination work and advances
 only the completed prefix of operations. It makes one attempt per delivery and
-leaves retries to the sink's node. A failed, cancelled or uncertain operation
+leaves retries to the reaction's node. A failed, cancelled or uncertain operation
 never lets later operations run. Only an external handler's settled skip
 (`DeliveryFailureClass::Skipped`, recorded with the destination's own progress)
 counts as completed; the runner then reports the input as a permanent
 `DeliveryError::Skipped`, and the node applies the skip policy.
 
-Because an unclassified error is retried, a sink must classify content
+Because an unclassified error is retried, a reaction must classify content
 rejections as permanent, or it will retry them forever. Callbacks and handlers
 that the node retries must be idempotent for the same input. The
-[sink delivery-failure tests](../tests/computation_sink_delivery_failures.rs)
-and [sink batching tests](../tests/computation_sink_batching.rs) cover retries,
+[reaction delivery-failure tests](../tests/computation_sink_delivery_failures.rs)
+and [reaction batching tests](../tests/computation_sink_batching.rs) cover retries,
 recovery, both policies and batch isolation.
 
 ## Query execution, bootstrap and scheduled work
@@ -2035,12 +2035,12 @@ For one durable producer, the important crash points are:
 | After an external effect, before consumer progress commits | Destination-side idempotency or a destination transaction must prevent repeating the effect |
 
 `delivery_completed` is the graph's all-branches-accepted callback. It does not
-mean that every sink finished its business work. A component that clears
+mean that every reaction finished its business work. A component that clears
 persistent pending output there must require a durable acceptance boundary on its
 outputs; the [query chain limitation](#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart)
 shows what happens when the downstream input is an in-memory queue.
 
-Likewise, a sink's completion declaration (`SinkCompletion::Accepted` or
+Likewise, a reaction's completion declaration (`SinkCompletion::Accepted` or
 `Handled`) describes what its successful handler proves. A retained pipe cannot
 upgrade an acceptance-only plugin to completed handling. The
 [recovery-contract tests](../tests/computation_recovery_contracts.rs) exercise
@@ -2288,9 +2288,9 @@ makes volatile owners durable.
 
 [`graph/input_progress.rs`](../src/computation/v1/graph/input_progress.rs) owns
 the optional `ComponentRecovery::with_volatile_input_progress` publication for
-standalone transformers and ordinary Handled sinks. It is a separate field from
+standalone transformers and ordinary Handled reactions. It is a separate field from
 atomic `committed_progress`, so incompatible owner claims are rejected rather
-than overwritten. Accepted sinks, sources, services, atomic participants and
+than overwritten. Accepted reactions, sources, services, atomic participants and
 consumer wrappers are not eligible. A factory's ability to create transactional
 steps does not exclude its separately constructed standalone transformer.
 
@@ -2444,7 +2444,7 @@ The implementation is [`delivery.rs`](../src/computation/v1/delivery.rs), with
 ownership protection in
 [`delivery/retirement.rs`](../src/computation/v1/delivery/retirement.rs). It
 shares output identity rules with journal replay. Do not put this ledger on
-ordinary fast sinks that did not request it.
+ordinary fast reactions that did not request it.
 
 Finally, `assess` in [`graph/recovery.rs`](../src/computation/v1/graph/recovery.rs)
 walks the contributing paths to a requested consumer and checks their contracts,
@@ -2496,7 +2496,7 @@ asynchronous cleanup can finish it.
 
 Graceful graph or component stop first quiesces the selected producers, upstream
 to downstream, and drains the selected edges. Once an input is admitted to a
-transformer or sink, its call, continuations, forwarding and required
+transformer or reaction, its call, continuations, forwarding and required
 acknowledgement finish before stop hooks run. Graph-owned source admission
 likewise finishes a submitted journal or registration transaction; quiescence
 cancels only the wait for another request, then rejects queued requests without
@@ -2573,7 +2573,7 @@ cleanup causes; it is not reported as a successful graceful shutdown.
 ### Feedback shutdown drains same-graph callbacks
 
 Some applications admit new input from inside a processing callback, such as a
-sink that feeds a source in the same graph. A plain stop would fence that
+reaction that feeds a source in the same graph. A plain stop would fence that
 admission while the callback still needs it. `with_feedback_shutdown(true)` on
 the builder (`ComputationGraphBuilder::feedback_shutdown(true)` for a direct
 graph) opts into a finite drain before whole-graph stop:
@@ -2833,7 +2833,7 @@ cover failures that a successful configuration round trip would miss.
 ## Plugin hosting without a second executor
 
 There is one plugin family, versioned by the plugin ABI (0.1.0, `abi-family =
-"computation"`). Plugins expose sources, transformers, sinks, services,
+"computation"`). Plugins expose sources, transformers, reactions, services,
 bootstrap providers and provider factories directly; the Host refuses a library
 of any other ABI. See the [plugin architecture](../../components/plugin-architecture.md).
 
@@ -2866,13 +2866,13 @@ inside the borrowed transaction. The Host never extends a borrowed Rust context
 to an invented static lifetime, and a late callback after cancellation fails
 rather than reaching a replacement's storage.
 
-Snapshot consumption is an optional per-input capability. A sink returns a
+Snapshot consumption is an optional per-input capability. A reaction returns a
 `SnapshotConsumer` (required method `replace_snapshot`) from
 `EnvelopeSink::snapshot_consumer(port)` only for an input whose handler replaces
 state; its presence is fixed at construction and involves no I/O. For a
 plugin, factory metadata `snapshot_inputs` must list exactly the ports that
 return a handler, and the SDK checks this at export and activation. A snapshot
-sent to any other port is rejected. Multi-port sinks, custom schemas and several
+sent to any other port is rejected. Multi-port reactions, custom schemas and several
 subscribers keep working.
 
 For scheduling and lifetime changes, start with the
@@ -2929,7 +2929,7 @@ component kind it exports:
 
 | Method | Required | Purpose |
 |---|---|---|
-| `metadata()` | Yes | `FactoryMetadata`: implementation identity, role, configuration version and schema, ports, sink completion and capabilities |
+| `metadata()` | Yes | `FactoryMetadata`: implementation identity, role, configuration version and schema, ports, reaction completion and capabilities |
 | `configuration_details()` | Yes | Describes every configuration field: meaning, defaults and supported values |
 | `describe(&DescribeRequest)` | Yes | The pure component description, from the configuration, descriptor and the declared capabilities of bound resources ([Component descriptions](#component-descriptions-and-connection-checks)) |
 | `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The single configuration-only constructor. It must carry an accepted `update_directive` into the new object or reject it. I/O belongs in lifecycle and processing, not here. |
@@ -2953,9 +2953,9 @@ indexed processing are always bound when declared.
 |---|---|
 | `source_progress` | Source |
 | `source_admission` | Source with a single output |
-| `output_snapshot_reads` | Sink or transformer |
-| `consumer` (Host-owned delivery) | Handled sink, validated by its consumer mode |
-| `sink_batching` | Sink |
+| `output_snapshot_reads` | Reaction or transformer |
+| `consumer` (Host-owned delivery) | Handled reaction, validated by its consumer mode |
+| `sink_batching` | Reaction |
 | `bootstrap_coordination` | Source that declares `source_progress` |
 | `activation_credentials` | Any role, with an `activation_credentials()` endpoint |
 
@@ -2999,7 +2999,7 @@ and declares it as its only dependency. The progress handle declares that
 resource's durability. A query refuses a `source_progress` binding whose
 declared durability differs from its index provider's. A query binds its own
 owner to `source_progress`, and an eligible standalone transformer or Handled
-sink binds its own owner to `input_progress`. A source's `source_progress`
+reaction binds its own owner to `input_progress`. A source's `source_progress`
 binding is different: the Host creates the source's own port view and the
 optional binding names the IndexBackend resource that keeps it. The
 [Host SDK guide](../../components/host-sdk/README.md#handled-input-progress-and-position-policy)
@@ -3011,7 +3011,7 @@ data-only contracts are in
 
 ### Input bindings and component-owned resources
 
-A sink or transformer opts into `Capabilities::binds_inputs` when it needs
+A reaction or transformer opts into `Capabilities::binds_inputs` when it needs
 producer identity. The Host supplies `CreateRequest::inputs` from the declared
 edges: input port, output component and port, and stream. It holds construction
 until the streams are bound and reconstructs the component when relevant bindings
@@ -3021,7 +3021,7 @@ infer identity from a stream's spelling, a record namespace or an inherited
 annotation. Multi-output producers use explicit aliases through the shared
 `SinkOutputs` helper.
 
-This is how the HTTP, gRPC and SSE sinks consume ordinary graph data from
+This is how the HTTP, gRPC and SSE reactions consume ordinary graph data from
 sources, transformers and queries without treating them all as query results. The
 application reaction and result subscribers remain a separate, query-facing
 boundary.
@@ -3056,13 +3056,13 @@ completed but unobserved reply cannot lose it. These are bounded volatile
 handovers, not durable consumers.
 
 A separate, read-only **output-snapshot service**
-(`HostServices::output_snapshot_reads`) lets an opted-in sink or transformer read
+(`HostServices::output_snapshot_reads`) lets an opted-in reaction or transformer read
 an allowed set of outputs through `HostOutputSnapshots`.
 `PluginOutputSnapshotsResource` supplies the Host's endpoint allow-list and
 limits, and construction binds it to the output catalogue. The service streams
 validated full records from one captured snapshot, one bounded operation at a
 time. It grants neither graph ownership nor writes, and it does not establish an
-atomic snapshot-plus-live follow. The SSE sink uses it. Do not confuse it
+atomic snapshot-plus-live follow. The SSE reaction uses it. Do not confuse it
 with exporting a component's own providers or with accepting incoming recovery
 snapshots.
 
@@ -3121,7 +3121,7 @@ only Rust mocks in one binary.
 
 The SDK's `testing` module (feature `test-support`, never enabled by plugin
 libraries) drives a factory through the lifecycle scenarios every production
-source and sink must pass:
+source and reaction must pass:
 
 | Suite | Plugin supplies | Scenarios |
 |---|---|---|
@@ -3187,7 +3187,7 @@ library and its factories, and each plugin's `README.md`, `DESIGN.md` and
 | Sources | HTTP, gRPC, OpenTelemetry, PostgreSQL, MySQL, SQL Server, SQLite, bridge, counter |
 | Bootstrap providers | HTTP, PostgreSQL, MySQL, SQL Server, SQLite |
 | Transformers | Query, middleware, view, arithmetic, policy, optimization, geometry |
-| Sinks | HTTP, gRPC, SSE, log, capture, profiler, bridge, and stored-procedure reactions for PostgreSQL, MySQL and SQL Server |
+| Reactions | HTTP, gRPC, SSE, log, capture, profiler, bridge, and stored-procedure reactions for PostgreSQL, MySQL and SQL Server |
 
 A few boundaries matter to `drasi-lib` maintainers:
 
@@ -3202,7 +3202,7 @@ A few boundaries matter to `drasi-lib` maintainers:
   subscriber's snapshot and a returning subscriber's catch-up read from
   temporary slots, so the source's stream and its other subscribers are not
   touched.
-- The MySQL stored-procedure sink verifies session ownership through a
+- The MySQL stored-procedure reaction verifies session ownership through a
   per-connection nonce before issuing `KILL`; a persistent server UUID and a saved
   numeric connection ID are not enough after a restart that reuses IDs
   ([`session.rs`](../../components/mysql-common/src/replication/session.rs)).
@@ -3274,7 +3274,7 @@ part of graph snapshots or configuration.
 | `TelemetryProfile` | Collects |
 |---|---|
 | `Off` (default) | No traces or metrics; logs are unaffected |
-| `Basic` | Source publication, processing, sink handling, bootstrap, scheduled and replay attempts, reaction workers, lifecycle operations and control requests |
+| `Basic` | Source publication, processing, reaction handling, bootstrap, scheduled and replay attempts, reaction workers, lifecycle operations and control requests |
 | `Debug` | `Basic` plus operation detail: query phases and commits, pipe acceptance, output confirmation and acknowledgements |
 | `Persistence` | `Basic` plus supported persistence detail |
 
@@ -3456,7 +3456,7 @@ together:
 |---|---|
 | Node exists but never starts | Creation failure, a missing binding or resource, or unmet readiness in the controller; not just the instance's running flag |
 | Consumer is `Blocked` with a binding failure | An incompatible edge or dependency: compare the two [descriptions](#component-descriptions-and-connection-checks) named in the error |
-| Sink is `Running` but `Degraded` | A delivery being [retried in place](#sink-delivery-failures); the failure holds the last error. Check `skipped_inputs` for a sink that skips permanent failures. |
+| Reaction is `Running` but `Degraded` | A delivery being [retried in place](#reaction-delivery-failures); the failure holds the last error. Check `skipped_inputs` for a reaction that skips permanent failures. |
 | Query reads work but the live subscription is empty | Outlet and catalogue wiring and the output generation, then subscriber progress |
 | A replayed event is skipped or applied twice | Immediate producer and query identity, logical versus transport sequence, receipt retention and handoff confirmation |
 | Chained persistent query fails with "graph input logical progress has a gap" after a restart | The [known chain limitation](#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart) |
@@ -3525,7 +3525,7 @@ The essential review questions are:
   factory's `describe` equal the instance it builds?
 - Does each lifecycle hook settle its own work, return `unsupported` rather than a
   silent success, and keep `dispose` with `Erase` idempotent?
-- Does a sink classify permanent failures, so that the graph does not retry them
+- Does a reaction classify permanent failures, so that the graph does not retry them
   forever?
 - Does the ordinary memory-only path take on work or allocations for an unused
   feature?
@@ -3591,7 +3591,7 @@ cargo test --locked -p drasi-lib \
   --test computation_graph_dataflow --test computation_runtime_lifecycle \
   --test computation_controller --test computation_task_execution
 
-# Descriptions, sink delivery failures, worker failures and graph-native bootstrap.
+# Descriptions, reaction delivery failures, worker failures and graph-native bootstrap.
 cargo test --locked -p drasi-lib \
   --test computation_component_description --test computation_sink_delivery_failures \
   --test computation_worker_failures --test computation_graph_bootstrap
@@ -3638,7 +3638,7 @@ exact transaction effects, failure and cancellation, and explicit replacement.
 Passing row output does not qualify whole-transaction output.
 
 Database migration is qualified per role and capability, not per package. MySQL
-needs its source, bootstrap provider and stored-procedure sink; SQLite needs its
+needs its source, bootstrap provider and stored-procedure reaction; SQLite needs its
 source and bootstrap provider and had no legacy reaction to port. Compare the
 legacy crates' configuration, keys and types, initialization, progress, effects
 and cleanup assertions (`components/legacy/`) with the plugin. A safer explicit
@@ -3730,7 +3730,7 @@ behavior is preserved, generalized or added.
 | Concern | ComponentGraph-based design | ComputationGraph |
 |---|---|---|
 | Execution | Managers coordinate their runtime paths around the shared graph | A graph controller owns component operations and connection lifecycles; the `DrasiLib` APIs adapt to it |
-| Composition | Runtime paths specialized for sources, continuous queries and reactions | Typed ports and pipes compose sources, transformers, queries, sinks, services and bootstrap providers |
+| Composition | Runtime paths specialized for sources, continuous queries and reactions | Typed ports and pipes compose sources, transformers, queries, reactions, services and bootstrap providers |
 | Status | Managers and components send updates to an asynchronous graph-update task | The controller publishes execution state; component status and events are derived synchronously from that publication |
 | Connection guarantees | Subscription and queue behavior inside the specialized paths | Connections declare schema, flow-control and completion requirements, and component descriptions are checked when edges bind |
 | Replacement | Manager-specific lifecycle orchestration | Revision-, generation- and operation-checked changes coordinated with the affected components and resources |
@@ -3745,7 +3745,7 @@ exactly-once.
 
 Fan-out is a general graph capability in both designs. A source can feed several
 transformers or queries, and a transformer can feed several transformers and
-sinks. One producer is reused, while each required consumer keeps its own
+reactions. One producer is reused, while each required consumer keeps its own
 progress owner and recovery boundary. This is separate from choosing a multicast
 journal for the connecting pipes.
 

@@ -27,7 +27,8 @@ use tokio::sync::broadcast;
 ///
 /// - **Added**: Component has been registered in the graph but not yet started
 /// - **Starting**: Component is initializing (connecting to resources, loading data, etc.)
-/// - **Running**: Component is actively processing (ingesting, querying, or delivering)
+/// - **Running**: Component is actively processing (ingesting, querying, or delivering),
+///   including a reaction retrying a delivery in place (its health is Degraded)
 /// - **Stopping**: Component is shutting down gracefully
 /// - **Stopped**: Component is not running (stopped after previously running)
 /// - **Removed**: Component has been removed from the graph

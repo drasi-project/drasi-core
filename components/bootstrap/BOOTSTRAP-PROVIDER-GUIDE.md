@@ -7,7 +7,7 @@ the coordinators of the sources they pair with. The SQLite crates are the
 reference implementation of a paired family; the HTTP crate is the reference
 for an unpaired provider.
 
-A bootstrap factory is a declared graph component like a source or sink. The
+A bootstrap factory is a declared graph component like a source or reaction. The
 Host registers each factory as a `BootstrapProvider` node whose single
 bootstrap output (`snapshot`) is connected to a source's bootstrap input, or
 directly to a transformer's or query's bootstrap input. Compatibility between
@@ -61,18 +61,18 @@ When a bootstrap edge binds, the graph checks (`check_bootstrap_edge`):
    provider.
 2. A provider serving its source's namespace requires a served source: the
    source relay it is connected to, or the single source a query-local
-   consumer reads (see Namespace).
+   subscriber reads (see Namespace).
 3. A provider declaring an element identity requires its served source to
    declare the same identity.
 4. A quiescent input refuses any provider that is not quiescent. For an input
    fed by a source relay, the relay's completion is the completion of the
    providers on the source's own bootstrap input (quiescent with none); the
    edge from the provider to the source repeats the check against every
-   quiescent consumer the source already serves, so whichever edge binds last
+   quiescent subscriber the source already serves, so whichever edge binds last
    finds the mismatch.
 
 A mismatch never rejects the graph change: both nodes stay, the edge is
-failed and unbound, and the consumer carries a terminal binding failure
+failed and unbound, and the subscriber carries a terminal binding failure
 (`GraphError::Incompatible` with a `Bootstrap*` incompatibility) until either
 side changes. Undeclared facts satisfy no requirement.
 
@@ -173,9 +173,9 @@ A provider serving a source's namespace never configures the source: the
 graph relation supplies it (`served_source` in drasi-lib). Connected to a
 source's bootstrap input, the provider serves that source and its single
 output stream; connected directly to a query's or transformer's bootstrap
-input, it serves the single source that consumer reads (the producer of its
+input, it serves the single source that subscriber reads (the producer of its
 data inputs). The Host passes the result in `BootstrapSession::served`;
-`BootstrapSession::served()` fails if it is missing. A consumer that reads no
+`BootstrapSession::served()` fails if it is missing. A subscriber that reads no
 single source gives the provider no namespace, and the edge is refused when
 it binds (`BootstrapNamespace`); a declared element identity is compared with
 the served source's in either case.

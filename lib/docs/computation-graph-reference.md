@@ -299,11 +299,11 @@ Reconfiguring and Error. Its view cannot express every graph state:
 
 | Graph observation | Existing status |
 |---|---|
-| Recorded failure or Failed execution | Error |
+| Recorded failure or Failed execution, except a processing failure retried in place while running | Error |
 | Starting / Stopping | Starting / Stopping |
 | No lifecycle request yet, or creation is incomplete | Initial status, usually Added; normally Stopped for a replacement |
 | Exhausted or stopped after lifecycle activity | Stopped |
-| Other created execution states | Running |
+| Other created execution states, including a delivery retried in place (health Degraded) | Running |
 
 In particular, Added does not prove successful creation, and the older status
 view does not expose pause states. Removed is not a lingering graph component:

@@ -327,3 +327,99 @@ pub async fn disconnected_optional_contexts_aggregate_coherently(
         assert_eq!(row["confirmed"].as_f64(), Some(confirmed));
     }
 }
+
+fn element(id: &str, label: &str, properties: Value, replace: bool) -> SourceChange {
+    let element = Element::Node {
+        metadata: ElementMetadata {
+            reference: ElementReference::new("disconnected", id),
+            labels: Arc::from([Arc::from(label)]),
+            effective_from: if replace { 2000 } else { 1000 },
+        },
+        properties: ElementPropertyMap::from(properties),
+    };
+    if replace {
+        SourceChange::Replace { element }
+    } else {
+        SourceChange::Insert { element }
+    }
+}
+
+/// Reduced from the GPU cluster lab's `ui-workloads` query: a value of a
+/// disconnected optional context, carried through several `WITH` parts into
+/// a grouped aggregate, follows a replacement of that context.
+pub async fn disconnected_context_update_reaches_a_later_aggregate(
+    config: &(impl QueryTestConfig + Send),
+) {
+    let functions = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
+    let query = config
+        .config_query(
+            QueryBuilder::new(
+                "MATCH (w:Workload)
+                 OPTIONAL MATCH (a:AppliedPlan)
+                 OPTIONAL MATCH (r:Readiness)
+                 WITH w, a, r, r.ready = true AS current
+                 WITH w, a, r, current AS confirmed
+                 WITH w,
+                      max(CASE WHEN a IS NOT NULL THEN 1 ELSE 0 END) = 1 AS execution_known,
+                      max(CASE WHEN r IS NOT NULL AND r.ready = true THEN 1 ELSE 0 END) = 1 AS readiness_known,
+                      sum(CASE WHEN confirmed THEN 1 ELSE 0 END) AS confirmed_count
+                 RETURN w.value AS id,
+                        CASE WHEN execution_known AND readiness_known THEN confirmed_count ELSE null END AS ready",
+                Arc::new(CypherParser::new(functions.clone())),
+            )
+            .with_function_registry(functions),
+        )
+        .await
+        .build()
+        .await;
+    let mut rows = BTreeMap::new();
+    for (change, expected) in [
+        (
+            element("one", "Workload", json!({"value": "one"}), false),
+            json!([{"id": "one", "ready": null}]),
+        ),
+        (
+            element("plan", "AppliedPlan", json!({"value": "plan"}), false),
+            json!([{"id": "one", "ready": null}]),
+        ),
+        (
+            element("ready", "Readiness", json!({"ready": false}), false),
+            json!([{"id": "one", "ready": null}]),
+        ),
+        (
+            element("ready", "Readiness", json!({"ready": true}), true),
+            json!([{"id": "one", "ready": 1.0}]),
+        ),
+    ] {
+        for change in query
+            .process_source_change(change)
+            .await
+            .expect("aggregate input")
+        {
+            match change {
+                QueryPartEvaluationContext::Adding {
+                    after,
+                    row_signature,
+                }
+                | QueryPartEvaluationContext::Updating {
+                    after,
+                    row_signature,
+                    ..
+                }
+                | QueryPartEvaluationContext::Aggregation {
+                    after,
+                    row_signature,
+                    ..
+                } => {
+                    rows.insert(row_signature, serde_json::to_value(after).expect("row"));
+                }
+                QueryPartEvaluationContext::Removing { row_signature, .. } => {
+                    rows.remove(&row_signature);
+                }
+                QueryPartEvaluationContext::Noop => {}
+            }
+        }
+        let actual: Vec<_> = rows.values().cloned().collect();
+        assert_eq!(Value::from(actual), expected);
+    }
+}

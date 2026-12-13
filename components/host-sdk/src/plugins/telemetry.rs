@@ -103,14 +103,18 @@ struct BindingState {
     /// The host's tracing dispatcher when the binding was created. A
     /// statically linked plugin shares the host's `tracing` and records with
     /// its own capture dispatcher while it runs, so host callbacks restore
-    /// this one before recording host spans.
+    /// this one before recording host spans, also for the scopes they
+    /// capture (a query transaction's commit is observed later, from the
+    /// host's processing work).
     dispatch: tracing::Dispatch,
 }
 
 impl BindingState {
     fn traced<T>(&self, work: impl FnOnce() -> T) -> T {
         if drasi_plugin_sdk::__host::telemetry_bridge::plugin_spans_captured() {
-            tracing::dispatcher::with_default(&self.dispatch, work)
+            drasi_lib::observability::ExecutionScope::capture()
+                .with_dispatch(self.dispatch.clone())
+                .in_scope(work)
         } else {
             work()
         }

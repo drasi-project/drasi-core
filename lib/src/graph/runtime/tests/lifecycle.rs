@@ -589,6 +589,50 @@ async fn quiesced_public_status_is_reconfiguring_not_running() {
     core.shutdown().await.unwrap();
 }
 
+/// A reaction retrying a delivery in place keeps running with Degraded
+/// health; only a failure it cannot retry in place is an error.
+#[tokio::test]
+async fn a_retry_in_place_is_not_an_error_status() {
+    let core = builder().build().await.unwrap();
+    let (source, _) = ControlledSource::fixture(
+        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+    );
+    let handle = core.add_component_fixture(source).await.unwrap();
+    handle.wait_created().await.unwrap();
+    let mut observed = handle.observed().unwrap();
+    observed.lifecycle_requested = true;
+    observed.realization = RealizationState::Created;
+    observed.health = crate::graph::ComponentHealth::Degraded;
+    let failure = |disposition| crate::graph::ComponentFailure {
+        phase: crate::graph::FailurePhase::Processing,
+        disposition,
+        cause: Arc::new(GraphError::ObservationQueueFull),
+        timestamp: chrono::Utc::now(),
+    };
+    observed.failure = Some(failure(crate::graph::FailureDisposition::Retryable));
+    for (lifecycle, status) in [
+        (ComponentLifecycle::Running, ComponentStatus::Running),
+        (
+            ComponentLifecycle::Quiescing,
+            ComponentStatus::Reconfiguring,
+        ),
+        (ComponentLifecycle::Quiesced, ComponentStatus::Reconfiguring),
+    ] {
+        observed.lifecycle = lifecycle;
+        assert_eq!(
+            events::observed_status(&observed, ComponentStatus::Added),
+            status
+        );
+    }
+    observed.lifecycle = ComponentLifecycle::Running;
+    observed.failure = Some(failure(crate::graph::FailureDisposition::Terminal));
+    assert_eq!(
+        events::observed_status(&observed, ComponentStatus::Added),
+        ComponentStatus::Error
+    );
+    core.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
     let core = builder()

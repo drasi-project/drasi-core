@@ -582,6 +582,14 @@ mod disconnected_match {
     }
 
     #[tokio::test]
+    async fn disconnected_context_update_reaches_a_later_aggregate() {
+        disconnected_match::disconnected_context_update_reaches_a_later_aggregate(
+            &InMemoryQueryConfig::new(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn disconnected_matching_reads_current_transaction_writes() {
         disconnected_match::disconnected_matching_reads_current_transaction_writes(
             &InMemoryQueryConfig::new(),

@@ -77,7 +77,8 @@ pub struct SourceRuntime {
     pub source_type: String,
     /// Current status of the source
     pub status: ComponentStatus,
-    /// Error message if status is Error
+    /// The error when status is Error, the last error of a retry in place
+    /// while status is Running, or what the component waits for
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
     /// Source-specific configuration properties
@@ -128,7 +129,8 @@ pub struct QueryRuntime {
     pub query: String,
     /// Current status of the query
     pub status: ComponentStatus,
-    /// Error message if status is Error
+    /// The error when status is Error, the last error of a retry in place
+    /// while status is Running, or what the component waits for
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
     /// Upstream component inputs with middleware pipelines
@@ -185,7 +187,8 @@ pub struct ReactionRuntime {
     pub reaction_type: String,
     /// Current status of the reaction
     pub status: ComponentStatus,
-    /// Error message if status is Error
+    /// The error when status is Error, the last error of a retry in place
+    /// while status is Running, or what the component waits for
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
     /// IDs of queries this reaction subscribes to

@@ -166,7 +166,7 @@ commits business state, the retained output and its sequence together.
   callback for the batch `transform` (or a continuation) returned. Advance the
   durable delivery position there, validating that the confirmed sequence is
   the pending one; a repeated confirmation of an already delivered sequence is
-  success. It does not mean downstream sinks finished their business work.
+  success. It does not mean downstream reactions finished their business work.
 - **`resume_delivery`** is called when an unchanged binding resumes after
   quiescence. Mark any retained, unconfirmed output for replay; do not
   recompute it.

@@ -1090,7 +1090,11 @@ mod traces {
         Ok(())
     }
 
-    async fn phase_parentage(instance: &str, sampled: bool) -> Result<()> {
+    async fn phase_parentage(
+        instance: &str,
+        sampled: bool,
+        plugin: Arc<PluginLibrary>,
+    ) -> Result<()> {
         let exporter = InMemorySpanExporter::default();
         let processor = OpenTelemetrySpanProcessor::new(
             SimpleSpanProcessor::new(exporter.clone()),
@@ -1120,7 +1124,6 @@ mod traces {
                 .build()?;
             let execution = binding(&graph, instance)?
                 .with_adapter(Some(Arc::new(OpenTelemetryContextAdapter)));
-            let plugin = plugin()?;
             let mut query = create(
                 &plugin,
                 &execution,
@@ -1190,11 +1193,32 @@ mod traces {
 
     #[tokio::test(flavor = "current_thread")]
     async fn real_plugin_evaluation_commit_and_phases_preserve_parentage() -> Result<()> {
-        tokio::time::timeout(Duration::from_secs(20), phase_parentage("parentage", true)).await?
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            phase_parentage("parentage", true, plugin()?),
+        )
+        .await?
+    }
+
+    /// A statically linked plugin shares the host's `tracing` and records its
+    /// own spans with its capture dispatcher; the host's spans of its work
+    /// (`query.commit`) still reach the host's OpenTelemetry layer.
+    #[tokio::test(flavor = "current_thread")]
+    async fn linked_plugin_evaluation_commit_and_phases_preserve_parentage() -> Result<()> {
+        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            phase_parentage("linked-parentage", true, plugin),
+        )
+        .await?
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn unsampled_real_query_keeps_metrics_without_phase_spans() -> Result<()> {
-        tokio::time::timeout(Duration::from_secs(20), phase_parentage("unsampled", false)).await?
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            phase_parentage("unsampled", false, plugin()?),
+        )
+        .await?
     }
 }

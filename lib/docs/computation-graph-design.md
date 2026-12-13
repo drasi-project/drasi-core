@@ -28,14 +28,14 @@ Those APIs use ComputationGraph directly; there is no engine selector or fallbac
 query manager. Existing plugin contracts remain supported through adapters, not
 through a second execution engine.
 
-The graph can also run custom sources, transformers, sinks and services without
+The graph can also run custom sources, transformers, reactions and services without
 a continuous query. A service is a component with background work but no data
 input or output ports.
 
 ```mermaid
 flowchart LR
     S["Source: produces changes"] --> Q["Query or transformer: processes changes"]
-    Q --> R["Reaction or sink: handles results"]
+    Q --> R["Reaction: handles results"]
     G["ComputationGraph: owns components and connections"] -. manages .-> S
     G -. manages .-> Q
     G -. manages .-> R

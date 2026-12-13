@@ -36,6 +36,9 @@ struct FedInput {
     stream: StreamId,
     receiver: tokio::sync::mpsc::Receiver<i64>,
     sequence: Arc<std::sync::atomic::AtomicU64>,
+    /// Each change happens at the wall-clock time it is read, rather than at
+    /// its sequence.
+    timed: bool,
 }
 
 #[async_trait]
@@ -56,6 +59,11 @@ impl EnvelopeSource for FedInput {
             return Ok(None);
         };
         let sequence = self.sequence.fetch_add(1, Ordering::SeqCst) + 1;
+        let effective_from = if self.timed {
+            u64::try_from(chrono::Utc::now().timestamp_millis())?
+        } else {
+            sequence
+        };
         let change = drasi_core::models::SourceChange::Insert {
             element: drasi_core::models::Element::Node {
                 metadata: drasi_core::models::ElementMetadata {
@@ -64,7 +72,7 @@ impl EnvelopeSource for FedInput {
                         &value.to_string(),
                     ),
                     labels: Arc::from([Arc::from("Item")]),
-                    effective_from: sequence,
+                    effective_from,
                 },
                 properties: drasi_core::models::ElementPropertyMap::from(json!({"value": value})),
             },
@@ -86,11 +94,20 @@ struct FedInputFactory {
     descriptor: FactoryDescriptor,
     sender: std::sync::Mutex<Option<tokio::sync::mpsc::Sender<i64>>>,
     sequence: Arc<std::sync::atomic::AtomicU64>,
+    timed: bool,
 }
 
 impl FedInputFactory {
     fn new() -> Result<Self> {
         Self::of_kind("test/durable-query-input", BTreeMap::new())
+    }
+
+    /// An input whose changes happen at the wall-clock time they are read.
+    fn timed() -> Result<Self> {
+        Ok(Self {
+            timed: true,
+            ..Self::new()?
+        })
     }
 
     /// An input that keeps state in its store: its `state` slot binds it.
@@ -120,6 +137,7 @@ impl FedInputFactory {
             },
             sender: std::sync::Mutex::new(None),
             sequence: Arc::default(),
+            timed: false,
         })
     }
 
@@ -192,6 +210,7 @@ impl ComponentFactory for FedInputFactory {
             stream,
             receiver,
             sequence: self.sequence.clone(),
+            timed: self.timed,
         })))
     }
 }
@@ -402,6 +421,169 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
     assert_ne!(again.configuration_hash(), recovered.configuration_hash());
     assert!(again_generation > recovered_generation);
     stopped.shutdown().await?;
+    Ok(())
+}
+
+/// The `held` value of the next result the reaction receives.
+async fn next_held(output: &mut tokio::sync::mpsc::Receiver<InputEnvelope>) -> Result<Value> {
+    loop {
+        let input = output
+            .recv()
+            .await
+            .ok_or_else(|| anyhow::anyhow!("the reaction closed"))?;
+        let envelope = &input.envelope;
+        if QueryChangeCodec::is_progress_only(envelope) || QueryChangeCodec::is_snapshot(envelope) {
+            continue;
+        }
+        match QueryChangeCodec::to_query_result(envelope)?
+            .results
+            .into_iter()
+            .next()
+        {
+            None => continue,
+            Some(
+                drasi_lib::channels::ResultDiff::Add { data, .. }
+                | drasi_lib::channels::ResultDiff::Update { after: data, .. },
+            ) => return Ok(data["held"].clone()),
+            Some(other) => anyhow::bail!("unexpected result: {other:?}"),
+        }
+    }
+}
+
+/// A query on a durable store holding each item for four seconds, reading
+/// another durable query.
+const DURABLE_CHAINED_WAIT: &str = r#"
+version: 1
+instance: {id: durable-chained-wait}
+storage:
+  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+sources:
+  source: {kind: test/durable-query-input}
+transformers:
+  items:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config:
+      query: "MATCH (n:Item) RETURN n.value AS value"
+      result: {label: Held}
+  query:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [items]
+    config: {query: "MATCH (n:Held) RETURN n.value AS value, drasi.trueFor(n.value > 0, duration({milliseconds: 4000})) AS held"}
+reactions:
+  watch: {kind: application, completion: accepted, inputs: [query]}
+"#;
+
+/// A durable query's pending `trueFor` wait survives a restart of its
+/// instance: the wait ends at the deadline set before the restart, not one
+/// counted again from the restart (spec 7.2: a restart keeps a component's
+/// state).
+#[tokio::test]
+async fn a_durable_query_keeps_its_pending_wait_across_a_restart() -> Result<()> {
+    keeps_pending_wait(
+        &DURABLE_QUERY.replace(
+            "MATCH (n:Item) RETURN n.value AS value",
+            "MATCH (n:Item) RETURN n.value AS value, drasi.trueFor(n.value > 0, duration({milliseconds: 4000})) AS held",
+        ),
+        &["source", "query", "watch"],
+    )
+    .await
+}
+
+/// As above, for a query reading another durable query, as the Curbside
+/// Pickup tutorial's `delay` query reads `pickup-state`.
+#[tokio::test]
+async fn a_durable_query_of_a_query_keeps_its_pending_wait_across_a_restart() -> Result<()> {
+    keeps_pending_wait(DURABLE_CHAINED_WAIT, &["source", "items", "query", "watch"]).await
+}
+
+async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
+    const HOLD: Duration = Duration::from_millis(4000);
+    const DOWN: Duration = Duration::from_millis(2000);
+    let directory = tempfile::tempdir()?;
+    let store = Arc::new(RedbConfigurationStore::new(
+        directory.path().join("config.redb"),
+        [29; 32],
+    )?);
+    let input = Arc::new(FedInputFactory::timed()?);
+    let definition = definition.to_owned();
+    let open = |outputs: &Outputs| -> Result<drasi_lib::DrasiLibBuilder> {
+        let mut factories = lib_integration_tests::query_registry();
+        factories.register(input.clone())?;
+        let mut plugins = drasi_host_sdk::PluginRegistry::new();
+        plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+            drasi_index_rocksdb::provider::plugin()?,
+        )?)?;
+        let resources = drasi_host_sdk::management::HostManagementResources::new(
+            &plugins,
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )?
+        .with_storage_root(directory.path());
+        let outputs = outputs.clone();
+        Ok(DrasiLib::builder()
+            .with_component_factories(factories)
+            .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+            .with_management_resources(Arc::new(resources))
+            .with_configuration_store(store.clone())
+            .with_application_component(
+                "watch",
+                move |context: drasi_lib::application::ApplicationContext| {
+                    let (reaction, receiver) =
+                        drasi_lib::application::ApplicationReaction::channel_for(
+                            &context,
+                            std::num::NonZeroUsize::new(64).expect("capacity"),
+                        )?;
+                    outputs.lock().expect("outputs").push(receiver);
+                    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+                },
+            )
+            .with_definition_yaml(definition.clone()))
+    };
+    let started = |core: &DrasiLib| {
+        let core = core.clone();
+        async move {
+            for name in names {
+                core.component_by_name(&component_name(name))?
+                    .wait_started()
+                    .await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        }
+    };
+    let outputs = Outputs::default();
+    let core = open(&outputs)?.build().await?;
+    core.start().await?;
+    started(&core).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    let inserted = std::time::Instant::now();
+    input.send(1).await?;
+    let held = tokio::time::timeout(Duration::from_secs(15), next_held(&mut output)).await??;
+    assert_ne!(held, json!(true), "the wait has begun");
+    core.shutdown().await?;
+    drop(output);
+    tokio::time::sleep(DOWN).await;
+
+    let reopened = open(&outputs)?.build().await?;
+    reopened.start().await?;
+    started(&reopened).await?;
+    let restarted = std::time::Instant::now();
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    let held = tokio::time::timeout(Duration::from_secs(15), next_held(&mut output)).await??;
+    assert_eq!(held, json!(true));
+    let waited = inserted.elapsed();
+    assert!(
+        waited >= HOLD - Duration::from_millis(50),
+        "held after {waited:?}"
+    );
+    assert!(
+        restarted.elapsed() < HOLD - Duration::from_millis(500),
+        "the wait ended {:?} after the restart and {waited:?} after the change: it was counted again from the restart",
+        restarted.elapsed()
+    );
+    reopened.shutdown().await?;
     Ok(())
 }
 

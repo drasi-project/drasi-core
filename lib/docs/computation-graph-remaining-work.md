@@ -49,11 +49,11 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
-| Sinks | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
+| Reactions | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
 | Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [controller split and management code](#cw-34) |
 | Codebase health | [Cleanup pass](#cleanup-pass), [dependencies](#cw-126), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133) |
@@ -67,10 +67,10 @@ listed under [Closed entries](#closed-entries).
 | Outside drasi-core | [Phase 2](#phase-2): Drasi Server, tutorials, test-infra, clients and publishing |
 
 Plugin work is grouped by plugin under [Sources](#sources)
-and [Sinks](#sinks), after the shared plugin work. Plugin entries
+and [Reactions](#reactions), after the shared plugin work. Plugin entries
 use per-plugin IDs (for example PG-13 for the PostgreSQL source or SPG-01 for the
-PostgreSQL stored-procedure sink) because plugin design documents and code cite
-them. Shared and decision IDs are qualified as Source or Sink (for example
+PostgreSQL stored-procedure reaction) because plugin design documents and code cite
+them. Shared and decision IDs are qualified as Source or Reaction (for example
 Source X-03, Sink D-3) because the two families number them separately.
 
 Keep IDs and anchors stable. Add new work here, as a new CW entry or a new
@@ -444,7 +444,7 @@ factory rejects an update directive unless it declares `Recreate` update support
 and none except the query plans `Rebootstrap`/`Reset`.
 
 **Example of the gap:** A query `orders-by-region` changes its `WHERE` clause but
-keeps the same output columns. A second query and an SSE sink consume its output.
+keeps the same output columns. A second query and an SSE reaction consume its output.
 The query can rebuild itself, but nothing ensures the downstream query
 resynchronizes, that changes arriving during the snapshot are neither lost nor
 applied twice, or that a crash midway resumes the same reset rather than running
@@ -497,9 +497,9 @@ only after its component is declared. A graph consumer therefore cannot be
 declared in one request with an edge to a producer, identified by name, that
 will be declared in a later request.
 
-**Example:** Request 1 declares sink `alerts-sse` with an input edge from
+**Example:** Request 1 declares reaction `alerts-sse` with an input edge from
 `orders-query`. Request 2 later declares `orders-query`. Today request 1 must
-either omit the edge (declare the sink disconnected and wire it after request 2
+either omit the edge (declare the reaction disconnected and wire it after request 2
 returns the query's UUID) or be submitted after request 2.
 
 **What works today:** Graph additions can declare UUID-addressed
@@ -532,16 +532,16 @@ different component.
 ### Review managed graph changes and live input rebinding (CW-94)
 
 **Kind:** Design review / disabled functional coverage.
-**Area:** Core, plugin SDK/Host, SSE sink.
+**Area:** Core, plugin SDK/Host, SSE reaction.
 **Status:** USER-DEFERRED until the other build and test failures are resolved.
 No implementation plan is adopted.
 
 A managed update cannot change which upstream components feed a running
-component that binds its own inputs. Re-pointing a live SSE sink to a different
+component that binds its own inputs. Re-pointing a live SSE reaction to a different
 query requires removing and re-adding it, and the tests that would cover live
 rebinding are disabled.
 
-**Example:** SSE sink `alerts-sse` reads from `orders-query`. A managed update
+**Example:** SSE reaction `alerts-sse` reads from `orders-query`. A managed update
 that changes its input to `orders-query-v2` is rejected at acceptance with
 "live input-binding changes require current/proposed graph bindings; the
 specification-only update planner cannot establish them", even though the SSE
@@ -594,7 +594,7 @@ release cannot take over existing components. Moving to the new build means
 removing and re-adding each component, which discards its state and disrupts
 downstream components.
 
-**Example:** A graph contains an SSE sink created by plugin
+**Example:** A graph contains an SSE reaction created by plugin
 `drasi-reaction-sse@0.4.0`. After installing `@0.4.1`, the stored
 component still names `0.4.0`; restoring it fails unless `0.4.0` is also loaded.
 If `0.4.1` also raises the configuration version from 1 to 2, stored v1
@@ -988,31 +988,31 @@ guidance, and the test runs with the default deadline.
 
 <a id="cw-115"></a>
 
-### Treat a retrying sink as running at instance start and shutdown (CW-115)
+### Treat a retrying reaction as running at instance start and shutdown (CW-115)
 
 **Kind:** Issue. **Area:** Core lifecycle (`DrasiLib`). **Priority:** Medium.
 **Effort:** Small to medium.
 
-A sink that is retrying a transient delivery failure is running: its lifecycle
+A reaction that is retrying a transient delivery failure is running: its lifecycle
 is `Running`, its health `Degraded`, and the graph keeps retrying the same input
 until it is delivered. Two instance-wide operations report it as failed:
 
 - `DrasiLib::start()` returns a `PartialStartError` ("managed components did not
   all become ready: starting managed component '<name>' (<id>) failed during
-  Processing") when a sink's first delivery fails transiently while start waits
-  for readiness. The instance stays running and the sink recovers on its own,
+  Processing") when a reaction's first delivery fails transiently while start waits
+  for readiness. The instance stays running and the reaction recovers on its own,
   but a second `start()` fails with "Server is already running".
-- `DrasiLib::shutdown()` while a sink is retrying returns an error carrying the
-  sink's last transient failure ("instance shutdown failed: shutting down
+- `DrasiLib::shutdown()` while a reaction is retrying returns an error carrying the
+  reaction's last transient failure ("instance shutdown failed: shutting down
   computation graph: … failed during handle: transient delivery failure …"),
   although cleanup completes (`ShutdownOutcome::completion` is `Complete`).
-  Stopping only that sink with `GraphControl::stop_components` during its retry
+  Stopping only that reaction with `GraphControl::stop_components` during its retry
   wait reports `StopOutcome::Stopped`. **Unverified:** which step of the
   shutdown stop turns the recorded retryable failure into a stop failure.
 
-**What remains:** define how start and shutdown treat a retrying sink,
+**What remains:** define how start and shutdown treat a retrying reaction,
 consistently with `stop_components`: start should not report a running,
-retrying sink as a startup failure, and shutdown should report an undelivered
+retrying reaction as a startup failure, and shutdown should report an undelivered
 held input as a distinct outcome rather than as a component failure.
 
 **Example:** in the developer guide's webhook lesson, stopping the receiver,
@@ -1024,10 +1024,10 @@ start); `drasi-core/lib/src/graph/instance.rs:252-293` (`finish_driver`
 collects stop-report failures); `drasi-core/lib/src/graph/engine/reaction_batching.rs:462-476`
 (an interrupted retry); `drasi-core/lib/tests/pipes/reaction_delivery_failures.rs:313-352`
 (`stop_during_retry_backoff_exits_without_waiting_for_it`). Both behaviors were
-reproduced with a test sink that always fails transiently, and the shutdown
-case also with the HTTP sink.
+reproduced with a test reaction that always fails transiently, and the shutdown
+case also with the HTTP reaction.
 
-**Done when:** start does not report a retrying sink as a startup failure,
+**Done when:** start does not report a retrying reaction as a startup failure,
 shutdown during a retry reports a documented outcome consistent with
 `stop_components`, and tests cover both.
 
@@ -1038,7 +1038,7 @@ shutdown during a retry reports a documented outcome consistent with
 **Kind:** Improvement. **Area:** Core public API. **Priority:** Low.
 **Effort:** Small.
 
-`ComponentBatchBuilder` adds constructed sources, transformers, sinks and
+`ComponentBatchBuilder` adds constructed sources, transformers, reactions and
 services, but it has no method for a constructed bootstrap provider, the fifth
 component role. Within `DrasiLib` a provider node must come from a factory
 specification (`component`), although the standalone `GraphBuilder`
@@ -1119,11 +1119,11 @@ it is ported.
 adaptive batching, multi-item gRPC delivery, output templates, SSE snapshot
 readers, gRPC TLS/mTLS, HTTP/gRPC ingress authentication and durable admission,
 and the PostgreSQL/MySQL/SQLite slices. HTTP REST bootstrap does not establish
-an atomic snapshot/live cut, and event-only sinks must not advertise replacement
+an atomic snapshot/live cut, and event-only reactions must not advertise replacement
 or completion guarantees they do not implement. This work adds no public
 DrasiLib SQL API.
 
-Per-plugin work is listed under [Sources](#sources) and [Sinks](#sinks).
+Per-plugin work is listed under [Sources](#sources) and [Reactions](#reactions).
 Real-service, discovery, security-boundary and static/loaded conformance tests
 are in [CW-41](#cw-41), restart coverage in [CW-14](#cw-14), and the SQL Server
 environment gate in [CW-78](#cw-78).
@@ -1602,8 +1602,8 @@ Design rules:
   a ported provider needs it, and a `recreateOnActivation` identity flag if a
   port needs per-activation provider construction.
 - Run a container-backed consumer (for example the MySQL stored-procedure
-  sink) end to end with a bound identity; current coverage binds identity to
-  the activation fixture sink through a graph and the consumer creation path.
+  reaction) end to end with a bound identity; current coverage binds identity to
+  the activation fixture reaction through a graph and the consumer creation path.
 - Optional: zeroize credential and secret buffers after use.
 
 **Done when:** the keyring, Azure Key Vault, AWS and Azure providers exist as
@@ -1732,9 +1732,9 @@ Server's component-log test is
 
 <a id="cw-25"></a>
 
-### Finish tracing through sinks and destinations (CW-25)
+### Finish tracing through reactions and destinations (CW-25)
 
-**Kind:** Operational capability. **Area:** Core, sinks, destinations.
+**Kind:** Operational capability. **Area:** Core, reactions, destinations.
 **Priority:** Medium. **Effort:** Medium.
 
 W3C trace context is carried from source ingress through inputs, outputs,
@@ -1746,16 +1746,16 @@ fresh context instead of inventing durations
 
 **What remains:**
 
-- The HTTP and gRPC sinks do not send `traceparent` to destinations, so
-  a trace stops at the sink; no `traceparent` appears in
+- The HTTP and gRPC reactions do not send `traceparent` to destinations, so
+  a trace stops at the reaction; no `traceparent` appears in
   `drasi-core/components/reactions/*/src/`.
 - Record one span per delivery attempt, so a retry is visible.
-  **Unverified:** whether existing sink spans already distinguish attempts.
+  **Unverified:** whether existing reaction spans already distinguish attempts.
 - Keep trace context separate from the identity used to deduplicate or
   recover business work, such as the `x-drasi-delivery-id` idempotency key.
 
 **Example:** a POST to the HTTP source updates a row, a query joins it,
-and an HTTP sink delivers the result after one retry. The trace should show
+and an HTTP reaction delivers the result after one retry. The trace should show
 both delivery attempts and continue in the destination service.
 
 **Done when:** a selected request can be followed through each delivery
@@ -1797,7 +1797,7 @@ checkpoint, dedup, gap and recovery counters. Server exports them over OTLP.
   ([SW-36](../../../drasi-server/docs/remaining-work.md#sw-36)).
 
 **Example:** a QoS channel whose slowest required subscriber is a slow HTTP
-sink blocks admission at the source. `drasi.queue.blocked_enqueues` rises, but
+reaction blocks admission at the source. `drasi.queue.blocked_enqueues` rises, but
 no metric names the lagging subscriber.
 
 **Done when:** subscriber lag and connector metrics exist, and the
@@ -2045,8 +2045,8 @@ Only adopt either if measurements show a need.
   through the contiguous completed prefix.
 - Leave the existing `receive_batch` contract unchanged.
 
-**Example:** An HTTP sink with a destination limit of 100 requests per second
-could use a rate/burst policy instead of failing and retrying. A sink with
+**Example:** An HTTP reaction with a destination limit of 100 requests per second
+could use a rate/burst policy instead of failing and retrying. A reaction with
 independent 200 ms calls could keep 8 in flight; if deliveries 1, 2 and 4
 complete, progress advances only to 2.
 
@@ -2199,7 +2199,7 @@ matrix in [CW-111](#cw-111).
 
 <a id="cw-110"></a>
 
-### Bootstrap chains through transformers and into sinks (CW-110)
+### Bootstrap chains through transformers and into reactions (CW-110)
 
 **Kind:** Unsupported capability. **Area:** Core, Host SDK, transformer plugins.
 **Priority:** Medium. **Effort:** Medium to large.
@@ -2220,7 +2220,7 @@ current tree for the middleware facts):
   persistent with a persistent processing provider
   (`components/host-sdk/tests/query_plugin/durable/bootstrap/coordinated/chain.rs`,
   `stateful_in_the_middle`).
-- Arithmetic has no bootstrap ports; sinks have none, so a sink never
+- Arithmetic has no bootstrap ports; reactions have none, so a reaction never
   receives initial rows as changes, only through snapshot reads.
 - `query → geometry`: supported in the same way as the view, through the
   same chain test; geometry also bootstraps from a SQLite provider
@@ -2248,7 +2248,7 @@ refused at binding with a documented reason.
 ## Plugins: shared work
 
 These entries cover work that every source, initial-data provider and
-sink depends on: the SDK lifecycle helpers, the conformance kit, configuration
+reaction depends on: the SDK lifecycle helpers, the conformance kit, configuration
 and secrets, update planning, retry and delivery rules, observability,
 documentation and distribution. Plugin-specific follow-ups live under each
 plugin's own entry; these entries hold only the shared part.
@@ -2261,7 +2261,7 @@ plugin's own entry; these entries hold only the shared part.
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
-**Cleanup pass (done):** Wave H (the SSE sink). The kit check for a paused worker-driven source stays with [DX-11](#dx-11).
+**Cleanup pass (done):** Wave H (the SSE reaction). The kit check for a paused worker-driven source stays with [DX-11](#dx-11).
 
 The shared lifecycle helpers are in place. `PauseControl` and `PauseGate`
 (`drasi_contracts::runtime::pause`, re-exported by the SDK) give an
@@ -2269,9 +2269,9 @@ acknowledged pause: Pause returns once every worker has reached a quiet point,
 and an expired or cancelled Pause withdraws the request. `ActivationScope`
 owns an activation's workers; its `stop` honours the deadline and keeps
 unjoined workers so a retried Stop joins them. The PostgreSQL, MSSQL, MySQL
-and SQLite sources and the profiler sink use them, the bridge source refuses
+and SQLite sources and the profiler reaction use them, the bridge source refuses
 new data with `Busy` while paused ([BR-01](#br-01)), and a Host test proves a
-paused host-driven sink receives no `handle` and its in-flight input settles
+paused host-driven reaction receives no `handle` and its in-flight input settles
 before Pause returns. Lifecycle calls refuse an already cancelled scope
 before reaching the plugin.
 
@@ -2280,8 +2280,8 @@ before reaching the plugin.
 - The conformance kit checks that a paused source refuses new input; it does
   not yet observe that a paused worker-driven source emits nothing.
 
-Done in Wave H: the SSE sink pauses through `network-common`'s `RequestGate`
-([NI-03](#ni-03)). Host-driven sinks (HTTP, gRPC, log) and sources whose only
+Done in Wave H: the SSE reaction pauses through `network-common`'s `RequestGate`
+([NI-03](#ni-03)). Host-driven reactions (HTTP, gRPC, log) and sources whose only
 work is network admission need no worker gate.
 
 **Example:** a worker-driven source that keeps emitting while paused passes
@@ -2315,7 +2315,7 @@ fixed.
 - The `drasi-plugin-sdk` `testing` module has `SourceConformance` and
   `ReactionConformance`: lifecycle, pause, drain and abort stops, cancelled start,
   the full `DisposeReason` matrix, dispose after a failed initialization,
-  erase, configuration round-trip and the update-assessment matrix; the sink
+  erase, configuration round-trip and the update-assessment matrix; the reaction
   kit also checks a retry after a failure. The suites are generic over a
   `ConformanceTarget`. `LinkedTarget` wraps a linked factory; the Host SDK's
   `LoadedTarget` (`drasi_host_sdk::plugins::conformance`, feature
@@ -2325,7 +2325,7 @@ fixed.
 - About 13 plugins run a kit: the HTTP, gRPC, OTel, SQLite, SQL Server and
   mock sources and the HTTP, gRPC, SSE, log and MySQL stored-procedure reactions
   linked, and `tests/plugin_conformance.rs` runs the HTTP source and the
-  capture sink loaded on both Tokio flavours.
+  capture reaction loaded on both Tokio flavours.
 - `testing::providers` has smaller kits for secret stores
   (`secret_store_conformance`) and identity providers
   (`identity_conformance`), driven through the exported ABI tables. The file
@@ -2355,14 +2355,14 @@ fixed.
    refusal of a stale or forged update plan (the recheck exists only in the
    ABI export, and loaded `apply` is not driven by the kit); a paused
    worker-driven source emitting nothing ([CW-96](#cw-96)); a crashed consumer for durable
-   sinks; an oversized batch ([Sink X-06](#sink-x-06)); dispose while
+   reactions; an oversized batch ([Sink X-06](#sink-x-06)); dispose while
    running. For dispose while running, 11 plugins refuse and 5 stop
    themselves. The cleanup pass adds one SDK guard with one message; the kit
    then checks it.
 6. **Adoption.** Every in-repo plugin runs its kit, linked and loaded, on
    both Tokio flavours. Not yet: the PostgreSQL, MySQL, counter and bridge
    sources; the bridge, profiler and PostgreSQL and SQL Server
-   stored-procedure reactions (beyond the protocol table); the capture sink
+   stored-procedure reactions (beyond the protocol table); the capture reaction
    linked; and every bootstrap provider, transformer, index provider and
    configuration store.
 7. **Publish** the kits and the loaded driver as a supported vendor surface,
@@ -2370,8 +2370,8 @@ fixed.
    names in `plugin_package`, so it cannot run a vendor plugin
    ([Source X-10](#source-x-10)).
 
-The wider ABI contract matrix is [CW-41](#cw-41); consumer sinks are
-[SP-12](#sp-12) and the network sinks' loaded runs [NI-07](#ni-07).
+The wider ABI contract matrix is [CW-41](#cw-41); consumer reactions are
+[SP-12](#sp-12) and the network reactions' loaded runs [NI-07](#ni-07).
 
 **Example:** the PostgreSQL source has never run a kit, linked or loaded, and
 nothing checks that it delivers what it declares after a crash.
@@ -2411,7 +2411,7 @@ In place:
   The Host SDK's `ConfigurationReferences` converts the shorthand forms
   (`host-sdk/tests/configuration_references.rs`); object-valued secrets resolve
   per value or as one JSON secret.
-- Credentials (Sink X-09): sources, transformers, sinks and consumers bind an
+- Credentials (Sink X-09): sources, transformers, reactions and consumers bind an
   `identity` resource when their factory declares activation or on-demand
   credentials ([CW-118](#cw-118)).
 - The semantics are documented in the SDK guide (`plugin-sdk/README.md`,
@@ -2498,9 +2498,9 @@ the guide lists the supported live changes.
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
-**Cleanup pass (done):** Wave H (the bridge sink, [BS-01](#bs-01)) and Wave J (typed error kinds instead of message text).
+**Cleanup pass (done):** Wave H (the bridge reaction, [BS-01](#bs-01)) and Wave J (typed error kinds instead of message text).
 
-Sink delivery already has one model: a sink classifies a failed delivery with
+Reaction delivery already has one model: a reaction classifies a failed delivery with
 `DeliveryFailure` (transient, permanent or skipped), and the graph retries a
 transient failure in place with bounded backoff. The stored-procedure reactions
 make one attempt per call and rely on it.
@@ -2516,7 +2516,7 @@ make one attempt per call and rely on it.
   requested delay at 600 s, and a budgeted sequence ends when the next delay
   would pass its budget.
 - Users: DrasiLib's reaction delivery (`graph/engine/reaction_delivery.rs`,
-  `backoff`), which also retries the network sinks (each makes one attempt
+  `backoff`), which also retries the network reactions (each makes one attempt
   per call), SQL Server's snapshot
   cleanup, and the PostgreSQL, MySQL and SQL Server source workers'
   reconnects (`BackoffPolicy::reconnect` with the shared `RECONNECT_INITIAL`
@@ -2551,32 +2551,32 @@ and errors are classified by type, not message text.
 <a id="sink-x-04"></a>
 <a id="sink-x-07"></a>
 
-### Apply one delivery contract to all sinks (Sink X-03, Sink X-04, Sink X-07)
+### Apply one delivery contract to all reactions (Sink X-03, Sink X-04, Sink X-07)
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
-Sinks use three delivery styles (host-driven `DeliveryRunner`, plugin-owned
+Reactions use three delivery styles (host-driven `DeliveryRunner`, plugin-owned
 durable consumer, and best-effort) without one documented rule for choosing
-between them or for idempotency. Vendors writing a database sink have to work
+between them or for idempotency. Vendors writing a database reaction have to work
 out the delivery contract themselves.
 
 **What remains:**
 
 - Document the choice rule and the duplicate/loss outcome of each style in the
-  sink guide, with a database-sink lesson (row mapping, transaction per batch,
+  reaction guide, with a database-reaction lesson (row mapping, transaction per batch,
   acknowledgement after commit).
-- An idempotency-key rule for remote sinks that cannot deduplicate, used by
+- An idempotency-key rule for remote reactions that cannot deduplicate, used by
   future ports.
-- Move remaining sinks that fit the host-driven profile onto
+- Move remaining reactions that fit the host-driven profile onto
   `DeliveryRunner` (plugin parts sit with each plugin).
 
-**Example:** a vendor's sink acknowledges before its database commit; on crash
+**Example:** a vendor's reaction acknowledges before its database commit; on crash
 the change is lost, and nothing in the guide warns against it.
 
 **Evidence:** `drasi-core/components/reactions/REACTION-GUIDE.md`;
 `drasi-core/components/plugin-sdk/src/component/delivery_reaction.rs:76`.
 
-**Done when:** the guide states the rule and outcomes; new sinks follow it; and
+**Done when:** the guide states the rule and outcomes; new reactions follow it; and
 the kit's crash case checks the declared outcome.
 
 <a id="sink-x-06"></a>
@@ -2585,15 +2585,15 @@ the kit's crash case checks the declared outcome.
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Small.
 
-Sinks handle oversized inputs differently, and some reject a batch by size
+Reactions handle oversized inputs differently, and some reject a batch by size
 alone. The shared rule is: split rather than reject on size, and apply a
 timeout to each external command.
 
-**What remains:** write the rule into the sink guide and add a kit scenario with
+**What remains:** write the rule into the reaction guide and add a kit scenario with
 an oversized batch. Per-plugin adoption is in [CW-44](#cw-44) and each plugin
 entry.
 
-**Example:** a 50,000-row result change arrives at a storedproc sink; it should
+**Example:** a 50,000-row result change arrives at a storedproc reaction; it should
 be split into bounded calls, each with a timeout.
 
 **Evidence:** `drasi-core/components/reactions/REACTION-GUIDE.md`.
@@ -2625,8 +2625,8 @@ but no connector plugin uses it yet. Plugin logs already reach the Host
   emit them from the connector plugins through `plugin_metrics`, feeding
   [CW-26](#cw-26).
 
-**Example:** the gRPC sink's endpoint goes down; the component still reports
-ready because the sink dropped its `ControlSender`.
+**Example:** the gRPC reaction's endpoint goes down; the component still reports
+ready because the reaction dropped its `ControlSender`.
 
 **Evidence:** `ControlSender` discarded in `Factory::create` at
 `drasi-core/components/reactions/grpc/src/lib.rs:101`,
@@ -2720,13 +2720,13 @@ path dependencies into `drasi-core`.
 
 **What remains:**
 
-- A standalone project with a source and sink, registry-versioned
+- A standalone project with a source and reaction, registry-versioned
   manifests, the export feature, a fake database adapter, and Host SDK
   dependencies only in the test harness.
 - One evolving lesson: emit a change, see query output, write a destination
   row, then swap in a real driver.
 - Lessons for snapshot plus CDC (handover, checkpoint and resume) and for a
-  database sink (mapping and delivery contract, see
+  database reaction (mapping and delivery contract, see
   [the delivery entry](#sink-x-03)).
 - A release gate that builds the starter from an empty directory using only
   published crates.
@@ -2770,7 +2770,7 @@ with published tools.
 **Kind:** Investigation. **Area:** Plugins. **Priority:** Medium.
 **Effort:** Large.
 
-The production reviews covered the sources and sinks. The
+The production reviews covered the sources and reactions. The
 initial-data providers and transformers have not been reviewed, so their
 lifecycle, erase, update planning, configuration, failure handling and
 documentation gaps are unknown and untracked.
@@ -2813,10 +2813,10 @@ registry's kinds the same way (`ConfigurationConstraint::middleware_declarations
 The middleware transformer has unit tests for declared kinds, duplicate and
 undeclared pipeline names, fan-out and failure latching.
 
-**What remains:** review each plugin against the sink and source
+**What remains:** review each plugin against the reaction and source
 standards (lifecycle hooks, erase, update planning, configuration and secrets,
 retries, tests, documentation) and record the findings as per-plugin entries
-here, as the source and sink sections do. Port the container suites that
+here, as the source and reaction sections do. Port the container suites that
 still construct coordinated providers outside the graph
 (`components/sources/postgres/tests/live_transactions`,
 `host-sdk/tests/mysql_components/`,
@@ -3415,7 +3415,7 @@ Malformed, oversize and deeply nested `Struct` input is not tested, and the mapp
 
 ### Bridge source
 
-`drasi-core/components/sources/bridge` (`drasi.bridge/source`) with `bridge-common`. A plugin-SDK source (`PluginSource`, `source_admission`) exported by its own library and linked statically by `instance-host`; TLS comes from its `tls` configuration and seal/drain are served on the link's control lane. It has no `DESIGN.md` or `CONFIGURATION.md`. Its hostile-input codec limits, mTLS leaf pinning, bounded queues and owned workers are in place; lifecycle, observability, hosting and documentation work remains. Sink-side bridge work is in the bridge sink section (BS-NN).
+`drasi-core/components/sources/bridge` (`drasi.bridge/source`) with `bridge-common`. A plugin-SDK source (`PluginSource`, `source_admission`) exported by its own library and linked statically by `instance-host`; TLS comes from its `tls` configuration and seal/drain are served on the link's control lane. It has no `DESIGN.md` or `CONFIGURATION.md`. Its hostile-input codec limits, mTLS leaf pinning, bounded queues and owned workers are in place; lifecycle, observability, hosting and documentation work remains. Reaction-side bridge work is in the bridge reaction section (BS-NN).
 
 <a id="br-02"></a>
 <a id="br-09"></a>
@@ -3446,7 +3446,7 @@ Stop ignores the requested `StopMode` and the context deadline: it cancels the r
 
 Every removal erases: the source completes `Erase` as a no-op, and the graph erases the admission journal when it owns the channel resource. Its durable journal holds one producer keyed by the link contract fingerprint, so a re-created link with a different contract fails with "receiver journal is already bound to another bridge contract", and the refusal is a prose error.
 
-**What remains:** either own the journal and erase the producer idempotently on `Erase`, or document that reprovisioning needs a fresh journal; replace the prose refusal with a typed error. Align with Host erasure of admission state ([NET-08](#net-08)), the erasing-disposal rule in [CW-98](#cw-98) and the bridge sink erase (BS-04).
+**What remains:** either own the journal and erase the producer idempotently on `Erase`, or document that reprovisioning needs a fresh journal; replace the prose refusal with a typed error. Align with Host erasure of admission state ([NET-08](#net-08)), the erasing-disposal rule in [CW-98](#cw-98) and the bridge reaction erase (BS-04).
 
 **Example:** remove a durable link with erase, change `limits.timeout_ms`, and re-add it against the same journal: start fails with the "already bound" error.
 
@@ -3643,19 +3643,19 @@ Counter has only a short README, so authors copying it have no explanation of it
 
 <a id="native-sinks"></a>
 
-## Sinks
+## Reactions
 
-Each sink has its own section, followed by the reactions that have no plugin
+Each reaction has its own section, followed by the reactions that have no plugin
 yet. Work shared by every plugin is under
 [Plugins: shared work](#plugins-shared-work).
 
 <a id="plugin-sink-network-runtime"></a>
 <a id="cw-101"></a>
 
-### Shared network sink runtime
+### Shared network reaction runtime
 
-`drasi-core/components/network-common` (sink features). It
-supplies the HTTP, gRPC and SSE sinks with the retry policy (jitter,
+`drasi-core/components/network-common` (reaction features). It
+supplies the HTTP, gRPC and SSE reactions with the retry policy (jitter,
 `Retry-After`, `retryBudgetMs`), `x-drasi-delivery-id`, the failure policy,
 log sanitising and the shared listener. The remaining work is a misleading
 secret example, duplicated helpers, metrics and loaded-library tests.
@@ -3671,12 +3671,12 @@ secret (`config::Field::map` with a secret item). Each value may be a secret
 reference, as the HTTP documentation shows, or the whole map may be one
 `secret-json:NAME` reference that resolves to an object of strings; literal
 values and environment references are refused. Resolution of both forms is
-tested in `host-sdk/tests/configuration_references.rs`, but neither sink has a
+tested in `host-sdk/tests/configuration_references.rs`, but neither reaction has a
 test of the header it sends.
 
 **What remains:**
 
-- Add a test for each sink that resolves its map from secret references and
+- Add a test for each reaction that resolves its map from secret references and
   checks that the values are sent and never logged.
 
 **Example:** `"secretHeaders": {"x-api-key": <secret reference>}` and
@@ -3698,16 +3698,16 @@ references into sent headers and show the values are never logged.
 <a id="ni-04"></a>
 <a id="ns-03"></a>
 
-#### Report sink metrics and count skipped deliveries (NI-04, NS-03)
+#### Report reaction metrics and count skipped deliveries (NI-04, NS-03)
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Medium.
 
-Operators can see network sink behaviour only in logs. Under
+Operators can see network reaction behaviour only in logs. Under
 `failurePolicy: skip` a dropped change produces a warning and nothing else, so
 data loss cannot be alerted on.
 
 **What remains:** report deliveries, items, bytes, retries, skips, failures by
-class, delivery latency and in-flight age for the HTTP, gRPC and SSE sinks,
+class, delivery latency and in-flight age for the HTTP, gRPC and SSE reactions,
 plus subscriber counts for SSE, through the plugin metrics facility
 ([Sink X-11](#sink-x-11), [CW-26](#cw-26)).
 
@@ -3720,7 +3720,7 @@ plus subscriber counts for SSE, through the plugin metrics facility
 `drasi-core/components/reactions/grpc/DESIGN.md:262,278`,
 `drasi-core/components/reactions/sse/DESIGN.md:237-243`.
 
-**Done when:** each network sink reports the listed counters, skips are
+**Done when:** each network reaction reports the listed counters, skips are
 counted, and a test reads them after a retry and a skip.
 
 <a id="ni-07"></a>
@@ -3728,15 +3728,15 @@ counted, and a test reads them after a retry and a skip.
 <a id="gs-30"></a>
 <a id="ss-30"></a>
 
-#### Run the sink conformance kit through loaded libraries (NI-07, HS-30, GS-30, SS-30)
+#### Run the reaction conformance kit through loaded libraries (NI-07, HS-30, GS-30, SS-30)
 
 **Kind:** Qualification. **Priority:** Medium. **Effort:** Medium.
 
-`ReactionConformance` runs the HTTP, gRPC, SSE and log sinks only through the
+`ReactionConformance` runs the HTTP, gRPC, SSE and log reactions only through the
 linked `plugin()` definition, so it does not check the dynamic library or both
 Tokio runtime flavours, which is where ABI and runtime faults appear.
 
-**What remains:** add a driver that loads each freshly built sink library and
+**What remains:** add a driver that loads each freshly built reaction library and
 runs the same kit on current-thread and multi-thread runtimes, and run it in
 CI ([CW-41](#cw-41)).
 
@@ -3750,19 +3750,19 @@ loader, which the kit never exercises.
 `drasi-core/components/reactions/sse/src/tests.rs:368-369`,
 `drasi-core/components/reactions/log/src/tests.rs:15`.
 
-**Done when:** the kit passes for all four sinks through their loaded
+**Done when:** the kit passes for all four reactions through their loaded
 libraries on both runtime flavours in a named CI job, with no skipped case
 counted as a pass.
 
 <a id="plugin-sink-http"></a>
 
-### HTTP sink
+### HTTP reaction
 
 `drasi-core/components/reactions/http` provides
 `drasi.network/http-reaction` (`Handled`, configurable `successStatusCodes`) and
 `drasi.network/http-delivery` (a DeliveryRunner consumer confirmed by
 `DeliveryBatchIdentity`); lifecycle, management, secrets, TLS and documentation
-are complete. Shared work is under [Shared network sink runtime](#plugin-sink-network-runtime).
+are complete. Shared work is under [Shared network reaction runtime](#plugin-sink-network-runtime).
 
 <a id="http-delivery-qualification"></a>
 
@@ -3801,7 +3801,7 @@ batch 6.
 
 <a id="plugin-sink-grpc"></a>
 
-### gRPC sink
+### gRPC reaction
 
 `drasi-core/components/reactions/grpc` provides
 `drasi.network/grpc-reaction` (`Handled` after an exact `items_processed`
@@ -3815,7 +3815,7 @@ secrets, management and documentation are complete.
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Medium.
 
-The gRPC sink can only be `Handled`: a crash after the receiver applied a
+The gRPC reaction can only be `Handled`: a crash after the receiver applied a
 batch but before the host acknowledged the input replays the whole input. HTTP
 avoids this with `drasi.network/http-delivery`; gRPC cannot, because
 `ProcessResultsResponse` has no field to echo the batch identity.
@@ -3846,7 +3846,7 @@ crash/replay test through the loaded library.
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
-The sink reads retry hints only from `grpc-retry-pushback-ms` and
+The reaction reads retry hints only from `grpc-retry-pushback-ms` and
 `retry-after` metadata; a receiver that sends the standard
 `google.rpc.RetryInfo` status detail is retried on the default backoff.
 
@@ -3854,7 +3854,7 @@ The sink reads retry hints only from `grpc-retry-pushback-ms` and
 it to the shared retry policy ([Sink X-05](#sink-x-05)), capped by `retryBudgetMs`.
 
 **Example:** a receiver returns `RESOURCE_EXHAUSTED` with `RetryInfo` of 10 s;
-the sink retries after about 100 ms.
+the reaction retries after about 100 ms.
 
 **Evidence:** `drasi-core/components/reactions/grpc/src/transport.rs:99-131`,
 `drasi-core/components/reactions/grpc/DESIGN.md:274-275`.
@@ -3869,16 +3869,16 @@ the sink retries after about 100 ms.
 **Kind:** Improvement. **Priority:** Low. **Effort:** Medium.
 
 With the default lazy connection, Start succeeds while the receiver is down,
-and the only signal is failing deliveries and warnings. Sinks have no status
+and the only signal is failing deliveries and warnings. Reactions have no status
 API to report "not ready" (the SDK `ControlSender::not_ready` notifies
 upstream components, not status).
 
-**What remains:** give sinks a way to report readiness to Host status
-([CW-23](#cw-23)), then report not-ready from the gRPC sink until its channel
+**What remains:** give reactions a way to report readiness to Host status
+([CW-23](#cw-23)), then report not-ready from the gRPC reaction until its channel
 connects.
 
 **Example:** `endpoint: "http://receiver:50051"` with the receiver stopped:
-the sink shows Running while every input retries.
+the reaction shows Running while every input retries.
 
 **Evidence:** `drasi-core/components/reactions/grpc/DESIGN.md:202-204,278`,
 `drasi-core/components/plugin-sdk/src/component/control.rs:200`.
@@ -3888,13 +3888,13 @@ and clears when it connects.
 
 <a id="plugin-sink-sse"></a>
 
-### SSE sink
+### SSE reaction
 
 `drasi-core/components/reactions/sse` provides
 `drasi.network/sse-reaction` (`Accepted`, volatile broadcast) with a real Pause
 gate, deadline-bounded Stop, loopback default, authentication, CORS, TLS,
 subscriber limits and documentation. Shared work is under
-[Shared network sink runtime](#plugin-sink-network-runtime).
+[Shared network reaction runtime](#plugin-sink-network-runtime).
 
 <a id="ss-05"></a>
 
@@ -3904,7 +3904,7 @@ subscriber limits and documentation. Shared work is under
 **Effort:** Small.
 
 Two tests that check SSE follows a live input rebind are ignored while
-[CW-94](#cw-94) is deferred, so rebinding an SSE sink's declared inputs has no
+[CW-94](#cw-94) is deferred, so rebinding an SSE reaction's declared inputs has no
 running test.
 
 **What remains:** once CW-94 settles the rebind design, update and enable both
@@ -3919,13 +3919,13 @@ sse_declared_inputs_follow_a_live_rebind` reports both as ignored.
 
 <a id="plugin-sink-log"></a>
 
-### Log sink
+### Log reaction
 
 `drasi-core/components/reactions/log` provides
 `drasi.standard/log` with compiled templates, the `json` helper, consistent
 routing, `renderFailurePolicy`, `level`/`target`/`output`, management and
 documentation. Shared helper work is under
-[Shared network sink runtime](#plugin-sink-network-runtime).
+[Shared network reaction runtime](#plugin-sink-network-runtime).
 
 <a id="lg-30"></a>
 <a id="ni-05"></a>
@@ -3934,7 +3934,7 @@ documentation. Shared helper work is under
 
 **Kind:** Qualification. **Priority:** Medium. **Effort:** Small.
 
-The log sink is in the Host SDK plugin package mapping
+The log reaction is in the Host SDK plugin package mapping
 (`network_loopback/main.rs:89`), and loaded tests cover its default output
 (`plugin_operator_output.rs:141`) and a crash
 (`network_loopback/reaction_crash.rs:363`).
@@ -3951,11 +3951,11 @@ render-failure policies through the loaded library.
 
 <a id="plugin-sink-capture"></a>
 
-### Capture sink
+### Capture reaction
 
 `drasi-core/components/reactions/capture` provides
 `drasi.standard/capture`, which writes one envelope JSON frame per line and is
-`Handled` after write and flush. It is the main test sink but has no erase,
+`Handled` after write and flush. It is the main test reaction but has no erase,
 update planning, design documents or in-crate tests.
 
 <a id="cp-01"></a>
@@ -3992,7 +3992,7 @@ The legacy `file` reaction has no plugin. It rendered templates per route and
 supported `append`, `overwrite` and `perChange` write modes and a
 `filenameTemplate`; capture writes only raw envelopes to one path.
 
-**What remains:** add these to capture or as a new `drasi.standard/file` sink
+**What remains:** add these to capture or as a new `drasi.standard/file` reaction
 on the shared template engine (`template-common`), with documentation of each mode's
 duplicate behaviour on replay.
 
@@ -4054,7 +4054,7 @@ add an optional `fsync`; write without the extra copy; add unit tests.
 **Kind:** Issue. **Priority:** High (release). **Effort:** Small.
 
 Capture has only a short README; its frame format, flush-not-fsync meaning,
-truncation and erase behaviour are not documented in the standard sink
+truncation and erase behaviour are not documented in the standard reaction
 layout.
 
 **What remains:** add `DESIGN.md` and `CONFIGURATION.md` following
@@ -4068,7 +4068,7 @@ layout.
 
 <a id="plugin-sink-profiler"></a>
 
-### Profiler sink
+### Profiler reaction
 
 `drasi-core/components/reactions/profiler` provides
 `drasi.standard/profiler`, which keeps a sample window and logs latency
@@ -4101,7 +4101,7 @@ report.
 
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
-The sink declares the generic graph-change input, but `handle` calls
+The reaction declares the generic graph-change input, but `handle` calls
 `QueryChangeCodec::metadata(...)?`, which returns an error for any envelope
 that is not current query output. Wiring a source or transformer directly to
 the profiler fails every input and stalls the pipe.
@@ -4206,7 +4206,7 @@ definitions, units, window) and `CONFIGURATION.md`.
 
 **Kind:** Decision. **Priority:** Low.
 
-The profiler sink logs nanosecond count/mean/percentile strings. It is
+The profiler reaction logs nanosecond count/mean/percentile strings. It is
 undecided whether it should publish through the SDK metric facility instead.
 
 **Options:** (a) keep log output; (b) publish through `plugin_metrics` with the names agreed in
@@ -4218,12 +4218,12 @@ undecided whether it should publish through the SDK metric facility instead.
 
 <a id="plugin-sink-storedproc-shared"></a>
 
-### Shared stored-procedure sink support
+### Shared stored-procedure reaction support
 
 The three stored-procedure reactions (`drasi.postgres/storedproc`,
 `drasi.mysql/storedproc`, `drasi.mssql/storedproc`) are production-ready
 External consumers. Each procedure call commits in one destination transaction
-with its row in a per-sink progress table (format 4, identical across the
+with its row in a per-reaction progress table (format 4, identical across the
 three, with a per-owner `maxStreams` limit and idempotent erase). The cursor
 protocol is implemented once (`drasi-core/components/storedproc-common`)
 over a per-database `Session`, with one protocol table run against an
@@ -4240,21 +4240,21 @@ secure-by-default TLS (MySQL now refuses remote plaintext like PostgreSQL).
 They share one parameter-only template rule
 (`drasi_template_common::ParameterTemplate`), keep one connection per activation,
 honour deadlines and Drain/Abort, plan updates field by field, and publish
-flat configuration with only credentials secret. Behaviour is in each sink's `DESIGN.md` and
+flat configuration with only credentials secret. Behaviour is in each reaction's `DESIGN.md` and
 `CONFIGURATION.md`. Decisions Sink D-3 (consumer plus destination cursor),
 Sink D-10 (configurable, per-owner progress table) and Sink D-15 (Entra ID
 tokens) are implemented. The items below are what remains.
 
 <a id="sp-10"></a>
 
-#### Deliver activation credentials to consumer sinks (SP-10, Sink X-09)
+#### Deliver activation credentials to consumer reactions (SP-10, Sink X-09)
 
 **Kind:** Issue. **Area:** Host SDK. **Priority:** High. **Effort:** Medium.
 
 **Update (unified Host services):** a factory now declares every Host service
 once (`Capabilities::services`) and the Host binds any declared combination
 through one construction path, so a consumer declaring
-`activation_credentials` receives its `identity` resource like any sink:
+`activation_credentials` receives its `identity` resource like any reaction:
 creation is sent with `activation_credentials_bound: true` and the consumer
 proxy's start resolves credentials through the wrapped component. What remains
 below is end-to-end coverage and refresh semantics.
@@ -4277,8 +4277,8 @@ what shows the plugins match them. It also covers Entra ID for SQL Server
 **What remains:**
 
 - Done: consumer factories declare activation credentials and bind an
-  `IdentityResource`, as plain sinks do; the consumer proxy's start
-  resolves them. Add an end-to-end test through a stored-procedure sink.
+  `IdentityResource`, as plain reactions do; the consumer proxy's start
+  resolves them. Add an end-to-end test through a stored-procedure reaction.
 - Refresh credentials on restart; decide whether a running consumer reconnects
   with refreshed credentials.
 - Restore the credential-rotation live tests: the MySQL identity scenario was
@@ -4294,15 +4294,15 @@ excluded consumers and `create_consumer_with_inputs` (now `create_consumer`) sen
 `drasi-core/components/host-sdk/tests/mssql_components/credentials.rs`;
 `drasi-core/components/host-sdk/tests/mysql_components/identity.rs`.
 
-**Done when:** a consumer sink connects with provider-supplied credentials
+**Done when:** a consumer reaction connects with provider-supplied credentials
 through the loaded library, a test rotates them across a restart, and SQL
 Server authenticates with an Entra ID token.
 
 <a id="sp-11"></a>
 
-#### Let the HTTP consumer sink opt in to at-least-once delivery (SP-11)
+#### Let the HTTP consumer reaction opt in to at-least-once delivery (SP-11)
 
-**Kind:** Improvement. **Area:** Sinks. **Priority:** Low.
+**Kind:** Improvement. **Area:** Reactions. **Priority:** Low.
 **Effort:** Small to medium.
 
 Compatibility is declared: each plugin's pure describer returns a
@@ -4333,7 +4333,7 @@ that it delivers exactly once only.
 
 <a id="sp-12"></a>
 
-#### Extend the sink conformance kit to consumers (SP-12, Sink X-02)
+#### Extend the reaction conformance kit to consumers (SP-12, Sink X-02)
 
 **Kind:** Qualification. **Area:** SDK, Host SDK. **Priority:** Medium.
 **Effort:** Medium.
@@ -4348,7 +4348,7 @@ retry-after-failure without Stop/Start, cancellation, configuration round trip
 and the assess matrix through a `DeliveryRunner`, linked and through the
 loaded library, on both Tokio flavours.
 
-**Example:** a new database sink should get the same lifecycle proof by
+**Example:** a new database reaction should get the same lifecycle proof by
 supplying only a destination fixture.
 
 **Evidence:** `drasi-core/components/plugin-sdk/src/testing.rs`;
@@ -4365,7 +4365,7 @@ delivery consumer in CI.
 **Kind:** Improvement. **Area:** SDK, Host SDK. **Priority:** Low.
 **Effort:** Small.
 
-Operators cannot read a consumer sink's delivered position through
+Operators cannot read a consumer reaction's delivered position through
 management. There is no read capability for it: progress is visible only
 through the consumer proxy's `progress()` in tests, or by querying the
 destination progress table.
@@ -4373,14 +4373,14 @@ destination progress table.
 **What remains:** add a read capability for consumer delivery progress and
 expose the runner ledger (and optionally the destination cursor) through it.
 
-**Example:** an operator investigating a stalled SQL Server sink should see
+**Example:** an operator investigating a stalled SQL Server reaction should see
 which stream and operation it last completed without querying the database.
 
 **Evidence:** `drasi-core/components/host-sdk/src/plugins/proxy/delivery_reaction.rs:196`
 (`progress`).
 
 **Done when:** a consumer's delivery progress is readable through management
-for all three sinks.
+for all three reactions.
 
 <a id="sp-14"></a>
 
@@ -4415,12 +4415,12 @@ scope is decided.
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Small.
 
-All three sinks log failures, reconnects and skips with sanitized fields, but
+All three reactions log failures, reconnects and skips with sanitized fields, but
 none reports metrics or readiness (each discards its `ControlSender`; see
 [Source X-07 and Sink X-11](#source-x-07)). An operator cannot chart retries,
 skips, cursor lag or delivery latency.
 
-**What remains:** report the shared sink metrics (deliveries, operations,
+**What remains:** report the shared reaction metrics (deliveries, operations,
 retries by class, reconnects, failures, duration, stream count against
 `maxStreams`) once [Source X-07 and Sink X-11](#source-x-07) define them.
 
@@ -4431,7 +4431,7 @@ without reading logs.
 `drasi-core/components/reactions/storedproc-*/src/` or
 `drasi-core/components/mysql-common/src/storedproc/`.
 
-**Done when:** each sink emits the shared sink metrics.
+**Done when:** each reaction emits the shared reaction metrics.
 
 <a id="sp-08"></a>
 
@@ -4443,7 +4443,7 @@ The PostgreSQL and MySQL live tests now cover erase twice, the per-owner
 stream limit, reconnect after the session is killed, recovery and retry
 without Stop/Start (including through the host proxy), partial failure with
 replay against a fresh ledger, Abort with rollback, large inputs and template
-rejection. Each sink crate also has a live `tests/live.rs`: the shared
+rejection. Each reaction crate also has a live `tests/live.rs`: the shared
 protocol table (including skip, transaction control, generations and query
 resets against `maxStreams`), a COMMIT whose reply is lost (a proxy), and for
 PostgreSQL a commit-time deferred-constraint failure and a backend terminated
@@ -4462,7 +4462,7 @@ Podman, and no CI job runs them.
   [SP-10](#sp-10) lands, and pause during delivery.
 - SQL Server is [SMS-30](#sms-30).
 
-**Example:** restart the MySQL container during a 5,000-change input; the sink
+**Example:** restart the MySQL container during a 5,000-change input; the reaction
 should finish without Stop/Start and without repeating committed operations.
 
 **Evidence:** `drasi-core/components/sources/postgres/tests/live_transactions/storedproc.rs`;
@@ -4472,11 +4472,11 @@ should finish without Stop/Start and without repeating committed operations.
 
 <a id="dx-7"></a>
 
-#### Teach database-writing sinks the mapping and delivery contract (DX-7)
+#### Teach database-writing reactions the mapping and delivery contract (DX-7)
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Medium.
 
-A plugin author writing a database sink must handle full replacements,
+A plugin author writing a database reaction must handle full replacements,
 patches, removed properties and identity-only deletes. An absent before image
 is not null. The author must also choose between `Handled`, `DeliveryReactionMode::External`
 and `PluginTransactionalDeliveryReaction`, which give different guarantees. The SDK
@@ -4487,7 +4487,7 @@ cursor, but they are large production crates, not a teaching example.
 
 **What remains:**
 
-- Add a database-writing sink example that decodes source and query envelopes
+- Add a database-writing reaction example that decodes source and query envelopes
   through `GraphChangeBatch` and handles patches and identity-only deletes.
 - Use `DeliveryItem::id` as the deduplication key, not projected values or
   transport counters.
@@ -4497,7 +4497,7 @@ cursor, but they are large production crates, not a teaching example.
   guarantee covers an operation, a batch or a source transaction.
   `PluginTransactionalDeliveryReaction` does not enlist the vendor database.
 
-**Example:** a sink writes `DELETE FROM t WHERE id = $1` from `before.id`. It
+**Example:** a reaction writes `DELETE FROM t WHERE id = $1` from `before.id`. It
 fails on an identity-only delete that has no before image. The example should
 use the element identity instead.
 
@@ -4508,13 +4508,13 @@ use the element identity instead.
 `drasi-core/components/contracts/src/delivery.rs:77-87`;
 `drasi-core/components/plugin-sdk/README.md:1092-1170`.
 
-**Done when:** a tested example sink exists that covers patch, identity-only
+**Done when:** a tested example reaction exists that covers patch, identity-only
 delete and lost-commit replay, and the guides state the scope of each
 guarantee.
 
 <a id="plugin-sink-storedproc-postgres"></a>
 
-### PostgreSQL stored-procedure sink
+### PostgreSQL stored-procedure reaction
 
 `drasi-core/components/reactions/storedproc-postgres` (with
 `drasi-core/components/postgres-common/src/storedproc.rs`).
@@ -4525,7 +4525,7 @@ its progress reporting on [SP-13](#sp-13) and its CI run on [SP-08](#sp-08).
 
 <a id="plugin-sink-storedproc-mysql"></a>
 
-### MySQL stored-procedure sink
+### MySQL stored-procedure reaction
 
 `drasi-core/components/reactions/storedproc-mysql` (runtime in
 `drasi-core/components/mysql-common/src/storedproc/`). Production-ready: see
@@ -4535,28 +4535,28 @@ The shared items above apply, including [SP-10](#sp-10).
 
 <a id="smy-04"></a>
 
-#### Stop requiring binlog fields for the sink's connection (SMY-04)
+#### Stop requiring binlog fields for the reaction's connection (SMY-04)
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
 `retry_attempts` is gone (the graph retries) and the binlog settings are no
-longer exposed in the sink configuration. The shared MySQL connection
-struct still requires a `server_id` and heartbeat, so the sink sets
+longer exposed in the reaction configuration. The shared MySQL connection
+struct still requires a `server_id` and heartbeat, so the reaction sets
 placeholder values in one private place.
 
 **What remains:** give `mysql-common`'s connection a constructor that needs no
-replication settings, and use it for the sink.
+replication settings, and use it for the reaction.
 
-**Example:** a reader of the sink's connection code should not see a
-`server_id` that has nothing to do with the sink.
+**Example:** a reader of the reaction's connection code should not see a
+`server_id` that has nothing to do with the reaction.
 
 **Evidence:** `drasi-core/components/mysql-common/src/storedproc/session.rs`.
 
-**Done when:** the sink builds its connection without replication fields.
+**Done when:** the reaction builds its connection without replication fields.
 
 <a id="plugin-sink-storedproc-mssql"></a>
 
-### SQL Server stored-procedure sink
+### SQL Server stored-procedure reaction
 
 `drasi-core/components/reactions/storedproc-mssql`.
 Production-ready by code review and unit tests: see its
@@ -4566,11 +4566,11 @@ The shared items above apply, including [SP-10](#sp-10) (with Entra ID tokens).
 
 <a id="sms-30"></a>
 
-#### Qualify the SQL Server sink live (SMS-30, Sink X-15)
+#### Qualify the SQL Server reaction live (SMS-30, Sink X-15)
 
 **Kind:** Qualification. **Priority:** High. **Effort:** Medium.
 
-The sink has 39 unit tests, including the cursor protocol through a
+The reaction has 39 unit tests, including the cursor protocol through a
 database-free seam, and 4 database-free host tests. Nothing has run against a
 real SQL Server: live qualification is deferred by the owner
 ([CW-78](#cw-78)). The shared protocol it uses is qualified live on
@@ -4594,11 +4594,11 @@ redirect handling and Entra ID tokens (after [SP-10](#sp-10)).
 
 <a id="plugin-sink-bridge"></a>
 
-### Bridge sink
+### Bridge reaction
 
 `drasi-core/components/reactions/bridge` (with
 `drasi-core/components/bridge-common`) is a plugin-SDK
-sink (`PluginReaction`) exported by its own library. A durable sender keeps its
+reaction (`PluginReaction`) exported by its own library. A durable sender keeps its
 mapping in a file under `mappingDirectory`. Several items are shared with the
 bridge source (Source BR-xx).
 
@@ -4663,7 +4663,7 @@ delivery resumes.
 
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
-The sink owns a durable sender mapping but refuses `Erase`, so it cannot be
+The reaction owns a durable sender mapping but refuses `Erase`, so it cannot be
 removed with erase. Shared with Source BR-03 and Source D-12.
 
 **What remains:**
@@ -4671,7 +4671,7 @@ removed with erase. Shared with Source BR-03 and Source D-12.
 - Declare `erases_owned_state`.
 - Delete the mapping namespace through its cleanup owner, idempotently.
 
-**Example:** removing a durable bridge sink with erase fails with "this
+**Example:** removing a durable bridge reaction with erase fails with "this
 component does not support permanent state removal".
 
 **Evidence:** `drasi-core/components/reactions/bridge/src/component.rs:165,217-226`.
@@ -4691,13 +4691,13 @@ delay therefore breaks a durable link. Shared with Source BR-07.
 **What remains:** remove timeout, retry and queue settings from the contract
 and the fingerprint.
 
-**Example:** changing `retryDelayMs` from 50 to 100 on a durable sink fails
+**Example:** changing `retryDelayMs` from 50 to 100 on a durable reaction fails
 start with "saved sender contract changed".
 
 **Evidence:** `drasi-core/components/bridge-common/src/config.rs:346-373,398-400`;
 `drasi-core/components/bridge-common/src/state.rs:172-177`.
 
-**Done when:** a limits-only change restarts the sink with its existing ledger,
+**Done when:** a limits-only change restarts the reaction with its existing ledger,
 and a test covers it.
 
 <a id="bs-06"></a>
@@ -4732,7 +4732,7 @@ and egress status is visible to management.
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
 The common README says wire version 1, but the protocol is version 2. The
-retry and worker descriptions are wrong for the sink. The sink README is 21
+retry and worker descriptions are wrong for the reaction. The reaction README is 21
 lines, with no design or configuration document. Shared with Source BR-05 and
 BR-40.
 
@@ -4740,7 +4740,7 @@ BR-40.
 
 - Fix the wire-version text, the retry description and the worker claim (true
   only for the receiver).
-- Add the sink's `DESIGN.md` and `CONFIGURATION.md`.
+- Add the reaction's `DESIGN.md` and `CONFIGURATION.md`.
 
 **Example:** a reader of `bridge-common/README.md` is told wire 1, but the
 sender negotiates protocol 2.
@@ -4749,7 +4749,7 @@ sender negotiates protocol 2.
 `drasi-core/components/bridge-common/src/protocol.rs:16`;
 `drasi-core/components/reactions/bridge/README.md`.
 
-**Done when:** the docs match the code, and both sink documents exist.
+**Done when:** the docs match the code, and both reaction documents exist.
 
 <a id="bs-12"></a>
 
@@ -4757,7 +4757,7 @@ sender negotiates protocol 2.
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Small.
 
-The sink has no `assess`. Every change recreates it, even a local limit.
+The reaction has no `assess`. Every change recreates it, even a local limit.
 
 **What remains:**
 
@@ -4848,11 +4848,11 @@ ALPN.
 
 <a id="bs-30"></a>
 
-#### Add bridge sink tests (BS-30, Sink X-02)
+#### Add bridge reaction tests (BS-30, Sink X-02)
 
 **Kind:** Qualification. **Priority:** High. **Effort:** Medium.
 
-The sink crate has no tests of its own.
+The reaction crate has no tests of its own.
 
 **What remains:** add tests for:
 
@@ -4887,7 +4887,7 @@ These legacy reactions have no plugin. They were dropped with the legacy model
 [reaction guide](../../components/reactions/REACTION-GUIDE.md) and use the
 shared renderer and retry policy. Where the destination can confirm, it should
 use the `DeliveryRunner` with an idempotency key built from the delivery ID.
-The file reaction is covered by the capture sink's [CP-03](#cp-03).
+The file reaction is covered by the capture reaction's [CP-03](#cp-03).
 `WorkerTelemetry::reaction_work` and `reaction_batch_work`
 (`lib/src/observability/worker.rs`) are used only by these retired crates and
 a unit test: use them in the ports or delete them.
@@ -4902,7 +4902,7 @@ Each reaction below is dropped until ported. The recommendation:
 
 - Port aws-sqs, rabbitmq, loki, eventgrid, azure-storage, a2a, dashboard and
   mcp.
-- Extend capture into a `file` sink ([CP-03](#cp-03)).
+- Extend capture into a `file` reaction ([CP-03](#cp-03)).
 - Platform: the owner decides with the Drasi Platform roadmap.
 
 **Example:** a Drasi Server configuration that uses `kind: rabbitmq` has no
@@ -4913,7 +4913,7 @@ LR items below match it.
 
 <a id="lr-02"></a>
 
-#### aws-sqs: sink with stable deduplication IDs (LR-02)
+#### aws-sqs: reaction with stable deduplication IDs (LR-02)
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Medium.
 
@@ -4922,7 +4922,7 @@ retried send defeated FIFO deduplication.
 
 **What remains:**
 
-- Build a Consumer External sink.
+- Build a Consumer External reaction.
 - Derive the deduplication ID from the delivery ID.
 - Optionally use `SendMessageBatch` with per-entry results.
 - Template the body, attributes and `message_group_id`.
@@ -4933,12 +4933,12 @@ second FIFO message.
 
 **Evidence:** `drasi-core/components/legacy/reactions/aws-sqs/src/reaction.rs:280`.
 
-**Done when:** an SQS sink exists, and a retry of the same item is
+**Done when:** an SQS reaction exists, and a retry of the same item is
 deduplicated by SQS.
 
 <a id="lr-03"></a>
 
-#### rabbitmq: sink with publisher confirms (LR-03)
+#### rabbitmq: reaction with publisher confirms (LR-03)
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Medium.
 
@@ -4947,7 +4947,7 @@ did not prove broker acceptance.
 
 **What remains:**
 
-- Build a Consumer External sink with confirms.
+- Build a Consumer External reaction with confirms.
 - Set AMQP `message_id` from the delivery ID.
 - Support TLS.
 - Reconnect through the shared retry policy.
@@ -4963,17 +4963,17 @@ restart.
 
 <a id="lr-04"></a>
 
-#### loki: thin sink (LR-04)
+#### loki: thin reaction (LR-04)
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
 Loki needs label templates, a tenant header, bearer or basic authentication,
-and deterministic timestamps for Loki deduplication. The http-sink cannot
+and deterministic timestamps for Loki deduplication. The http-reaction cannot
 express these without new helpers.
 
 **What remains:**
 
-- Build a sink on the `DeliveryRunner` with these features.
+- Build a reaction on the `DeliveryRunner` with these features.
 - Derive timestamps from the delivery identity.
 
 **Example:** `tenant_id: team-a` must send `X-Scope-OrgID: team-a`, and a
@@ -4982,22 +4982,22 @@ replayed push must not duplicate log lines.
 **Evidence:** `drasi-core/components/legacy/reactions/loki/src/config.rs:38-40`;
 `drasi-core/components/legacy/reactions/loki/src/descriptor.rs:81-93`.
 
-**Done when:** a Loki sink exists, and a replay produces no duplicate
+**Done when:** a Loki reaction exists, and a replay produces no duplicate
 entries.
 
 <a id="lr-05"></a>
 
-#### eventgrid: sink with deterministic event IDs (LR-05)
+#### eventgrid: reaction with deterministic event IDs (LR-05)
 
 **Kind:** Issue. **Priority:** Low. **Effort:** Small to medium.
 
 The legacy reaction derived a UUIDv5 event ID from the reaction, query,
-sequence, operation and index. A sink must keep IDs stable, seeded from the
+sequence, operation and index. A reaction must keep IDs stable, seeded from the
 delivery identity.
 
 **What remains:**
 
-- Build a Consumer External sink.
+- Build a Consumer External reaction.
 - Support the CloudEvents and EventGrid schemas.
 - Support access key or Entra ID authentication.
 
@@ -5005,11 +5005,11 @@ delivery identity.
 
 **Evidence:** `drasi-core/components/legacy/reactions/eventgrid/src/event.rs:43,70-78`.
 
-**Done when:** an Event Grid sink exists, and a retry carries the same event ID.
+**Done when:** an Event Grid reaction exists, and a retry carries the same event ID.
 
 <a id="lr-06"></a>
 
-#### azure-storage: sink on a current SDK (LR-06)
+#### azure-storage: reaction on a current SDK (LR-06)
 
 **Kind:** Issue. **Priority:** Low. **Effort:** Medium to large.
 
@@ -5027,12 +5027,12 @@ SDK.
 
 **Evidence:** `drasi-core/components/legacy/reactions/azure-storage/Cargo.toml:48-52`.
 
-**Done when:** a sink on the current SDK exists, and blob and table
+**Done when:** a reaction on the current SDK exists, and blob and table
 replays are idempotent.
 
 <a id="lr-07"></a>
 
-#### a2a: sink with task-activation state (LR-07)
+#### a2a: reaction with task-activation state (LR-07)
 
 **Kind:** Decision and Issue. **Priority:** Low. **Effort:** Medium to large.
 
@@ -5043,7 +5043,7 @@ component state (`HostServices::component_state`).
 **What remains:**
 
 - Decide where the state lives.
-- Build a Consumer External sink using a deterministic message ID as the
+- Build a Consumer External reaction using a deterministic message ID as the
   idempotency key.
 
 **Example:** a one-shot activation that is retried must reuse its
@@ -5052,11 +5052,11 @@ component state (`HostServices::component_state`).
 **Evidence:** `drasi-core/components/legacy/reactions/a2a/src/activation.rs:83,133`;
 `drasi-core/components/legacy/reactions/a2a/src/process.rs`.
 
-**Done when:** an A2A sink exists, and its state ownership is documented.
+**Done when:** an A2A reaction exists, and its state ownership is documented.
 
 <a id="lr-08"></a>
 
-#### dashboard: server-style sink or rebuild on SSE (LR-08)
+#### dashboard: server-style reaction or rebuild on SSE (LR-08)
 
 **Related review finding:** [CR-K16](#cr-k16), the legacy dashboard's heuristic
 matching when row identity is unknown; a port uses canonical row signatures.
@@ -5066,7 +5066,7 @@ matching when row identity is unknown; a port uses canonical row signatures.
 The legacy dashboard was an HTTP and WebSocket server with its own persisted
 dashboards. A plugin needs server-style exposure (Sink X-12), the
 output-snapshot reader and component state for saved dashboards. The
-alternative is to rebuild the UI on the SSE sink.
+alternative is to rebuild the UI on the SSE reaction.
 
 **What remains:** choose an approach and implement it.
 
@@ -5079,7 +5079,7 @@ alternative is to rebuild the UI on the SSE sink.
 
 <a id="lr-10"></a>
 
-#### mcp: server-style sink (LR-10)
+#### mcp: server-style reaction (LR-10)
 
 **Related review findings:** [CR-P11](#cr-p11), stable-key removal rather than
 linear search, and [CR-P12](#cr-p12), configurable allowed origins. Carry these
@@ -5091,14 +5091,14 @@ The legacy reaction was an MCP server with resource subscribe, unsubscribe and
 list. A plugin needs Streamable HTTP per Sink X-12, `resources/read`
 from output snapshots, bearer authentication and a session cap.
 
-**What remains:** build the sink.
+**What remains:** build the reaction.
 
 **Example:** an MCP client subscribes to a query resource and receives
 updates.
 
 **Evidence:** `drasi-core/components/legacy/reactions/mcp/src/mcp.rs:1220-1321`.
 
-**Done when:** an MCP sink serves subscribe and read with authentication.
+**Done when:** an MCP reaction serves subscribe and read with authentication.
 
 <a id="lr-11"></a>
 
@@ -5160,7 +5160,7 @@ wave; whatever the line leaves out stays here.
 | 0 | Build and test speed, measured before and after: test plugins recompiling on every run, the MySQL container suite, DrasiLib's 84 test programs, debug info in test builds | [CW-87](#cw-87), [CW-128](#cw-128) item 3 |
 | F | Correctness: one retry classification, one `sslMode` meaning, worker-start helper, kept error causes, the Host SDK's TLS provider | [CW-127](#cw-127), [CW-135](#cw-135) |
 | G | Dead code, old aliases and settings keys, unused dependencies and features, narrowed visibility | [CW-126](#cw-126) (small moves), [CW-24](#cw-24) (`diag!`, profiling), [CR-C01](#cr-c01) |
-| H | Remaining duplication | [CW-128](#cw-128), [CW-96](#cw-96), [NI-03](#ni-03), [BS-01](#bs-01), [Source X-05](#source-x-05) (bridge sink) |
+| H | Remaining duplication | [CW-128](#cw-128), [CW-96](#cw-96), [NI-03](#ni-03), [BS-01](#bs-01), [Source X-05](#source-x-05) (bridge reaction) |
 | I | Names: retire "computation" and "v1", one word per concept, kind identifiers, settings casing and units, metric names | – |
 | J | Plugin SDK, plugin interface and DrasiLib's public API | [CW-69](#cw-69), [Source X-05](#source-x-05) (typed errors), [Source X-08](#source-x-08) (export macro) |
 | K | Errors, logging and lifecycle consistency | [CW-22](#cw-22) (code), [CW-17](#cw-17), [CW-24](#cw-24), [CW-132](#cw-132), [Source X-08](#source-x-08), [PG-20](#pg-20), [SQ-10](#sq-10), [BS-20](#bs-20), [BR-10](#br-10) (part), [MY-19](#my-19) |
@@ -5221,7 +5221,7 @@ one lock file, so Server's choices constrain Core's.
 
 - **TLS** (`7fbee0bb`, `3b5b6648`). Every plugin except the SQL Server ones
   uses rustls with the ring provider passed explicitly. PostgreSQL
-  (replication, snapshots and the stored-procedure sink) and MySQL
+  (replication, snapshots and the stored-procedure reaction) and MySQL
   replication moved from native-tls to rustls through
   `drasi-network-common`'s `client-tls` feature, which trusts the OS store
   plus configured CAs and keeps the `sslmode` and client-certificate
@@ -5250,7 +5250,7 @@ one lock file, so Server's choices constrain Core's.
 **What remains:**
 
 - **SQL Server TLS, a recorded exception.** The SQL Server source, bootstrap
-  provider and stored-procedure sink (`mssql-common`) keep native-tls and a
+  provider and stored-procedure reaction (`mssql-common`) keep native-tls and a
   cfg-linux vendored OpenSSL, because tiberius 0.13's rustls backend needs
   aws-lc-rs. So the CI OpenSSL setup stays (`Dockerfile.cross-musl`,
   `Dockerfile.cross-musl-aarch64`, `Dockerfile.cross-gnu-aarch64`,
@@ -5331,7 +5331,7 @@ copies differed, the shared one picks one behaviour, and new tests pin it:
 
 | Copies | Commits | Shared implementation |
 |---|---|---|
-| Stored-procedure sink scaffolding: the factory, update planning, `DeliveryHandler::handle`, rendering, lifecycle and erase of the three sinks. The MySQL sink's runtime and configuration left `mysql-common`, and with them the second `MySqlStoredProcSink` | `29523bd4` (some of its deletions are in `3c8567c2`) | `drasi_storedproc_common::sink` (`StoredProcBackend`, `StoredProcSink<B>`, `StoredProcFactory<B>`, `plan::<B>`), `commands` (`Commands`, `RenderError`) and `update::assess::<B>`. Each database keeps its `Session`, error classification and parameter conversion |
+| Stored-procedure reaction scaffolding: the factory, update planning, `DeliveryHandler::handle`, rendering, lifecycle and erase of the three reactions. The MySQL reaction's runtime and configuration left `mysql-common`, and with them the second `MySqlStoredProcSink` | `29523bd4` (some of its deletions are in `3c8567c2`) | `drasi_storedproc_common::sink` (`StoredProcBackend`, `StoredProcSink<B>`, `StoredProcFactory<B>`, `plan::<B>`), `commands` (`Commands`, `RenderError`) and `update::assess::<B>`. Each database keeps its `Session`, error classification and parameter conversion |
 | Client TLS settings (six models) | `83ac3ce5`, `e7bd6b3e`, `37c1914e` | `drasi_network_common::client_tls::ClientTls` (feature `client-tls`): `tlsCaPem`, `tlsClientCertificatePem` and `tlsClientPrivateKeyPem`, one 256 KiB limit, one validation at configuration time; `drasi_mssql_common::client::apply_client_tls` adapts it for Tiberius |
 | Database reconnect loops and transport-error checks (PostgreSQL and SQL Server source workers, `mysql-common`'s replication source) | `e940fe94`, `5f29609d` | `drasi_contracts::runtime::reconnect::reconnect_loop` and `drasi_contracts::is_transport_failure`; SQL codes stay per database |
 | PostgreSQL snapshot reader (source and standalone provider) and the four `quote` copies | `3c8567c2` | `drasi_postgres_common::snapshot::CursorReader` with `RelationPolicy::{Published, Readable}` and batched fetches; `drasi_postgres_common::{quote_identifier, quote_literal}` |
@@ -5353,8 +5353,8 @@ documents:
 - **TLS checks.** Every PEM value may be up to 256 KiB, and is parsed when the
   configuration is checked, so a malformed CA or an unpaired certificate and
   key is refused at create or update. PKCS#8, PKCS#1 and SEC1 keys are
-  accepted. The PostgreSQL source and standalone provider and the MySQL sink
-  gained mutual TLS. The PostgreSQL and MySQL sinks refuse any TLS setting
+  accepted. The PostgreSQL source and standalone provider and the MySQL reaction
+  gained mutual TLS. The PostgreSQL and MySQL reactions refuse any TLS setting
   unless `sslMode` is `require`.
 - **HTTP secrets.** The HTTP source's webhook `secretEnv` and `tokenEnv`, and
   the HTTP bootstrap provider's `*Env` keys, are refused. They are now
@@ -5375,13 +5375,13 @@ documents:
   providers check the instance. Tables take `keyColumns` (the snake_case
   `key_columns` is refused), and a table named only by a requested relation
   label is read.
-- **Stored-procedure sinks.** An expired start deadline is retryable, erase
+- **Stored-procedure reactions.** An expired start deadline is retryable, erase
   is bounded by the lifecycle deadline and reports the manual `DELETE`
   statements when it has no login, and an authentication or permission
   failure during erase is terminal.
 
 Deliberate differences: the sources keep opportunistic TLS by default and
-the sinks verified `require`; database clients trust the system roots and the
+the reactions verified `require`; database clients trust the system roots and the
 HTTP and gRPC clients the bundled Mozilla roots; SQL Server keeps native-tls
 and cannot present a client certificate; and the Host SDK's MySQL fixture
 keeps its engine-CLI lifecycle, because its teardown tests check volume
@@ -6341,8 +6341,8 @@ admission path are not yet covered by a real process-kill test.
 | `drasi-core/components/host-sdk/tests/network_loopback/durable_tests.rs:922-954` | HTTP and gRPC sources recover accepted input after process exit when the client never received its receipt. |
 | `drasi-core/components/host-sdk/tests/query_plugin/durable/destinations/shared.rs:473-551`, `durable/bootstrap/coordinated/crashes.rs:56-158` | Loaded query plugin: shared-journal exit before/after commit; SQLite bootstrap exit while partial and after completion. |
 | `drasi-core/components/host-sdk/tests/storedproc_crash.rs` (RCA-5, Podman, `make test-storedproc-crash`) | Loaded MySQL and PostgreSQL stored-procedure consumers: a child process exits after the destination committed an operation but before the host recorded its progress, and after the last progress commit but before acknowledgement, for `exactlyOnce` (rows == inputs; empty cursor epoch) and `atLeastOnce` (inputs plus at most the one in-flight batch for a restarted in-memory producer under a new epoch; a persistent producer keeps its epoch and repeats nothing). SQL Server needs its explicit fixture and is not in this matrix. |
-| `drasi-core/components/host-sdk/tests/paired_crash.rs` (RCA-4, RCA-6, Podman for PostgreSQL/MySQL, `make test-paired-crash`) | Loaded PostgreSQL (`drasi.postgres/transactions`, coordinated), MySQL (`drasi.mysql/transactions`, `startFrom: snapshot`) and SQLite (`replay-transactions`, coordinated) sources with their paired provider node connected to the source's bootstrap input, a durable reference query (RocksDB, `auto_reset`) and a capture sink. A child exits (a) mid-snapshot with another provider page ready, (b) after every snapshot row before the completion commit, (c) right after the completion commit before any change-stream commit, and (d) after the query applied 2 of the 4 changes of one upstream transaction, before it commits it. Concurrent writes after the first snapshot page (PostgreSQL, MySQL) and a write while no process runs must arrive exactly once: replaying the delivered result envelopes over the completed initialization never adds a present row or touches an absent one and ends at the database's rows; (a)/(b) redo the initialization once (`reset_generation` 1), (c)/(d) do not; the transaction arrives as one 4-operation envelope and nothing else carries it; PostgreSQL slots never confirm past the WAL position preceding the uncommitted changes. With `strict` recovery a restart after (a)/(b) stops with `IncompleteBootstrap` for an operator reset instead (observed, not asserted). SQL Server needs its explicit fixture and is not in this matrix. |
-| `drasi-core/components/host-sdk/src/plugins/tests/delivery_reaction/handoff.rs:401` (`delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss`, RCA-7) | Loaded consumer (external and transactional) in a graph whose consumer-progress storage fails from the first completion commit (applied or refused) until it recovers: the node shows a retryable `Processing` failure and does not acknowledge its input; after recovery the graph's in-place retry reopens the fenced ledger and resumes in the same generation without loss or a second effect. Operator Retry (replacement) while storage is still down is not qualified: replacement waits on the sink's drain. |
+| `drasi-core/components/host-sdk/tests/paired_crash.rs` (RCA-4, RCA-6, Podman for PostgreSQL/MySQL, `make test-paired-crash`) | Loaded PostgreSQL (`drasi.postgres/transactions`, coordinated), MySQL (`drasi.mysql/transactions`, `startFrom: snapshot`) and SQLite (`replay-transactions`, coordinated) sources with their paired provider node connected to the source's bootstrap input, a durable reference query (RocksDB, `auto_reset`) and a capture reaction. A child exits (a) mid-snapshot with another provider page ready, (b) after every snapshot row before the completion commit, (c) right after the completion commit before any change-stream commit, and (d) after the query applied 2 of the 4 changes of one upstream transaction, before it commits it. Concurrent writes after the first snapshot page (PostgreSQL, MySQL) and a write while no process runs must arrive exactly once: replaying the delivered result envelopes over the completed initialization never adds a present row or touches an absent one and ends at the database's rows; (a)/(b) redo the initialization once (`reset_generation` 1), (c)/(d) do not; the transaction arrives as one 4-operation envelope and nothing else carries it; PostgreSQL slots never confirm past the WAL position preceding the uncommitted changes. With `strict` recovery a restart after (a)/(b) stops with `IncompleteBootstrap` for an operator reset instead (observed, not asserted). SQL Server needs its explicit fixture and is not in this matrix. |
+| `drasi-core/components/host-sdk/src/plugins/tests/delivery_reaction/handoff.rs:401` (`delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss`, RCA-7) | Loaded consumer (external and transactional) in a graph whose consumer-progress storage fails from the first completion commit (applied or refused) until it recovers: the node shows a retryable `Processing` failure and does not acknowledge its input; after recovery the graph's in-place retry reopens the fenced ledger and resumes in the same generation without loss or a second effect. Operator Retry (replacement) while storage is still down is not qualified: replacement waits on the reaction's drain. |
 
 **What remains:**
 
@@ -6505,9 +6505,9 @@ bidirectional data draining before process exit
   owned and reported until the real stop finishes;
 - the remaining storage providers (Garnet, redb).
 
-**Example gap:** Source → transformer → two required sinks; sink B is slow. A
+**Example gap:** Source → transformer → two required reactions; reaction B is slow. A
 graceful stop with a 1 s deadline times out. No test checks that the undelivered
-items for sink B stay owned and visible in status rather than being dropped when
+items for reaction B stay owned and visible in status rather than being dropped when
 the stop caller gives up.
 
 **Done when:** No supported stop path abandons accepted work, hides incomplete
@@ -6571,7 +6571,7 @@ expose uncertain state).
 
 **What remains:**
 
-1. Combined cleanup tests for the other components (sources, sinks,
+1. Combined cleanup tests for the other components (sources, reactions,
    view/scheduling transformers) on each storage provider they support.
 2. Failed and cancelled cleanup that is retried: the resources and the original
    error must survive until a retry succeeds.
@@ -6625,7 +6625,7 @@ showed this for the retired linked query path was removed with it; add one for
 the query plugin.
 
 **Example gap:** A reaction's destination applies a batch but the reply is lost;
-while the sink retries, the checkpoint write fails and the process is killed. No
+while the reaction retries, the checkpoint write fails and the process is killed. No
 test asserts the exact delivered set and checkpoint after restart.
 
 **Done when:** Each selected combination has exact expected data, progress,
@@ -6772,7 +6772,7 @@ connector, evaluator or graph owner:
 - the stateful non-query scheduling transformer
   (`drasi-core/components/host-sdk/tests/fixtures/scheduling_fixture.rs`);
 - the loaded query plugin;
-- a handled capture sink;
+- a handled capture reaction;
 - real persistent (RocksDB) storage.
 
 Scenarios: bootstrap while live input continues (exact rows, gap-free handover);
@@ -6823,7 +6823,7 @@ including a late subscription via `control.add_component` + `control.connect`, a
 4. One upstream query bootstrapping several downstream queries (fan-out over
    query edges).
 5. One query bootstrapping from two upstream queries (fan-in over query edges).
-6. An end-to-end chain into a sink, checking how initial state reaches it (see
+6. An end-to-end chain into a reaction, checking how initial state reaches it (see
    [CW-110](#cw-110)).
 7. The refusals: `query → middleware`, and persistent-from-volatile once it is
    a binding refusal ([CW-106](#cw-106)).
@@ -7012,7 +7012,7 @@ failures, and record results against the current revision:
 
 | Gated cases | Location | Requirement |
 |---|---|---|
-| Real SQL Server source/sink (static and dynamic, both runtimes) | `drasi-core/components/host-sdk/tests/mssql_components/main.rs:670-690` (ignored); `drasi-server/tests/native_mssql_test.rs` (needs `DRASI_MSSQL_*` settings) | User-approved isolated SQL Server environment |
+| Real SQL Server source/reaction (static and dynamic, both runtimes) | `drasi-core/components/host-sdk/tests/mssql_components/main.rs:670-690` (ignored); `drasi-server/tests/native_mssql_test.rs` (needs `DRASI_MSSQL_*` settings) | User-approved isolated SQL Server environment |
 | Cross-OS instance-host network case | `drasi-core/components/instance-host/tests/network/mod.rs:397` | `DRASI_NETWORK_CONTAINER` Podman peer (a prepared Linux peer) |
 
 Families without a plugin ([CW-44](#cw-44)) bring their own gated suites
@@ -7223,7 +7223,7 @@ a port, not open defects in the build.
 | <a id="cr-p05"></a>CR-P05 | Uncertain | COPY format-code parsing remains deferred. `CopyBothResponse` ignores its body because replication uses a known format. This is a conditional extension concern, not proof that supported replication needs variable formats. | `components/postgres-common/src/protocol.rs:587-601` | [CW-112](#cw-112): related PostgreSQL scope |
 | <a id="cr-p06"></a>CR-P06 | Present | Kubernetes CRD support is future work for the port: the legacy shared supported-kind whitelist covered only the listed core/apps resources. | `components/legacy/common/kubernetes-common/src/config.rs:141-149` | [CW-44](#cw-44): Kubernetes port scope, not a promise to add CRDs |
 | <a id="cr-p07"></a>CR-P07 | Uncertain | Kubernetes bootstrap-specific concurrency/timeout settings were a future extension of an empty configuration in the legacy provider; decide them in the port. | `components/legacy/bootstrappers/kubernetes/src/config.rs:17-26` | [CW-44](#cw-44): bootstrap provider scope |
-| <a id="cr-p08"></a>CR-P08 | Resolved | SQL Server connections offer only SQL logins and Entra ID access tokens, so no unimplemented Windows or Azure AD branch remains; Entra ID tokens for the SQL Server sink come from activation credentials ([SP-10](#sp-10)). | `components/mssql-common/src/client.rs:59-76` | - |
+| <a id="cr-p08"></a>CR-P08 | Resolved | SQL Server connections offer only SQL logins and Entra ID access tokens, so no unimplemented Windows or Azure AD branch remains; Entra ID tokens for the SQL Server reaction come from activation credentials ([SP-10](#sp-10)). | `components/mssql-common/src/client.rs:59-76` | - |
 | <a id="cr-p09"></a>CR-P09 | Removed | Removed with the legacy plugin model: the application source and reaction crates and their flattened property maps. The built-in application components have typed configuration. | Formerly `components/sources/application`, `components/reactions/application` | - |
 | <a id="cr-p10"></a>CR-P10 | Present | Garnet's serialization-efficiency TODO remains: directly serialize Redis values instead of going through `StoredElement`. | `components/indexes/garnet/src/storage_models.rs:22` | [CW-32](#cw-32): measured serialization cost |
 | <a id="cr-p11"></a>CR-P11 | Present | The legacy MCP reaction removed results by linear search; a port should use stable keys. | `components/legacy/reactions/mcp/src/mcp.rs:823` | [LR-10](#lr-10) |
@@ -7311,19 +7311,19 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="cw-80"></a>CW-80: retire the linked query runtime entry points | `ContinuousQueryFactory::default()`, `drasi/continuous-query`, DrasiLib's `middleware-*` features and `default_middleware_registry()` are removed; queries run only through the query plugin (`PluginLibrary::query_factory`, `drasi.query/continuous`), and middleware comes from `drasi_transformer_query::default_middleware_registry()`. `ContinuousQueryTransformer` survives only as a `#[cfg(test)]` fixture for drasi-lib's unit tests (`graph::query::fixture::test_query_factory()`). The query plugin gaps found during the port were closed and their tests re-enabled. Drasi Server's use moves in [Phase 2](#phase-2). |
 | <a id="cw-104"></a>CW-104: the fixed startup hold for late progress bindings | A producer's progress is its own port view, which needs no binding from its subscribers, and a producer never waits for a subscriber at start. Subscribing a query to a running producer binds only the new edge ([`qos_late_subscribers.rs`](../tests/pipes/qos_late_subscribers.rs), [`port_progress/tests.rs`](../src/graph/engine/port_progress/tests.rs)). |
 | <a id="cw-112"></a>CW-112: the legacy PostgreSQL source's replaced-database detection, outage handling and bootstrap warnings | The legacy source is removed. The PostgreSQL source plugin binds its cursors to the database's system identifier and name and reconnects with bounded backoff; its bootstrap provider is a graph node serving only its own source's edge. Moving the tutorials to it is [Phase 2](#phase-2). |
-| <a id="cw-113"></a>CW-113: query names in legacy reaction results | The legacy reaction host is removed. Sinks name their inputs by operator-chosen output aliases (`outputs`), which do not change when a query is renamed. |
+| <a id="cw-113"></a>CW-113: query names in legacy reaction results | The legacy reaction host is removed. Reactions name their inputs by operator-chosen output aliases (`outputs`), which do not change when a query is renamed. |
 | <a id="cw-117"></a>CW-117: legacy sources declaring whether they can replay | The legacy `Source` trait and its `supports_replay()` default are removed. Plugins declare output identity and replay in their component description (`Factory::describe`), and the graph checks a persistent query's inputs against it. Families without a plugin declare it when ported ([CW-44](#cw-44)). |
 | <a id="lr-01"></a>LR-01: move application consumers and retire the legacy application reaction | The application source, reaction and bootstrap provider are DrasiLib built-in components (`drasi_lib::application`); examples and tests use them, and the legacy crates are removed. |
 | <a id="lr-12"></a>LR-12: retire the snapshot-test reaction | Removed with the legacy ABI; the capture reaction and plugin fixtures cover the snapshot-reader and initialization-failure paths. |
-| <a id="sms-08"></a>SMS-08: the injection gap in the legacy SQL Server reaction | The legacy reaction is removed. The SQL Server stored-procedure sink accepts only parameter templates (`drasi_template_common::validate_parameter_only`). |
+| <a id="sms-08"></a>SMS-08: the injection gap in the legacy SQL Server reaction | The legacy reaction is removed. The SQL Server stored-procedure reaction accepts only parameter templates (`drasi_template_common::validate_parameter_only`). |
 | <a id="spg-06"></a>SPG-06: remove the format-1 PostgreSQL delivery handler | `PostgresDeliveryHandler` and its `public.drasi_delivery_stream_v1` table creation are removed from `postgres-common`; only the format-4 progress table remains. |
 | <a id="cw-135"></a>CW-135: `drasi.stdevp` panicking on an empty list or NaN | `drasi.stdevp` returns 0 when no numeric value is left (as Cypher's `stDevP` does over no values) and NaN for NaN input; `core/src/evaluation/functions/drasi/tests/stdevp.rs` tests both. |
 | <a id="source-x-08"></a><a id="sink-x-13"></a>Source X-08, Sink X-13: panics on plugin entry paths and lost export errors | A failed or panicking plugin definition reaches the Host as `plugin definition failed: …` (`export_plugin!`, `host-sdk/src/plugins/library.rs`), and every plugin crate denies `expect`, `panic!` and `unreachable!` outside tests through Clippy. |
 | <a id="pg-20"></a>PG-20: the PostgreSQL source's mode model and metadata | The component carries its mode as the `SourceMode` enum (`sources/postgres/src/component.rs`), with no impossible `Option` combination, and builds its metadata without `expect`. |
 | <a id="sq-10"></a><a id="sq-11"></a>SQ-10, SQ-11: untyped SQLite source errors | Schema, position and configuration failures are typed `SourceFailure`s (`SchemaChanged`, `PositionUnavailable`, `Unsupported`) across `sqlite-common` (`schema.rs`, `capture/journal.rs`, `capture/identity.rs`, `capture/subscribers.rs`, `lib.rs`). |
-| <a id="ni-03"></a>NI-03: the SSE sink's own pause gate, exposure rule and token check | The SSE sink uses `network-common`'s `RequestGate`, `validate_exposure` and `authorize_token` (`cc45be5d`); the template helper set is one definition in `template-common`. |
-| <a id="bs-01"></a>BS-01: the bridge sink's fixed retry delay | The bridge sink retries through `drasi_contracts::runtime::reconnect` with jittered backoff until `limits.retryBudgetMs` runs out; `retryAttempts` is refused; a stop during a retry wait releases the link (`383c461e`, `3a830bbc`). |
-| <a id="bs-20"></a>BS-20: `expect`s and untyped errors in the bridge sink | No `expect` remains outside tests in the bridge sink and `bridge-common`, errors keep their cause, and `wait_drained` waits on the dequeue signal instead of polling (`bridge-common/src/receiver.rs`). |
+| <a id="ni-03"></a>NI-03: the SSE reaction's own pause gate, exposure rule and token check | The SSE reaction uses `network-common`'s `RequestGate`, `validate_exposure` and `authorize_token` (`cc45be5d`); the template helper set is one definition in `template-common`. |
+| <a id="bs-01"></a>BS-01: the bridge reaction's fixed retry delay | The bridge reaction retries through `drasi_contracts::runtime::reconnect` with jittered backoff until `limits.retryBudgetMs` runs out; `retryAttempts` is refused; a stop during a retry wait releases the link (`383c461e`, `3a830bbc`). |
+| <a id="bs-20"></a>BS-20: `expect`s and untyped errors in the bridge reaction | No `expect` remains outside tests in the bridge reaction and `bridge-common`, errors keep their cause, and `wait_drained` waits on the dequeue signal instead of polling (`bridge-common/src/receiver.rs`). |
 | <a id="cw-127"></a>CW-127: copies that had drifted apart | Each behaviour has one shared implementation (template routing, template checks, stored-procedure update checks, ingress refusal status, backoff, JSON element values). The SQLite REST API keeps its own refusals by recorded decision: every 503 carries `Retry-After`, and an expired request deadline is 504 because the write may already be committed (`components/sources/sqlite/DESIGN.md`; `a_stopping_source_refuses_with_retry_after` in `sqlite-common/src/rest_api.rs`). |
 | <a id="cw-86"></a>CW-86: the MySQL test helper's self-tests run three times | The repeated helper belonged to the legacy MySQL stored-procedure crate, now reference material in `components/legacy`, outside the workspace build. The plugin's `tests/live.rs` has no helper self-tests. |
 | <a id="pg-13"></a>PG-13: pair the PostgreSQL source and its initial-data providers through the coordinator | The source declares `HostServices::bootstrap_coordination` and a coordination protocol (`drasi_postgres_common::capture::coordination`) for every mode; its coordinator opens each provider from the source's own identity, settings and activation credentials; the paired factories take no configuration (`PairedBootstrapFactory`), and the graph refuses a provider on a source without the same protocol when the edge binds (`lib/tests/recovery/bootstrap_binding.rs`). Porting the PostgreSQL container suites to the paired path is [CW-103](#cw-103). |

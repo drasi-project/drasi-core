@@ -40,7 +40,7 @@ The implemented query profiles cover:
 - Snapshots, outbox, generation, channel/broadcast subscriptions, the
   application reaction, coherent committed-progress metrics and canonical output gauges.
 - Retained recovery views after completed cleanup, using the existing consumer
-  recovery policies and handled-checkpoint sink.
+  recovery policies and handled-checkpoint reaction.
 - Paged snapshot/history and snapshot/live attachment, including results
   larger than the former whole-response row/envelope/byte limits.
 

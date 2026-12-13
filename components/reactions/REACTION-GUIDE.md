@@ -1,12 +1,12 @@
-# Sink standard
+# Reaction standard
 
-This guide states what a production sink (`PluginComponent` +
+This guide states what a production reaction (`PluginComponent` +
 `PluginSink`, or a `DeliveryHandler` consumer) must do beyond compiling against
 the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
-and log sinks are the reference implementations. The general rules in the
+and log reactions are the reference implementations. The general rules in the
 [source standard](../sources/SOURCE-GUIDE.md) for management,
 configuration, errors and documentation apply unchanged. This guide records
-what is different for sinks.
+what is different for reactions.
 
 ## Lifecycle hooks
 
@@ -14,15 +14,15 @@ what is different for sinks.
 |---|---|
 | `initialize` | Compile every template and validator, check that credentials are present, and resolve routes against the bound outputs. Open no connections, bind no listeners, start no workers. |
 | `start` | Observe `ctx.cancellation()` and `ctx.deadline()` across every connect, retry and readiness wait. A connection loop must not outlive the start budget. Prefer lazy connection: a destination that is down is a delivery failure, not a start failure, unless the configuration explicitly requires a connection at start. A cancelled start leaves nothing running and the object startable. |
-| `pause` | **Host-driven sinks** (no worker of their own: HTTP, gRPC, log) may succeed and need no gate. The host calls no `handle` while paused and lets the in-flight one settle before Pause returns. **Sinks with workers** (the SSE server, a profiler reporter, driver keepalives) must gate them with the SDK's `ActivationScope` and `PauseGate` (see the source guide), or return `lifecycle::unsupported(...)`. Never return success while a worker keeps serving or reporting. |
+| `pause` | **Host-driven reactions** (no worker of their own: HTTP, gRPC, log) may succeed and need no gate. The host calls no `handle` while paused and lets the in-flight one settle before Pause returns. **Reactions with workers** (the SSE server, a profiler reporter, driver keepalives) must gate them with the SDK's `ActivationScope` and `PauseGate` (see the source guide), or return `lifecycle::unsupported(...)`. Never return success while a worker keeps serving or reporting. |
 | `resume` | Reopen exactly what Pause closed. |
 | `stop` | `Drain`: let the in-flight delivery or connection finish within `ctx.deadline()`, then close. `Abort`: cancel promptly. On expiry, return a retryable error and keep ownership (`join_owned_worker_gracefully` for servers). Never report an earlier delivery failure, or a worker panic already reported through the SDK, as a Stop failure. |
-| `dispose` | Implement both intents. Under `Erase`, remove exactly the destination-side state the sink owns (cursor rows, sender ledgers), idempotently, and declare `erases_owned_state`. Every deletion requests `Erase`; a sink that owns nothing completes it as a no-op. |
-| `handle` / `handle_batch` | Return `Ok` only when the declared completion is met (see below). A failure must leave the sink able to retry the same input without Stop and Start; never latch an "interrupted" flag. A handler holds no state outside its future, because the host cancels an in-flight handle by dropping it. |
+| `dispose` | Implement both intents. Under `Erase`, remove exactly the destination-side state the reaction owns (cursor rows, sender ledgers), idempotently, and declare `erases_owned_state`. Every deletion requests `Erase`; a reaction that owns nothing completes it as a no-op. |
+| `handle` / `handle_batch` | Return `Ok` only when the declared completion is met (see below). A failure must leave the reaction able to retry the same input without Stop and Start; never latch an "interrupted" flag. A handler holds no state outside its future, because the host cancels an in-flight handle by dropping it. |
 
 ## Declared services
 
-A sink declares its Host services once, in `Capabilities::services`:
+A reaction declares its Host services once, in `Capabilities::services`:
 `consumer` (the `Consumer/External` or transactional profile below),
 `sink_batching` (Host-collected batches), `output_snapshot_reads`,
 `activation_credentials` (with `Factory::activation_credentials`) and
@@ -52,7 +52,7 @@ examples.
 
 ## Delivery profile
 
-Each sink declares exactly one delivery profile, documents its duplicate and
+Each reaction declares exactly one delivery profile, documents its duplicate and
 loss windows in `DESIGN.md`, and tests it:
 
 | Profile | Meaning |
@@ -67,7 +67,7 @@ success.
 
 ## Delivery failures
 
-Every sink uses the graph's one delivery-failure model. A sink never decides
+Every reaction uses the graph's one delivery-failure model. A reaction never decides
 to retry an input later, skip it or stall on it by itself; it classifies why
 `handle` failed and the graph acts on that classification.
 
@@ -83,7 +83,7 @@ ABI with the error.
 | `DeliveryFailure::skipped(e)` | This operation can never be delivered and the consumer, declaring `skip`, has already recorded the skip with its own progress, atomically. | Only consumers whose progress the host's `DeliveryRunner` owns (see below). |
 
 An error without a `DeliveryFailure` is transient. Classify by status code,
-`tonic::Code`, SQLSTATE or error kind, never by message text. A sink whose
+`tonic::Code`, SQLSTATE or error kind, never by message text. A reaction whose
 activation cannot deliver again until it is restarted (for example a consumer
 with an uncertain transaction) returns a terminal `LifecycleError` instead;
 the graph then fails the node.
@@ -99,7 +99,7 @@ failure is the last error as a `Processing`/`Retryable` failure; both clear
 when the input is delivered. Reconciliation does not restart a node that is
 retrying in place.
 
-**Permanent: the declared policy.** Every sink has the same setting,
+**Permanent: the declared policy.** Every reaction has the same setting,
 `onPermanentFailure` (`ConfigOption::on_permanent_failure()` publishes it), and
 declares the parsed value in its description
 (`DescribeRequest::unkeyed_sink(policy)` /
@@ -113,7 +113,7 @@ description the graph captured at construction, a change to it is a `Replace`.
 
 When a multi-input batch fails permanently, the graph delivers those inputs
 one at a time, so only the input that can never be delivered is stalled on or
-skipped. A network sink that delivers each change of an input as its own
+skipped. A network reaction that delivers each change of an input as its own
 request uses `retry::InputOutcome`: under `skip` it still delivers the input's
 other changes and then reports the input as permanently failed.
 
@@ -140,7 +140,7 @@ storage, which reloads the committed ledger and resolves the uncertainty; the
 retry resumes at the completed prefix once storage works again, in the same
 activation. A delivery cancelled mid-batch still needs a restart.
 
-**Retries inside a sink.** A sink may make bounded fast retries of one request
+**Retries inside a reaction.** A reaction may make bounded fast retries of one request
 before it returns (`drasi_network_common::retry`: exponential
 backoff with full jitter, `Retry-After`, a total budget `retryBudgetMs` that
 bounds how long a Drain stop waits). What remains after that budget is
@@ -156,13 +156,13 @@ the identity the host `DeliveryRunner` gives it instead: the batch identity
 which also stays the same across a producer's output generations. A template that fails to
 render never falls back silently to another body.
 
-**Templates.** A sink that renders templates uses
+**Templates.** A reaction that renders templates uses
 `drasi-template-common` ([semantics](../template-common/README.md)),
 never its own Handlebars registry: `Templates` for text and
 `ParameterTemplate` for parameter-bound SQL, compiled in `initialize` or at
 construction, with the shared helper set, strict rendering, no escaping and the
 `change_context` of the change. Only routing and the response to a render
-failure belong to the sink.
+failure belong to the reaction.
 
 ## Operator output and diagnostics
 
@@ -171,13 +171,13 @@ Write diagnostics and operator-visible output with the `log` facade
 plugin receives the host's logger through the ABI's logging extension, so the
 records reach the host's logger with their level and target; statically
 linked, the plugin shares the host's facade. Do not print to stdout or stderr
-for diagnostics. A sink whose output *is* a standard stream (the log sink's
+for diagnostics. A reaction whose output *is* a standard stream (the log reaction's
 `stdout`/`stderr` outputs) writes from a dedicated thread so a blocked stream
 never blocks the async runtime.
 
-## Server-style sinks
+## Server-style reactions
 
-A sink that serves clients (SSE today; dashboard and MCP when ported) uses the
+A reaction that serves clients (SSE today; dashboard and MCP when ported) uses the
 shared listener `drasi_network_common::server` with the listener
 security settings:
 
@@ -197,7 +197,7 @@ generated from the parsed types, and secrets marked on each secret field.
 
 ## Management
 
-As for sources. Sink-specific classification:
+As for sources. Reaction-specific classification:
 
 - **Pause (in place):** anything read per delivery: templates, routes,
   headers or metadata, credentials sent per request, timeouts, retry policy,
@@ -210,7 +210,7 @@ As for sources. Sink-specific classification:
 
 ## Tests
 
-Every sink runs the shared conformance suite from
+Every reaction runs the shared conformance suite from
 `drasi-plugin-sdk` (feature `test-support`):
 
 ```rust
@@ -243,7 +243,7 @@ security boundaries and the delivery profile's duplicate behaviour.
 
 ## Documentation
 
-As for sources (`README.md`, `DESIGN.md`, `CONFIGURATION.md`). The sink
+As for sources (`README.md`, `DESIGN.md`, `CONFIGURATION.md`). The reaction
 `DESIGN.md` also covers:
 
 - input decoding and change projection;
@@ -253,7 +253,7 @@ As for sources (`README.md`, `DESIGN.md`, `CONFIGURATION.md`). The sink
   and which permanent);
 - the idempotency key.
 
-The sink `CONFIGURATION.md` also covers:
+The reaction `CONFIGURATION.md` also covers:
 
 - the template reference (context keys, helpers, routing, render-failure
   policy);

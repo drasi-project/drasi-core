@@ -16,9 +16,9 @@ from them when a definition needs one.
 | Plugin kind | What its factories produce | Package names | Loading |
 |---|---|---|---|
 | Source | Components that publish graph changes from an external system | `drasi-source-<x>` | Static or dynamic |
-| Bootstrap provider | Components that supply initial data to a source's consumers | `drasi-bootstrap-<x>` | Static or dynamic |
+| Bootstrap provider | Components that supply initial data to a source's subscribers | `drasi-bootstrap-<x>` | Static or dynamic |
 | Transformer | Components that turn input into output; the continuous query is the query transformer | `drasi-transformer-<x>` | Static or dynamic |
-| Reaction | Sinks and handled consumers that act on graph changes or query results | `drasi-reaction-<x>` | Static or dynamic |
+| Reaction | Reactions and handled consumers that act on graph changes or query results | `drasi-reaction-<x>` | Static or dynamic |
 | Secret store | Provider resources that resolve secret references | `drasi-secret-store-<x>` | Static or dynamic |
 | Identity provider | Provider resources that issue credentials to components | `drasi-identity-<x>` | Static or dynamic |
 | Index provider | Query and journal storage (`ComputationIndexProvider`) | `drasi-index-<x>` | Static only |
@@ -53,10 +53,10 @@ not bring their own storage:
   persistent QoS journal: a graph-owned `qos` resource entry with `admission`
   recovery, bound to the source's `admission` slot, with QoS pipes on its
   outgoing edges;
-- component state: sources and sinks keep their own resume or deduplication
+- component state: sources and reactions keep their own resume or deduplication
   state with `HostServices::component_state`, committed atomically and, for a
   source with admission, together with an admitted event;
-- consumer progress: a sink's delivery position is stored by the graph in the
+- subscriber progress: a reaction's delivery position is stored by the graph in the
   query's index provider, atomically with the output it acknowledges;
 - query storage: a query names an index provider instance registered on its
   DrasiLib instance.
@@ -117,10 +117,10 @@ factory describes its configuration, ports, schemas, completion behaviour and
 the capabilities it actually implements. Construction is configuration-only;
 activation and I/O belong to lifecycle operations.
 
-Sinks and transformers may opt into input-binding updates: the graph then
+Reactions and transformers may opt into input-binding updates: the graph then
 supplies the actual producer endpoints and streams before startup and at
 processing boundaries, including after rebinding. Snapshot replacement is
-declared per sink input port and must match the handlers the sink registers.
+declared per reaction input port and must match the handlers the reaction registers.
 
 Start with the [plugin SDK guide](plugin-sdk/README.md) and the guide for the
 component's type: [sources](sources/SOURCE-GUIDE.md),
@@ -133,7 +133,7 @@ component's type: [sources](sources/SOURCE-GUIDE.md),
 
 Bootstrap providers are negotiated through the bootstrap extension
 (`PluginBootstrapProvider`, quiescent or durable). A provider is a graph node
-connected to its consumers' `bootstrap` inputs; a paired provider is opened by
+connected to its subscribers' `bootstrap` inputs; a paired provider is opened by
 its source's coordinator so that the snapshot and the change stream meet
 without a gap. The coordinator serves every subscriber of its source, and can
 also catch a returning subscriber up from the source's history. Handled-consumer factories use the consumer extension. An
@@ -434,7 +434,7 @@ make test-dynamic-plugins
 
 The SDK's conformance kit (`drasi_plugin_sdk::testing`, feature `test-support`)
 runs the standard lifecycle, erase, configuration and update scenarios against
-a source or sink factory, linked or loaded. Container-backed tests need a
+a source or reaction factory, linked or loaded. Container-backed tests need a
 Docker-compatible engine; with Podman, configure its connection for the
 existing tools.
 

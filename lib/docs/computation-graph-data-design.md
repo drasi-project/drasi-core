@@ -15,14 +15,14 @@ checked envelopes directly. These are entry points into the same processing
 runtime, not different query engines.
 
 The boundary starts when a source supplies Drasi data and ends at the internal
-input of a sink or reaction. External database schemas, network request formats,
+input of a reaction. External database schemas, network request formats,
 destination protocols, plugin authoring, component lifecycle management and
 application configuration are outside its scope. Recovery is covered because it
 determines which data is read and processed after an interruption.
 
 ## Contents
 
-1. [Source and sink](#1-source-and-sink)
+1. [Source and reaction](#1-source-and-reaction)
 2. [Ports and schemas](#2-ports-and-schemas)
 3. [Records, change sets and envelopes](#3-records-change-sets-and-envelopes)
 4. [Pipes and delivery](#4-pipes-and-delivery)
@@ -46,34 +46,34 @@ data through evaluation, publication, reading and recovery. Section 16 is a
 second pass over optional services and integration details; its mechanisms are
 not prerequisites for a plain source/query/consumer path.
 
-## 1. Source and sink
+## 1. Source and reaction
 
 Start with two components:
 
 ```mermaid
 flowchart LR
-    source["Source"] -->|"Data"| sink["Sink"]
+    source["Source"] -->|"Data"| reaction["Reaction"]
 ```
-External input and output are outside this diagram. The source and sink shown
+External input and output are outside this diagram. The source and reaction shown
 here are DrasiLib components, and the arrow describes their internal data flow.
 
-The **source produces data**. The **sink consumes it**. Everything in the first
+The **source produces data**. The **reaction consumes it**. Everything in the first
 five sections can be understood using this connection alone.
 
 Three mechanisms define the connection:
 
 | Mechanism | What it determines |
 |---|---|
-| Port | Where data leaves the source or enters the sink |
+| Port | Where data leaves the source or enters the reaction |
 | Schema | What the data means and how its bytes are represented and checked |
 | Pipe | How data travels between the ports, including buffering and delivery behavior |
 
 Inside ComputationGraph, the unit being transported is a `ChangeEnvelope`.
 It contains an ordered set of changes, their schema and identifying metadata.
-The source's output and the sink's input must agree on that representation.
+The source's output and the reaction's input must agree on that representation.
 
 Neither a port nor a pipe changes the data's meaning. The source supplies valid
-data; the pipe transports it; the sink handles it. Buffering and persistent
+data; the pipe transports it; the reaction handles it. Buffering and persistent
 storage can be added to this same connection without introducing another
 processing component.
 
@@ -81,12 +81,12 @@ processing component.
 
 ### 2.1 Ports name the endpoints
 
-Give the source an output port called `readings` and the sink an input port
+Give the source an output port called `readings` and the reaction an input port
 called `in`:
 
 ```mermaid
 flowchart LR
-    source["Source<br/>output port: readings"] -->|"Pipe carries data with schema S"| sink["Sink<br/>input port: in"]
+    source["Source<br/>output port: readings"] -->|"Pipe carries data with schema S"| reaction["Reaction<br/>input port: in"]
 ```
 
 The boxes still represent the same two components. Port names identify the
@@ -102,12 +102,12 @@ A `PortDescriptor` contains:
 | `requirements: PipeRequirements` | Required delivery properties, such as backpressure |
 
 Port names must be unique within a component. Connected names need not be equal:
-`Source.readings` can connect to `Sink.in`. An output must connect to an input,
+`Source.readings` can connect to `Reaction.in`. An output must connect to an input,
 their complete schema descriptors must match, and the pipe must meet the
 requirements of both ports.
 
 A port is not a queue, stream cursor or storage object. It describes a boundary.
-When the graph invokes the sink, `InputEnvelope.port` identifies which of its
+When the graph invokes the reaction, `InputEnvelope.port` identifies which of its
 input ports received the data.
 
 ### 2.2 A schema describes the data, not its transport
@@ -145,9 +145,9 @@ For example, adding whitespace to a textual definition changes those bytes;
 the graph does not normalize it into compatibility. This is separate from a
 payload codec's canonical encoding of an individual record key.
 
-For the simple source/sink connection, both ports use schema S. The source
+For the simple source/reaction connection, both ports use schema S. The source
 cannot emit a differently encoded record and expect the pipe to convert it.
-The sink must receive exactly the representation it agreed to consume.
+The reaction must receive exactly the representation it agreed to consume.
 
 ### 2.3 Validation checks the records
 
@@ -178,7 +178,7 @@ Sources: [port contracts][ports], [schemas and checked records][records].
 
 ## 3. Records, change sets and envelopes
 
-The source and sink exchange the same checked data structure. The envelope,
+The source and reaction exchange the same checked data structure. The envelope,
 schema and record types are defined in `drasi-contracts` and
 re-exported through `drasi_lib::computation::v1`.
 
@@ -301,36 +301,36 @@ Sources: [records][records], [envelopes][envelopes],
 At the graph's envelope boundary, the source returns an `OutputEnvelope`
 containing its output-port name and a `ChangeEnvelope`. The graph checks the
 emission and passes it to the bound pipe.
-The pipe receiver supplies that envelope to the graph, which invokes the sink
-with an `InputEnvelope` naming the sink's input port.
+The pipe receiver supplies that envelope to the graph, which invokes the reaction
+with an `InputEnvelope` naming the reaction's input port.
 
-The port address changes from the source's local name to the sink's local name.
+The port address changes from the source's local name to the reaction's local name.
 The shared event, records and schema do not change merely because the data
 crossed the pipe.
 
 `EnvelopeSender::send` returns an `EnqueueReceipt`: confirmation that the pipe
 accepted the envelope, optionally with a journal position. It does not say that
-the sink handled it.
+the reaction handled it.
 
 `EnvelopeReceiver::receive` returns a `Delivery`. This contains the envelope and
 an optional `Box<dyn Acknowledgement>`. The graph holds the acknowledgement
-separately while passing the data to the sink.
+separately while passing the data to the reaction.
 
 ### 4.2 Acceptance and handling are separate
 
-Consider a source that successfully sends an envelope while the sink is busy
+Consider a source that successfully sends an envelope while the reaction is busy
 with an earlier one. Acceptance succeeded; handling has not happened yet.
 
-The sink's completion contract makes the distinction explicit:
+The reaction's completion contract makes the distinction explicit:
 
-| `SinkCompletion` | What a successful sink call establishes |
+| `SinkCompletion` | What a successful reaction call establishes |
 |---|---|
-| `Accepted` | The sink accepted or queued the data at its own boundary |
-| `Handled` | Processing finished at the sink's declared handling boundary |
+| `Accepted` | The reaction accepted or queued the data at its own boundary |
+| `Handled` | Processing finished at the reaction's declared handling boundary |
 
 For a pipe with explicit handling acknowledgements, the graph completes the
 acknowledgement only after the required handling succeeds. It will not connect
-an acceptance-only sink as though that sink confirms handling.
+an acceptance-only reaction as though that reaction confirms handling.
 
 `Acknowledgement::complete(Handled)` advances the pipe's handled position.
 Dropping the handle does not acknowledge the data. A failed outcome leaves
@@ -342,9 +342,9 @@ to encode into that data.
 
 ### 4.3 Buffering and retention on one connection
 
-The same source and sink can use different transport behavior:
+The same source and reaction can use different transport behavior:
 
-| Transport | Data held between source and sink | Full/slow behavior |
+| Transport | Data held between source and reaction | Full/slow behavior |
 |---|---|---|
 | `BoundedPipe` | Volatile FIFO queue | Waits for capacity; no persistent replay or handling acknowledgement |
 | Byte-bounded pipe | Volatile FIFO with envelope-count and byte reservations | Waits for capacity under both bounds |
@@ -382,15 +382,15 @@ resolve an uncertain outcome before it is treated as new input.
 
 ### 4.5 Batching does not change the data contract
 
-Even with one source and one sink, there are two different batches:
+Even with one source and one reaction, there are two different batches:
 
 - A `ChangeSet` groups operations in **one envelope**.
-- Pipe/sink batching groups **several complete envelopes** for one invocation.
+- Pipe/reaction batching groups **several complete envelopes** for one invocation.
 
 `send_batch` reports the accepted prefix, the failed envelope and the unattempted
 remainder. It is not an all-or-nothing transaction.
 
-For sink batching, `max_inputs` is a hard envelope count. The operation count is
+For reaction batching, `max_inputs` is a hard envelope count. The operation count is
 a flush target; the host does not split an envelope to meet it. Each envelope
 retains its identity and operation ordinals. Batching alone neither combines
 their schemas nor makes their effects atomic.
@@ -418,11 +418,11 @@ per stored entry. A pipe capacity is not a total process-memory limit.
 
 Sources: [pipe interfaces][pipes], [bounded transports][bounded],
 [broadcast][broadcast], [retained delivery][retained-pipe],
-[retained storage][retained-store], [sink processing contract][component-dataflow].
+[retained storage][retained-store], [reaction processing contract][component-dataflow].
 
 ## 5. Identity, sequence, time and context
 
-These distinctions already matter in the direct source/sink case. They do not
+These distinctions already matter in the direct source/reaction case. They do not
 require an intervening transformation.
 
 ### 5.1 Which record, operation and delivery?
@@ -434,7 +434,7 @@ require an intervening transformation.
 | `EnvelopeId` | Which emitted event is it? |
 | `StreamId` plus emission sequence | Where does it occur on this source output? |
 | Pipe journal position | Where did the pipe store it? |
-| Consumer handled position | How much of that stored data has the sink finished? |
+| Consumer handled position | How much of that stored data has the reaction finished? |
 
 `RecordId`, `ChangeSetId` and `EnvelopeId` contain a namespace and nonempty opaque
 `Bytes`. They are supplied identities, not content hashes. Named IDs such as
@@ -493,7 +493,7 @@ Two further `SystemMetadata` fields travel with an event:
 
 Neither field changes a pipe's FIFO behavior. A control is not a record or a
 context annotation; a consumer must understand an instruction it processes.
-For now, these are fields the direct source/sink connection preserves.
+For now, these are fields the direct source/reaction connection preserves.
 The query-specific staleness policies need the graph-element and producer
 identity models, so they are explained in
 [section 11](#11-time-ordering-and-mutation-admission). Derivation's treatment
@@ -504,18 +504,18 @@ Sources: [identity types][records], [metadata, controls and context][envelopes].
 
 ## 6. Transformers and schema changes
 
-A **transformer** is a component between source and sink. It consumes input
+A **transformer** is a component between source and reaction. It consumes input
 envelopes and produces output envelopes.
 
 ```mermaid
 flowchart LR
     source["Source"] -->|"Schema A through a pipe"| transform["Transformer"]
-    transform -->|"Schema B through a pipe"| sink["Sink"]
+    transform -->|"Schema B through a pipe"| reaction["Reaction"]
 ```
 
 All boxes are components and all arrows carry data through pipes. Schema A and
 schema B can be different. The source output must match the transformer's
-input; the transformer's output must separately match the sink's input.
+input; the transformer's output must separately match the reaction's input.
 The pipe on neither side performs the conversion.
 
 ### 6.1 Each side has its own data contract
@@ -525,7 +525,7 @@ For example, an application might define:
 | Boundary | Illustrative schema | Record payload |
 |---|---|---|
 | Source output / transformer input | `example.reading-text` | A measurement encoded as text |
-| Transformer output / sink input | `example.reading-number` | A validated numeric representation |
+| Transformer output / reaction input | `example.reading-number` | A validated numeric representation |
 
 These example names are not built-in Drasi schemas. The transformer decodes
 according to the first schema, converts and validates the value, then constructs
@@ -605,7 +605,7 @@ provenance, not automatically this transformer's own checkpoint.
 
 ### 6.4 When is the input considered handled?
 
-With one downstream sink, the graph:
+With one downstream reaction, the graph:
 
 1. Receives the input and keeps its pipe acknowledgement separately.
 2. Invokes the transformation.
@@ -622,7 +622,7 @@ input's acknowledgement through those steps; returning one vector is not alone
 proof that the input is fully handled.
 
 `delivery_completed` means completed **outgoing handoff**, not that the
-downstream sink finished its own processing. If recovery depends on that
+downstream reaction finished its own processing. If recovery depends on that
 handoff surviving a crash, the outgoing pipe must actually provide durable
 acceptance.
 
@@ -647,17 +647,17 @@ contain cycles.
 
 ```mermaid
 flowchart LR
-    source["Source"] -->|"Schema S"| left["Sink A"]
-    source -->|"Schema S"| right["Sink B"]
+    source["Source"] -->|"Schema S"| left["Reaction A"]
+    source -->|"Schema S"| right["Reaction B"]
 ```
 
-When these branches use the same source output port, both sinks must accept
+When these branches use the same source output port, both reactions must accept
 its schema. The graph forwards the emitted envelope to each required branch.
 A transformer output can fan out in exactly the same way.
 
 Envelope clones share the immutable event, records and payload bytes. Each
 branch can append its own context without modifying its sibling's context.
-Sharing payload memory does not merge delivery obligations: each sink still
+Sharing payload memory does not merge delivery obligations: each reaction still
 has its own handling progress.
 
 Independent pipes are sent to separately. If one branch accepts before another
@@ -697,11 +697,11 @@ single-copy accounting and per-reader progress.
 
 ```mermaid
 flowchart LR
-    first["Source A"] -->|"Schema S"| sink["Sink"]
-    second["Source B"] -->|"Schema S"| sink
+    first["Source A"] -->|"Schema S"| reaction["Reaction"]
+    second["Source B"] -->|"Schema S"| reaction
 ```
 
-Two source outputs may connect to the same sink input when they satisfy that
+Two source outputs may connect to the same reaction input when they satisfy that
 port's schema and delivery requirements. Each output retains its own stream
 identity and order.
 
@@ -752,14 +752,14 @@ result nodes.
 ```mermaid
 flowchart LR
     source["Source"] -->|"drasi.graph-change"| query["Query"]
-    query -->|"drasi.graph-change"| sink["Sink"]
+    query -->|"drasi.graph-change"| reaction["Reaction"]
     query -->|"drasi.graph-change"| next["Another query"]
 ```
 
 On this standard query path, source, transformer and query outputs use the
 **same canonical graph-change schema**. Custom schemas remain valid on other
 matching ports. A query's result row is an ordinary node, so a
-sink that understands graph changes, a middleware stage or a second query can
+reaction that understands graph changes, a middleware stage or a second query can
 consume it directly. No adapter component sits between two queries, and there
 is no separate query-row wire format. Facts that only a result reader needs (the
 row kind, grouping keys and ordinals) travel beside the records rather than
@@ -934,13 +934,13 @@ does not erase event-level checks. The same record schema supports these cases:
 | Progress-only recovery | An explicit recovery decision, not “an empty batch means handled” |
 | Scheduled reevaluation | An event-local control understood by the processing consumer |
 
-HTTP/gRPC/SSE **graph-data** notification sinks handle source, transformer
+HTTP/gRPC/SSE **graph-data** notification reactions handle source, transformer
 and query data through their common network path; they do not require a current
 query projection. That graph-data path rejects scheduling controls and
 snapshot/progress recovery frames. The **application reaction** and result
 subscribers instead use `QueryChangeCodec::to_query_result`, requires current query projection and
 checks the subscribed query identity. Do not transfer that reaction restriction
-to graph sinks. The capture sink can record graph-change envelopes,
+to graph reactions. The capture reaction can record graph-change envelopes,
 including query output.
 
 ### 8.5 Graph-change records
@@ -1052,7 +1052,7 @@ flowchart LR
     evaluator["Query evaluator<br/>old and new indexed element"]
     difference["Adding<br/>typed projected columns"]
     output["ChangeEnvelope<br/>Added / Full<br/>result node"]
-    next["Sink or next query"]
+    next["Reaction or next query"]
     reaction["Application reaction<br/>QueryResult JSON projection"]
     native -->|"direct emission"| envelope
     envelope -->|"decode"| evaluator
@@ -1493,7 +1493,7 @@ preserves their history; schema-specific readers establish their meaning.
 | Pipe journal position | Where the pipe stored an accepted envelope |
 | Consumer checkpoint or delivery-ledger position | What that consumer actually finished |
 
-The general identities retain the meanings established for Source/Sink.
+The general identities retain the meanings established for Source/Reaction.
 Queries add input checkpoints, opaque result-node identities and an
 independently numbered result history; none replaces the transport's own
 position.
@@ -1620,7 +1620,7 @@ cylinders are logical stores, which may be volatile or persistent:
 ```mermaid
 flowchart TB
     source["Source component"]
-    sink["Sink or reaction"]
+    reaction["Reaction"]
     reader["Result-reading application"]
     encode("1. Encode source input")
     evaluate("2. Evaluate graph changes")
@@ -1635,7 +1635,7 @@ flowchart TB
     results -->|"Current output sequence<br/>and result-history metadata"| evaluate
     evaluate -->|"Result-node mutations, output sequence<br/>and retained graph-change batch"| results
     evaluate -->|"ChangeEnvelope: drasi.graph-change<br/>(result nodes) through output pipes"| deliver
-    deliver -->|"ChangeEnvelope to a plugin sink or another query<br/>or QueryResult to the application reaction"| sink
+    deliver -->|"ChangeEnvelope to a plugin reaction or another query<br/>or QueryResult to the application reaction"| reaction
     reader -->|"Snapshot request or replay position"| read
     results -->|"Current result nodes<br/>or retained graph-change batches"| read
     read -->|"Result snapshot<br/>or ordered result changes"| reader
@@ -1860,7 +1860,7 @@ returns `None` for the others; a snapshot sent to a port without one is rejected
 never silently accepted. For a plugin, the factory metadata
 must describe the actual handlers
 ([integration reference](#166-wire-and-port-format-selection)).
-Multi-port sinks, custom schemas and several subscribers remain supported.
+Multi-port reactions, custom schemas and several subscribers remain supported.
 
 ### 13.6 Generic output snapshots, replay and follow
 
@@ -2082,9 +2082,9 @@ identity.
 
 ### 15.4 Consumer completion inside Drasi
 
-For a `Handled` sink, successful handling states that its declared processing
-boundary finished. An `Accepted` sink only states that it queued/accepted work.
-The graph will not treat an acceptance-only sink as a completed-handling
+For a `Handled` reaction, successful handling states that its declared processing
+boundary finished. An `Accepted` reaction only states that it queued/accepted work.
+The graph will not treat an acceptance-only reaction as a completed-handling
 acknowledger.
 
 `DeliveryRunner` adds persistent operation-level progress where required:
@@ -2147,7 +2147,7 @@ query transport emission   21
 pipe journal position     103
 ```
 
-The sink handles the operation, records its completion where applicable, and
+The reaction handles the operation, records its completion where applicable, and
 the graph completes the pipe acknowledgement. Another branch has its own
 handling obligation even if it received the same immutable envelope.
 
@@ -2224,7 +2224,7 @@ intermediate updates.
 
 A transaction-mode reader rejects input without its own current marker.
 Its output is still ordinary graph-change result nodes; it does not preserve a
-source transaction around downstream queries or arbitrary sinks. Data uses the
+source transaction around downstream queries or arbitrary reactions. Data uses the
 same graph records/value limits, while final-result visibility is the extra
 processing guarantee.
 
@@ -2376,7 +2376,7 @@ pre-construction: unknown ports/formats fail rather than default or convert,
 and specification ports must equal resolved ports. Standard factories declare
 no alternatives. Matching schemas do not otherwise require this resolver.
 
-For a plugin's snapshot-capable sink inputs, factory metadata
+For a plugin's snapshot-capable reaction inputs, factory metadata
 `snapshot_inputs` must list exactly the ports with actual `SnapshotConsumer`
 handlers. It is not a boolean promise. Schema selection alone cannot create a
 replace-all handler or authorize interpreting a recovery frame as ordinary data.

@@ -78,7 +78,7 @@ flowchart TB
   runtime -.->|"assembles and controls"| helpers
   root -->|"immutable declaration resource"| declaration["QueryDeclaration<br/>identity, selected providers, defaults and typed preparation failure<br/>no driver or query execution"]
   query -->|"optional compatibility metadata"| declaration
-  root -->|"0..* other components"| native["Source / Transformer / Sink / Service<br/>same root controller and owned node tasks"]
+  root -->|"0..* other components"| native["Source / Transformer / Reaction / Service<br/>same root controller and owned node tasks"]
 ```
 
 **Read the two slot/lease edges as an exclusive transfer, not two copies.**
@@ -141,7 +141,7 @@ flowchart TB
   instance -->|"exactly 1 enum alternative"| component["Component"]
   component -->|"Source"| source["Box dyn Source"]
   component -->|"Transformer or Query"| transform["Box dyn Transformer"]
-  component -->|"Sink"| sink["Box dyn Sink"]
+  component -->|"Reaction"| reaction["Box dyn Reaction"]
   component -->|"Service"| service["Box dyn ComputationService"]
   component -->|"Deferred / Unresolved"| deferred["descriptor / factory recipe<br/>not an active implementation yet"]
   instance -->|"0..* per input/output binding"| endpoints["Incoming / Outgoing<br/>pipe endpoints + PipeGuard"]
@@ -150,7 +150,7 @@ flowchart TB
   endpoints -->|"transport payloads"| envelope["ChangeEnvelope<br/>shared ChangeEvent + branch context"]
   transform -.->|"emits then delivery_completed<br/>continuations before input ack"| endpoints
   source -.->|"emits"| endpoints
-  endpoints -.->|"delivers"| sink
+  endpoints -.->|"delivers"| reaction
 ```
 
 During execution the controller retains cancellation-safe leases in its futures.

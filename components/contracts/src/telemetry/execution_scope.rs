@@ -204,6 +204,14 @@ impl ExecutionScope {
         })
     }
 
+    /// Returns the scope recording with `dispatch`, for host work done on
+    /// behalf of a statically linked plugin, which shares the host's
+    /// `tracing` and records with its own dispatcher while it runs.
+    pub fn with_dispatch(mut self, dispatch: tracing::Dispatch) -> Self {
+        self.dispatch = dispatch;
+        self
+    }
+
     /// Returns the scope with a trace context adapter.
     pub fn with_adapter(mut self, adapter: Option<Arc<dyn TraceContextAdapter>>) -> Self {
         self.adapter = adapter;

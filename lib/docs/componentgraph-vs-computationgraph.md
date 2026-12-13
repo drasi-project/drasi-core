@@ -48,9 +48,9 @@ and some gaps remain, listed in [Current limits](#current-limits).
 | What changed | What it means for you |
 |---|---|
 | **Queries feed other steps.** A query's results come out in the same form as a Source's changes. | Work out a figure once, such as each room's comfort, then reuse it for floor averages, alerts and a dashboard. |
-| **Steps that are not queries.** **Transformers** work on changes as they pass through. **Sinks** deliver changes to destinations; a Reaction is one kind of Sink. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
+| **Steps that are not queries.** **Transformers** work on changes as they pass through. **Reactions** deliver changes to destinations; a Reaction is one kind of Reaction. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
 | **Connections are checked before data flows.** Each component states what it promises and what it needs. | A wrong connection is reported at once, naming both sides, instead of losing or repeating data later. Other components keep running. |
-| **One way to handle delivery failures.** Every Sink retries short outages and follows a chosen rule for a change that can never be delivered. | An outage at a destination heals by itself without losing or reordering changes, and you can see that the Sink is retrying. |
+| **One way to handle delivery failures.** Every Reaction retries short outages and follows a chosen rule for a change that can never be delivered. | An outage at a destination heals by itself without losing or reordering changes, and you can see that the Reaction is retrying. |
 | **Loading existing data is part of the application.** **Bootstrap** (loading the data that already exists, then switching to live changes) runs over its own connections, and **Bootstrap Providers** (which supply that data) are components in their own right. | A query added later, or restarted, starts from a consistent copy of the data while live changes keep flowing to everyone else. A query can start from another query's results. |
 | **Clear lines between accepted, processed and delivered.** Ready-made building blocks handle each line. | You choose the guarantee you need at each step, and recovery after a crash restarts at the first unfinished step. |
 | **A safer component lifecycle.** Components can pause, every step has a time limit, and Drasi keeps track of unfinished cleanup. | A stop that cannot finish is reported, not hidden, and can be retried. A component that crashes is set aside until it is rebuilt. |
@@ -87,8 +87,8 @@ and some gaps remain, listed in [Current limits](#current-limits).
   changes on. Every query is a Transformer.
 - **Middleware**: small ready-made steps that reshape incoming data, such as
   renaming a label or decoding a value.
-- **Sink**: a component that delivers changes to a destination outside Drasi.
-  A Reaction is a Sink.
+- **Reaction**: a component that delivers changes to a destination outside Drasi.
+  A Reaction is a Reaction.
 - **Service**: a component that does background work and has no data inputs or
   outputs.
 - **Bootstrap, Bootstrap Provider**: bootstrap means loading the data that
@@ -169,10 +169,10 @@ Providers and Identity Providers. Middleware ran inside each query, so three
 queries that needed the same cleanup each did it separately. Work that was
 neither a query nor a Reaction had no place.
 
-**Now:** Every component has one of five roles: Source, Transformer, Sink,
+**Now:** Every component has one of five roles: Source, Transformer, Reaction,
 Service or Bootstrap Provider. A query is one kind of Transformer, and a
-Reaction is one kind of Sink. A Transformer can sit anywhere: between a Source
-and several queries, or between a Source and a Sink with no query at all.
+Reaction is one kind of Reaction. A Transformer can sit anywhere: between a Source
+and several queries, or between a Source and a Reaction with no query at all.
 Middleware still works inside a query, and it is also available as a
 Transformer that many queries can share. Ready-made Transformers include:
 
@@ -244,10 +244,10 @@ side changes or the connection is removed.
 **What this means for you:** A wrong connection shows up at once, with a clear
 reason, instead of losing or repeating data later.
 
-**Example:** a Sink that needs exactly-once delivery is connected to a query
+**Example:** a Reaction that needs exactly-once delivery is connected to a query
 kept in memory only. That query's results get new identities each time it
-restarts, so the Sink could not tell a repeated result from a new one. Drasi
-blocks the Sink and says why. An at-least-once Sink on the same query works.
+restarts, so the Reaction could not tell a repeated result from a new one. Drasi
+blocks the Reaction and says why. An at-least-once Reaction on the same query works.
 
 ### Stating the guarantees you need
 
@@ -400,21 +400,21 @@ quiet until the load finishes.
 **Before:** Each Reaction had its own retry and error handling, and some had
 none. Each reported failures in its own way.
 
-**Now:** Every Sink follows the same rules when it fails to deliver a
-change. The Sink says whether a failure is temporary or permanent, and Drasi
+**Now:** Every Reaction follows the same rules when it fails to deliver a
+change. The Reaction says whether a failure is temporary or permanent, and Drasi
 handles what happens next:
 
 | Failure | What Drasi does | What you see |
 |---|---|---|
-| Temporary, or not stated | Tries the same change again. The first wait is a random time between 0.1 and 0.2 seconds; after each failure both limits double, until waits are between 15 and 30 seconds. If the destination asks for a longer wait, Drasi waits as asked, up to 10 minutes. There is no limit on attempts. Pausing or stopping the Sink ends the wait without marking the change delivered; when it resumes, it tries the same change again. | The Sink is still running, its health is Degraded, and its latest error is shown. Both clear once the change is delivered. |
-| Permanent, with the stall choice (the default) | Stops at that change and delivers nothing after it. | The Sink has failed, with the destination's reason. |
+| Temporary, or not stated | Tries the same change again. The first wait is a random time between 0.1 and 0.2 seconds; after each failure both limits double, until waits are between 15 and 30 seconds. If the destination asks for a longer wait, Drasi waits as asked, up to 10 minutes. There is no limit on attempts. Pausing or stopping the Reaction ends the wait without marking the change delivered; when it resumes, it tries the same change again. | The Reaction is still running, its health is Degraded, and its latest error is shown. Both clear once the change is delivered. |
+| Permanent, with the stall choice (the default) | Stops at that change and delivers nothing after it. | The Reaction has failed, with the destination's reason. |
 | Permanent, with the skip choice | Logs the change, marks it handled without delivering it, and carries on. | A count of skipped changes. |
 
 If a group of inputs fails permanently, Drasi retries each input on its own, so
 only the input that cannot be delivered is stalled or skipped. One input can
-hold several changes that arrived together; those are kept together. A Sink that
+hold several changes that arrived together; those are kept together. A Reaction that
 saves its own progress records a skip together with that progress, so a replay
-does not send the skipped change again. A crash inside a Sink still fails it.
+does not send the skipped change again. A crash inside a Reaction still fails it.
 
 **What this means for you:** A destination outage heals by itself, without
 losing or reordering changes. A change that can never be delivered either stops
@@ -422,16 +422,16 @@ delivery where you can see it, or is skipped and counted. Choose skip only when
 losing that change is acceptable and someone watches the count.
 
 **Example (Stockroom):** Stockroom sends low-stock alerts to a web address that
-receives notifications. Stop the receiver, and the Sink shows Degraded while it
+receives notifications. Stop the receiver, and the Reaction shows Degraded while it
 retries. Start the receiver again, and the waiting alert arrives in order and
-the Sink returns to Healthy. If the receiver rejects an alert as invalid, the
-Sink stops with the receiver's reason.
+the Reaction returns to Healthy. If the receiver rejects an alert as invalid, the
+Reaction stops with the receiver's reason.
 
-The HTTP Sink, which sends changes to a web address, follows these rules.
+The HTTP Reaction, which sends changes to a web address, follows these rules.
 It retries a request a few times on its own, within limits you set, and then
 reports the failure. Connection failures, timeouts, server errors and answers
 that ask the sender to try again later are temporary. When an overloaded or
-unavailable destination says how long to wait, the Sink waits that long. Other
+unavailable destination says how long to wait, the Reaction waits that long. Other
 rejections are permanent. A setting chooses stall or skip.
 
 ### Health is separate from running
@@ -439,7 +439,7 @@ rejections are permanent. A setting chooses stall or skip.
 **Before:** A component had only a lifecycle state, such as Running or Error.
 
 **Now:** A component also has a health: Healthy, Degraded, Unavailable or
-Unknown. A Sink that is retrying is Running and Degraded.
+Unknown. A Reaction that is retrying is Running and Degraded.
 
 **What this means for you:** Monitoring can tell a component that is working
 through a problem from one that has stopped. Retries never give up on their
@@ -481,12 +481,12 @@ again from a new snapshot.
 **What this means for you:** A viewer can show the current floor scores and keep
 them up to date without losing a change made between the read and the follow.
 
-### Sinks read any changes
+### Reactions read any changes
 
 **Before:** Reactions could read only query results.
 
-**Now:** Sinks, such as the HTTP Sink, the gRPC Sink (which sends changes
-to other programs) and the SSE Sink (which sends live updates to web browsers),
+**Now:** Reactions, such as the HTTP Reaction, the gRPC Reaction (which sends changes
+to other programs) and the SSE Reaction (which sends live updates to web browsers),
 accept changes from Sources, Transformers and queries alike.
 
 **What this means for you:** You can send a Source's changes, or a
@@ -506,7 +506,7 @@ for each, so an application does not have to build its own.
 | Processing in a query | Query state, input progress and results are saved together. Saved results can be sent again without running the query again. | After a crash, a total resumes from its saved state and resends its unsent result. |
 | Handing results to a queue | A receiving queue recognizes results it already accepted. Some queues can save as part of the producer's transaction. | Queue An accepted a batch but queue B did not. Recovery respects A's record of what it accepted instead of treating everything as new. |
 | Finishing work at a destination | A delivery helper records each finished operation and resumes with the ones left. Local changes and the record of completion can be saved together. | A saved application view updates its row, its lookup list and its record of completion all or nothing. |
-| Work kept in memory only | Transformers and Sinks can report what they finished without saving it. | A step reports its progress without promising that it survives a crash. |
+| Work kept in memory only | Transformers and Reactions can report what they finished without saving it. | A step reports its progress without promising that it survives a crash. |
 
 None of these makes every outside effect exactly once. If a remote system
 carried out an action but its answer was lost, a local record cannot show
@@ -763,7 +763,7 @@ a component is not running yet: accepted, built and ready are separate facts.
 **Before:** Nothing similar.
 
 **Now:** A hosting tool can run DrasiLib instances as separate programs, in a
-parent, child and grandchild arrangement. Bridge Sources and Sinks carry data
+parent, child and grandchild arrangement. Bridge Sources and Reactions carry data
 between them, including over encrypted connections where both sides prove who
 they are, and with saved delivery where you choose it.
 
@@ -799,7 +799,7 @@ private engine for background work.
 
 **Now:**
 
-- Plugins can supply Sources, Transformers, Sinks, Services,
+- Plugins can supply Sources, Transformers, Reactions, Services,
   Bootstrap Providers, secret stores, Identity Providers and index providers. They can use Drasi's data formats without including its
   query engine (the query plugin does include it), and their work runs
   under Drasi's own scheduling: loading a plugin does not start a second engine
@@ -813,7 +813,7 @@ private engine for background work.
 - A plugin states once which Drasi-provided services it uses, such as
   saved progress or snapshot reads. Drasi refuses a service the plugin did not
   state, and a required one that is missing.
-- Shared standard tests check Sources and Sinks: start, stop and restart,
+- Shared standard tests check Sources and Reactions: start, stop and restart,
   a real pause, finishing and abandoning stops, retried delivery, a repeated erase,
   settings that survive saving, and updates. They can test a plugin built into
   the program or one loaded from a separate file.
@@ -833,8 +833,8 @@ Ready-made plugins include:
   an OpenTelemetry Source for monitoring data; and bridge and counter Sources.
 - **Bootstrap Providers:** for the same four databases, and for data fetched
   from a web address.
-- **Sinks:** the HTTP Sink, the gRPC Sink, the SSE Sink for live browser
-  updates, and Sinks for logs, captured test output, timing measurements,
+- **Reactions:** the HTTP Reaction, the gRPC Reaction, the SSE Reaction for live browser
+  updates, and Reactions for logs, captured test output, timing measurements,
   saved database routines in PostgreSQL, MySQL and SQL Server, and bridges.
 - **Transformers:** those listed in
   [Steps that are not queries](#steps-that-are-not-queries).
@@ -857,16 +857,16 @@ the time between stages. Nothing was sent to outside monitoring tools.
 - **Measurements and path records.** Drasi records measurements, and a record of
   the path each change took, in the format of OpenTelemetry, a common standard
   for monitoring data. It records each step: publishing from a Source,
-  processing in a Transformer or query, handling in a Sink, bootstrap,
+  processing in a Transformer or query, handling in a Reaction, bootstrap,
   lifecycle steps and control requests. The levels are off (the default),
   basic, debug and persistence. Your program chooses where the data goes, and
   Drasi Server can send it to monitoring tools.
 - **A path record that travels with each change.** When a change arrives with a
   standard path record from an outside system, that record continues through
-  Transformers and queries, including plugins, to the Sink that handles
+  Transformers and queries, including plugins, to the Reaction that handles
   the change. It is never saved with the data, so changes replayed after a
   restart start a new record.
-- **Logs for every component.** Transformers, Sinks, Services and Bootstrap
+- **Logs for every component.** Transformers, Reactions, Services and Bootstrap
   Providers have their own logs too, and plugin logs keep their original
   times. Your program can combine Drasi's logs with its own logging. A logging
   setup that conflicts with your program's is reported as an error, not ignored.
@@ -980,27 +980,27 @@ These changes need action, or behave differently in ways you will notice.
   next change from the query it reads, after every restart. AutoReset does not
   repair this. No test reproduces it yet. Queries kept in memory only are not
   affected.
-- **Bootstrap through Transformers and into Sinks** ([CW-110][cw-110]). A query
+- **Bootstrap through Transformers and into Reactions** ([CW-110][cw-110]). A query
   that reads a Source through a Transformer can load existing data only if that
   Transformer offers a snapshot of its own, and many do not. A query cannot
   pass starting data to a Middleware Transformer, the Arithmetic Transformer
-  takes no starting data, and Sinks get starting rows only by reading a
+  takes no starting data, and Reactions get starting rows only by reading a
   snapshot, not as changes.
 - **Component descriptions are not complete** ([CW-106][cw-106]). Shared saved
   queues that replay are not yet checked against the producer's promises, and
   saved progress is not compared along a connection. A persistent query that
   starts from a query kept in memory only is accepted when connected and fails
-  only when its bootstrap runs. A Sink wrapped by the saved-progress helper
+  only when its bootstrap runs. A Reaction wrapped by the saved-progress helper
   declares nothing, so Drasi does not see its skip choice and applies stall.
 - **Label choices on some query inputs** ([CW-114][cw-114]). Choosing node or
   relation labels on a query input that comes from another query, a
   Transformer or a Source is accepted, but the query then fails when it
   is built, so Drasi Server reports success for a query that can never start.
-- **Retrying Sinks at start and shutdown** ([CW-115][cw-115]). If a Sink is
+- **Retrying Reactions at start and shutdown** ([CW-115][cw-115]). If a Reaction is
   retrying while an instance starts, start reports a partial failure although
-  the Sink is running and will recover. Shutting down during a retry reports the
-  Sink's last temporary error, although cleanup completes. Stopping only that
-  Sink reports a clean stop.
+  the Reaction is running and will recover. Shutting down during a retry reports the
+  Reaction's last temporary error, although cleanup completes. Stopping only that
+  Reaction reports a clean stop.
 - **Ready-made Bootstrap Providers in batches** ([CW-116][cw-116]). A DrasiLib
   batch of components cannot add a Bootstrap Provider that your program has
   already created; Drasi must create the provider from its definition.
@@ -1069,7 +1069,7 @@ These changes need action, or behave differently in ways you will notice.
 - [Maintainers guide][maintainers]: how the Computation Graph is built, with a
   [map from the Component Graph design][mg-map],
   [component descriptions][mg-descriptions],
-  [Sink delivery failures][mg-sinks],
+  [Reaction delivery failures][mg-reactions],
   [the query chain limit][mg-chain],
   [recovery boundaries][mg-recovery] and
   [inspecting a running system][mg-inspection].
@@ -1091,7 +1091,7 @@ These changes need action, or behave differently in ways you will notice.
 [dg-plugins]: developer-guide/README.md#18-package-and-isolate-extensions
 [mg-map]: computation-graph-maintainers-guide.md#appendix-map-from-the-componentgraph-based-design
 [mg-descriptions]: computation-graph-maintainers-guide.md#component-descriptions-and-connection-checks
-[mg-sinks]: computation-graph-maintainers-guide.md#sink-delivery-failures
+[mg-reactions]: computation-graph-maintainers-guide.md#reaction-delivery-failures
 [mg-chain]: computation-graph-maintainers-guide.md#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart
 [mg-recovery]: computation-graph-maintainers-guide.md#recovery-is-a-chain-of-completion-boundaries
 [mg-inspection]: computation-graph-maintainers-guide.md#inspection-and-diagnosing-a-running-system
