@@ -14,7 +14,7 @@ use drasi_lib::graph::FactoryRegistry;
 use drasi_lib::management::ApplyOptions;
 use drasi_lib::DrasiLib;
 
-async fn instance() -> anyhow::Result<DrasiLib> {
+async fn instance(storage: &std::path::Path) -> anyhow::Result<DrasiLib> {
     let mut registry = FactoryRegistry::standard();
     PluginLibrary::from_definition(crate::plugin()?)?.register_factories(&mut registry)?;
     let resources = HostManagementResources::new(
@@ -24,6 +24,11 @@ async fn instance() -> anyhow::Result<DrasiLib> {
     Ok(DrasiLib::builder()
         .with_component_factories(registry)
         .with_management_resources(Arc::new(resources))
+        .with_definition_yaml("version: 1\ninstance: {allowExternalComponentIds: true}\n")
+        .with_index_provider(
+            "main",
+            Arc::new(drasi_index_rocksdb::testing::provider(storage)),
+        )
         .build()
         .await?)
 }
@@ -32,10 +37,32 @@ fn source(kind: &str, start_from: &str) -> anyhow::Result<GraphDefinition> {
     Ok(GraphDefinition::from_yaml(&format!(
         r#"
 version: 1
+instance: {{allowExternalComponentIds: true}}
 sources:
   orders:
     kind: {kind}
     autoStart: false
+    config: {{database: app, user: drasi, startFrom: {start_from}}}
+"#
+    ))?)
+}
+
+/// A `transactions` source keeps its progress, which requires `persistence`
+/// of its store (M1.h); with the memory configuration store it keeps its
+/// `id` (M1.i).
+fn persistent_source(kind: &str, start_from: &str) -> anyhow::Result<GraphDefinition> {
+    Ok(GraphDefinition::from_yaml(&format!(
+        r#"
+version: 1
+instance: {{allowExternalComponentIds: true}}
+storage:
+  main: {{kind: application}}
+sources:
+  orders:
+    id: 00000000-0000-4000-8000-0000000000d1
+    kind: {kind}
+    autoStart: false
+    storage: main
     config: {{database: app, user: drasi, startFrom: {start_from}}}
 "#
     ))?)
@@ -58,7 +85,8 @@ fn locations(error: &drasi_lib::DrasiError) -> Vec<String> {
 async fn changes_refuse_a_snapshot_start_at_apply_and_preview() -> anyhow::Result<()> {
     let variable = "DRASI_MYSQL_DEFINITION_START_FROM";
     std::env::set_var(variable, r#""snapshot""#);
-    let core = instance().await?;
+    let storage = tempfile::tempdir()?;
+    let core = instance(storage.path()).await?;
     let options = ApplyOptions::default();
     for start_from in [
         "snapshot".to_owned(),
@@ -76,15 +104,22 @@ async fn changes_refuse_a_snapshot_start_at_apply_and_preview() -> anyhow::Resul
             .err()
             .context("the apply is refused")?;
         for error in [preview, apply] {
-            assert_eq!(locations(&error), ["sources.orders.config.startFrom"]);
+            assert_eq!(
+                locations(&error),
+                ["sources.orders.config.startFrom"],
+                "{error:#}"
+            );
             assert!(
                 format!("{error:#}").contains("paired coordinated bootstrap provider"),
                 "{error:#}"
             );
         }
     }
-    core.preview_definition(&source(crate::MYSQL_TRANSACTIONS, "snapshot")?, &options)
-        .await?;
+    core.preview_definition(
+        &persistent_source(crate::MYSQL_TRANSACTIONS, "snapshot")?,
+        &options,
+    )
+    .await?;
     core.shutdown().await?;
     Ok(())
 }

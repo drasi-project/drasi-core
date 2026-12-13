@@ -79,7 +79,15 @@ fn the_lists_pass_the_load_check_and_are_reached() {
             "no instance provides {claim}"
         );
     }
-    assert!(lists.requires.is_empty() && lists.may_require.is_empty());
+    // By the laws of the set: data kept at the component (a persistent
+    // admission journal) requires stable component IDs, which the instance
+    // that keeps it requires.
+    let stable = Claim::component(Capability::StableComponentIds);
+    assert!(lists.requires.is_empty());
+    assert_eq!(lists.may_require, vec![stable.clone()]);
+    assert!(declarations
+        .iter()
+        .any(|claims| claims.requires.contains(&stable)));
 }
 
 /// Without admission the output carries a new volatile identity per
