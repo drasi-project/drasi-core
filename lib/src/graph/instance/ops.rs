@@ -289,11 +289,14 @@ impl DrasiLib {
     }
 
     /// Returns the catalogue of the snapshot and replay readers that source,
-    /// query and transformer outputs registered.
+    /// query and transformer outputs registered. Only tests read outputs
+    /// directly (feature `test-support`): results leave a graph only through
+    /// a reaction.
     ///
     /// # Errors
     ///
     /// The errors of [`graph_control`](Self::graph_control).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn output_catalogue(&self) -> Result<crate::graph::OutputCatalogue> {
         Ok(crate::graph::OutputCatalogue::new(self.graph_control()?))
     }

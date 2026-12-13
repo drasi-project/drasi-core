@@ -4,23 +4,16 @@
 use drasi_contracts::sync::MutexExt;
 #[cfg(test)]
 use drasi_contracts::sync::RwLockExt;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use crate::{
     config::{AssignedQueryConfig, ResolvedQueryConfig as QueryConfig},
     metrics::QueryOutputMetrics,
-    query_results::{FetchError, OutboxGap, OutboxResponse, SnapshotResponse},
-    ComponentStatus,
 };
 
-use crate::graph::QueryChangeCodec;
 #[cfg(test)]
 use drasi_contracts::QueryOutputView;
-use drasi_contracts::{
-    graph::exchange::ResultDiff, ChangeEnvelope, ComponentId, OutputCursor, OutputReadError,
-    QueryOutputObservation, QueryResultSnapshot, QueryViewProvider, ResultNodeProjector, StreamId,
-    SystemMetadata,
-};
+use drasi_contracts::{ComponentId, OutputCursor, QueryOutputObservation, QueryViewProvider};
 use drasi_query_common::QueryExecutionSettingsExt;
 #[cfg(test)]
 mod tests;
@@ -31,7 +24,6 @@ mod tests;
 pub(in crate::graph) struct LocalQueryOutput {
     pub config_hash: u64,
     pub results: crate::graph::QueryResults,
-    pub reader: Arc<crate::graph::query_output::QueryOutputProvider>,
     pub progress: Option<Arc<crate::graph::QuerySourceProgress>>,
     pub incarnation: Arc<std::sync::RwLock<Option<uuid::Uuid>>>,
     pub _checkpoint:
@@ -237,10 +229,6 @@ impl QueryApi {
         Ok((sequence, generation, incarnation.is_none()))
     }
 
-    pub(crate) fn reads_require_activation(&self) -> bool {
-        matches!(self.output.as_ref(), QueryApiOutput::Graph { .. })
-    }
-
     /// Attach read-only query APIs to an actual component-provided reader.
     /// No evaluator, storage owner or duplicate result projection is created.
     pub fn from_reader(
@@ -416,91 +404,6 @@ impl QueryApi {
         }))
     }
 
-    pub(crate) async fn snapshot(&self, timeout: Duration) -> anyhow::Result<SnapshotResponse> {
-        let snapshot = tokio::time::timeout(timeout, self.output.snapshot()).await??;
-        self.metrics.record_snapshot_fetch();
-        snapshot_response_parts(&self.config.id, &snapshot, self.output.configuration_hash())
-    }
-
-    pub(crate) async fn outbox(
-        &self,
-        after: u64,
-        timeout: Duration,
-    ) -> Result<OutboxResponse, FetchError> {
-        match self.output.as_ref() {
-            #[cfg(test)]
-            QueryApiOutput::Local(output) => Self::local_outbox(output, after, timeout).await,
-            QueryApiOutput::Graph { reader, .. } => {
-                let description = reader.description();
-                let read = async {
-                    let (head, generation) = reader.query_head().await?;
-                    if after == u64::MAX {
-                        return Ok((head.sequence(), generation, Vec::new()));
-                    }
-                    let (replay, generation) =
-                        reader.query_replay(&head.at_sequence(after)).await?;
-                    Ok::<_, OutputReadError>((
-                        replay.head().sequence(),
-                        generation,
-                        replay.into_envelopes(),
-                    ))
-                };
-                let (head, generation, retained) = tokio::time::timeout(timeout, read)
-                    .await
-                    .map_err(|_| FetchError::TimedOut)?
-                    .map_err(|error| match error {
-                        OutputReadError::Gap {
-                            requested,
-                            oldest,
-                            latest,
-                        } => FetchError::OutboxGap(crate::query_results::OutboxGap {
-                            requested,
-                            earliest_available: oldest.unwrap_or(latest),
-                            latest_sequence: latest,
-                            config_hash: description.configuration_hash,
-                        }),
-                        error => {
-                            log::error!("Cannot read query history: {error:#}");
-                            FetchError::NotRunning {
-                                status: crate::ComponentStatus::Error,
-                            }
-                        }
-                    })?;
-                outbox_response_parts(
-                    &retained,
-                    head,
-                    generation,
-                    description.configuration_hash,
-                    after,
-                )
-            }
-        }
-    }
-
-    #[cfg(test)]
-    async fn local_outbox(
-        output: &LocalQueryOutput,
-        after: u64,
-        timeout: Duration,
-    ) -> Result<OutboxResponse, FetchError> {
-        tokio::time::timeout(timeout, output.results.wait_ready())
-            .await
-            .map_err(|_| FetchError::TimedOut)?
-            .map_err(|error| {
-                log::error!("Query output is unavailable: {error:#}");
-                FetchError::NotRunning {
-                    status: crate::ComponentStatus::Error,
-                }
-            })?;
-        let view = output.reader.query_view().map_err(|error| {
-            log::error!("Cannot read query output: {error:#}");
-            FetchError::NotRunning {
-                status: crate::ComponentStatus::Error,
-            }
-        })?;
-        outbox_response(&view, after)
-    }
-
     pub(crate) fn is_persistent(&self) -> anyhow::Result<bool> {
         self.output.is_persistent()
     }
@@ -525,14 +428,6 @@ impl QueryApi {
 }
 
 impl QueryApiOutput {
-    pub(in crate::graph) fn configuration_hash(&self) -> u64 {
-        match self {
-            #[cfg(test)]
-            Self::Local(output) => output.config_hash,
-            Self::Graph { reader, .. } => reader.description().configuration_hash,
-        }
-    }
-
     pub(in crate::graph) async fn head(&self) -> anyhow::Result<(u64, u64, Option<uuid::Uuid>)> {
         match self {
             #[cfg(test)]
@@ -556,29 +451,6 @@ impl QueryApiOutput {
         }
     }
 
-    pub(in crate::graph) async fn snapshot(&self) -> anyhow::Result<QueryResultSnapshot> {
-        match self {
-            #[cfg(test)]
-            Self::Local(output) => {
-                output.results.wait_ready().await?;
-                Ok(output.reader.query_view()?.snapshot)
-            }
-            Self::Graph { reader, .. } => {
-                let (snapshot, generation) = reader.query_snapshot().await?;
-                let description = reader.description();
-                Ok(QueryResultSnapshot {
-                    projector: ResultNodeProjector::try_new(
-                        snapshot.dataset(),
-                        description.execution.result.label.as_deref(),
-                    )?,
-                    as_of_sequence: snapshot.cursor().sequence(),
-                    generation,
-                    rows: snapshot.records().clone(),
-                })
-            }
-        }
-    }
-
     pub(in crate::graph) fn is_persistent(&self) -> anyhow::Result<bool> {
         match self {
             #[cfg(test)]
@@ -589,109 +461,4 @@ impl QueryApiOutput {
             QueryApiOutput::Graph { reader, .. } => Ok(!reader.description().volatile),
         }
     }
-}
-
-pub(in crate::graph) fn snapshot_response_parts(
-    query_id: &ComponentId,
-    snapshot: &QueryResultSnapshot,
-    config_hash: u64,
-) -> anyhow::Result<SnapshotResponse> {
-    if snapshot.rows.is_empty() {
-        return Ok(
-            SnapshotResponse::new(im::HashMap::new(), snapshot.as_of_sequence, config_hash)
-                .with_output_generation(snapshot.generation),
-        );
-    }
-    let envelope = QueryChangeCodec::snapshot_envelope(
-        &snapshot.projector,
-        query_id,
-        snapshot,
-        &ComponentId::derive_owned(&query_id.clone(), "snapshot-bridge")?,
-        SystemMetadata::new(
-            StreamId::try_new("snapshot-bridge/out")?,
-            snapshot.as_of_sequence,
-        ),
-    )?;
-    let result = QueryChangeCodec::to_query_result(&envelope)?;
-    let mut rows = im::HashMap::new();
-    for row in result.results {
-        match row {
-            ResultDiff::Add {
-                data,
-                row_signature,
-            } => {
-                rows.insert(row_signature, data);
-            }
-            _ => anyhow::bail!("snapshot codec produced a non-add row"),
-        }
-    }
-    Ok(
-        SnapshotResponse::new(rows, snapshot.as_of_sequence, config_hash)
-            .with_output_generation(snapshot.generation),
-    )
-}
-
-#[cfg(test)]
-pub(in crate::graph) fn outbox_response(
-    view: &QueryOutputView,
-    after: u64,
-) -> std::result::Result<OutboxResponse, FetchError> {
-    outbox_response_parts(
-        &view.retained,
-        view.snapshot.as_of_sequence,
-        view.snapshot.generation,
-        view.config_hash,
-        after,
-    )
-}
-
-fn outbox_response_parts(
-    retained: &[ChangeEnvelope],
-    latest_sequence: u64,
-    generation: u64,
-    config_hash: u64,
-    after: u64,
-) -> std::result::Result<OutboxResponse, FetchError> {
-    if after == u64::MAX {
-        return Ok(OutboxResponse {
-            results: Vec::new(),
-            latest_sequence,
-            config_hash,
-            output_generation: generation,
-        });
-    }
-    let oldest = retained
-        .first()
-        .map(|event| event.system().sequence())
-        .unwrap_or(latest_sequence);
-    if after > latest_sequence
-        || after < latest_sequence && (retained.is_empty() || after < oldest.saturating_sub(1))
-    {
-        return Err(FetchError::OutboxGap(OutboxGap {
-            requested: after,
-            earliest_available: oldest,
-            latest_sequence,
-            config_hash,
-        }));
-    }
-    let results = retained
-        .iter()
-        .filter(|event| event.system().sequence() > after)
-        .map(|event| {
-            QueryChangeCodec::to_query_result(event)
-                .map(Arc::new)
-                .map_err(|error| {
-                    log::error!("Cannot decode query history: {error}");
-                    FetchError::NotRunning {
-                        status: ComponentStatus::Error,
-                    }
-                })
-        })
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(OutboxResponse {
-        results,
-        latest_sequence,
-        config_hash,
-        output_generation: generation,
-    })
 }

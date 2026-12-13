@@ -245,8 +245,6 @@ pub mod metric_names {
     pub const QUEUE_DROPS: &str = "drasi.queue.drops";
     /// `drasi.queue.edge_info`.
     pub const QUEUE_EDGE_INFO: &str = "drasi.queue.edge_info";
-    /// `drasi.reaction.checkpoint_lag`.
-    pub const REACTION_CHECKPOINT_LAG: &str = "drasi.reaction.checkpoint_lag";
     /// `drasi.errors`.
     pub const ERRORS: &str = "drasi.errors";
     /// `drasi.query.engine.duration`.
@@ -305,7 +303,6 @@ pub const METRICS: &[MetricDefinition] = &[
     metric!(metric_names::QUEUE_BLOCKED_ENQUEUES, Counter, Enqueues, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
     metric!(metric_names::QUEUE_DROPS, Counter, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
     metric!(metric_names::QUEUE_EDGE_INFO, Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
-    metric!(metric_names::REACTION_CHECKPOINT_LAG, Gauge, Envelopes, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
     metric!(metric_names::ERRORS, Counter, Errors, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
     metric!(metric_names::QUERY_ENGINE_DURATION, Histogram, Seconds, Basic, true, ["phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
     metric!(metric_names::QUERY_COMMIT_DURATION, Histogram, Seconds, Persistence, true, ["phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
@@ -434,7 +431,8 @@ mod tests {
             );
         }
         assert_eq!(
-            metric_definition("drasi.reaction.checkpoint_lag").map(|metric| metric.unit.as_str()),
+            metric_definition(metric_names::QUERY_EVENTS_PROCESSED)
+                .map(|metric| metric.unit.as_str()),
             Some("{envelope}")
         );
     }

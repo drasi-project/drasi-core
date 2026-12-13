@@ -181,6 +181,9 @@ impl ProviderAttachment {
 }
 
 impl OutputCatalogue {
+    /// The catalogue of the graph `control` runs. Only tests read outputs
+    /// directly: results leave a graph only through a reaction.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(control: GraphControl) -> Self {
         control.output_catalogue()
     }

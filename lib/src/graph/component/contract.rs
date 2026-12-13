@@ -385,8 +385,9 @@ pub trait WorkerFailures: Send + Sync {
 /// subscribers) that backpressure while the component runs but are not
 /// delivery obligations. When a stop of the component is requested the graph
 /// releases them, so the stop's drain never waits for an observer that is not
-/// reading; an observer that falls behind while released is reported a typed
-/// gap instead of silently missing deliveries. The graph reclaims them when
+/// reading. What an observer that falls behind while released misses is the
+/// implementation's documented contract (the application channel reaction
+/// drops it; a snapshot input restores current contents at the next start). The graph reclaims them when
 /// the stop is withdrawn or the component starts again.
 pub trait ObserverDelivery: Send + Sync {
     /// A stop was requested: stop waiting for observers without capacity.
@@ -394,4 +395,13 @@ pub trait ObserverDelivery: Send + Sync {
     /// The stop was withdrawn or the component is starting: observers
     /// backpressure deliveries again.
     fn reclaim_observers(&self);
+    /// Whether a delivery is waiting, now, for an observer without capacity,
+    /// so the reaction is not reading its input. A stop of one of its
+    /// producers does not wait for it. The default never stalls.
+    fn stalled(&self) -> bool {
+        false
+    }
+    /// Binds the graph's wake-up, which the implementation calls whenever
+    /// [`Self::stalled`] becomes true. The default ignores it.
+    fn bind_wake(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
 }

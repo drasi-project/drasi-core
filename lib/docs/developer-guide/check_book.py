@@ -169,8 +169,6 @@ def compile_contexts(project):
         "readiness": "core: &DrasiLib, results: QueryResults",
         "quantity-patch": "items",
         "synthetic-join": "",
-        "query-snapshot": "results: QueryResults",
-        "output-snapshot-follow": "items",
         "live-results": "",
         "source-pipeline": "expression",
         "continuation-chunk": "items",

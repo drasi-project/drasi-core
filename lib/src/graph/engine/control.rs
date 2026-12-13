@@ -108,6 +108,7 @@ impl GraphControl {
         self.allow_external_component_ids
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn output_catalogue(&self) -> super::super::OutputCatalogue {
         super::super::OutputCatalogue::from_publications(self.registry.clone(), self.state.clone())
     }

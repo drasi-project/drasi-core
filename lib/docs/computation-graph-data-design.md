@@ -1292,7 +1292,7 @@ and API presentation:
 | Query evaluation | `VariableValue`, `QueryVariables`, `QueryPartEvaluationContext` | Typed bindings and before/after differences |
 | Result projection | `ResultNodeProjector`, `QueryProjection`, `ResultOperationMetadata`, `DecodedQueryRow` | Result-node construction and query-aware reading |
 | Result state | `QueryResultSnapshot`, `QueryRecoveryView` | Current result nodes and retained change history |
-| Configured query exchange | `ResultDiff`, `QueryResult`, `SnapshotResponse`, `OutboxResponse` | Result presentation to the application reaction and subscribers |
+| Configured query exchange | `ResultDiff`, `QueryResult` | Result presentation to the application reaction |
 | Recovery progress | `SourceCheckpoint`, `SourceProgressSnapshot`, `ConsumerCheckpoint`, `DeliveryProgress` | Distinct input, output and completed-consumer positions |
 
 Model types are in `drasi-core-types`; shared envelope types/codecs are in
@@ -1810,9 +1810,6 @@ state is read from the same query state; it does not evaluate the query again.
 
 At the ordinary boundary, typed result nodes become `ResultDiff` and
 `QueryResult`. The row signature accompanies the projected JSON data.
-`SnapshotResponse` retains keyed rows and exposes both ordinary row iteration
-and keyed iteration, together with sequence, configuration hash and output
-generation.
 
 The JSON projection is deferred to this boundary where possible. A consumer
 reading records need not construct an ordinary `QueryResult`; it can
@@ -1867,7 +1864,9 @@ Multi-port sinks, custom schemas and several subscribers remain supported.
 
 ### 13.6 Generic output snapshots, replay and follow
 
-`DrasiLib::output_catalogue()` exposes the common producer-read path.
+The output catalogue is the common producer-read path that reactions'
+starting states and `snapshots` bindings use; DrasiLib does not expose it
+publicly (`DrasiLib::output_catalogue()` exists only with `test-support`).
 `SnapshotProvider`, `ReplayProvider` and `SnapshotFollowProvider` are independent,
 per-output registrations, not booleans inferred from a schema or component role.
 Snapshots contain full records and an explicit dataset even when empty.

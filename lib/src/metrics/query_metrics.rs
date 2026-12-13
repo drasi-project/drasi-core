@@ -64,7 +64,7 @@ pub struct QueryProgressMetricsSnapshot {
 /// Lock-free metrics for a single query's output state.
 ///
 /// Tracks outbox size/bounds, sequence advance rate, live result cardinality,
-/// outer-transaction duration, and active snapshot clone lifetime.
+/// and outer-transaction duration.
 #[derive(Debug)]
 pub struct QueryOutputMetrics {
     outbox_size: AtomicUsize,
@@ -74,7 +74,6 @@ pub struct QueryOutputMetrics {
     live_results_count: AtomicUsize,
     outer_transaction_duration_ns_last: AtomicU64,
     outer_transaction_duration_ns_max: AtomicU64,
-    snapshot_fetch_count: AtomicU64,
 }
 
 impl QueryOutputMetrics {
@@ -88,7 +87,6 @@ impl QueryOutputMetrics {
             live_results_count: AtomicUsize::new(0),
             outer_transaction_duration_ns_last: AtomicU64::new(0),
             outer_transaction_duration_ns_max: AtomicU64::new(0),
-            snapshot_fetch_count: AtomicU64::new(0),
         }
     }
 
@@ -141,11 +139,6 @@ impl QueryOutputMetrics {
         self.live_results_count.store(count, Ordering::Relaxed);
     }
 
-    /// Increments the snapshot fetch counter.
-    pub fn record_snapshot_fetch(&self) {
-        self.snapshot_fetch_count.fetch_add(1, Ordering::Relaxed);
-    }
-
     /// Returns a point-in-time snapshot of all metrics.
     pub fn snapshot(&self) -> QueryOutputMetricsSnapshot {
         QueryOutputMetricsSnapshot {
@@ -160,7 +153,6 @@ impl QueryOutputMetrics {
             outer_transaction_duration_ns_max: self
                 .outer_transaction_duration_ns_max
                 .load(Ordering::Relaxed),
-            snapshot_fetch_count: self.snapshot_fetch_count.load(Ordering::Relaxed),
         }
     }
 }
@@ -188,8 +180,6 @@ pub struct QueryOutputMetricsSnapshot {
     pub outer_transaction_duration_ns_last: u64,
     /// Maximum outer-transaction duration observed (nanoseconds).
     pub outer_transaction_duration_ns_max: u64,
-    /// Number of times a reaction fetched a snapshot from this query.
-    pub snapshot_fetch_count: u64,
 }
 
 #[cfg(test)]
@@ -209,7 +199,6 @@ mod tests {
         assert_eq!(snap.live_results_count, 0);
         assert_eq!(snap.outer_transaction_duration_ns_last, 0);
         assert_eq!(snap.outer_transaction_duration_ns_max, 0);
-        assert_eq!(snap.snapshot_fetch_count, 0);
     }
 
     #[test]

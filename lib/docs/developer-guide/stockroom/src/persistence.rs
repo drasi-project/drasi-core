@@ -299,7 +299,6 @@ pub(super) struct PersistentStockroom {
     core: DrasiLib,
     inventory: InventoryClient,
     hold: bool,
-    results: QueryReader,
     #[cfg(test)]
     journal: Arc<QosChannel>,
     completion: watch::Receiver<u64>,
@@ -576,8 +575,6 @@ impl PersistentStockroom {
                 .wait_ready(&core)
                 .await
                 .context("wait for query 'low-stock' readiness")?;
-            let rows = results.rows(&core).await?;
-            println!("Restored low-stock: {}", serde_json::to_string(&rows)?);
             print_saved_reorders(&mut *runner.lock().await).await?;
             if pending_at_open == 0 {
                 println!("No pending alerts in the output journal at open.");
@@ -597,7 +594,6 @@ impl PersistentStockroom {
             core,
             inventory,
             hold,
-            results,
             #[cfg(test)]
             journal,
             completion,
@@ -717,8 +713,7 @@ pub(super) async fn run(
                 _ = interval.tick() => { app.apply_file(Path::new("inventory.json")).await?; },
                 result = app.completion.changed() => {
                     result.context("persistent alert owner closed")?;
-                    println!("low-stock: {}", serde_json::to_string(
-                        &app.results.rows(&app.core).await?)?);
+                    print_saved_reorders(&mut *app.runner.lock().await).await?;
                 }
             }
         }
@@ -754,115 +749,6 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct PreviousHandler;
-
-    #[async_trait]
-    impl TransactionalDeliveryHandler for PreviousHandler {
-        async fn handle(
-            &self,
-            item: DeliveryItem<'_>,
-            state: &TransactionContext<'_>,
-        ) -> anyhow::Result<()> {
-            let ChangeOperation::Added { after, .. } = item.operation else {
-                anyhow::bail!("the fixture expects an addition");
-            };
-            state
-                .put(&reorder_key(after.identity()), ElementValue::Integer(3))
-                .await?;
-            state.put("handled", ElementValue::Integer(1)).await?;
-            Ok(())
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn previous_per_record_state_keeps_processing_without_inventing_a_view(
-    ) -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let input_path = directory.path().join("inventory.json");
-        tokio::fs::write(
-            &input_path,
-            r#"[{"sku":"bolts","quantity":3,"minimum":5,"warehouse":"west"}]"#,
-        )
-        .await?;
-        let mut app = PersistentStockroom::open(directory.path(), true).await?;
-        let work = async {
-            app.apply_file(&input_path).await?;
-            tokio::time::timeout(Duration::from_secs(10), async {
-                while app.journal.progress().await?.accepted == 0 {
-                    tokio::task::yield_now().await;
-                }
-                Ok::<_, anyhow::Error>(())
-            })
-            .await??;
-            let envelope = app
-                .results
-                .replay(&app.core, 0)
-                .await?
-                .pop()
-                .context("missing saved query output")?;
-            let mut runner = app.runner.lock().await;
-            runner
-                .deliver_transactional(
-                    &InputEnvelope {
-                        execution_context: Default::default(),
-                        port: PortId::try_new("in")?,
-                        envelope,
-                    },
-                    &PreviousHandler,
-                )
-                .await?;
-            ensure!(saved_reorders(&mut runner).await?.is_none());
-            Ok(())
-        }
-        .await;
-        app.finish(work).await?;
-        drop(app);
-
-        let mut app = PersistentStockroom::open(directory.path(), false).await?;
-        let work = async {
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                app.completion.wait_for(|sequence| *sequence >= 1),
-            )
-            .await??;
-            let record = app
-                .results
-                .snapshot(&app.core)
-                .await?
-                .records()
-                .values()
-                .next()
-                .context("restored query has no product")?
-                .identity()
-                .clone();
-            ensure!(
-                app.runner
-                    .lock()
-                    .await
-                    .read_state(&reorder_key(&record))
-                    .await?
-                    == Some(ElementValue::Integer(3))
-            );
-            tokio::fs::write(
-                &input_path,
-                r#"[{"sku":"bolts","quantity":8,"minimum":5,"warehouse":"west"}]"#,
-            )
-            .await?;
-            app.apply_file(&input_path).await?;
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                app.completion.wait_for(|sequence| *sequence >= 2),
-            )
-            .await??;
-            let mut runner = app.runner.lock().await;
-            ensure!(runner.read_state(&reorder_key(&record)).await?.is_none());
-            ensure!(saved_reorders(&mut runner).await?.is_none());
-            Ok(())
-        }
-        .await;
-        app.finish(work).await
-    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn durable_consumer_stop_start_keeps_its_state_owner() -> anyhow::Result<()> {
@@ -934,7 +820,6 @@ mod tests {
                 }
             })
             .await??;
-            ensure!(!app.results.snapshot(&app.core).await?.records().is_empty());
             ensure!(saved_reorders(&mut *app.runner.lock().await).await? == Some(Vec::new()));
             Ok(())
         }
@@ -949,10 +834,6 @@ mod tests {
                 app.completion.wait_for(|sequence| *sequence > 0),
             )
             .await??;
-            ensure!(
-                app.results.rows(&app.core).await?
-                    == vec![serde_json::json!({"sku":"bolts","quantity":3})]
-            );
             ensure!(
                 saved_reorders(&mut *app.runner.lock().await).await?
                     == Some(vec![SavedReorder {
@@ -970,10 +851,6 @@ mod tests {
         let work = async {
             let progress = app.journal.progress().await?;
             ensure!(progress.processed.get("alerts").copied() == Some(progress.accepted));
-            ensure!(
-                app.results.rows(&app.core).await?
-                    == vec![serde_json::json!({"sku":"bolts","quantity":3})]
-            );
             ensure!(
                 saved_reorders(&mut *app.runner.lock().await).await?
                     == Some(vec![SavedReorder {

@@ -1820,8 +1820,11 @@ The generic catalogue exposes independent per-port `SnapshotProvider`,
 persistence. A provider reads its own state; an output with no registered
 snapshot must not appear as an empty dataset.
 
-`DrasiLib::output_catalogue()` returns the `OutputCatalogue`, which resolves an
-`OutputHandle` for a selected source, query or transformer output. Each
+The `OutputCatalogue` resolves an `OutputHandle` for a selected source, query
+or transformer output. Components read it through their construction context
+(a reaction's starting state and its `snapshots` binding); it is not a public
+DrasiLib read path, and `DrasiLib::output_catalogue()` exists only with the
+`test-support` feature. Each
 successful read carries an `OutputCursor`: the `GraphProducerIdentity` epoch and
 the committed logical sequence. Snapshots contain full records; replayed
 envelopes carry current producer progress for that epoch. `NotReady`, `Gap`,

@@ -15,9 +15,8 @@
 //! Query APIs.
 //!
 //! Use [`crate::Query`] to configure a query and [`crate::DrasiLib`] to operate it;
-//! each operation acts on the instance graph's query component. The
-//! result-reading types ([`crate::query_results::SnapshotResponse`],
-//! [`crate::query_results::OutboxResponse`], [`crate::query_results::FetchError`])
+//! each operation acts on the instance graph's query component. Results
+//! leave a query only through reactions; the result types they decode
 //! are in [`crate::query_results`]. Query execution and recovery state belong
 //! to the instance graph, not separate query base/state/dedup utilities.
 

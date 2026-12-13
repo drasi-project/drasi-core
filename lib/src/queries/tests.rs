@@ -933,15 +933,16 @@ mod query_core_tests {
 }
 
 // =========================================================================
-// Output State Integration Tests (fetch_snapshot, fetch_outbox, wait_until_running)
+// Output State Integration Tests (current results, history, stopped reads)
 // =========================================================================
 #[cfg(test)]
 mod output_state_integration_tests {
     use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
-    use crate::query_results::FetchError;
+    use crate::graph::OutputSnapshot;
+    use crate::query_results::QueryResult;
     use crate::test_fixtures::creation::CoreFixtures;
-    use crate::test_fixtures::instance::query_instance;
+    use crate::test_support::results::keyed_rows;
     use crate::DrasiLib;
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -1002,6 +1003,36 @@ mod output_state_integration_tests {
         Ok(core.add_query(config).await?)
     }
 
+    const READ: std::time::Duration = std::time::Duration::from_secs(5);
+
+    /// The current results of the query `name`.
+    async fn snapshot(
+        core: &DrasiLib,
+        name: &str,
+        timeout: std::time::Duration,
+    ) -> anyhow::Result<OutputSnapshot> {
+        crate::test_support::results::query_snapshot_by_name(core, name, timeout).await
+    }
+
+    /// The results the query `name` published after its output sequence `after`.
+    async fn history(
+        core: &DrasiLib,
+        name: &str,
+        after: u64,
+        timeout: std::time::Duration,
+    ) -> anyhow::Result<Vec<QueryResult>> {
+        let id = core
+            .component_by_name(&crate::ComponentName::try_new(name)?)?
+            .id()
+            .clone();
+        crate::test_support::results::query_history(&core.graph_control()?, &id, after, timeout)
+            .await
+    }
+
+    fn rows(snapshot: &OutputSnapshot) -> Vec<serde_json::Value> {
+        keyed_rows(snapshot).unwrap().into_values().collect()
+    }
+
     /// Helper: create a SourceChange::Insert for a Person node
     fn make_person_insert(source_id: &str, node_id: &str, name: &str) -> SourceChange {
         let mut props = ElementPropertyMap::default();
@@ -1021,7 +1052,7 @@ mod output_state_integration_tests {
     }
 
     #[tokio::test]
-    async fn test_fetch_snapshot_and_outbox_after_live_events() {
+    async fn test_current_results_and_history_after_live_events() {
         let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
@@ -1047,23 +1078,16 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = query_instance(
-            &core,
-            &drasi_core_types::ComponentName::try_new("live-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
         // Before any live events: snapshot should be empty, sequence 0
-        let snap = query.fetch_snapshot().await.unwrap();
-        assert_eq!(snap.as_of_sequence, 0);
-        assert!(snap.is_empty());
+        let snap = snapshot(&core, "live-query", READ).await.unwrap();
+        assert_eq!(snap.cursor().sequence(), 0);
+        assert!(snap.records().is_empty());
 
-        // Outbox after 0 should also be empty
-        let outbox = query.fetch_outbox(0).await.unwrap();
-        assert!(outbox.results.is_empty());
-        assert_eq!(outbox.latest_sequence, 0);
+        // The history after 0 should also be empty
+        assert!(history(&core, "live-query", 0, READ)
+            .await
+            .unwrap()
+            .is_empty());
 
         let mut output = core.query_output("live-query").await.unwrap();
         // Inject a live event via the source core
@@ -1076,24 +1100,22 @@ mod output_state_integration_tests {
             .await
             .expect("matching input must produce a result")
             .unwrap();
-        let snap = query.fetch_snapshot().await.unwrap();
+        let snap = snapshot(&core, "live-query", READ).await.unwrap();
         assert_eq!(result.sequence, 1);
-        assert_eq!(snap.as_of_sequence, 1);
-        assert_eq!(snap.len(), 1);
-        assert_eq!(snap.to_vec(), vec![serde_json::json!({"name": "Bob"})]);
-        let outbox = query.fetch_outbox(0).await.unwrap();
-        assert_eq!(outbox.results.len(), 1);
-        assert_eq!(outbox.results[0].sequence, 1);
-        assert_eq!(outbox.latest_sequence, 1);
+        assert_eq!(snap.cursor().sequence(), 1);
+        assert_eq!(rows(&snap), vec![serde_json::json!({"name": "Bob"})]);
+        let outbox = history(&core, "live-query", 0, READ).await.unwrap();
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].sequence, 1);
         assert_eq!(
-            serde_json::to_value(&outbox.results[0]).unwrap(),
+            serde_json::to_value(&outbox[0]).unwrap(),
             serde_json::to_value(result.as_ref()).unwrap()
         );
         core.shutdown().await.unwrap();
     }
 
     #[tokio::test]
-    async fn test_fetch_outbox_gap_error() {
+    async fn test_history_gap_error() {
         let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
@@ -1142,13 +1164,6 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = query_instance(
-            &core,
-            &drasi_core_types::ComponentName::try_new("gap-query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
         let mut output = core.query_output("gap-query").await.unwrap();
         // Inject multiple events to fill and overflow the outbox
         let source_arc = source.clone();
@@ -1163,29 +1178,32 @@ mod output_state_integration_tests {
             assert_eq!(result.sequence, i + 1);
         }
 
-        let snap = query.fetch_snapshot().await.unwrap();
-        assert_eq!(snap.as_of_sequence, 5);
-        assert_eq!(snap.len(), 5);
-        let result = query.fetch_outbox(0).await;
+        let snap = snapshot(&core, "gap-query", READ).await.unwrap();
+        assert_eq!(snap.cursor().sequence(), 5);
+        assert_eq!(snap.records().len(), 5);
+        let result = history(&core, "gap-query", 0, READ).await;
         assert!(
-            matches!(result, Err(FetchError::OutboxGap(_))),
-            "Expected OutboxGap error when requesting evicted position, got {result:?}"
+            matches!(
+                result
+                    .as_ref()
+                    .map_err(|error| error.downcast_ref::<crate::graph::OutputReadError>()),
+                Err(Some(crate::graph::OutputReadError::Gap { .. }))
+            ),
+            "Expected a gap when requesting an evicted position, got {result:?}"
         );
-        let retained = query.fetch_outbox(3).await.unwrap();
+        let retained = history(&core, "gap-query", 3, READ).await.unwrap();
         assert_eq!(
             retained
-                .results
                 .iter()
                 .map(|result| result.sequence)
                 .collect::<Vec<_>>(),
             [4, 5]
         );
-        assert_eq!(retained.latest_sequence, 5);
         core.shutdown().await.unwrap();
     }
 
     #[tokio::test]
-    async fn test_wait_until_running_returns_not_running_on_error() {
+    async fn test_a_stopped_query_output_is_not_read() {
         let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
@@ -1230,26 +1248,12 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = query_instance(
-            &core,
-            &drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
-        // fetch_snapshot should return NotRunning when query is stopped
-        let result = query.fetch_snapshot().await;
-        assert!(
-            matches!(result, Err(FetchError::NotRunning { .. })),
-            "Expected NotRunning error for stopped query, got {result:?}"
-        );
-
-        // fetch_outbox should also return NotRunning
-        let result = query.fetch_outbox(0).await;
-        assert!(
-            matches!(result, Err(FetchError::NotRunning { .. })),
-            "Expected NotRunning error for stopped query, got {result:?}"
-        );
+        // A stopped query's output is not read: it never becomes ready.
+        let short = std::time::Duration::from_millis(200);
+        let result = snapshot(&core, "err-query", short).await;
+        assert!(result.is_err(), "read a stopped query: {result:?}");
+        let result = history(&core, "err-query", 0, short).await;
+        assert!(result.is_err(), "read a stopped query: {result:?}");
     }
 
     #[tokio::test]
@@ -1304,13 +1308,6 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = query_instance(
-            &core,
-            &drasi_core_types::ComponentName::try_new("noop-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
         let mut output = core.query_output("noop-query").await.unwrap();
 
         // Send a node with a different label (Vehicle) — should not match the query
@@ -1348,15 +1345,14 @@ mod output_state_integration_tests {
             result.sequence, 1,
             "the preceding non-match must not allocate a result sequence"
         );
-        let snap = query.fetch_snapshot().await.unwrap();
-        assert_eq!(snap.as_of_sequence, 1);
-        assert_eq!(snap.len(), 1);
-        assert_eq!(snap.to_vec(), vec![serde_json::json!({"name": "Alice"})]);
-        let outbox = query.fetch_outbox(0).await.unwrap();
-        assert_eq!(outbox.results.len(), 1);
-        assert_eq!(outbox.results[0].sequence, 1);
+        let snap = snapshot(&core, "noop-query", READ).await.unwrap();
+        assert_eq!(snap.cursor().sequence(), 1);
+        assert_eq!(rows(&snap), vec![serde_json::json!({"name": "Alice"})]);
+        let outbox = history(&core, "noop-query", 0, READ).await.unwrap();
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].sequence, 1);
         assert_eq!(
-            serde_json::to_value(&outbox.results[0]).unwrap(),
+            serde_json::to_value(&outbox[0]).unwrap(),
             serde_json::to_value(result.as_ref()).unwrap()
         );
         core.shutdown().await.unwrap();

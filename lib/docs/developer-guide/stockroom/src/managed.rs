@@ -153,7 +153,14 @@ impl ComponentFactory for AlertFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        let (view, _) = watch::channel(ResultView::default());
+        let (view, reader) = watch::channel(ResultView::default());
+        #[cfg(test)]
+        tests::VIEWS
+            .lock()
+            .expect("alert views")
+            .push(reader);
+        #[cfg(not(test))]
+        drop(reader);
         Ok(ConstructedComponent::sink(Box::new(Alerts {
             descriptor: context.specification.descriptor.clone(),
             label: alert_label(context.configuration()),
@@ -410,19 +417,20 @@ pub(super) async fn run(
 mod tests {
     use super::*;
 
-    async fn expect_product(core: &DrasiLib, quantity: i64) -> anyhow::Result<()> {
-        let name = ComponentName::try_new("low-stock")?;
+    /// The views of the alert reactions the factory built: the results
+    /// reach the application only through its reactions.
+    pub(super) static VIEWS: std::sync::Mutex<Vec<watch::Receiver<ResultView>>> =
+        std::sync::Mutex::new(Vec::new());
+
+    async fn expect_product(_core: &DrasiLib, quantity: i64) -> anyhow::Result<()> {
         let expected = vec![serde_json::json!({"sku":"bolts", "quantity":quantity})];
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if crate::QueryReader::new(core.component_by_name(&name)?.id().clone())
-                    .rows(core)
-                    .await?
-                    == expected
-                {
+                let views = VIEWS.lock().expect("alert views").clone();
+                if views.iter().any(|view| view.borrow().rows() == expected) {
                     return Ok::<_, anyhow::Error>(());
                 }
-                tokio::task::yield_now().await;
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await??;

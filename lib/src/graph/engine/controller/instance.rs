@@ -290,6 +290,15 @@ impl InstanceSlot {
         }
     }
 
+    /// Whether this component waits on an observer that is not reading
+    /// ([`crate::graph::ObserverDelivery::stalled`]).
+    pub(super) fn observers_stalled(&self) -> bool {
+        self.observers
+            .lock_recover()
+            .as_ref()
+            .is_some_and(|observers| observers.stalled())
+    }
+
     pub(in crate::graph::engine) fn damage(&self) -> Option<Arc<GraphError>> {
         self.damaged.lock_recover().clone()
     }
@@ -422,7 +431,12 @@ impl InstanceLease {
 
     pub(super) fn refresh_control(&self) {
         *self.slot.handler.lock_recover() = self.component.control_handler();
-        *self.slot.observers.lock_recover() = self.component.observer_delivery();
+        let observers = self.component.observer_delivery();
+        if let Some(observers) = &observers {
+            let changes = self.slot.metadata_changes.clone();
+            observers.bind_wake(Arc::new(move || changes.notify()));
+        }
+        *self.slot.observers.lock_recover() = observers;
         self.slot.requires_readiness.store(
             self.component.requires_readiness_confirmation(),
             std::sync::atomic::Ordering::Release,

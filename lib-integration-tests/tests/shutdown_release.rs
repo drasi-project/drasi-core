@@ -463,3 +463,113 @@ async fn stop_preserves_restartable_components_and_their_journal() -> Result<()>
     drop(core);
     assert_released(dir.path(), &database).await
 }
+
+/// An application reaction whose application stops reading holds back
+/// neither a stop of the query it reads nor graceful shutdown: a stop waits
+/// only for readers that are processing.
+mod unread_reaction {
+    use anyhow::{Context, Result};
+    use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
+    use drasi_lib::graph::{ComponentBatch, ConstructedComponent, StreamId};
+    use drasi_lib::{ComponentName, Query};
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_unread_reaction_does_not_hold_back_shutdown() -> Result<()> {
+        case(true).await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unread_reaction_does_not_hold_back_shutdown_multi_thread() -> Result<()> {
+        case(true).await
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_unread_reaction_does_not_hold_back_a_query_stop() -> Result<()> {
+        case(false).await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unread_reaction_does_not_hold_back_a_query_stop_multi_thread() -> Result<()> {
+        case(false).await
+    }
+
+    async fn case(terminal: bool) -> Result<()> {
+        let query = ComponentName::try_new("query")?;
+        let source_id = drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000005d1")?;
+        let stream = StreamId::try_new(format!("{source_id}/out"))?;
+        let (source, input) = ApplicationSource::channel(
+            "input",
+            ComponentBatch::GRAPH_ID,
+            source_id,
+            stream.clone(),
+            std::num::NonZeroUsize::new(64).expect("capacity"),
+        )?;
+        let output = source.output();
+        let core = lib_integration_tests::query_builder()
+            .with_components(
+                ComponentBatch::builder()
+                    .source(ComponentName::try_new("input")?, Box::new(source))
+                    .bind_stream(output, stream)
+                    .build()?,
+            )
+            .build()
+            .await?;
+        core.add_query(
+            Query::cypher(query.clone())
+                .query("MATCH (n:Item) RETURN n.value AS value")
+                .with_input_by_name(ComponentName::try_new("input")?)
+                .enable_bootstrap(false)
+                .build(),
+        )
+        .await?;
+        core.start().await?;
+        // A channel reaction whose application never reads its receiver.
+        let unread = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let receivers = unread.clone();
+        drasi_lib::test_support::results::add_reaction(
+            &core,
+            "unread",
+            &["query"],
+            "accepted",
+            move |context: drasi_lib::application::ApplicationContext| {
+                let (reaction, receiver) = ApplicationReaction::channel_for(
+                    &context,
+                    std::num::NonZeroUsize::new(1).expect("capacity"),
+                )?;
+                receivers.lock().expect("receivers").push(receiver);
+                Ok(ConstructedComponent::reaction(Box::new(reaction)))
+            },
+        )
+        .await?;
+        let producer = tokio::spawn(async move {
+            for value in 0..32_i64 {
+                let properties = PropertyMapBuilder::new()
+                    .with_integer("value", value)
+                    .build();
+                if input
+                    .send_node_insert(value.to_string(), vec!["Item"], properties)
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        // Let the query's output back up behind the unread reaction.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        if !terminal {
+            timeout(Duration::from_secs(10), core.stop_query_by_name(&query))
+                .await
+                .context("the unread reaction held back the query's stop")??;
+        }
+        timeout(Duration::from_secs(10), core.shutdown())
+            .await
+            .context("the unread reaction held back shutdown")??;
+        producer.abort();
+        let _ = producer.await;
+        drop(unread);
+        Ok(())
+    }
+}

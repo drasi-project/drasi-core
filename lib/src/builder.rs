@@ -1300,12 +1300,8 @@ impl Query {
         self
     }
 
-    /// Sets how long snapshot and outbox reads wait for bootstrap, in
-    /// milliseconds.
-    ///
-    /// `fetch_snapshot` and `fetch_outbox` return
-    /// [`FetchError::TimedOut`](crate::query_results::FetchError::TimedOut)
-    /// when the query has not finished bootstrapping in time. Default: 300000
+    /// Sets `bootstrap_timeout_ms`, in milliseconds. Accepted for
+    /// compatibility; DrasiLib no longer reads it. Default: 300000
     /// (5 minutes).
     pub fn with_bootstrap_timeout_ms(mut self, milliseconds: u64) -> Self {
         self.bootstrap_timeout_ms = milliseconds;

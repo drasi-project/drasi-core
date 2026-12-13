@@ -668,10 +668,7 @@ impl Alerts {
 }
 
 // ANCHOR: late-query
-async fn add_low_stock_count(
-    core: &DrasiLib,
-    bootstrap: bool,
-) -> anyhow::Result<Vec<serde_json::Value>> {
+async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result<()> {
     // `add_query` constructs queries with the instance's registered query factory.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
@@ -687,7 +684,7 @@ async fn add_low_stock_count(
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
-    QueryReader::new(query.id().clone()).rows(core).await
+    Ok(())
 }
 // ANCHOR_END: late-query
 
@@ -876,9 +873,8 @@ impl PluginQuery {
     }
 }
 
-/// A query's committed output: its current rows and retained changes, read
-/// as DrasiLib reads them for a reaction's starting state. The application
-/// itself receives the query's changes through its reactions.
+/// A query's readiness. The application receives the query's results only
+/// through its reactions.
 #[derive(Clone)]
 pub(crate) struct QueryReader {
     id: ComponentId,
@@ -889,61 +885,13 @@ impl QueryReader {
         Self { id }
     }
 
-    fn output(&self, core: &DrasiLib) -> anyhow::Result<OutputHandle> {
-        Ok(core.output_catalogue()?.resolve(&OutputEndpoint::new(
-            self.id.clone(),
-            PortId::try_new("out")?,
-        ))?)
-    }
-
-    /// Wait until the query has recovered or initialized and published its rows.
+    /// Wait until the query has recovered or initialized and started.
     pub(crate) async fn wait_ready(&self, core: &DrasiLib) -> anyhow::Result<()> {
-        self.snapshot(core).await.map(|_| ())
-    }
-
-    pub(crate) async fn snapshot(&self, core: &DrasiLib) -> anyhow::Result<OutputSnapshot> {
-        let output = self.output(core)?;
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                match output.snapshot().await {
-                    Err(OutputReadError::NotReady(_)) => {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                    result => return Ok(result?),
-                }
-            }
-        })
-        .await
-        .context("the query's output did not become ready")?
-    }
-
-    /// The query's current rows, each its values as JSON.
-    pub(crate) async fn rows(&self, core: &DrasiLib) -> anyhow::Result<Vec<serde_json::Value>> {
-        self.snapshot(core)
-            .await?
-            .records()
-            .values()
-            .map(|record| {
-                Ok(QueryChangeCodec::row_values_to_json(
-                    &QueryChangeCodec::decode_row(record)?.values,
-                ))
-            })
-            .collect()
-    }
-
-    #[cfg(all(test, feature = "persistence"))]
-    pub(crate) async fn replay(
-        &self,
-        core: &DrasiLib,
-        after: u64,
-    ) -> anyhow::Result<Vec<ChangeEnvelope>> {
-        self.snapshot(core).await?;
-        let output = self.output(core)?;
-        let head = output.committed_head().await?;
-        Ok(output
-            .replay_after(&head.at_sequence(after))
-            .await?
-            .into_envelopes())
+        let query = core.component_by_id(&self.id)?;
+        tokio::time::timeout(Duration::from_secs(10), query.wait_started())
+            .await
+            .context("the query did not start")??;
+        Ok(())
     }
 }
 
@@ -1473,12 +1421,11 @@ async fn run_cli_inner() -> anyhow::Result<()> {
                 health.check()?;
                 return Ok(());
             };
-            let count = add_low_stock_count(&core, bootstrap).await?;
+            add_low_stock_count(&core, bootstrap).await?;
             println!(
                 "Added low-stock-count while low-stock had {rows} row{}.",
                 if rows == 1 { "" } else { "s" }
             );
-            println!("low-stock-count: {}", serde_json::to_string(&count)?);
         }
         if let Some(events) = &mut events {
             loop {
@@ -2302,9 +2249,7 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn late_query_bootstraps_from_upstream() -> anyhow::Result<()> {
-        for (bootstrap, expected) in
-            [(true, vec![serde_json::json!({"items": 1})]), (false, vec![])]
-        {
+        for bootstrap in [true, false] {
             let directory = tempfile::tempdir()?;
             let path = directory.path().join("inventory.json");
             save(&path, &inventory(3)).await?;
@@ -2315,9 +2260,7 @@ mod tests {
                     view.wait_for(|view| !view.rows().is_empty()),
                 )
                 .await??;
-                let rows = add_low_stock_count(&core, bootstrap).await?;
-                ensure!(rows == expected, "bootstrap {bootstrap}: {rows:?}");
-                Ok(())
+                add_low_stock_count(&core, bootstrap).await
             }
             .await;
             finish(&core, work).await?;

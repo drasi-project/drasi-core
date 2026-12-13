@@ -17,7 +17,6 @@ use std::sync::Arc;
 use anyhow::Result;
 use async_trait::async_trait;
 
-use crate::query_results::{FetchError, OutboxResponse, SnapshotResponse};
 use crate::{
     component_events::ComponentStatus, config::AssignedQueryConfig as QueryConfig,
     metrics::QueryOutputMetrics,
@@ -47,12 +46,6 @@ pub trait Query: Send + Sync {
     fn config(&self) -> &QueryConfig;
     /// Returns `self` for downcasting to the implementation type.
     fn as_any(&self) -> &dyn std::any::Any;
-
-    /// Returns the live result set and its sequence once bootstrap completes.
-    async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError>;
-
-    /// Returns the retained outbox entries after a sequence, or reports an outbox gap.
-    async fn fetch_outbox(&self, after_sequence: u64) -> Result<OutboxResponse, FetchError>;
 
     /// Returns the output generation, which distinguishes output sequence
     /// numbers after a wipe or rebuild.
@@ -96,16 +89,6 @@ mod tests {
         }
         fn as_any(&self) -> &dyn std::any::Any {
             self
-        }
-        async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError> {
-            Err(FetchError::NotRunning {
-                status: ComponentStatus::Stopped,
-            })
-        }
-        async fn fetch_outbox(&self, _: u64) -> Result<OutboxResponse, FetchError> {
-            Err(FetchError::NotRunning {
-                status: ComponentStatus::Stopped,
-            })
         }
     }
 

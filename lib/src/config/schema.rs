@@ -267,13 +267,12 @@ pub struct $name {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_policy: Option<RecoveryPolicy>,
     /// Maximum number of recent QueryResult emissions retained in the outbox ring buffer.
-    /// Reactions use this buffer for gap recovery via `fetch_outbox`.
+    /// A returning subscriber catches up from this history.
     /// Default: 1000. Minimum: 1 (values below 1 are clamped to 1).
     #[serde(default = "default_outbox_capacity")]
     pub outbox_capacity: usize,
-    /// Maximum time in milliseconds that `fetch_snapshot` / `fetch_outbox` will
-    /// wait for the query to finish bootstrapping before returning
-    /// `FetchError::TimedOut`. Default: 300000 (5 minutes).
+    /// Accepted for compatibility; DrasiLib no longer reads it (results leave
+    /// a query only through reactions). Default: 300000 (5 minutes).
     #[serde(default = "default_bootstrap_timeout_ms")]
     pub bootstrap_timeout_ms: u64,
 }

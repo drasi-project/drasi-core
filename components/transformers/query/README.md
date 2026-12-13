@@ -392,10 +392,10 @@ only later changes; cancellation does not consume an item, and stop retires
 old leases. This is not a replacement for the ordinary library's indefinite
 channel/broadcast subscription contract.
 
-Query read metadata also connects these components to ordinary library
-result APIs: query configuration/results inspection and `Query::fetch_snapshot`,
-`fetch_outbox` and `output_generation` read the plugin's own state. The Host
-adapts the result exchange types; it neither runs an evaluator nor mirrors rows.
+Query read metadata also connects these components to the ordinary library:
+query configuration inspection and `Query::output_generation` read the
+plugin's own state, and reactions read its results. The Host neither runs an
+evaluator nor mirrors rows.
 Configured query creation uses its explicitly registered factory; no linked
 reference implementation is silently substituted.
 

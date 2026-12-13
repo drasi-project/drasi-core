@@ -4,8 +4,9 @@
 use super::*;
 use drasi_contracts::{
     GraphProducerIdentity, GraphProducerProgress, GraphQueryLanguage, OutputCursor, OutputEnvelope,
-    OutputReplay, OutputSnapshot, PortId, QueryChangeCodec, QueryDescription,
-    QueryExecutionSettings, QueryOutputMetadata, QueryRecoveryIdentity, StreamId, SystemMetadata,
+    OutputReadError, OutputReplay, OutputSnapshot, PortId, QueryChangeCodec, QueryDescription,
+    QueryExecutionSettings, QueryOutputMetadata, QueryRecoveryIdentity, ResultNodeProjector,
+    StreamId, SystemMetadata,
 };
 use std::{
     num::NonZeroUsize,
@@ -175,7 +176,6 @@ async fn generation_remains_observable_without_reopening_stopped_read_services(
     reader.active.store(false, Ordering::Release);
     assert_eq!(api.generation().await?, 9);
     assert!(api.output_frontier().await.is_err());
-    assert!(api.snapshot(Duration::from_millis(10)).await.is_err());
     assert!(api
         .graph_progress
         .lock()
@@ -199,7 +199,6 @@ async fn initial_gauges_use_canonical_metadata_without_fetching_rows() -> anyhow
     assert_eq!(initialized.outbox_earliest_seq, 6);
     assert_eq!(initialized.outbox_latest_seq, 7);
     assert_eq!(initialized.result_seq_advances, 0);
-    assert_eq!(initialized.snapshot_fetch_count, 0);
     reader.active.store(false, Ordering::Release);
     assert_eq!(metrics.snapshot(), initialized);
     assert_eq!(api.generation().await?, 9);

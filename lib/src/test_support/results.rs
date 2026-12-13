@@ -436,6 +436,52 @@ pub async fn query_snapshot(
     .with_context(|| format!("the output of {query} is not ready"))?
 }
 
+/// The changes `query` in the graph `control` runs published after its
+/// output sequence `after`, as query results, from the history its output
+/// retains (within `timeout`).
+///
+/// # Errors
+///
+/// When the output does not resolve or is not ready within `timeout`, when
+/// the history no longer holds the changes after `after`
+/// ([`crate::graph::OutputReadError::Gap`]), or when a change does not decode.
+pub async fn query_history(
+    control: &crate::graph::GraphControl,
+    query: &crate::graph::ComponentId,
+    after: u64,
+    timeout: Duration,
+) -> anyhow::Result<Vec<crate::query_results::QueryResult>> {
+    let endpoint = crate::graph::OutputEndpoint::new(
+        query.clone(),
+        crate::graph::PortId::try_new("out").context("port")?,
+    );
+    let catalogue = crate::graph::OutputCatalogue::new(control.clone());
+    let replay = tokio::time::timeout(timeout, async {
+        loop {
+            let read = match catalogue.resolve(&endpoint) {
+                Ok(handle) => match handle.committed_head().await {
+                    Ok(head) => handle.replay_after(&head.at_sequence(after)).await,
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            };
+            match read {
+                Err(crate::graph::OutputReadError::NotReady(_)) => {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                result => return Ok::<_, anyhow::Error>(result?),
+            }
+        }
+    })
+    .await
+    .with_context(|| format!("the output of {query} is not ready"))??;
+    replay
+        .into_envelopes()
+        .iter()
+        .map(|envelope| Ok(crate::graph::QueryChangeCodec::to_query_result(envelope)?))
+        .collect()
+}
+
 /// The rows of a query output's `snapshot` by row signature, each its
 /// row's properties as JSON.
 ///

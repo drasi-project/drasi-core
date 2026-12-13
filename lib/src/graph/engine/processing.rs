@@ -501,8 +501,9 @@ pub(super) async fn run_node(
                     },
                 )?;
                 let context = publication.context().clone();
-                // A terminal stop abandons a send that a stopped consumer
-                // cannot accept; nothing restarts behind this stop.
+                // A stop abandons a send that a consumer outside it, or one
+                // no longer processing, cannot accept; the emission stays
+                // unconfirmed and is published again at the next start.
                 tokio::select! {
                     biased;
                     result = publication.run(forward_emissions(

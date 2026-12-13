@@ -145,18 +145,23 @@ impl Operations {
     }
 
     /// A quiescing producer can stay blocked on a consumer that no longer
-    /// processes, such as a query stopped before shutdown. Nothing restarts
-    /// behind a terminal stop, so such a producer abandons its blocked send.
+    /// processes, such as a query stopped before shutdown. A stop waits only
+    /// for readers that are processing: a send to a reader that is not, or
+    /// that waits on an observer that is not reading (an application that
+    /// stopped reading its channel), is abandoned, and the component
+    /// publishes it again when it starts.
     pub(super) fn release_blocked_sends(&self, graph: &Graph, index: usize) {
         let Some(active) = self.active.get(&index) else {
             return;
         };
         let stalled = graph.edges.values().any(|edge| {
+            let consumer = graph.ids[&edge.definition.to.component];
             graph.ids[&edge.definition.from.component] == index
-                && !self
-                    .active
-                    .get(&graph.ids[&edge.definition.to.component])
-                    .is_some_and(|consumer| consumer.operation == Operation::Process)
+                && (graph.components[consumer].observers_stalled()
+                    || !self
+                        .active
+                        .get(&consumer)
+                        .is_some_and(|consumer| consumer.operation == Operation::Process))
         });
         if stalled
             && !active
@@ -409,7 +414,7 @@ impl Operations {
                     if self.quiescing.contains(&index)
                         && !self.resume_after_quiesce.contains(&index)
                     {
-                        if self.terminal_stop && matches!(group.reply, DrainReply::Stop(_)) {
+                        if matches!(group.reply, DrainReply::Stop(_)) {
                             self.release_blocked_sends(graph, index);
                         }
                         continue;
@@ -463,7 +468,7 @@ impl Operations {
                             index,
                             matches!(group.reply, DrainReply::Quiesce(_)),
                         );
-                        if self.terminal_stop && matches!(group.reply, DrainReply::Stop(_)) {
+                        if matches!(group.reply, DrainReply::Stop(_)) {
                             self.release_blocked_sends(graph, index);
                         }
                         continue;

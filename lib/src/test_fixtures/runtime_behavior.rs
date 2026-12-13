@@ -18,13 +18,11 @@ use crate::{
     application::ApplicationSourceHandle,
     channels::{QueryResult, ResultDiff},
     component_events::ComponentStatus,
-    queries::Query,
     DrasiLib,
 };
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use futures::StreamExt;
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -48,7 +46,6 @@ async fn pipeline(
     text: &str,
 ) -> (
     Arc<DrasiLib>,
-    Arc<dyn Query>,
     ApplicationSourceHandle,
     tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
 ) {
@@ -115,7 +112,7 @@ async fn pipeline(
             ComponentLifecycle::Running
         );
     }
-    (core, query, source, output)
+    (core, source, output)
 }
 
 async fn insert(source: &ApplicationSourceHandle, id: &str, name: &str) {
@@ -193,8 +190,7 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
     }
 
     async fn trace() -> serde_json::Value {
-        let (core, query, source, mut output) =
-            pipeline("MATCH (n:Person) RETURN n.name AS name").await;
+        let (core, source, mut output) = pipeline("MATCH (n:Person) RETURN n.name AS name").await;
         let query_id = assigned_id(&core, "query");
         let source_id = assigned_id(&core, "source");
         let changes = [
@@ -273,9 +269,18 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
             assert!(profile.query_core_return_ns.is_some());
             assert!(profile.query_send_ns.is_some());
             emissions.push(normalized(&result, &query_id, &source_id));
-            let snapshot = query.fetch_snapshot().await.unwrap();
-            assert_eq!(snapshot.as_of_sequence, result.sequence);
-            let rows: BTreeMap<_, _> = snapshot.stream_keyed().collect().await;
+            let snapshot = crate::test_support::results::query_snapshot(
+                &core.graph_control().unwrap(),
+                &query_id,
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+            assert_eq!(snapshot.cursor().sequence(), result.sequence);
+            let rows: BTreeMap<_, _> = crate::test_support::results::keyed_rows(&snapshot)
+                .unwrap()
+                .into_iter()
+                .collect();
             let mut expected_rows = BTreeMap::new();
             if index < 4 {
                 expected_rows.insert(
@@ -289,9 +294,15 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
             assert_eq!(rows, expected_rows, "snapshot after input {index}");
             snapshots.push(serde_json::to_value(rows).unwrap());
         }
-        let outbox = query.fetch_outbox(0).await.unwrap();
-        let replay: Vec<_> = outbox
-            .results
+        let history = crate::test_support::results::query_history(
+            &core.graph_control().unwrap(),
+            &query_id,
+            0,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        let replay: Vec<_> = history
             .iter()
             .map(|result| normalized(result, &query_id, &source_id))
             .collect();
@@ -307,7 +318,7 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
 
 #[tokio::test]
 async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
-    let (core, query, source, mut receiver) =
+    let (core, source, mut receiver) =
         pipeline("MATCH (n:Person) WHERE drasi.trueLater(true, 2000) RETURN n.name AS name").await;
     let earliest = chrono::Utc::now();
     insert(&source, "1", "Alice").await;
@@ -347,15 +358,23 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
     );
     assert!(result.timestamp >= earliest);
     assert!(result.timestamp <= chrono::Utc::now());
-    let snapshot = query.fetch_snapshot().await.unwrap();
-    assert_eq!(snapshot.as_of_sequence, 1);
+    let control = core.graph_control().unwrap();
+    let query_id = assigned_id(&core, "query");
+    let snapshot =
+        crate::test_support::results::query_snapshot(&control, &query_id, Duration::from_secs(5))
+            .await
+            .unwrap();
+    assert_eq!(snapshot.cursor().sequence(), 1);
     assert_eq!(
-        snapshot.stream_keyed().collect::<Vec<_>>().await,
-        vec![(*row_signature, data.clone())]
+        crate::test_support::results::keyed_rows(&snapshot).unwrap(),
+        HashMap::from([(*row_signature, data.clone())])
     );
-    let outbox = query.fetch_outbox(0).await.unwrap();
+    let history =
+        crate::test_support::results::query_history(&control, &query_id, 0, Duration::from_secs(5))
+            .await
+            .unwrap();
     assert_eq!(
-        serde_json::to_value(&outbox.results).unwrap(),
+        serde_json::to_value(&history).unwrap(),
         serde_json::to_value(vec![result.as_ref()]).unwrap()
     );
     core.shutdown().await.unwrap();

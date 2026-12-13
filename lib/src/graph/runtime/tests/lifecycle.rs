@@ -614,12 +614,6 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
     .wait_started()
     .await
     .unwrap();
-    let query = crate::test_fixtures::instance::query_instance(
-        &core,
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
     let (output, mut subscription) = core
         .add_application_reaction("output", &["query"], true)
         .await
@@ -630,8 +624,12 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
         .await
         .unwrap()
         .unwrap();
-    let before = query.fetch_snapshot().await.unwrap();
     let control = core.graph_control().unwrap();
+    let query_id = component_id_by_name(&core, "query");
+    let before =
+        crate::test_support::results::query_snapshot(&control, &query_id, Duration::from_secs(5))
+            .await
+            .unwrap();
     control
         .quiesce_components(
             control.desired_snapshot().revision,
@@ -647,10 +645,22 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
         .unwrap(),
         ComponentStatus::Reconfiguring
     );
-    let paused = query.fetch_snapshot().await.unwrap();
-    assert_eq!(paused.to_vec(), before.to_vec());
-    assert_eq!(paused.output_generation, before.output_generation);
-    assert_eq!(query.fetch_outbox(0).await.unwrap().results.len(), 1);
+    let paused =
+        crate::test_support::results::query_snapshot(&control, &query_id, Duration::from_secs(5))
+            .await
+            .unwrap();
+    assert_eq!(
+        crate::test_support::results::keyed_rows(&paused).unwrap(),
+        crate::test_support::results::keyed_rows(&before).unwrap()
+    );
+    assert_eq!(paused.cursor(), before.cursor());
+    assert_eq!(
+        crate::test_support::results::query_history(&control, &query_id, 0, Duration::from_secs(5))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     core.shutdown().await.unwrap();
 }
 
@@ -788,7 +798,13 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
         )
         .await
         .unwrap();
-        let before = query.fetch_snapshot().await.unwrap();
+        let before = crate::test_support::results::query_results_by_name(
+            &core,
+            "query",
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
         let generation = query.output_generation().await;
         let handle = core
             .component_by_name(
@@ -817,7 +833,13 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
         .wait_started()
         .await
         .unwrap();
-        let after = query.fetch_snapshot().await.unwrap();
+        let after = crate::test_support::results::query_results_by_name(
+            &core,
+            "query",
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
         assert_eq!(query.output_generation().await, generation);
         assert_eq!(after.config_hash, before.config_hash);
         assert_eq!(after.as_of_sequence, 2);

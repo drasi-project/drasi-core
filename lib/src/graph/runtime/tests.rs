@@ -3223,12 +3223,13 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     .await
     .unwrap();
     assert_eq!(query.status().await, ComponentStatus::Error);
-    assert!(matches!(
-        query.fetch_snapshot().await,
-        Err(crate::query_results::FetchError::NotRunning {
-            status: ComponentStatus::Error
-        })
-    ));
+    assert!(crate::test_support::results::query_snapshot(
+        &core.graph_control().unwrap(),
+        &component_id_by_name(&core, "query"),
+        Duration::from_millis(100),
+    )
+    .await
+    .is_err());
     let _runtime = core.graph_runtime.as_ref();
     let handle = core
         .component_by_name(

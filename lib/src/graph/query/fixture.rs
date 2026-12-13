@@ -1325,7 +1325,6 @@ impl Component for ContinuousQueryTransformer {
                                     .configuration_hash(&self.execution)
                                     .expect("query configuration encoding"),
                                 results: self.results.reader(),
-                                reader: self.output_reader.clone(),
                                 progress: self.source_progress.clone(),
                                 incarnation: self.publication_identity.clone(),
                                 _checkpoint: self.checkpoint_view.clone(),

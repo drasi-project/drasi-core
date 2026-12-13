@@ -1105,9 +1105,8 @@ Choose a starting-state and completion contract before choosing an API:
 
 | Need | Interface | Starting state and failure policy |
 |---|---|---|
-| Inspect current rows once | `QueryReader::snapshot` or output-catalogue `snapshot()` | A point read, not a subscription |
 | Observe future query changes | A callback or channel reaction connected to the query | No current-state load unless the application reaction declares a snapshot input; a volatile channel needs an explicit gap policy |
-| Display current contents and then follow changes | Output catalogue `snapshot_and_follow` | One coordinated snapshot/live cut, bounded volatile lease; rebuild on gap/expiry |
+| Display current contents and then follow changes | An application reaction with a snapshot input | Its inputs' current contents at every start, then their changes |
 | Restore a materialized view at every start | An application reaction with a snapshot input | The reaction receives its inputs' current contents at every start, then their changes; Chapter 11 |
 | Finish local durable work or a remote business effect | `DeliveryRunner` and the appropriate handler | Per-operation completion; remote effects additionally need destination idempotency/confirmation; Chapter 12 |
 
@@ -1351,26 +1350,6 @@ a JSON presentation. Keep the typed values when business logic depends on
 temporal types, element references, or distinctions a JSON projection cannot
 adequately represent.
 
-#### Read current results without rerunning the query
-
-Keep `query.results()` before adding the query to the batch. After
-readiness:
-
-<!-- illustration: query-snapshot -->
-```rust
-let snapshot = results.snapshot()?;
-let sequence = snapshot.as_of_sequence;
-for record in snapshot.rows.values() {
-    let row = QueryChangeCodec::decode_row(record)?;
-    println!("{sequence}: {}", QueryChangeCodec::row_values_to_json(&row.values));
-}
-```
-
-`QueryResultSnapshot` contains the output's `projector`, keyed records, a
-logical output position, and a generation. The projector names the output scope
-even when the snapshot is empty. The read does not execute the query again
-and does not establish a live subscription.
-
 The query's logical sequence counts output emissions, not products, source
 events, or individual operations. Replay can use a fresh transport
 sequence while preserving the logical query sequence. Use
@@ -1408,58 +1387,6 @@ changes. Stockroom's stream lesson
 then stops with `live result stream closed or lagged; rebuild the view`; a
 long-lived viewer rebuilds through a coordinated path such as the one below.
 A broadcast receiver is not durable consumer progress.
-
-<a id="read-any-output-through-the-same-interface"></a>
-
-#### Open a current-plus-live viewer
-
-The output catalogue resolves source, query and transformer outputs by component
-and port. Each output independently exposes its own snapshot, replay and
-snapshot/live capabilities. Graph-change format alone does not promise a snapshot.
-
-For a disposable viewer, capture the current contents and subsequent stream
-together rather than reading a snapshot and then subscribing:
-
-<!-- illustration: output-snapshot-follow -->
-```rust
-async fn open_live_view(
-    drasi: &drasi_lib::DrasiLib,
-) -> anyhow::Result<OutputSnapshotFollow> {
-    let output = drasi.output_catalogue()?.resolve(&OutputEndpoint::new(
-        component_id(757),
-        PortId::try_new("out")?,
-    ))?;
-    Ok(output.snapshot_and_follow(OutputFollowLimits {
-        max_envelopes: NonZeroUsize::new(8).expect("positive capacity"),
-        max_bytes: NonZeroUsize::new(1024 * 1024).expect("positive bytes"),
-        lifetime: std::time::Duration::from_secs(30),
-    }).await?)
-}
-```
-
-Call `into_parts()` for the snapshot and follow handle. Install the snapshot's
-full records and cursor as one view, then apply envelopes from
-`follow.next().await`. If the snapshot covers logical output 42, the captured
-follow stream accounts for changes arriving during the read without applying
-covered output twice. The cursor uses the output's logical sequence and epoch,
-not its transport sequence.
-
-This is a bounded **volatile lease**, not persisted consumer acknowledgement.
-A lease is a temporary reservation for this reader's retained output.
-A cursor includes an **epoch**, which identifies one output history, as well as
-a position within it. A new history cannot be continued using an old cursor.
-A query allows at most 64 leases, each bounded by its configured outbox capacity,
-16 MiB and five minutes. Choose limits within those ceilings. Buffer overflow
-returns `Gap`; the non-renewing deadline returns `LeaseExpired`. Neither silently
-continues with missing changes or backpressures query processing. Drop the old
-handle and capture a new snapshot when the viewer's rebuild policy allows it.
-Dropping releases retention; cancelling a pending `next` does not consume its event.
-
-`snapshot()` is a point read. `replay_after(cursor)` reads retained history.
-`catch_up()` combines snapshot/history with gap and epoch checks but does not
-subscribe to later changes. An unsupported capability fails explicitly. None
-requires the producer to use a shared row store. Persistent views and business
-effects need the different contracts in Chapters 11–12.
 
 #### Test your application
 
@@ -1990,10 +1917,7 @@ adds a second query, `low-stock-count`, while `low-stock` is already running:
 
 <!-- excerpt: stockroom/src/main.rs#late-query -->
 ```rust
-async fn add_low_stock_count(
-    core: &DrasiLib,
-    bootstrap: bool,
-) -> anyhow::Result<Vec<serde_json::Value>> {
+async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result<()> {
     // `add_query` constructs queries with the instance's registered query factory.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
@@ -2009,7 +1933,7 @@ async fn add_low_stock_count(
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
-    QueryReader::new(query.id().clone()).rows(core).await
+    Ok(())
 }
 ```
 
@@ -5004,11 +4928,6 @@ For an application reaction, DrasiLib supplies this machinery through a
 snapshot input: at every start the reaction receives each input's current
 contents, then only the changes that content does not already cover. Query
 results reach an application only through its reactions.
-
-`results.replay(after)` reads bounded retained output after a logical sequence.
-`recovery_view` reads a coherent recovery identity, snapshot, and optional
-retained history. If the required range is unavailable, increasing a timeout
-cannot recreate it. The application needs an explicit rebuild or gap policy.
 
 A snapshot envelope means **replace the view**. A progress-only envelope
 means a recovery decision without business rows; it is not permission to
@@ -8065,7 +7984,6 @@ The book supplies the application path; the reference supplies the catalog.
 | Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/query_test_control.rs) |
 | Select inputs through the query API | `Query::from_input_by_name`, `from_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
-| Display current contents and follow changes | `DrasiLib::output_catalogue`, `snapshot_and_follow`; [volatile viewer](#open-a-current-plus-live-viewer) |
 | Normalize data | `MiddlewareTransformer`; [middleware guide](../computation-graph-middleware.md) |
 | Reorder source time | `SourceTimeMergeTransformer`; [time-merge guide](../computation-graph-time-merge.md) |
 | Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../computation-graph-qos.md) |

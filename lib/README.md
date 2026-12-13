@@ -347,7 +347,7 @@ let config = Query::gql(ComponentName::try_new("active-orders")?)
 | `with_recovery_policy(RecoveryPolicy)` | Gap-recovery behavior for persistent queries (`Strict` fails on gap, `AutoReset` wipes + re-bootstraps) | `Strict` (via global default) |
 | `with_middleware(SourceMiddlewareConfig)` | Add middleware transformation | `[]` |
 | `with_bootstrap_provider(ComponentReference)` | Bootstrap only from this local provider, never from the inputs | — |
-| `with_bootstrap_timeout_ms(u64)` | How long snapshot and outbox reads wait for bootstrap to finish, in milliseconds | `300000` |
+| `with_bootstrap_timeout_ms(u64)` | Accepted for compatibility; no longer read | `300000` |
 | `build() -> anyhow::Result<QueryConfig>` | Build the configuration | — |
 
 ---

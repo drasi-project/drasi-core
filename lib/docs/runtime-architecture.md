@@ -338,7 +338,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **551 source files**; **1798 named types**. Source fingerprint: `fnv1a64:26cb79b456e2aa62`.
+Generated from **553 source files**; **1796 named types**. Source fingerprint: `fnv1a64:f24dbb2f46eabb2e`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -413,27 +413,27 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::component::update::ComponentUpdateData` — enum; [source](../../components/contracts/src/component/update.rs#L22).
 - `drasi_contracts::component::update::ComponentUpdateMode` — enum; [source](../../components/contracts/src/component/update.rs#L9).
 - `drasi_contracts::component::update::ComponentUpdatePlan` — struct; [source](../../components/contracts/src/component/update.rs#L36).
-- `drasi_contracts::configuration_change::AcceptedPlan` — struct; [source](../../components/contracts/src/configuration_change.rs#L145).
-- `drasi_contracts::configuration_change::ChangeDirective` — enum; [source](../../components/contracts/src/configuration_change.rs#L664).
-- `drasi_contracts::configuration_change::ChangeRecord` — enum; [source](../../components/contracts/src/configuration_change.rs#L180).
-- `drasi_contracts::configuration_change::ComponentBindings` — struct; [source](../../components/contracts/src/configuration_change.rs#L397).
-- `drasi_contracts::configuration_change::ComponentRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L296).
+- `drasi_contracts::configuration_change::AcceptedPlan` — struct; [source](../../components/contracts/src/configuration_change.rs#L155).
+- `drasi_contracts::configuration_change::ChangeDirective` — enum; [source](../../components/contracts/src/configuration_change.rs#L682).
+- `drasi_contracts::configuration_change::ChangeRecord` — enum; [source](../../components/contracts/src/configuration_change.rs#L190).
+- `drasi_contracts::configuration_change::ComponentBindings` — struct; [source](../../components/contracts/src/configuration_change.rs#L411).
+- `drasi_contracts::configuration_change::ComponentRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L306).
 - `drasi_contracts::configuration_change::ConfigurationChange` — struct; [source](../../components/contracts/src/configuration_change.rs#L47).
-- `drasi_contracts::configuration_change::ConfigurationOperation` — enum; [source](../../components/contracts/src/configuration_change.rs#L67).
-- `drasi_contracts::configuration_change::ConnectionKey` — struct; [source](../../components/contracts/src/configuration_change.rs#L245).
-- `drasi_contracts::configuration_change::ConnectionRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L493).
-- `drasi_contracts::configuration_change::Directive` — enum; [source](../../components/contracts/src/configuration_change.rs#L650).
-- `drasi_contracts::configuration_change::GeneratedFor` — struct; [source](../../components/contracts/src/configuration_change.rs#L459).
-- `drasi_contracts::configuration_change::GraphRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L275).
-- `drasi_contracts::configuration_change::IdentityBinding` — enum; [source](../../components/contracts/src/configuration_change.rs#L448).
-- `drasi_contracts::configuration_change::InstanceRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L265).
-- `drasi_contracts::configuration_change::ProviderDeclaration` — struct; [source](../../components/contracts/src/configuration_change.rs#L622).
-- `drasi_contracts::configuration_change::RecordKey` — enum; [source](../../components/contracts/src/configuration_change.rs#L212).
-- `drasi_contracts::configuration_change::ReferenceSite` — struct; [source](../../components/contracts/src/configuration_change.rs#L472).
-- `drasi_contracts::configuration_change::ResourceOrigin` — enum; [source](../../components/contracts/src/configuration_change.rs#L580).
-- `drasi_contracts::configuration_change::ResourceRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L536).
-- `drasi_contracts::configuration_change::ResourceSpecificationRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L567).
-- `drasi_contracts::configuration_change::SnapshotsBinding` — struct; [source](../../components/contracts/src/configuration_change.rs#L430).
+- `drasi_contracts::configuration_change::ConfigurationOperation` — enum; [source](../../components/contracts/src/configuration_change.rs#L77).
+- `drasi_contracts::configuration_change::ConnectionKey` — struct; [source](../../components/contracts/src/configuration_change.rs#L255).
+- `drasi_contracts::configuration_change::ConnectionRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L507).
+- `drasi_contracts::configuration_change::Directive` — enum; [source](../../components/contracts/src/configuration_change.rs#L668).
+- `drasi_contracts::configuration_change::GeneratedFor` — struct; [source](../../components/contracts/src/configuration_change.rs#L473).
+- `drasi_contracts::configuration_change::GraphRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L285).
+- `drasi_contracts::configuration_change::IdentityBinding` — enum; [source](../../components/contracts/src/configuration_change.rs#L462).
+- `drasi_contracts::configuration_change::InstanceRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L275).
+- `drasi_contracts::configuration_change::ProviderDeclaration` — struct; [source](../../components/contracts/src/configuration_change.rs#L636).
+- `drasi_contracts::configuration_change::RecordKey` — enum; [source](../../components/contracts/src/configuration_change.rs#L222).
+- `drasi_contracts::configuration_change::ReferenceSite` — struct; [source](../../components/contracts/src/configuration_change.rs#L486).
+- `drasi_contracts::configuration_change::ResourceOrigin` — enum; [source](../../components/contracts/src/configuration_change.rs#L594).
+- `drasi_contracts::configuration_change::ResourceRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L550).
+- `drasi_contracts::configuration_change::ResourceSpecificationRecord` — struct; [source](../../components/contracts/src/configuration_change.rs#L581).
+- `drasi_contracts::configuration_change::SnapshotsBinding` — struct; [source](../../components/contracts/src/configuration_change.rs#L444).
 - `drasi_contracts::configuration_change::publication::Changes` — struct; [source](../../components/contracts/src/configuration_change/publication.rs#L145).
 - `drasi_contracts::configuration_change::publication::Publication` — struct; [source](../../components/contracts/src/configuration_change/publication.rs#L54).
 - `drasi_contracts::data::ChangeOperation` — enum; [source](../../components/contracts/src/data.rs#L452).
@@ -540,7 +540,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::definition::markers::NestedKind` — enum; [source](../../components/contracts/src/definition/markers.rs#L153).
 - `drasi_contracts::definition::markers::RecordNamespace` — enum; [source](../../components/contracts/src/definition/markers.rs#L139).
 - `drasi_contracts::definition::markers::ReferenceTarget` — enum; [source](../../components/contracts/src/definition/markers.rs#L117).
-- `drasi_contracts::definition::setting::Setting` — enum; [source](../../components/contracts/src/definition/setting.rs#L19).
+- `drasi_contracts::definition::setting::Setting` — enum; [source](../../components/contracts/src/definition/setting.rs#L29).
 - `drasi_contracts::delivery::CursorEpoch` — enum; [source](../../components/contracts/src/delivery.rs#L56).
 - `drasi_contracts::delivery::DeliveryBatch` — struct; [source](../../components/contracts/src/delivery.rs#L430).
 - `drasi_contracts::delivery::DeliveryBatchIdentity` — struct; [source](../../components/contracts/src/delivery.rs#L153).
@@ -1216,20 +1216,22 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::application::constructor::SnapshotInput` — struct; [source](../../lib/src/application/constructor.rs#L98).
 - `drasi_lib::application::handle::ApplicationSourceHandle` — struct; [source](../../lib/src/application/handle.rs#L27).
 - `drasi_lib::application::property_builder::PropertyMapBuilder` — struct; [source](../../lib/src/application/property_builder.rs#L18).
-- `drasi_lib::application::reaction::ApplicationReaction` — struct; [source](../../lib/src/application/reaction.rs#L96).
-- `drasi_lib::application::reaction::ApplicationReactionError` — enum; [source](../../lib/src/application/reaction.rs#L41).
-- `drasi_lib::application::reaction::Callback` — struct; [source](../../lib/src/application/reaction.rs#L83).
-- `drasi_lib::application::reaction::Delivery` — enum; [source](../../lib/src/application/reaction.rs#L89).
-- `drasi_lib::application::reaction::StartingState` — struct; [source](../../lib/src/application/reaction.rs#L151).
-- `drasi_lib::application::reaction::State` — enum; [source](../../lib/src/application/reaction.rs#L76).
+- `drasi_lib::application::reaction::ApplicationReaction` — struct; [source](../../lib/src/application/reaction.rs#L100).
+- `drasi_lib::application::reaction::ApplicationReactionError` — enum; [source](../../lib/src/application/reaction.rs#L45).
+- `drasi_lib::application::reaction::Callback` — struct; [source](../../lib/src/application/reaction.rs#L87).
+- `drasi_lib::application::reaction::Delivery` — enum; [source](../../lib/src/application/reaction.rs#L93).
+- `drasi_lib::application::reaction::Stalled` — struct; [source](../../lib/src/application/reaction.rs#L520).
+- `drasi_lib::application::reaction::StartingState` — struct; [source](../../lib/src/application/reaction.rs#L155).
+- `drasi_lib::application::reaction::State` — enum; [source](../../lib/src/application/reaction.rs#L80).
+- `drasi_lib::application::reaction::UnreadApplication` — struct; [source](../../lib/src/application/reaction.rs#L496).
 - `drasi_lib::application::reaction::starting_state::FreshRead` — struct; [source](../../lib/src/application/reaction/starting_state.rs#L22).
 - `drasi_lib::application::source::ApplicationSource` — struct; [source](../../lib/src/application/source.rs#L21).
 - `drasi_lib::application::source::ChannelInput` — struct; [source](../../lib/src/application/source.rs#L41).
 - `drasi_lib::application::source::Input` — enum; [source](../../lib/src/application/source.rs#L36).
 - `drasi_lib::builder::DefinitionSource` — enum; [source](../../lib/src/builder.rs#L204).
 - `drasi_lib::builder::DrasiLibBuilder` — struct; [source](../../lib/src/builder.rs#L97).
-- `drasi_lib::builder::Query` — struct; [source](../../lib/src/builder.rs#L1065).
-- `drasi_lib::builder::RuntimeSettings` — struct; [source](../../lib/src/builder.rs#L997).
+- `drasi_lib::builder::Query` — struct; [source](../../lib/src/builder.rs#L1079).
+- `drasi_lib::builder::RuntimeSettings` — struct; [source](../../lib/src/builder.rs#L1011).
 - `drasi_lib::component_events::ComponentEvent` — struct; [source](../../lib/src/component_events.rs#L137).
 - `drasi_lib::component_events::ComponentEventBroadcastReceiver` — type alias; [source](../../lib/src/component_events.rs#L159).
 - `drasi_lib::component_events::ComponentEventBroadcastSender` — type alias; [source](../../lib/src/component_events.rs#L157).
@@ -1248,30 +1250,30 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::config::runtime::ReactionRuntime` — struct; [source](../../lib/src/config/runtime.rs#L141).
 - `drasi_lib::config::runtime::RuntimeConfig` — struct; [source](../../lib/src/config/runtime.rs#L211).
 - `drasi_lib::config::runtime::SourceRuntime` — struct; [source](../../lib/src/config/runtime.rs#L34).
-- `drasi_lib::config::schema::AssignedQueryConfig` — struct; [source](../../lib/src/config/schema.rs#L424).
+- `drasi_lib::config::schema::AssignedQueryConfig` — struct; [source](../../lib/src/config/schema.rs#L423).
 - `drasi_lib::config::schema::DrasiLibConfig` — struct; [source](../../lib/src/config/schema.rs#L80).
-- `drasi_lib::config::schema::QueryConfig` — struct; [source](../../lib/src/config/schema.rs#L283).
+- `drasi_lib::config::schema::QueryConfig` — struct; [source](../../lib/src/config/schema.rs#L282).
 - `drasi_lib::config::schema::QueryLanguage` — enum; [source](../../lib/src/config/schema.rs#L28).
-- `drasi_lib::config::schema::QuerySettings` — struct; [source](../../lib/src/config/schema.rs#L442).
-- `drasi_lib::config::schema::ResolvedQueryConfig` — struct; [source](../../lib/src/config/schema.rs#L451).
+- `drasi_lib::config::schema::QuerySettings` — struct; [source](../../lib/src/config/schema.rs#L441).
+- `drasi_lib::config::schema::ResolvedQueryConfig` — struct; [source](../../lib/src/config/schema.rs#L450).
 - `drasi_lib::config::snapshot::ComponentConfigurationUnavailable` — struct; [source](../../lib/src/config/snapshot.rs#L39).
 - `drasi_lib::config::snapshot::ConfigurationSnapshot` — struct; [source](../../lib/src/config/snapshot.rs#L51).
 - `drasi_lib::config::snapshot::QueryConfigurationSnapshot` — struct; [source](../../lib/src/config/snapshot.rs#L110).
 - `drasi_lib::config::snapshot::ReactionSnapshot` — struct; [source](../../lib/src/config/snapshot.rs#L126).
 - `drasi_lib::config::snapshot::SourceSnapshot` — struct; [source](../../lib/src/config/snapshot.rs#L88).
-- `drasi_lib::definition::compile::CompileContext` — struct; [source](../../lib/src/definition/compile.rs#L82).
-- `drasi_lib::definition::compile::Compiler` — struct; [source](../../lib/src/definition/compile.rs#L580).
-- `drasi_lib::definition::compile::Kept` — struct; [source](../../lib/src/definition/compile.rs#L267).
-- `drasi_lib::definition::compile::Member` — struct; [source](../../lib/src/definition/compile.rs#L513).
-- `drasi_lib::definition::compile::Mode` — enum; [source](../../lib/src/definition/compile.rs#L237).
-- `drasi_lib::definition::compile::Store` — struct; [source](../../lib/src/definition/compile.rs#L505).
+- `drasi_lib::definition::compile::CompileContext` — struct; [source](../../lib/src/definition/compile.rs#L88).
+- `drasi_lib::definition::compile::Compiler` — struct; [source](../../lib/src/definition/compile.rs#L654).
+- `drasi_lib::definition::compile::Kept` — struct; [source](../../lib/src/definition/compile.rs#L319).
+- `drasi_lib::definition::compile::Member` — struct; [source](../../lib/src/definition/compile.rs#L587).
+- `drasi_lib::definition::compile::Mode` — enum; [source](../../lib/src/definition/compile.rs#L281).
+- `drasi_lib::definition::compile::Store` — struct; [source](../../lib/src/definition/compile.rs#L579).
 - `drasi_lib::definition::compile::inputs::Channel` — struct; [source](../../lib/src/definition/compile/inputs.rs#L65).
 - `drasi_lib::definition::compile::inputs::ChannelKey` — type alias; [source](../../lib/src/definition/compile/inputs.rs#L62).
 - `drasi_lib::definition::compile::inputs::Input` — struct; [source](../../lib/src/definition/compile/inputs.rs#L23).
 - `drasi_lib::definition::compile::inputs::InputFacts` — struct; [source](../../lib/src/definition/compile/inputs.rs#L42).
-- `drasi_lib::definition::compile::inputs::Journal` — struct; [source](../../lib/src/definition/compile/inputs.rs#L1466).
-- `drasi_lib::definition::compile::isolation::Bridge` — struct; [source](../../lib/src/definition/compile/isolation.rs#L51).
-- `drasi_lib::definition::compile::isolation::Crossing` — struct; [source](../../lib/src/definition/compile/isolation.rs#L64).
+- `drasi_lib::definition::compile::inputs::Journal` — struct; [source](../../lib/src/definition/compile/inputs.rs#L1460).
+- `drasi_lib::definition::compile::isolation::Bridge` — struct; [source](../../lib/src/definition/compile/isolation.rs#L54).
+- `drasi_lib::definition::compile::isolation::Crossing` — struct; [source](../../lib/src/definition/compile/isolation.rs#L67).
 - `drasi_lib::definition::compile::providers::Declared` — struct; [source](../../lib/src/definition/compile/providers.rs#L22).
 - `drasi_lib::definition::compile::settings::View` — struct; [source](../../lib/src/definition/compile/settings.rs#L18).
 - `drasi_lib::definition::compile::slots::Binding` — enum; [source](../../lib/src/definition/compile/slots.rs#L32).
@@ -1281,15 +1283,15 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::definition::error::DefinitionError` — struct; [source](../../lib/src/definition/error.rs#L39).
 - `drasi_lib::definition::error::DefinitionIssue` — struct; [source](../../lib/src/definition/error.rs#L8).
 - `drasi_lib::definition::error::Location` — struct; [source](../../lib/src/definition/error.rs#L80).
-- `drasi_lib::definition::export::ExportOptions` — struct; [source](../../lib/src/definition/export.rs#L45).
-- `drasi_lib::definition::export::ExportRefused` — struct; [source](../../lib/src/definition/export.rs#L55).
-- `drasi_lib::definition::export::Exporter` — struct; [source](../../lib/src/definition/export.rs#L97).
-- `drasi_lib::definition::export::Incoming` — struct; [source](../../lib/src/definition/export.rs#L129).
-- `drasi_lib::definition::export::Values` — struct; [source](../../lib/src/definition/export.rs#L1294).
+- `drasi_lib::definition::export::ExportOptions` — struct; [source](../../lib/src/definition/export.rs#L44).
+- `drasi_lib::definition::export::ExportRefused` — struct; [source](../../lib/src/definition/export.rs#L54).
+- `drasi_lib::definition::export::Exporter` — struct; [source](../../lib/src/definition/export.rs#L124).
+- `drasi_lib::definition::export::Incoming` — struct; [source](../../lib/src/definition/export.rs#L164).
+- `drasi_lib::definition::export::Values` — struct; [source](../../lib/src/definition/export.rs#L1346).
 - `drasi_lib::definition::load::GraphDefinitionExt` — trait; [source](../../lib/src/definition/load.rs#L15).
 - `drasi_lib::definition::load::LoadOptions` — struct; [source](../../lib/src/definition/load.rs#L103).
 - `drasi_lib::definition::registry::ProviderDescriptor` — struct; [source](../../lib/src/definition/registry.rs#L17).
-- `drasi_lib::definition::registry::ProviderRegistry` — struct; [source](../../lib/src/definition/registry.rs#L52).
+- `drasi_lib::definition::registry::ProviderRegistry` — struct; [source](../../lib/src/definition/registry.rs#L57).
 - `drasi_lib::definition::settings::Settings` — struct; [source](../../lib/src/definition/settings.rs#L21).
 - `drasi_lib::error::ComponentNotFoundError` — struct; [source](../../lib/src/error.rs#L126).
 - `drasi_lib::error::DependencyStoppedError` — struct; [source](../../lib/src/error.rs#L149).
@@ -1465,13 +1467,14 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::graph::engine::controller::handle_requests::HandleRequest` — enum; [source](../../lib/src/graph/engine/controller/handle_requests.rs#L19).
 - `drasi_lib::graph::engine::controller::handle_requests::PendingHandleRequest` — struct; [source](../../lib/src/graph/engine/controller/handle_requests.rs#L318).
 - `drasi_lib::graph::engine::controller::instance::Instance` — struct; [source](../../lib/src/graph/engine/controller/instance.rs#L45).
-- `drasi_lib::graph::engine::controller::instance::InstanceLease` — struct; [source](../../lib/src/graph/engine/controller/instance.rs#L332).
+- `drasi_lib::graph::engine::controller::instance::InstanceLease` — struct; [source](../../lib/src/graph/engine/controller/instance.rs#L341).
 - `drasi_lib::graph::engine::controller::instance::InstanceSlot` — struct; [source](../../lib/src/graph/engine/controller/instance.rs#L20).
-- `drasi_lib::graph::engine::controller::instance::MetadataChange` — struct; [source](../../lib/src/graph/engine/controller/instance.rs#L337).
+- `drasi_lib::graph::engine::controller::instance::MetadataChange` — struct; [source](../../lib/src/graph/engine/controller/instance.rs#L346).
 - `drasi_lib::graph::engine::controller::operations::Operations` — struct; [source](../../lib/src/graph/engine/controller/operations.rs#L19).
 - `drasi_lib::graph::engine::controller::operations::ReconciliationReservation` — struct; [source](../../lib/src/graph/engine/controller/operations.rs#L69).
 - `drasi_lib::graph::engine::controller::peers::PeerDriver` — struct; [source](../../lib/src/graph/engine/controller/peers.rs#L19).
-- `drasi_lib::graph::engine::controller::reconcile::prepare::PreparationSnapshot` — struct; [source](../../lib/src/graph/engine/controller/reconcile/prepare.rs#L30).
+- `drasi_lib::graph::engine::controller::reconcile::commit::Unbound` — struct; [source](../../lib/src/graph/engine/controller/reconcile/commit.rs#L19).
+- `drasi_lib::graph::engine::controller::reconcile::prepare::PreparationSnapshot` — struct; [source](../../lib/src/graph/engine/controller/reconcile/prepare.rs#L31).
 - `drasi_lib::graph::engine::controller::reconcile::prepare::Prepared` — struct; [source](../../lib/src/graph/engine/controller/reconcile/prepare.rs#L19).
 - `drasi_lib::graph::engine::controller::reconcile::preview::DesiredMutation` — enum; [source](../../lib/src/graph/engine/controller/reconcile/preview.rs#L19).
 - `drasi_lib::graph::engine::controller::reconcile::preview::ReconciliationPreview` — struct; [source](../../lib/src/graph/engine/controller/reconcile/preview.rs#L63).
@@ -1565,16 +1568,16 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::graph::engine::specification::ComponentCreationError` — struct; [source](../../lib/src/graph/engine/specification.rs#L847).
 - `drasi_lib::graph::engine::specification::ComponentFactory` — trait; [source](../../lib/src/graph/engine/specification.rs#L895).
 - `drasi_lib::graph::engine::specification::ComponentSpecification` — struct; [source](../../lib/src/graph/engine/specification.rs#L836).
-- `drasi_lib::graph::engine::specification::ComponentUpdateContext` — struct; [source](../../lib/src/graph/engine/specification.rs#L1195).
-- `drasi_lib::graph::engine::specification::ComponentUpdateExecution` — struct; [source](../../lib/src/graph/engine/specification.rs#L1210).
+- `drasi_lib::graph::engine::specification::ComponentUpdateContext` — struct; [source](../../lib/src/graph/engine/specification.rs#L1203).
+- `drasi_lib::graph::engine::specification::ComponentUpdateExecution` — struct; [source](../../lib/src/graph/engine/specification.rs#L1218).
 - `drasi_lib::graph::engine::specification::ConfigurationField` — struct; [source](../../lib/src/graph/engine/specification.rs#L157).
-- `drasi_lib::graph::engine::specification::ConfigurationResolver` — trait; [source](../../lib/src/graph/engine/specification.rs#L1071).
-- `drasi_lib::graph::engine::specification::ConfigurationResolverResource` — struct; [source](../../lib/src/graph/engine/specification.rs#L1086).
+- `drasi_lib::graph::engine::specification::ConfigurationResolver` — trait; [source](../../lib/src/graph/engine/specification.rs#L1079).
+- `drasi_lib::graph::engine::specification::ConfigurationResolverResource` — struct; [source](../../lib/src/graph/engine/specification.rs#L1094).
 - `drasi_lib::graph::engine::specification::ConfigurationSchema` — struct; [source](../../lib/src/graph/engine/specification.rs#L209).
 - `drasi_lib::graph::engine::specification::ConfigurationType` — enum; [source](../../lib/src/graph/engine/specification.rs#L115).
 - `drasi_lib::graph::engine::specification::ConstructedComponent` — struct; [source](../../lib/src/graph/engine/specification.rs#L871).
-- `drasi_lib::graph::engine::specification::ConstructionBindings` — struct; [source](../../lib/src/graph/engine/specification.rs#L1219).
-- `drasi_lib::graph::engine::specification::ConstructionContext` — struct; [source](../../lib/src/graph/engine/specification.rs#L1175).
+- `drasi_lib::graph::engine::specification::ConstructionBindings` — struct; [source](../../lib/src/graph/engine/specification.rs#L1227).
+- `drasi_lib::graph::engine::specification::ConstructionContext` — struct; [source](../../lib/src/graph/engine/specification.rs#L1183).
 - `drasi_lib::graph::engine::specification::FactoryDescriptor` — struct; [source](../../lib/src/graph/engine/specification.rs#L827).
 - `drasi_lib::graph::engine::specification::ResourceCleanup` — trait; [source](../../lib/src/graph/engine/specification.rs#L564).
 - `drasi_lib::graph::engine::specification::ResourceConstructor` — trait; [source](../../lib/src/graph/engine/specification.rs#L569).
@@ -1653,13 +1656,13 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::graph::output::bindings::Record` — struct; [source](../../lib/src/graph/output/bindings.rs#L110).
 - `drasi_lib::graph::output::bindings::SharedDestination` — struct; [source](../../lib/src/graph/output/bindings.rs#L44).
 - `drasi_lib::graph::output::bindings::StandaloneOwner` — struct; [source](../../lib/src/graph/output/bindings.rs#L349).
-- `drasi_lib::graph::output::catalogue::Baseline` — enum; [source](../../lib/src/graph/output/catalogue.rs#L849).
-- `drasi_lib::graph::output::catalogue::CapturedView` — struct; [source](../../lib/src/graph/output/catalogue.rs#L855).
-- `drasi_lib::graph::output::catalogue::CurrentStateRead` — struct; [source](../../lib/src/graph/output/catalogue.rs#L888).
-- `drasi_lib::graph::output::catalogue::FencedOutputFollow` — struct; [source](../../lib/src/graph/output/catalogue.rs#L963).
+- `drasi_lib::graph::output::catalogue::Baseline` — enum; [source](../../lib/src/graph/output/catalogue.rs#L852).
+- `drasi_lib::graph::output::catalogue::CapturedView` — struct; [source](../../lib/src/graph/output/catalogue.rs#L858).
+- `drasi_lib::graph::output::catalogue::CurrentStateRead` — struct; [source](../../lib/src/graph/output/catalogue.rs#L891).
+- `drasi_lib::graph::output::catalogue::FencedOutputFollow` — struct; [source](../../lib/src/graph/output/catalogue.rs#L966).
 - `drasi_lib::graph::output::catalogue::OutputCatalogue` — struct; [source](../../lib/src/graph/output/catalogue.rs#L86).
-- `drasi_lib::graph::output::catalogue::OutputCatchUp` — struct; [source](../../lib/src/graph/output/catalogue.rs#L491).
-- `drasi_lib::graph::output::catalogue::OutputHandle` — struct; [source](../../lib/src/graph/output/catalogue.rs#L499).
+- `drasi_lib::graph::output::catalogue::OutputCatchUp` — struct; [source](../../lib/src/graph/output/catalogue.rs#L494).
+- `drasi_lib::graph::output::catalogue::OutputHandle` — struct; [source](../../lib/src/graph/output/catalogue.rs#L502).
 - `drasi_lib::graph::output::catalogue::OutputReadDescription` — struct; [source](../../lib/src/graph/output/catalogue.rs#L71).
 - `drasi_lib::graph::output::catalogue::ProviderAttachment` — struct; [source](../../lib/src/graph/output/catalogue.rs#L105).
 - `drasi_lib::graph::output::catalogue::Provision` — enum; [source](../../lib/src/graph/output/catalogue.rs#L60).
@@ -1819,9 +1822,9 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::graph::pipe::shared_storage::SharedStorageGroup` — struct; [source](../../lib/src/graph/pipe/shared_storage.rs#L14).
 - `drasi_lib::graph::query::ContinuousQueryFactory` — struct; [source](../../lib/src/graph/query.rs#L168).
 - `drasi_lib::graph::query::QueryIndexProviderResource` — struct; [source](../../lib/src/graph/query.rs#L82).
-- `drasi_lib::graph::query::api::GraphQueryProgress` — struct; [source](../../lib/src/graph/query/api.rs#L52).
-- `drasi_lib::graph::query::api::QueryApi` — struct; [source](../../lib/src/graph/query/api.rs#L59).
-- `drasi_lib::graph::query::api::QueryApiOutput` — enum; [source](../../lib/src/graph/query/api.rs#L42).
+- `drasi_lib::graph::query::api::GraphQueryProgress` — struct; [source](../../lib/src/graph/query/api.rs#L44).
+- `drasi_lib::graph::query::api::QueryApi` — struct; [source](../../lib/src/graph/query/api.rs#L51).
+- `drasi_lib::graph::query::api::QueryApiOutput` — enum; [source](../../lib/src/graph/query/api.rs#L34).
 - `drasi_lib::graph::query::bootstrap::BootstrapRetirement` — trait; [source](../../lib/src/graph/query/bootstrap.rs#L118).
 - `drasi_lib::graph::query::bootstrap::QueryBootstrapResource` — struct; [source](../../lib/src/graph/query/bootstrap.rs#L268).
 - `drasi_lib::graph::query::bootstrap::SubscriberBootstrapProvider` — trait; [source](../../lib/src/graph/query/bootstrap.rs#L126).
@@ -1867,7 +1870,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::graph::runtime::Runtime` — struct; [source](../../lib/src/graph/runtime.rs#L183).
 - `drasi_lib::graph::runtime::events::ComponentKinds` — struct; [source](../../lib/src/graph/runtime/events.rs#L31).
 - `drasi_lib::graph::runtime::events::Events` — struct; [source](../../lib/src/graph/runtime/events.rs#L23).
-- `drasi_lib::graph::runtime::graph_query::GraphQuery` — struct; [source](../../lib/src/graph/runtime/graph_query.rs#L31).
+- `drasi_lib::graph::runtime::graph_query::GraphQuery` — struct; [source](../../lib/src/graph/runtime/graph_query.rs#L25).
 - `drasi_lib::graph::runtime::graph_query::update::GraphQueryUpdate` — struct; [source](../../lib/src/graph/runtime/graph_query/update.rs#L8).
 - `drasi_lib::graph::runtime::managed::QueryInputDeclaration` — struct; [source](../../lib/src/graph/runtime/managed.rs#L6).
 - `drasi_lib::graph::transformers::middleware::MiddlewareSettings` — struct; [source](../../lib/src/graph/transformers/middleware.rs#L137).
@@ -1933,61 +1936,62 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::lib_core::ShutdownOutcome` — struct; [source](../../lib/src/lib_core.rs#L47).
 - `drasi_lib::lib_core::inspection::InspectionApi` — struct; [source](../../lib/src/lib_core/inspection.rs#L26).
 - `drasi_lib::lib_core::state_guard::StateGuard` — struct; [source](../../lib/src/lib_core/state_guard.rs#L24).
-- `drasi_lib::management::<local@203>::Visitor` — struct; [source](../../lib/src/management.rs#L203).
-- `drasi_lib::management::ComponentDefinition` — struct; [source](../../lib/src/management.rs#L85).
-- `drasi_lib::management::ComponentRemoval` — struct; [source](../../lib/src/management.rs#L589).
-- `drasi_lib::management::DesiredInstance` — struct; [source](../../lib/src/management.rs#L127).
-- `drasi_lib::management::DesiredProvider` — struct; [source](../../lib/src/management.rs#L162).
-- `drasi_lib::management::ManagementOptions` — struct; [source](../../lib/src/management.rs#L507).
-- `drasi_lib::management::ManagementResourceResolver` — trait; [source](../../lib/src/management.rs#L338).
-- `drasi_lib::management::ManagementStatus` — struct; [source](../../lib/src/management.rs#L554).
-- `drasi_lib::management::NoManagementResources` — struct; [source](../../lib/src/management.rs#L484).
-- `drasi_lib::management::UnsupportedDesiredInstanceVersion` — struct; [source](../../lib/src/management.rs#L114).
-- `drasi_lib::management::UnsupportedResourceEntry` — struct; [source](../../lib/src/management.rs#L453).
+- `drasi_lib::management::<local@210>::Visitor` — struct; [source](../../lib/src/management.rs#L210).
+- `drasi_lib::management::ComponentDefinition` — struct; [source](../../lib/src/management.rs#L87).
+- `drasi_lib::management::ComponentRemoval` — struct; [source](../../lib/src/management.rs#L599).
+- `drasi_lib::management::DesiredInstance` — struct; [source](../../lib/src/management.rs#L129).
+- `drasi_lib::management::DesiredProvider` — struct; [source](../../lib/src/management.rs#L164).
+- `drasi_lib::management::ManagementOptions` — struct; [source](../../lib/src/management.rs#L514).
+- `drasi_lib::management::ManagementResourceResolver` — trait; [source](../../lib/src/management.rs#L345).
+- `drasi_lib::management::ManagementStatus` — struct; [source](../../lib/src/management.rs#L564).
+- `drasi_lib::management::NoManagementResources` — struct; [source](../../lib/src/management.rs#L491).
+- `drasi_lib::management::UnsupportedDesiredInstanceVersion` — struct; [source](../../lib/src/management.rs#L116).
+- `drasi_lib::management::UnsupportedResourceEntry` — struct; [source](../../lib/src/management.rs#L460).
 - `drasi_lib::management::apply::ApplyMode` — enum; [source](../../lib/src/management/apply.rs#L29).
 - `drasi_lib::management::apply::ApplyOptions` — struct; [source](../../lib/src/management/apply.rs#L40).
 - `drasi_lib::management::apply::ApplyOutcome` — struct; [source](../../lib/src/management/apply.rs#L55).
-- `drasi_lib::management::apply::DefinitionRequest` — enum; [source](../../lib/src/management/apply.rs#L113).
-- `drasi_lib::management::apply::PermanentValues` — enum; [source](../../lib/src/management/apply.rs#L87).
+- `drasi_lib::management::apply::DefinitionRequest` — enum; [source](../../lib/src/management/apply.rs#L115).
+- `drasi_lib::management::apply::PermanentValues` — enum; [source](../../lib/src/management/apply.rs#L89).
 - `drasi_lib::management::authoring::ConfigurationRequest` — struct; [source](../../lib/src/management/authoring.rs#L21).
 - `drasi_lib::management::authoring::NewComponentDefinition` — enum; [source](../../lib/src/management/authoring.rs#L8).
 - `drasi_lib::management::change_source::ConfigurationChangesSource` — struct; [source](../../lib/src/management/change_source.rs#L209).
 - `drasi_lib::management::change_source::ConfigurationChangesSourceFactory` — struct; [source](../../lib/src/management/change_source.rs#L381).
 - `drasi_lib::management::change_source::ConfigurationJournal` — struct; [source](../../lib/src/management/change_source.rs#L52).
 - `drasi_lib::management::change_source::Output` — struct; [source](../../lib/src/management/change_source.rs#L82).
+- `drasi_lib::management::hosted::HostChange` — struct; [source](../../lib/src/management/hosted.rs#L25).
 - `drasi_lib::management::intents::MutationIntent` — enum; [source](../../lib/src/management/intents.rs#L42); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::management::isolation::IsolatedShare` — struct; [source](../../lib/src/management/isolation.rs#L33).
 - `drasi_lib::management::isolation::IsolationHost` — trait; [source](../../lib/src/management/isolation.rs#L57).
-- `drasi_lib::management::journal::StoredConfiguration` — struct; [source](../../lib/src/management/journal.rs#L373).
+- `drasi_lib::management::journal::StoredConfiguration` — struct; [source](../../lib/src/management/journal.rs#L375).
 - `drasi_lib::management::memory::MemoryConfigStore` — struct; [source](../../lib/src/management/memory.rs#L27).
 - `drasi_lib::management::memory::Session` — struct; [source](../../lib/src/management/memory.rs#L52).
 - `drasi_lib::management::memory::State` — struct; [source](../../lib/src/management/memory.rs#L45).
-- `drasi_lib::management::record::ComponentBindings` — struct; [source](../../lib/src/management/record.rs#L175).
-- `drasi_lib::management::record::ComponentRecord` — struct; [source](../../lib/src/management/record.rs#L142).
+- `drasi_lib::management::record::ComponentBindings` — struct; [source](../../lib/src/management/record.rs#L186).
+- `drasi_lib::management::record::ComponentRecord` — struct; [source](../../lib/src/management/record.rs#L148).
 - `drasi_lib::management::record::ConfigurationRecord` — struct; [source](../../lib/src/management/record.rs#L27).
-- `drasi_lib::management::record::ConnectionSetting` — enum; [source](../../lib/src/management/record.rs#L373).
-- `drasi_lib::management::record::GeneratedFor` — struct; [source](../../lib/src/management/record.rs#L218).
-- `drasi_lib::management::record::IdentityBinding` — enum; [source](../../lib/src/management/record.rs#L209).
-- `drasi_lib::management::record::ReferenceAddress` — enum; [source](../../lib/src/management/record.rs#L312).
-- `drasi_lib::management::record::ReferenceSite` — struct; [source](../../lib/src/management/record.rs#L268).
-- `drasi_lib::management::record::ResourceOrigin` — enum; [source](../../lib/src/management/record.rs#L228).
-- `drasi_lib::management::record::ResourceSetting` — enum; [source](../../lib/src/management/record.rs#L414).
+- `drasi_lib::management::record::ConnectionSetting` — enum; [source](../../lib/src/management/record.rs#L384).
+- `drasi_lib::management::record::GeneratedFor` — struct; [source](../../lib/src/management/record.rs#L229).
+- `drasi_lib::management::record::IdentityBinding` — enum; [source](../../lib/src/management/record.rs#L220).
+- `drasi_lib::management::record::ReferenceAddress` — enum; [source](../../lib/src/management/record.rs#L323).
+- `drasi_lib::management::record::ReferenceSite` — struct; [source](../../lib/src/management/record.rs#L279).
+- `drasi_lib::management::record::ResourceOrigin` — enum; [source](../../lib/src/management/record.rs#L239).
+- `drasi_lib::management::record::ResourceSetting` — enum; [source](../../lib/src/management/record.rs#L425).
 - `drasi_lib::management::references::Piece` — enum; [source](../../lib/src/management/references.rs#L101).
-- `drasi_lib::management::references::Resolution` — struct; [source](../../lib/src/management/references.rs#L445).
+- `drasi_lib::management::references::Resolution` — struct; [source](../../lib/src/management/references.rs#L449).
 - `drasi_lib::management::references::Run` — struct; [source](../../lib/src/management/references.rs#L33).
-- `drasi_lib::management::runtime::ApplicationStores` — type alias; [source](../../lib/src/management/runtime.rs#L251).
-- `drasi_lib::management::runtime::AuthoringOperation` — enum; [source](../../lib/src/management/runtime.rs#L35).
-- `drasi_lib::management::runtime::CloseProgress` — enum; [source](../../lib/src/management/runtime.rs#L164).
-- `drasi_lib::management::runtime::Command` — enum; [source](../../lib/src/management/runtime.rs#L72).
-- `drasi_lib::management::runtime::DefinitionContext` — struct; [source](../../lib/src/management/runtime.rs#L149).
-- `drasi_lib::management::runtime::GraphObjects` — struct; [source](../../lib/src/management/runtime.rs#L257).
-- `drasi_lib::management::runtime::ManagedResource` — struct; [source](../../lib/src/management/runtime.rs#L237).
-- `drasi_lib::management::runtime::Management` — struct; [source](../../lib/src/management/runtime.rs#L131).
-- `drasi_lib::management::runtime::ManagementTask` — struct; [source](../../lib/src/management/runtime.rs#L158).
-- `drasi_lib::management::runtime::apply::Prepared` — struct; [source](../../lib/src/management/runtime/apply.rs#L12).
+- `drasi_lib::management::runtime::ApplicationStores` — type alias; [source](../../lib/src/management/runtime.rs#L254).
+- `drasi_lib::management::runtime::AuthoringOperation` — enum; [source](../../lib/src/management/runtime.rs#L36).
+- `drasi_lib::management::runtime::CloseProgress` — enum; [source](../../lib/src/management/runtime.rs#L167).
+- `drasi_lib::management::runtime::Command` — enum; [source](../../lib/src/management/runtime.rs#L73).
+- `drasi_lib::management::runtime::DefinitionContext` — struct; [source](../../lib/src/management/runtime.rs#L150).
+- `drasi_lib::management::runtime::GraphObjects` — struct; [source](../../lib/src/management/runtime.rs#L260).
+- `drasi_lib::management::runtime::ManagedResource` — struct; [source](../../lib/src/management/runtime.rs#L240).
+- `drasi_lib::management::runtime::Management` — struct; [source](../../lib/src/management/runtime.rs#L132).
+- `drasi_lib::management::runtime::ManagementTask` — struct; [source](../../lib/src/management/runtime.rs#L161).
+- `drasi_lib::management::runtime::apply::Prepared` — struct; [source](../../lib/src/management/runtime/apply.rs#L13).
 - `drasi_lib::management::runtime::driver::Driver` — struct; [source](../../lib/src/management/runtime/driver.rs#L12).
-- `drasi_lib::management::runtime::driver::PendingRealization` — struct; [source](../../lib/src/management/runtime/driver.rs#L52).
-- `drasi_lib::management::seed::Opened` — struct; [source](../../lib/src/management/seed.rs#L60).
+- `drasi_lib::management::runtime::driver::PendingRealization` — struct; [source](../../lib/src/management/runtime/driver.rs#L55).
+- `drasi_lib::management::seed::Opened` — struct; [source](../../lib/src/management/seed.rs#L62).
 - `drasi_lib::management::seed::Seed` — struct; [source](../../lib/src/management/seed.rs#L42).
 - `drasi_lib::management::seed::SeedOutcome` — enum; [source](../../lib/src/management/seed.rs#L21).
 - `drasi_lib::management::store::AcceptanceReceipt` — struct; [source](../../lib/src/management/store.rs#L71).
@@ -2014,7 +2018,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::management::updates::DirectiveAction` — enum; [source](../../lib/src/management/updates.rs#L104).
 - `drasi_lib::metrics::query_metrics::QueryOperationTimer` — struct; [source](../../lib/src/metrics/query_metrics.rs#L22).
 - `drasi_lib::metrics::query_metrics::QueryOutputMetrics` — struct; [source](../../lib/src/metrics/query_metrics.rs#L64).
-- `drasi_lib::metrics::query_metrics::QueryOutputMetricsSnapshot` — struct; [source](../../lib/src/metrics/query_metrics.rs#L174).
+- `drasi_lib::metrics::query_metrics::QueryOutputMetricsSnapshot` — struct; [source](../../lib/src/metrics/query_metrics.rs#L166).
 - `drasi_lib::metrics::query_metrics::QueryProgressMetricsSnapshot` — struct; [source](../../lib/src/metrics/query_metrics.rs#L37).
 - `drasi_lib::observability::bootstrap::BootstrapTrace` — struct; [source](../../lib/src/observability/bootstrap.rs#L21).
 - `drasi_lib::observability::bootstrap::CurrentGuard` — struct; [source](../../lib/src/observability/bootstrap.rs#L34).
@@ -2091,13 +2095,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::queries::label_extractor::DefaultQueryConfig` — struct; [source](../../lib/src/queries/label_extractor.rs#L29).
 - `drasi_lib::queries::label_extractor::LabelExtractor` — struct; [source](../../lib/src/queries/label_extractor.rs#L47).
 - `drasi_lib::queries::label_extractor::QueryLabels` — struct; [source](../../lib/src/queries/label_extractor.rs#L140).
-- `drasi_lib::queries::traits::Query` — trait; [source](../../lib/src/queries/traits.rs#L26).
-- `drasi_lib::query_results::FetchError` — enum; [source](../../lib/src/query_results.rs#L52).
-- `drasi_lib::query_results::OutboxGap` — struct; [source](../../lib/src/query_results.rs#L38).
-- `drasi_lib::query_results::OutboxResponse` — struct; [source](../../lib/src/query_results.rs#L140).
-- `drasi_lib::query_results::OutboxStream` — struct; [source](../../lib/src/query_results.rs#L233).
-- `drasi_lib::query_results::SnapshotResponse` — struct; [source](../../lib/src/query_results.rs#L71).
-- `drasi_lib::query_results::SnapshotStream` — struct; [source](../../lib/src/query_results.rs#L153).
+- `drasi_lib::queries::traits::Query` — trait; [source](../../lib/src/queries/traits.rs#L25).
 - `drasi_lib::test_support::BuildWithQueries` — trait; [source](../../lib/src/test_support.rs#L39); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::ControlInner` — struct; [source](../../lib/src/test_support.rs#L96); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::ControlState` — struct; [source](../../lib/src/test_support.rs#L106); conditional: `cfg (feature = "test-support")`.
@@ -2114,13 +2112,13 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::test_support::reconciliation::Steps` — type alias; [source](../../lib/src/test_support/reconciliation.rs#L183); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::reconciliation::checks::Correspondence` — struct; [source](../../lib/src/test_support/reconciliation/checks.rs#L87); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::reconciliation::checks::Internal` — enum; [source](../../lib/src/test_support/reconciliation/checks.rs#L68); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::reconciliation::checks::Rule` — enum; [source](../../lib/src/test_support/reconciliation/checks.rs#L479); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::reconciliation::checks::Rule` — enum; [source](../../lib/src/test_support/reconciliation/checks.rs#L466); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::reconciliation::checks::Transition` — struct; [source](../../lib/src/test_support/reconciliation/checks.rs#L50); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::reconciliation::checks::Violation` — struct; [source](../../lib/src/test_support/reconciliation/checks.rs#L457); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::reconciliation::harness::Checked` — struct; [source](../../lib/src/test_support/reconciliation/harness.rs#L21); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::reconciliation::harness::Refused` — struct; [source](../../lib/src/test_support/reconciliation/harness.rs#L34); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::results::Elements` — type alias; [source](../../lib/src/test_support/results.rs#L31); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::results::QueryResults` — struct; [source](../../lib/src/test_support/results.rs#L513); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::results::QueryResults` — struct; [source](../../lib/src/test_support/results.rs#L559); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::results::ResultsView` — struct; [source](../../lib/src/test_support/results.rs#L69); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::results::Shared` — struct; [source](../../lib/src/test_support/results.rs#L64); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::test_support::results::State` — struct; [source](../../lib/src/test_support/results.rs#L57); conditional: `cfg (feature = "test-support")`.
@@ -2150,7 +2148,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts` | 91 | 0 |
 | `drasi_contracts::bootstrap` | 93 | 6 |
 | `drasi_contracts::bootstrap::session` | 532 | 11 |
-| `drasi_contracts::bootstrap::snapshot_consumer` | 6 | 1 |
+| `drasi_contracts::bootstrap::snapshot_consumer` | 10 | 1 |
 | `drasi_contracts::component` | 9 | 0 |
 | `drasi_contracts::component::configuration_constraint` | 326 | 2 |
 | `drasi_contracts::component::configuration_value` | 101 | 1 |
@@ -2161,8 +2159,8 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::component::reference` | 39 | 1 |
 | `drasi_contracts::component::state` | 75 | 3 |
 | `drasi_contracts::component::update` | 24 | 3 |
-| `drasi_contracts::configuration_change` | 431 | 21 |
-| `drasi_contracts::configuration_change::publication` | 304 | 2 |
+| `drasi_contracts::configuration_change` | 439 | 21 |
+| `drasi_contracts::configuration_change::publication` | 307 | 2 |
 | `drasi_contracts::data` | 503 | 20 |
 | `drasi_contracts::data::element_image` | 175 | 2 |
 | `drasi_contracts::data::element_patch` | 156 | 3 |
@@ -2171,8 +2169,8 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::definition` | 548 | 31 |
 | `drasi_contracts::definition::entries` | 384 | 31 |
 | `drasi_contracts::definition::markers` | 94 | 4 |
-| `drasi_contracts::definition::schema` | 119 | 0 |
-| `drasi_contracts::definition::setting` | 66 | 1 |
+| `drasi_contracts::definition::schema` | 118 | 0 |
+| `drasi_contracts::definition::setting` | 69 | 1 |
 | `drasi_contracts::delivery` | 425 | 9 |
 | `drasi_contracts::delivery::failure` | 99 | 3 |
 | `drasi_contracts::error` | 140 | 3 |
@@ -2220,8 +2218,8 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::source::transaction` | 719 | 16 |
 | `drasi_contracts::source::transaction::hex` | 35 | 0 |
 | `drasi_contracts::telemetry` | 509 | 12 |
-| `drasi_contracts::telemetry::catalogue` | 218 | 5 |
-| `drasi_contracts::telemetry::catalogue::metric_names` | 27 | 0 |
+| `drasi_contracts::telemetry::catalogue` | 217 | 5 |
+| `drasi_contracts::telemetry::catalogue::metric_names` | 26 | 0 |
 | `drasi_contracts::telemetry::execution` | 265 | 4 |
 | `drasi_contracts::telemetry::execution_scope` | 267 | 6 |
 | `drasi_contracts::telemetry::facade` | 151 | 4 |
@@ -2435,10 +2433,10 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::application::handle` | 100 | 1 |
 | `drasi_lib::application::kinds` | 5 | 0 |
 | `drasi_lib::application::property_builder` | 46 | 1 |
-| `drasi_lib::application::reaction` | 358 | 6 |
+| `drasi_lib::application::reaction` | 427 | 8 |
 | `drasi_lib::application::reaction::starting_state` | 219 | 1 |
 | `drasi_lib::application::source` | 230 | 3 |
-| `drasi_lib::builder` | 768 | 4 |
+| `drasi_lib::builder` | 776 | 4 |
 | `drasi_lib::channels` | 5 | 0 |
 | `drasi_lib::channels::events` | 4 | 0 |
 | `drasi_lib::component_events` | 25 | 4 |
@@ -2453,23 +2451,23 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::config::schema` | 385 | 6 |
 | `drasi_lib::config::snapshot` | 47 | 5 |
 | `drasi_lib::definition` | 18 | 0 |
-| `drasi_lib::definition::compile` | 1415 | 6 |
+| `drasi_lib::definition::compile` | 1507 | 6 |
 | `drasi_lib::definition::compile::generated` | 219 | 0 |
-| `drasi_lib::definition::compile::inputs` | 1416 | 5 |
-| `drasi_lib::definition::compile::isolation` | 455 | 2 |
-| `drasi_lib::definition::compile::normal` | 709 | 0 |
-| `drasi_lib::definition::compile::providers` | 532 | 1 |
+| `drasi_lib::definition::compile::inputs` | 1410 | 5 |
+| `drasi_lib::definition::compile::isolation` | 459 | 2 |
+| `drasi_lib::definition::compile::normal` | 708 | 0 |
+| `drasi_lib::definition::compile::providers` | 543 | 1 |
 | `drasi_lib::definition::compile::recovery` | 176 | 0 |
 | `drasi_lib::definition::compile::settings` | 838 | 1 |
 | `drasi_lib::definition::compile::slots` | 826 | 1 |
 | `drasi_lib::definition::compile::steps` | 321 | 0 |
 | `drasi_lib::definition::compile::values` | 439 | 3 |
 | `drasi_lib::definition::error` | 106 | 3 |
-| `drasi_lib::definition::export` | 1572 | 5 |
+| `drasi_lib::definition::export` | 1610 | 5 |
 | `drasi_lib::definition::load` | 234 | 2 |
-| `drasi_lib::definition::registry` | 73 | 2 |
-| `drasi_lib::definition::schema` | 189 | 0 |
-| `drasi_lib::definition::settings` | 351 | 1 |
+| `drasi_lib::definition::registry` | 74 | 2 |
+| `drasi_lib::definition::schema` | 350 | 0 |
+| `drasi_lib::definition::settings` | 358 | 1 |
 | `drasi_lib::error` | 203 | 7 |
 | `drasi_lib::graph` | 252 | 0 |
 | `drasi_lib::graph::bootstrap` | 120 | 1 |
@@ -2486,7 +2484,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::bootstrap::snapshot_server` | 75 | 1 |
 | `drasi_lib::graph::bootstrap::window` | 256 | 6 |
 | `drasi_lib::graph::component` | 6 | 0 |
-| `drasi_lib::graph::component::contract` | 174 | 10 |
+| `drasi_lib::graph::component::contract` | 178 | 10 |
 | `drasi_lib::graph::component::factories` | 30 | 0 |
 | `drasi_lib::graph::component::hooks` | 231 | 7 |
 | `drasi_lib::graph::component::lifecycle` | 866 | 44 |
@@ -2499,30 +2497,30 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::engine::addition` | 1127 | 4 |
 | `drasi_lib::graph::engine::builder` | 828 | 1 |
 | `drasi_lib::graph::engine::configuration` | 99 | 2 |
-| `drasi_lib::graph::engine::control` | 124 | 1 |
+| `drasi_lib::graph::engine::control` | 125 | 1 |
 | `drasi_lib::graph::engine::controller` | 81 | 0 |
-| `drasi_lib::graph::engine::controller::additions` | 350 | 0 |
+| `drasi_lib::graph::engine::controller::additions` | 415 | 0 |
 | `drasi_lib::graph::engine::controller::command` | 348 | 4 |
 | `drasi_lib::graph::engine::controller::compatibility` | 311 | 0 |
 | `drasi_lib::graph::engine::controller::completion` | 518 | 0 |
 | `drasi_lib::graph::engine::controller::connections` | 208 | 0 |
-| `drasi_lib::graph::engine::controller::dependencies` | 398 | 0 |
+| `drasi_lib::graph::engine::controller::dependencies` | 478 | 0 |
 | `drasi_lib::graph::engine::controller::deploy` | 298 | 0 |
-| `drasi_lib::graph::engine::controller::drain` | 512 | 0 |
-| `drasi_lib::graph::engine::controller::event_loop` | 935 | 0 |
+| `drasi_lib::graph::engine::controller::drain` | 514 | 0 |
+| `drasi_lib::graph::engine::controller::event_loop` | 944 | 0 |
 | `drasi_lib::graph::engine::controller::graph_control` | 403 | 0 |
 | `drasi_lib::graph::engine::controller::handle_requests` | 368 | 2 |
-| `drasi_lib::graph::engine::controller::instance` | 404 | 4 |
+| `drasi_lib::graph::engine::controller::instance` | 415 | 4 |
 | `drasi_lib::graph::engine::controller::launch` | 1138 | 0 |
 | `drasi_lib::graph::engine::controller::observations` | 135 | 0 |
 | `drasi_lib::graph::engine::controller::operations` | 252 | 2 |
 | `drasi_lib::graph::engine::controller::peers` | 131 | 1 |
 | `drasi_lib::graph::engine::controller::reconcile` | 87 | 0 |
-| `drasi_lib::graph::engine::controller::reconcile::commit` | 698 | 0 |
-| `drasi_lib::graph::engine::controller::reconcile::execute` | 693 | 0 |
-| `drasi_lib::graph::engine::controller::reconcile::prepare` | 495 | 2 |
+| `drasi_lib::graph::engine::controller::reconcile::commit` | 794 | 1 |
+| `drasi_lib::graph::engine::controller::reconcile::execute` | 719 | 0 |
+| `drasi_lib::graph::engine::controller::reconcile::prepare` | 497 | 2 |
 | `drasi_lib::graph::engine::controller::reconcile::preview` | 1461 | 2 |
-| `drasi_lib::graph::engine::controller::reconcile::realize` | 444 | 0 |
+| `drasi_lib::graph::engine::controller::reconcile::realize` | 486 | 0 |
 | `drasi_lib::graph::engine::controller::reconcile::report` | 25 | 1 |
 | `drasi_lib::graph::engine::controller::reconcile::validate` | 113 | 0 |
 | `drasi_lib::graph::engine::controller::reconcile::waits` | 398 | 0 |
@@ -2553,7 +2551,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::engine::retirement` | 171 | 2 |
 | `drasi_lib::graph::engine::run` | 128 | 1 |
 | `drasi_lib::graph::engine::snapshot` | 125 | 6 |
-| `drasi_lib::graph::engine::specification` | 1282 | 27 |
+| `drasi_lib::graph::engine::specification` | 1285 | 27 |
 | `drasi_lib::graph::engine::state_lane` | 253 | 2 |
 | `drasi_lib::graph::engine::topology` | 928 | 8 |
 | `drasi_lib::graph::engine::validation` | 299 | 0 |
@@ -2563,10 +2561,10 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::instance` | 964 | 13 |
 | `drasi_lib::graph::instance::components` | 217 | 3 |
 | `drasi_lib::graph::instance::creation` | 87 | 1 |
-| `drasi_lib::graph::instance::ops` | 404 | 1 |
+| `drasi_lib::graph::instance::ops` | 405 | 1 |
 | `drasi_lib::graph::output` | 3 | 0 |
 | `drasi_lib::graph::output::bindings` | 403 | 8 |
-| `drasi_lib::graph::output::catalogue` | 905 | 12 |
+| `drasi_lib::graph::output::catalogue` | 906 | 12 |
 | `drasi_lib::graph::output::catalogue::projection` | 187 | 2 |
 | `drasi_lib::graph::output::state_transfer` | 207 | 6 |
 | `drasi_lib::graph::output::state_transfer::file` | 216 | 3 |
@@ -2598,7 +2596,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::pipe::retained_store` | 932 | 9 |
 | `drasi_lib::graph::pipe::shared_storage` | 105 | 1 |
 | `drasi_lib::graph::query` | 592 | 2 |
-| `drasi_lib::graph::query::api` | 565 | 3 |
+| `drasi_lib::graph::query::api` | 378 | 3 |
 | `drasi_lib::graph::query::bootstrap` | 114 | 3 |
 | `drasi_lib::graph::query::configuration` | 107 | 2 |
 | `drasi_lib::graph::query::construction` | 173 | 4 |
@@ -2608,9 +2606,9 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::recovery::producer_progress` | 554 | 4 |
 | `drasi_lib::graph::recovery::source_progress` | 891 | 9 |
 | `drasi_lib::graph::runtime` | 910 | 2 |
-| `drasi_lib::graph::runtime::configuration` | 311 | 0 |
+| `drasi_lib::graph::runtime::configuration` | 313 | 0 |
 | `drasi_lib::graph::runtime::events` | 210 | 2 |
-| `drasi_lib::graph::runtime::graph_query` | 232 | 1 |
+| `drasi_lib::graph::runtime::graph_query` | 127 | 1 |
 | `drasi_lib::graph::runtime::graph_query::lifecycle` | 318 | 0 |
 | `drasi_lib::graph::runtime::graph_query::update` | 457 | 1 |
 | `drasi_lib::graph::runtime::inspection` | 875 | 0 |
@@ -2642,33 +2640,35 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::lib_core::ops::reaction_ops` | 125 | 0 |
 | `drasi_lib::lib_core::ops::source_ops` | 133 | 0 |
 | `drasi_lib::lib_core::state_guard` | 33 | 1 |
-| `drasi_lib::management` | 632 | 11 |
-| `drasi_lib::management::apply` | 814 | 5 |
+| `drasi_lib::management` | 639 | 11 |
+| `drasi_lib::management::apply` | 860 | 5 |
 | `drasi_lib::management::authoring` | 28 | 2 |
-| `drasi_lib::management::change` | 813 | 0 |
+| `drasi_lib::management::change` | 818 | 0 |
 | `drasi_lib::management::change_source` | 430 | 4 |
 | `drasi_lib::management::declarations` | 29 | 0 |
+| `drasi_lib::management::hosted` | 189 | 1 |
 | `drasi_lib::management::intents` | 171 | 1 |
 | `drasi_lib::management::isolation` | 306 | 2 |
-| `drasi_lib::management::journal` | 441 | 1 |
+| `drasi_lib::management::journal` | 443 | 1 |
 | `drasi_lib::management::memory` | 183 | 3 |
-| `drasi_lib::management::record` | 282 | 10 |
-| `drasi_lib::management::references` | 783 | 3 |
-| `drasi_lib::management::runtime` | 324 | 9 |
-| `drasi_lib::management::runtime::apply` | 242 | 1 |
+| `drasi_lib::management::record` | 287 | 10 |
+| `drasi_lib::management::references` | 791 | 3 |
+| `drasi_lib::management::runtime` | 326 | 9 |
+| `drasi_lib::management::runtime::apply` | 304 | 1 |
 | `drasi_lib::management::runtime::definitions` | 466 | 0 |
-| `drasi_lib::management::runtime::driver` | 1103 | 2 |
-| `drasi_lib::management::runtime::handle` | 585 | 0 |
+| `drasi_lib::management::runtime::driver` | 1109 | 2 |
+| `drasi_lib::management::runtime::handle` | 587 | 0 |
+| `drasi_lib::management::runtime::hosted` | 305 | 0 |
 | `drasi_lib::management::runtime::isolated` | 128 | 0 |
-| `drasi_lib::management::runtime::prepare` | 940 | 0 |
+| `drasi_lib::management::runtime::prepare` | 957 | 0 |
 | `drasi_lib::management::runtime::update_planning` | 815 | 0 |
-| `drasi_lib::management::seed` | 175 | 3 |
+| `drasi_lib::management::seed` | 177 | 3 |
 | `drasi_lib::management::store` | 190 | 12 |
 | `drasi_lib::management::temporary` | 167 | 2 |
 | `drasi_lib::management::transitions` | 627 | 3 |
 | `drasi_lib::management::updates` | 91 | 5 |
 | `drasi_lib::metrics` | 4 | 0 |
-| `drasi_lib::metrics::query_metrics` | 124 | 4 |
+| `drasi_lib::metrics::query_metrics` | 117 | 4 |
 | `drasi_lib::observability` | 36 | 0 |
 | `drasi_lib::observability::bootstrap` | 113 | 4 |
 | `drasi_lib::observability::component_log` | 259 | 7 |
@@ -2686,15 +2686,15 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::observability::worker` | 219 | 5 |
 | `drasi_lib::queries` | 4 | 0 |
 | `drasi_lib::queries::label_extractor` | 99 | 3 |
-| `drasi_lib::queries::traits` | 27 | 1 |
-| `drasi_lib::query_results` | 153 | 6 |
+| `drasi_lib::queries::traits` | 24 | 1 |
+| `drasi_lib::query_results` | 2 | 0 |
 | `drasi_lib::schema` | 4 | 0 |
 | `drasi_lib::test_support` | 314 | 8 |
 | `drasi_lib::test_support::lifecycle_contexts` | 55 | 0 |
 | `drasi_lib::test_support::reconciliation` | 162 | 6 |
-| `drasi_lib::test_support::reconciliation::checks` | 724 | 5 |
+| `drasi_lib::test_support::reconciliation::checks` | 872 | 5 |
 | `drasi_lib::test_support::reconciliation::harness` | 334 | 2 |
-| `drasi_lib::test_support::results` | 440 | 6 |
+| `drasi_lib::test_support::results` | 476 | 6 |
 | `drasi_lib::workers` | 9 | 0 |
 | `drasi_query_common` | 45 | 0 |
 | `drasi_query_common::configuration` | 226 | 3 |

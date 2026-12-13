@@ -3,19 +3,13 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    result::Result,
     sync::Arc,
-    time::Duration,
 };
 
 use super::Runtime;
 use crate::{
-    config::AssignedQueryConfig as QueryConfig,
-    graph::*,
-    metrics::QueryOutputMetrics,
-    queries::Query,
-    query_results::{FetchError, OutboxResponse, SnapshotResponse},
-    ComponentStatus,
+    config::AssignedQueryConfig as QueryConfig, graph::*, metrics::QueryOutputMetrics,
+    queries::Query, ComponentStatus,
 };
 use async_trait::async_trait;
 
@@ -79,65 +73,6 @@ impl GraphQuery {
         );
         Ok(api)
     }
-
-    async fn guard<T>(
-        &self,
-        operation: impl std::future::Future<Output = Result<T, FetchError>>,
-    ) -> Result<T, FetchError> {
-        tokio::time::timeout(
-            Duration::from_millis(self.config.bootstrap_timeout_ms),
-            self.guard_read(operation),
-        )
-        .await
-        .map_err(|_| FetchError::TimedOut)?
-    }
-
-    async fn guard_read<T>(
-        &self,
-        operation: impl std::future::Future<Output = Result<T, FetchError>>,
-    ) -> Result<T, FetchError> {
-        let mut observed = self.control.subscribe_observed();
-        tokio::pin!(operation);
-        loop {
-            let status = self.status_now();
-            if !matches!(
-                status,
-                ComponentStatus::Starting
-                    | ComponentStatus::Running
-                    | ComponentStatus::Reconfiguring
-            ) {
-                return Err(FetchError::NotRunning { status });
-            }
-            if status == ComponentStatus::Starting {
-                let api = self.access().map_err(|error| {
-                    log::warn!("Query result access failed during activation: {error:#}");
-                    FetchError::NotRunning { status }
-                })?;
-                if api.reads_require_activation() {
-                    observed
-                        .changed()
-                        .await
-                        .map_err(|_| FetchError::NotRunning {
-                            status: ComponentStatus::Stopped,
-                        })?;
-                    continue;
-                }
-            }
-            tokio::select! {
-                result = &mut operation => {
-                    self.handle.observed().map_err(|_| FetchError::NotRunning { status: ComponentStatus::Stopped })?;
-                    let status = self.status_now();
-                    if !matches!(status, ComponentStatus::Starting | ComponentStatus::Running | ComponentStatus::Reconfiguring) {
-                        return Err(FetchError::NotRunning { status });
-                    }
-                    return result;
-                }
-                result = observed.changed() => {
-                    result.map_err(|_| FetchError::NotRunning { status: ComponentStatus::Stopped })?;
-                }
-            }
-        }
-    }
 }
 
 #[async_trait]
@@ -171,48 +106,6 @@ impl Query for GraphQuery {
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
-    }
-    async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError> {
-        self.guard(async {
-            let api = self.access().map_err(|error| {
-                log::warn!("Query result access failed: {error:#}");
-                FetchError::NotRunning {
-                    status: self.status_now(),
-                }
-            })?;
-            api.snapshot(Duration::from_millis(self.config.bootstrap_timeout_ms))
-                .await
-                .map_err(|error| {
-                    log::warn!("Query snapshot failed: {error:#}");
-                    if error
-                        .downcast_ref::<tokio::time::error::Elapsed>()
-                        .is_some()
-                    {
-                        FetchError::TimedOut
-                    } else {
-                        FetchError::NotRunning {
-                            status: self.status_now(),
-                        }
-                    }
-                })
-        })
-        .await
-    }
-    async fn fetch_outbox(&self, after: u64) -> Result<OutboxResponse, FetchError> {
-        self.guard(async {
-            let api = self.access().map_err(|error| {
-                log::warn!("Query result access failed: {error:#}");
-                FetchError::NotRunning {
-                    status: self.status_now(),
-                }
-            })?;
-            api.outbox(
-                after,
-                Duration::from_millis(self.config.bootstrap_timeout_ms),
-            )
-            .await
-        })
-        .await
     }
     async fn output_generation(&self) -> u64 {
         let generation = match self.access() {

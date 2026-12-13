@@ -126,7 +126,14 @@ Connect it to any output with the same full schema.
 | `callback(id, schema, handler)` | **Handled**: the returned callback future completed successfully | Graph invokes and awaits one callback at a time |
 
 The pipe and application channel have separate, explicit capacities. A full
-channel backpressures; cancelling a capacity wait publishes nothing. Stop does
+channel backpressures; cancelling a capacity wait publishes nothing. A stop
+does not wait for an application that is not reading: once a stop of the
+reaction (or of the instance) is requested, a change the full channel cannot
+take is dropped, so the stop completes. A reaction with a snapshot input
+receives its inputs' current contents again when it next starts; any other
+channel reaction misses those changes. Nor does a stop of a producer (for
+example the query) wait for it: the producer abandons the send its reaction
+cannot take and publishes it again when it next starts. Stop does
 not drain or close the application-owned queue. Queued values and the receiver
 survive a soft component restart; explicitly close/drain the receiver when done.
 A closed receiver produces a typed error, never successful delivery.
