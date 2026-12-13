@@ -16,8 +16,8 @@
 //! ID, kind, stored settings and the record schemas of its two ports.
 //!
 //! A step keeps its ID while its name stays in the list: an authored `id`,
-//! else the ID of the current step of that name, else one derived from the
-//! component's ID and the step's name.
+//! else the ID of the current step of that name, else a fresh ID, as for a
+//! new component (7.2).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -123,19 +123,15 @@ impl Compiler<'_, '_> {
                 .or_else(|| current.get(entry.name.as_str()).cloned())
             {
                 Some(id) => id,
-                None => match g::ComponentId::derive_owned(
-                    &owner,
-                    &format!("transaction-step/{}", entry.name),
-                ) {
-                    Ok(id) => id,
-                    Err(error) => {
-                        issues.push(DefinitionIssue::new(
-                            at.key("name").as_str(),
-                            format!("no step ID can be derived from this name: {error}"),
-                        ));
-                        continue;
-                    }
-                },
+                // A new step gets a fresh ID, as a new component does, so a
+                // step removed and added again does not get its old data back.
+                // Both descriptions of the component use the same one.
+                None => self
+                    .new_step_ids
+                    .borrow_mut()
+                    .entry((index, entry.name.clone()))
+                    .or_insert_with(g::ComponentId::generate)
+                    .clone(),
             };
             if !ids.insert(id.clone()) {
                 issues.push(DefinitionIssue::new(

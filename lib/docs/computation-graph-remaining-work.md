@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [plugin reactions reading a query replay](#cw-137), [record namespace from a setting](#cw-138), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -823,6 +823,64 @@ directory stays the default.
 **Done when:** a `temporaryFile` transfer of an instance built with a
 temporary directory writes inside that directory, and one without keeps
 using the system temporary directory, with a test for each.
+
+<a id="cw-137"></a>
+
+### Let a plugin reaction with delivery tracking read a query replay (CW-137)
+
+**Kind:** Improvement. **Area:** Core (`lib`), Host SDK and plugin SDK.
+**Priority:** Low. **Effort:** Medium.
+
+A `drasi.lib/query-replay` brings its reader up to date from the position the
+reader records in the replay's progress: a `deliveryProgress` entry in the
+reader's store, which the replay's `progress` slot and the reader's `storage`
+slot share. Only an application reaction records its position there. A plugin
+reaction with `delivery` keeps its position in its delivery ledger (the
+`deliveryReaction` entry), which the replay cannot read, so a definition that
+names a plugin reaction as a replay's reader is refused (decided
+6 December 2026), as is an application reaction with `delivery`.
+
+**What remains:** choose and implement one of:
+
+1. A Host SDK service through which a plugin reaction records its replay
+   progress in the `deliveryProgress` entry, beside its delivery ledger.
+2. The replay reads the position from the reader's delivery ledger instead of
+   a separate progress store.
+
+**Evidence:** the refusal is in the replay's reader check
+(`lib/src/definition/compile/slots.rs`, `Compiler::replay`) and in the
+application binding (`bind_application`).
+
+**Done when:** a plugin reaction with `delivery` that reads a replay is
+compiled, restarted and brought up to date without missing a change, with a
+test.
+
+<a id="cw-138"></a>
+
+### Declare a record namespace taken from a setting (CW-138)
+
+**Kind:** Improvement. **Area:** Core (`lib`), plugin SDK, Host SDK and
+transformers. **Priority:** Low. **Effort:** Small.
+
+A factory declares, for each output port, the namespace its records carry:
+its own component ID, the port's output dataset, or the namespace each record
+arrives with (`Capabilities::record_namespaces`). A producer whose namespace
+is one of its own settings cannot declare it, so a position marked
+`x-drasi-ref: namespace` that names such a producer is refused. The
+optimization transformer (`drasi.standard/optimization`) is one: its output
+namespace is its `namespace` setting, else its component ID
+(`components/transformers/optimization/src/component.rs`, `namespace`), and it
+declares none (decided 6 December 2026).
+
+**What remains:** a fourth declaration, "the namespace is my setting X"
+(falling back to the component ID when X is unset), in
+`drasi_contracts::definition::RecordNamespace`, the plugin metadata and the
+Host SDK factory's `record_namespace`; the compiler fills the position from
+the producer's stored value of X (refusing a reference there); the
+optimization transformer declares it.
+
+**Done when:** a definition can name the optimization transformer's output at
+a namespace position, with and without its `namespace` setting, with a test.
 
 <a id="cw-119"></a>
 

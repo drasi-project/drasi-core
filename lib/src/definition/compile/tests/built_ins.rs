@@ -460,6 +460,23 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     );
     let next = compile_built_ins(&format!("version: 1\n{STORE}{kept}"), Some(&desired)).unwrap();
     assert_eq!(steps(&next, "normalize")[1]["id"], clean["id"]);
+    // A removed step added again under its name is a new step, with a fresh
+    // ID, so it does not get its old data back.
+    let removed = TRANSACTION.replace(
+        "        - name: totals
+          kind: test/step
+          config: {add: 2}\n",
+        "",
+    );
+    let without =
+        compile_built_ins(&format!("version: 1\n{STORE}{removed}"), Some(&desired)).unwrap();
+    assert_eq!(steps(&without, "normalize").len(), 1);
+    let again = compile_built_ins(&text, Some(&without)).unwrap();
+    let added = &steps(&again, "normalize")[1];
+    assert_eq!(added["name"], json!("totals"));
+    assert_ne!(added["id"], totals["id"]);
+    // The step's ID is the one its derived settings name.
+    assert_eq!(added["configuration"]["componentId"], added["id"]);
 }
 
 #[test]

@@ -316,6 +316,9 @@ pub(super) struct Compiler<'d, 'c> {
     /// Components whose `scheduling` slot is bound, with its entry; each is
     /// served by a generated scheduled source.
     scheduled: Vec<(usize, g::ResourceId)>,
+    /// The fresh ID of each new transaction step, by component and step
+    /// name, so that every description of the component gives it one ID.
+    new_step_ids: std::cell::RefCell<BTreeMap<(usize, String), g::ComponentId>>,
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
@@ -349,6 +352,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             generated: Vec::new(),
             readiness: BTreeSet::new(),
             scheduled: Vec::new(),
+            new_step_ids: Default::default(),
         }
     }
 
