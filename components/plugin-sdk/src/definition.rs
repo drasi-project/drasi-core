@@ -781,6 +781,9 @@ pub fn checked_declaration(
         .kind_capabilities
         .admits(&declaration.claims(), &metadata.kind_sites())
         .with_context(|| format!("kind {kind} declares a claim outside its lists"))?;
+    metadata
+        .relays_starting_state(&declaration)
+        .with_context(|| format!("kind {kind} declares a relay it does not project"))?;
     match &declaration.fingerprints {
         Some(fingerprints) => anyhow::ensure!(
             fingerprints.version == metadata.fingerprint_version,

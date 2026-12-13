@@ -613,6 +613,11 @@ pub(crate) fn factories() -> FactoryRegistry {
         .declaring(KindCapabilities::new(), |_| {
             InstanceDeclaration::new(ComponentDescription::undeclared().with_starts_after_readers())
         }),
+        relay("test/relay", vec![data("in", Input), data("out", Output)]),
+        relay(
+            "test/lane-relay",
+            vec![data("in", Input), data("out", Output), state("snapshot", Output)],
+        ),
         // A kind that runs only where the configuration persists.
         Fixture::new("test/config-bound", "1", Source, vec![data("out", Output)])
             .field("stream", derived("stream"))
@@ -633,6 +638,27 @@ pub(crate) fn factories() -> FactoryRegistry {
         registry.register(Arc::new(fixture)).unwrap();
     }
     registry
+}
+
+/// A stateless transformer whose output gives its input's starting state,
+/// read through it; with a state lane on `out` when `ports` has one.
+fn relay(kind: &str, ports: Vec<PortDescriptor>) -> Fixture {
+    Fixture::new(kind, "1", ComponentRole::Transformer, ports)
+        .primaries(Some("in"), Some("out"))
+        .declaring(
+            KindCapabilities::new().with_may_provide(Claim::any_output(Capability::StartingState)),
+            |_| {
+                let (input, output) = (
+                    PortId::try_new("in").unwrap(),
+                    PortId::try_new("out").unwrap(),
+                );
+                InstanceDeclaration::new(
+                    ComponentDescription::undeclared()
+                        .with_relayed_starting_state(output.clone(), input),
+                )
+                .providing(Claim::output(Capability::StartingState, output))
+            },
+        )
 }
 
 /// The lists of `test/durable-reader`.

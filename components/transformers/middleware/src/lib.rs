@@ -77,23 +77,29 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl MiddlewareTransformerFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        component::parse(request.request.configuration.clone()).map(drop)
-    }
-}
-
 impl Factory for MiddlewareTransformerFactory {
     /// Declares a volatile transformer: outputs carry a new producer
-    /// identity on every construction, and give a new reader the current
-    /// state, which is its input's, transformed on read.
+    /// identity on every construction. A pipeline without an event map
+    /// gives a new reader the current state, which is its input's,
+    /// transformed on read: it relays its input's starting state, so it
+    /// gives it only when its input's producer does.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
-        Ok(request.volatile_transformer().providing(starting_state()))
+        let configuration = component::parse(request.request.configuration.clone())?;
+        let declaration = request.volatile_transformer();
+        Ok(if configuration.projectable() {
+            let relations = declaration
+                .relations
+                .clone()
+                .with_relayed_starting_state(PortId::output(), PortId::input());
+            declaration
+                .with_relations(relations)
+                .providing(starting_state())
+        } else {
+            declaration
+        })
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         definition()
@@ -113,7 +119,7 @@ impl Factory for MiddlewareTransformerFactory {
             )
             .with_kind_capabilities(
                 drasi_plugin_sdk::wire::kind_lists::volatile_transformer()
-                    .with_provides(starting_state()),
+                    .with_may_provide(starting_state()),
             )
     }
     fn create(

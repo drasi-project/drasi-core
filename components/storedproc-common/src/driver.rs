@@ -116,6 +116,9 @@ pub trait Session: Send {
     /// Deletes this owner's cursor and dead-letter rows; succeeds when the
     /// tables do not exist. Returns the cursor rows deleted.
     async fn erase(&mut self) -> Result<u64>;
+    /// Counts this owner's cursor and dead-letter rows; none when the tables
+    /// do not exist.
+    async fn count_owned(&mut self) -> Result<u64>;
     /// Whether the session can carry another operation.
     fn healthy(&self) -> bool {
         true
@@ -634,6 +637,14 @@ impl<C: Connector> Delivery<C> {
         let erased = held.session.erase().await;
         self.held = Some(held);
         erased
+    }
+
+    /// Counts this owner's rows on the current or a fresh session.
+    pub async fn count_owned(&mut self) -> Result<u64> {
+        let mut held = self.session().await?;
+        let counted = held.session.count_owned().await;
+        self.held = Some(held);
+        counted
     }
 
     /// Releases the session: a session left mid-operation by a dropped call

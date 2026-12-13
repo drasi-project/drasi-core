@@ -577,26 +577,6 @@ async fn open_record(
     Ok((state, record))
 }
 
-/// Opens a store's owner record, again for a short while when it fails: a
-/// store may still be closing the record's previous opening.
-async fn open_record_retrying(
-    store: &Store,
-    instance_id: &str,
-    graph_id: &str,
-) -> anyhow::Result<(ComponentState, OwnerRecord)> {
-    let mut attempts = 0;
-    loop {
-        match open_record(store.provider.as_ref(), instance_id, graph_id).await {
-            Ok(opened) => return Ok(opened),
-            Err(error) if attempts >= 50 => return Err(error),
-            Err(_) => {
-                attempts += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        }
-    }
-}
-
 async fn write_record(state: &ComponentState, record: &OwnerRecord) -> anyhow::Result<()> {
     let mut mutations = Vec::new();
     let entries: Vec<_> = record.owners.iter().collect();
@@ -632,7 +612,8 @@ async fn update_records(
     let mut results = Vec::new();
     for (index, store) in stores.iter().enumerate() {
         let result = async {
-            let (state, mut record) = open_record_retrying(store, instance_id, graph_id).await?;
+            let (state, mut record) =
+                open_record(store.provider.as_ref(), instance_id, graph_id).await?;
             let before = record.clone();
             change(index, &mut record);
             let written = if record == before {

@@ -29,17 +29,23 @@ const OUTPUT: &str = "68b2acc4-86bd-5b9c-998b-67a11634c870";
 const REACTION: &str = "e43a695e-d537-52b4-892b-117de3000c96";
 const GRAPH: &str = "graph";
 
-/// One in-memory database per `database` name, shared by every connector.
-static DATABASES: LazyLock<Mutex<HashMap<String, MemoryConnector>>> =
+/// The in-memory rows of each cursor owner per `database` name, shared by
+/// every connector.
+static DATABASES: LazyLock<Mutex<HashMap<(String, String), MemoryConnector>>> =
     LazyLock::new(Default::default);
 
-fn database(name: &str) -> MemoryConnector {
+fn rows_of(name: &str, owner: &str) -> MemoryConnector {
     DATABASES
         .lock()
         .expect("databases")
-        .entry(name.to_owned())
+        .entry((name.to_owned(), owner.to_owned()))
         .or_default()
         .clone()
+}
+
+/// The rows of the reaction [`request`] builds.
+fn database(name: &str) -> MemoryConnector {
+    rows_of(name, &crate::owner(GRAPH, REACTION))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -143,8 +149,8 @@ impl StoredProcBackend for Memory {
         }
     }
 
-    fn connector(config: &Config, _login: &String, _owner: &str) -> Result<MemoryConnector> {
-        Ok(database(&config.database))
+    fn connector(config: &Config, _login: &String, owner: &str) -> Result<MemoryConnector> {
+        Ok(rows_of(&config.database, owner))
     }
 
     fn plan(planner: &mut BoundaryPlanner, current: &Config, proposed: &Config) {
@@ -477,8 +483,9 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
 }
 
 /// Orphan pruning: a live reaction of the kind lists the removed reactions
-/// DrasiLib names, keyed by their cursor owner, and erases their rows as
-/// their erasing disposal would.
+/// DrasiLib names that kept rows, keyed by their cursor owner, and erases
+/// their rows as their erasing disposal would. A removed reaction that kept
+/// no rows is not listed, so it is never reported pruned.
 #[tokio::test]
 async fn a_removed_reactions_cursor_rows_are_pruned_through_a_live_one() -> Result<()> {
     use drasi_contracts::{OwnedStateEntry, OwnedStateQuery};
@@ -495,9 +502,10 @@ async fn a_removed_reactions_cursor_rows_are_pruned_through_a_live_one() -> Resu
     let mut component = request(configuration("pruned"), false);
     component.id = live.clone();
     let gone = ComponentId::try_new(REACTION)?;
+    let empty = ComponentId::generate();
     let query = OwnedStateQuery {
         live: vec![live.clone()],
-        candidates: vec![gone.clone(), live.clone()],
+        candidates: vec![gone.clone(), empty, live.clone()],
     };
     let entries = factory.list(&component, &query).await?;
     assert_eq!(
@@ -506,7 +514,7 @@ async fn a_removed_reactions_cursor_rows_are_pruned_through_a_live_one() -> Resu
             key: crate::owner(GRAPH, REACTION),
             owner: Some(gone.clone()),
         }],
-        "a live reaction is never listed"
+        "a live reaction, and a removed one without rows, is never listed"
     );
     let forged = OwnedStateEntry {
         key: crate::owner(GRAPH, live.as_str()),
@@ -517,6 +525,11 @@ async fn a_removed_reactions_cursor_rows_are_pruned_through_a_live_one() -> Resu
         factory.erase(&component, &entries[0]).await?;
     }
     assert_eq!(rows("pruned"), 0);
+    assert_eq!(
+        factory.list(&component, &query).await?,
+        [],
+        "an erased reaction is not listed again"
+    );
     assert!(factory.metadata().capabilities.owned_state_inventory);
     Ok(())
 }

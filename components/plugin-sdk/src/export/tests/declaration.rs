@@ -407,3 +407,31 @@ fn the_kind_lists_admit_every_declaration_of_their_helpers() {
         request.unkeyed_reaction(PermanentFailurePolicy::Skip),
     );
 }
+
+/// An output may relay its input's starting state only through a state
+/// projection the kind declares.
+#[test]
+fn a_relayed_starting_state_must_be_a_declared_projection() {
+    use crate::contracts::{ComponentDescription, PortId};
+    let relaying = InstanceDeclaration::new(
+        ComponentDescription::undeclared()
+            .with_relayed_starting_state(PortId::output(), PortId::input()),
+    );
+    let metadata = FactoryMetadata::transformer("fixture/relay", &schema());
+    let error = metadata
+        .relays_starting_state(&relaying)
+        .expect_err("no projection is declared");
+    assert!(error.to_string().contains("state projections"), "{error}");
+    metadata
+        .clone()
+        .with_capabilities(crate::Capabilities {
+            output_snapshots: vec![PortId::output()],
+            output_projections: [(PortId::output(), PortId::input())].into(),
+            ..crate::Capabilities::default()
+        })
+        .relays_starting_state(&relaying)
+        .expect("a declared projection relays");
+    metadata
+        .relays_starting_state(&InstanceDeclaration::undeclared())
+        .expect("nothing relayed");
+}

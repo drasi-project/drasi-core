@@ -1,0 +1,35 @@
+# M1.d through relays: each stateless middleware gives a new reader its
+# input's current state, transformed on read; through two of them a reader
+# gets the query's current contents as its starting state (5.5).
+version: 1
+sources:
+  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    inputs: [ticks]
+    config: {query: "MATCH (c:Counter) RETURN c.value AS value"}
+  renamed:
+    kind: drasi.standard/middleware
+    inputs: [totals]
+    config:
+      middleware:
+      - name: relabel
+        kind: relabel
+        config:
+          labelMappings: {Counter: Renamed}
+      pipeline: [relabel]
+  again:
+    kind: drasi.standard/middleware
+    inputs: [renamed]
+    config:
+      middleware:
+      - name: relabel
+        kind: relabel
+        config:
+          labelMappings: {Renamed: Again}
+      pipeline: [relabel]
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs: [{from: again, initialState: true}]

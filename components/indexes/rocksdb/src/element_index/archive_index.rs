@@ -14,14 +14,13 @@
 
 use std::sync::Arc;
 
-use crate::IndexDb;
 use async_trait::async_trait;
 use drasi_core::{
     interface::{ElementArchiveIndex, ElementStream, IndexError},
     models::{Element, ElementReference, ElementTimestamp, TimestampBound, TimestampRange},
 };
 use prost::{bytes::Bytes, Message};
-use rocksdb::{Cache, Options, SliceTransform, Transaction};
+use rocksdb::{Cache, Options, SliceTransform, Transaction, TransactionDB};
 use tokio::task;
 
 use crate::{
@@ -235,7 +234,7 @@ impl ElementArchiveIndex for RocksDbElementIndex {
 
 pub(super) fn insert_archive(
     context: Arc<Context>,
-    txn: &Transaction<IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     element_key: ReferenceHash,
     element: &Bytes,
     effective_from: u64,

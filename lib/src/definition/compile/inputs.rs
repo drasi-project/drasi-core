@@ -4,7 +4,10 @@
 //! Inputs, labels, pipes, connection policy, bootstrap and control inputs
 //! (3.4 to 3.6).
 
-use std::{collections::BTreeMap, num::NonZeroUsize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+};
 
 use drasi_contracts::resources::{QosChannelSettings, QosRecovery};
 
@@ -159,20 +162,20 @@ impl Compiler<'_, '_> {
                             .index(fact.position)
                             .key("initialState"),
                     );
-                    let gives = self.producer_declaration(producer).is_some_and(|declared| {
-                        declared.claims().provides(
-                            drasi_contracts::Capability::StartingState,
-                            &drasi_contracts::Site::Output(port),
-                        )
-                    });
-                    if !gives {
+                    let gives = self.gives_starting_state(producer, &port, &mut BTreeSet::new());
+                    if let Err(why) = gives {
                         let (consumer, name) =
                             (self.members[index].name, self.members[producer].name);
                         self.issue(
                             &at,
-                            format!(
-                                "`{consumer}` requires `startingState` of `{name}` [M1.d]; `{name}` gives no starting state on this output: remove `initialState: true`, or read a producer that gives starting state"
-                            ),
+                            match why {
+                                None => format!(
+                                    "`{consumer}` requires `startingState` of `{name}` [M1.d]; `{name}` gives no starting state on this output: remove `initialState: true`, or read a producer that gives starting state"
+                                ),
+                                Some(why) => format!(
+                                    "`{consumer}` requires `startingState` of `{name}` [M1.d]; `{name}` relays its input's starting state, but {why}: remove `initialState: true`, or connect `{name}` to a producer that gives starting state"
+                                ),
+                            },
                         );
                     }
                 }
@@ -190,6 +193,73 @@ impl Compiler<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Whether `producer` gives starting state on `port` by its
+    /// declaration. An output that relays its input's starting state gives
+    /// it only when every producer that input reads does: else why it gives
+    /// none (`Err(Some(_))`); `Err(None)` when it declares none.
+    fn gives_starting_state(
+        &self,
+        producer: usize,
+        port: &g::PortId,
+        seen: &mut BTreeSet<(usize, g::PortId)>,
+    ) -> Result<(), Option<String>> {
+        let declared = self.producer_declaration(producer).ok_or(None)?;
+        let member = &self.members[producer];
+        // Along a relay, a producer whose kind does not say whether it gives
+        // starting state gives it on an output with a state lane, as the
+        // matcher reads it.
+        let lane = !seen.is_empty()
+            && member
+                .descriptor
+                .as_ref()
+                .is_some_and(|descriptor| descriptor.state_port_for(port).is_some())
+            && !member.factory.as_ref().is_some_and(|factory| {
+                let lists = factory.kind_capabilities();
+                lists
+                    .provides
+                    .iter()
+                    .chain(&lists.may_provide)
+                    .any(|claim| claim.capability == drasi_contracts::Capability::StartingState)
+            });
+        if !lane
+            && !declared.claims().provides(
+                drasi_contracts::Capability::StartingState,
+                &drasi_contracts::Site::Output(port.clone()),
+            )
+        {
+            return Err(None);
+        }
+        let Some(input) = declared.relations.starting_state_relay(port) else {
+            return Ok(());
+        };
+        // A relay the change keeps had its inputs matched when it was
+        // configured.
+        if member.kept {
+            return Ok(());
+        }
+        if !seen.insert((producer, port.clone())) {
+            return Err(Some(format!("its input `{input}` reads its own output")));
+        }
+        let read: Vec<(usize, g::PortId)> = member
+            .facts
+            .iter()
+            .filter(|fact| &fact.to_port == input)
+            .map(|fact| (fact.producer, fact.from_port.clone()))
+            .collect();
+        if read.is_empty() {
+            return Err(Some(format!("its input `{input}` reads nothing")));
+        }
+        for (upstream, from) in read {
+            if self.gives_starting_state(upstream, &from, seen).is_err() {
+                return Err(Some(format!(
+                    "its input `{input}` reads `{}`, which gives none",
+                    self.members[upstream].name
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Whether `producer` starts only after its readers have started: a

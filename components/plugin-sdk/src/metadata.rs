@@ -887,6 +887,27 @@ impl FactoryMetadata {
         slots
     }
 
+    /// Checks that each output of `declaration` that relays its input's
+    /// starting state is a state projection of that input
+    /// ([`Capabilities::output_projections`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the first relay the kind does not project.
+    pub fn relays_starting_state(
+        &self,
+        declaration: &drasi_contracts::InstanceDeclaration,
+    ) -> anyhow::Result<()> {
+        for (output, input) in &declaration.relations.relayed_starting_state {
+            anyhow::ensure!(
+                self.capabilities.output_projections.get(output) == Some(input),
+                "output {output} relays the starting state of input {input}, which is not one \
+                 of its declared state projections"
+            );
+        }
+        Ok(())
+    }
+
     /// The sites an instance of this kind has: its data ports and its slots.
     pub fn kind_sites(&self) -> drasi_contracts::KindSites {
         let mut sites = drasi_contracts::KindSites::default().with_slots(self.slots());

@@ -27,7 +27,7 @@ use drasi_core_types::{ComponentId, StorageScope};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::checkpoint::{self, RocksDbCheckpointStore};
 use crate::element_index::{self, RocksDbElementIndex};
@@ -56,18 +56,123 @@ fn hashed_directory(identifier: &str) -> Option<String> {
         .then(|| format!("{:x}", Sha256::digest(identifier.as_bytes())))
 }
 
-type OpenDatabases = Mutex<HashMap<String, Weak<IndexDb>>>;
+/// What this process holds of one database directory.
+enum Directory {
+    /// Open, shared by every user; a handle that no longer upgrades is
+    /// closing.
+    Open(Weak<IndexDb>),
+    /// Being opened or erased by one caller.
+    Busy,
+}
 
-/// The databases open in this process, by directory, so every user of one
-/// shares one handle.
-fn open_databases() -> &'static OpenDatabases {
-    static OPEN_DATABASES: OnceLock<OpenDatabases> = OnceLock::new();
-    OPEN_DATABASES.get_or_init(|| Mutex::new(HashMap::new()))
+/// The database directories this process holds, by path: one owner per
+/// directory, so an opening never races another opening, a close or an
+/// erase of the same directory.
+#[derive(Default)]
+struct Directories {
+    held: Mutex<HashMap<String, Directory>>,
+    changed: Condvar,
+}
+
+fn directories() -> &'static Directories {
+    static DIRECTORIES: OnceLock<Directories> = OnceLock::new();
+    DIRECTORIES.get_or_init(Directories::default)
+}
+
+/// The directory at `key`: its open database, else the directory itself,
+/// held exclusively. Waits while another caller opens or erases it, or while
+/// its database closes.
+fn acquire(key: &str) -> Held {
+    let directories = directories();
+    let mut held = directories.held.lock_recover();
+    loop {
+        match held.get(key) {
+            Some(Directory::Open(open)) => {
+                if let Some(db) = open.upgrade() {
+                    return Held::Open(db);
+                }
+            }
+            Some(Directory::Busy) => {}
+            None => {
+                held.insert(key.to_owned(), Directory::Busy);
+                return Held::Exclusive(Exclusive {
+                    key: key.to_owned(),
+                });
+            }
+        }
+        held = directories
+            .changed
+            .wait(held)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+enum Held {
+    Open(Arc<IndexDb>),
+    Exclusive(Exclusive),
+}
+
+/// A directory held exclusively, released when dropped unless it was
+/// opened.
+struct Exclusive {
+    key: String,
+}
+
+impl Exclusive {
+    /// The directory opened as `db`: dropping it releases the directory.
+    fn open(&self, db: rocksdb::TransactionDB) -> IndexDb {
+        IndexDb {
+            db,
+            _opening: Opening {
+                key: self.key.clone(),
+            },
+        }
+    }
+
+    /// Shares `db`, opened by [`Self::open`], with later openings.
+    fn publish(self, db: &Arc<IndexDb>) {
+        directories()
+            .held
+            .lock_recover()
+            .insert(self.key.clone(), Directory::Open(Arc::downgrade(db)));
+        // Dropped now, `self` finds the directory open and leaves it.
+    }
+}
+
+impl Drop for Exclusive {
+    fn drop(&mut self) {
+        let directories = directories();
+        let mut held = directories.held.lock_recover();
+        if matches!(held.get(&self.key), Some(Directory::Busy)) {
+            held.remove(&self.key);
+        }
+        drop(held);
+        directories.changed.notify_all();
+    }
+}
+
+/// The opening of one directory, dropped after its database has closed:
+/// it releases the directory.
+pub(crate) struct Opening {
+    key: String,
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        let directories = directories();
+        let mut held = directories.held.lock_recover();
+        // While its database closes, nobody else can hold the directory.
+        if matches!(held.get(&self.key), Some(Directory::Open(open)) if open.strong_count() == 0) {
+            held.remove(&self.key);
+        }
+        drop(held);
+        directories.changed.notify_all();
+    }
 }
 
 /// Deletes the database of `query_id` in `scope` under `path`: its directory
 /// and, for a hashed directory, its manifest entry. Idempotent. A database
-/// open in this process is refused.
+/// open in this process is refused; one closing is erased once it closed.
 pub(crate) fn erase_database(
     path: &Path,
     scope: &StorageScope,
@@ -76,15 +181,15 @@ pub(crate) fn erase_database(
     let storage_key = scope.component_key(query_id);
     let directory = storage_directory(path, &storage_key);
     let key = directory.to_string_lossy().into_owned();
-    let open = open_databases()
-        .lock_checked("RocksDB cache")
-        .map_err(IndexError::other)?;
-    if open.get(&key).and_then(Weak::upgrade).is_some() {
-        return Err(IndexError::other(std::io::Error::new(
-            std::io::ErrorKind::ResourceBusy,
-            format!("RocksDB database {key} is open in this process"),
-        )));
-    }
+    let _exclusive = match acquire(&key) {
+        Held::Open(_) => {
+            return Err(IndexError::other(std::io::Error::new(
+                std::io::ErrorKind::ResourceBusy,
+                format!("RocksDB database {key} is open in this process"),
+            )))
+        }
+        Held::Exclusive(exclusive) => exclusive,
+    };
     if directory.exists() {
         rocksdb::DB::destroy(&rocksdb::Options::default(), &directory)
             .map_err(IndexError::other)?;
@@ -136,20 +241,14 @@ pub fn open_unified_db(
     db_opts.set_use_direct_reads(options.direct_io());
     db_opts.set_use_direct_io_for_flush_and_compaction(options.direct_io());
 
-    let db_path = storage_directory(Path::new(path), &storage_key);
-    let db_path = match db_path.to_str() {
-        Some(p) => p.to_string(),
-        None => return Err(IndexError::NotSupported),
+    let directory = storage_directory(Path::new(path), &storage_key);
+    let Some(db_path) = directory.to_str() else {
+        return Err(IndexError::NotSupported);
     };
-    let open_databases = open_databases();
-    if let Some(db) = open_databases
-        .lock_checked("RocksDB cache")
-        .map_err(IndexError::other)?
-        .get(&db_path)
-        .and_then(Weak::upgrade)
-    {
-        return Ok(db);
-    }
+    let exclusive = match acquire(db_path) {
+        Held::Open(db) => return Ok(db),
+        Held::Exclusive(exclusive) => exclusive,
+    };
     if let Some(hashed) = hashed_directory(&storage_key) {
         crate::owners::record(Path::new(path), &hashed, scope, query_id)?;
     }
@@ -176,19 +275,13 @@ pub fn open_unified_db(
         .iter()
         .map(|column| column.name().to_owned())
         .collect::<Vec<_>>();
-    let db = IndexDb::open_cf_descriptors(&db_opts, &txn_db_opts, db_path, cfs)
-        .map_err(IndexError::other)?;
+    let db = exclusive.open(
+        rocksdb::TransactionDB::open_cf_descriptors(&db_opts, &txn_db_opts, db_path, cfs)
+            .map_err(IndexError::other)?,
+    );
     crate::storage_format::verify_database(&db, scope, query_id, &columns)?;
     let db = Arc::new(db);
-    open_databases
-        .lock_checked("RocksDB cache")
-        .map_err(IndexError::other)?
-        .insert(
-            storage_directory(Path::new(path), &storage_key)
-                .to_string_lossy()
-                .into_owned(),
-            Arc::downgrade(&db),
-        );
+    exclusive.publish(&db);
     Ok(db)
 }
 
@@ -522,5 +615,140 @@ mod tests {
             &options,
         );
         assert!(result.is_ok());
+    }
+
+    /// Threads open, write and drop one directory's database at once, so
+    /// openings race each other and the closes of other threads' last
+    /// handles: each opening shares the open database or waits for the
+    /// close, never finding the directory still locked.
+    #[test]
+    fn concurrent_openings_and_closings_of_one_directory_never_find_it_locked() {
+        let directory = TempDir::new().expect("directory");
+        let path = directory.path().to_string_lossy().into_owned();
+        let owner = ComponentId::generate();
+        let barrier = std::sync::Barrier::new(8);
+        let failures = Mutex::new(Vec::new());
+        std::thread::scope(|threads| {
+            for thread in 0..8u8 {
+                let (path, owner, barrier, failures) = (&path, &owner, &barrier, &failures);
+                threads.spawn(move || {
+                    for round in 0..25u8 {
+                        barrier.wait();
+                        let db = match open_unified_db(
+                            path,
+                            &StorageScope::default(),
+                            owner,
+                            &crate::testing::options(),
+                        ) {
+                            Ok(db) => db,
+                            Err(error) => {
+                                failures
+                                    .lock_recover()
+                                    .push(format!("round {round}: {error}"));
+                                continue;
+                            }
+                        };
+                        db.put([thread], [round]).expect("write");
+                        // Half the handles are dropped by another thread.
+                        if thread % 2 == 0 {
+                            std::thread::spawn(move || drop(db)).join().expect("drop");
+                        }
+                    }
+                });
+            }
+        });
+        assert_eq!(failures.into_inner_recover(), Vec::<String>::new());
+        let db = open_unified_db(
+            &path,
+            &StorageScope::default(),
+            &owner,
+            &crate::testing::options(),
+        )
+        .expect("reopen");
+        for thread in 0..8u8 {
+            assert_eq!(
+                db.get([thread]).expect("read").as_deref(),
+                Some(&[24u8][..])
+            );
+        }
+    }
+
+    /// Marks the database of `owner` under `path` as closing, as a dropped
+    /// last handle does until its close finishes, and returns what finishes
+    /// the close.
+    fn closing(path: &Path, owner: &ComponentId) -> Opening {
+        let key = storage_directory(path, &StorageScope::default().component_key(owner))
+            .to_string_lossy()
+            .into_owned();
+        directories()
+            .held
+            .lock_recover()
+            .insert(key.clone(), Directory::Open(Weak::new()));
+        Opening { key }
+    }
+
+    /// Runs `work` on another thread and checks that it waits until `close`
+    /// is dropped.
+    fn waits_for_the_close<T: Send>(close: Opening, work: impl FnOnce() -> T + Send) -> T {
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            let waiting = threads.spawn(|| {
+                let result = work();
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                result
+            });
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(
+                !done.load(std::sync::atomic::Ordering::SeqCst),
+                "it did not wait for the close"
+            );
+            drop(close);
+            waiting.join().expect("finished")
+        })
+    }
+
+    /// An opening that finds the directory's database closing waits for
+    /// the close, then opens the directory.
+    #[test]
+    fn an_opening_waits_for_a_closing_database() {
+        let directory = TempDir::new().expect("directory");
+        let path = directory.path().to_string_lossy().into_owned();
+        let owner = ComponentId::generate();
+        let close = closing(directory.path(), &owner);
+        let db = waits_for_the_close(close, || {
+            open_unified_db(
+                &path,
+                &StorageScope::default(),
+                &owner,
+                &crate::testing::options(),
+            )
+        })
+        .expect("opened once closed");
+        db.put(b"key", b"value").expect("write");
+    }
+
+    /// An erase refuses a database open in this process, and erases one
+    /// that is closing once it closed.
+    #[test]
+    fn an_erase_refuses_an_open_database_and_waits_for_a_closing_one() {
+        let directory = TempDir::new().expect("directory");
+        let path = directory.path().to_string_lossy().into_owned();
+        let owner = ComponentId::generate();
+        let scope = StorageScope::default();
+        let db = open_unified_db(&path, &scope, &owner, &crate::testing::options()).expect("open");
+        db.put(b"key", b"value").expect("write");
+        let error = erase_database(directory.path(), &scope, &owner)
+            .expect_err("an open database is not erased");
+        assert!(
+            error.to_string().contains("is open in this process"),
+            "{error}"
+        );
+        drop(db);
+        let close = closing(directory.path(), &owner);
+        waits_for_the_close(close, || erase_database(directory.path(), &scope, &owner))
+            .expect("erased once closed");
+        assert!(!storage_directory(directory.path(), &scope.component_key(&owner)).exists());
+        let db = open_unified_db(&path, &scope, &owner, &crate::testing::options()).expect("open");
+        assert_eq!(db.get(b"key").expect("read"), None);
     }
 }

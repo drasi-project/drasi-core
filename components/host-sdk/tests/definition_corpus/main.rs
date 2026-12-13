@@ -20,7 +20,9 @@
 //! - Refusals: each invalid document is refused at exactly the document
 //!   locations it names.
 //! - Plugin checks: plugins' own rules refuse a preview and an apply.
+//! - Check points: the Host's plugins at a start and at binding (5.5).
 
+mod check_points;
 mod corpus;
 mod coverage;
 mod diff;

@@ -18,10 +18,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::IndexDb;
 use async_trait::async_trait;
 use drasi_core::interface::{IndexError, SessionControl};
-use rocksdb::{AsColumnFamilyRef, Direction, IteratorMode, Transaction, WriteBatchWithTransaction};
+use rocksdb::{
+    AsColumnFamilyRef, Direction, IteratorMode, Transaction, TransactionDB,
+    WriteBatchWithTransaction,
+};
 
 pub(crate) fn delete_transaction_prefix(
-    transaction: &Transaction<'_, IndexDb>,
+    transaction: &Transaction<'_, TransactionDB>,
     column: &impl AsColumnFamilyRef,
     prefix: &[u8],
 ) -> Result<(), IndexError> {
@@ -59,7 +62,7 @@ pub(crate) fn delete_transaction_prefix(
 /// Fields are private; external access goes through `with_txn()` so crate-level
 /// code cannot desynchronize `depth` and `txn`.
 struct SessionInner {
-    txn: Option<Transaction<'static, IndexDb>>,
+    txn: Option<Transaction<'static, TransactionDB>>,
     depth: u32,
 }
 
@@ -83,7 +86,7 @@ struct SessionInner {
 ///
 /// # Safety
 ///
-/// The `SessionInner.txn` field stores a `Transaction<'static, IndexDb>`
+/// The `SessionInner.txn` field stores a `Transaction<'static, TransactionDB>`
 /// where the lifetime has been transmuted from the DB borrow lifetime to `'static`.
 /// This is sound because:
 ///
@@ -156,7 +159,7 @@ impl RocksDbSessionState {
         // SAFETY: The Arc<IndexDb> guarantees the DB outlives the
         // transaction. We clear the txn in Drop before the Arc is released.
         // See the safety comment on the struct.
-        let txn: Transaction<'static, IndexDb> = unsafe { std::mem::transmute(txn) };
+        let txn: Transaction<'static, TransactionDB> = unsafe { std::mem::transmute(txn) };
         guard.txn = Some(txn);
         guard.depth = 1;
         log::trace!("session begin: depth 1 (real transaction)");
@@ -270,7 +273,7 @@ impl RocksDbSessionState {
     /// Returns an error if no session is active.
     pub(crate) fn with_txn<R>(
         &self,
-        f: impl FnOnce(&Transaction<'_, IndexDb>) -> Result<R, IndexError>,
+        f: impl FnOnce(&Transaction<'_, TransactionDB>) -> Result<R, IndexError>,
     ) -> Result<R, IndexError> {
         let guard = self.lock()?;
         match guard.txn.as_ref() {
@@ -288,7 +291,7 @@ impl RocksDbSessionState {
     /// session is active, yet still work at startup before any session exists.
     pub(crate) fn with_txn_or_db<R>(
         &self,
-        txn_fn: impl FnOnce(&Transaction<'_, IndexDb>) -> Result<R, IndexError>,
+        txn_fn: impl FnOnce(&Transaction<'_, TransactionDB>) -> Result<R, IndexError>,
         db_fn: impl FnOnce(&IndexDb) -> Result<R, IndexError>,
     ) -> Result<R, IndexError> {
         let guard = self.lock()?;

@@ -2192,7 +2192,7 @@ async fn unversioned_outbox_namespaces_are_rejected_without_rewriting() {
         let mut options = rocksdb::Options::default();
         options.create_if_missing(true);
         options.create_missing_column_families(true);
-        let db = drasi_index_rocksdb::IndexDb::open_cf(
+        let db: rocksdb::TransactionDB = rocksdb::TransactionDB::open_cf(
             &options,
             &rocksdb::TransactionDBOptions::default(),
             &path,

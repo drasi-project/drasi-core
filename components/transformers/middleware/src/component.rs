@@ -97,6 +97,23 @@ pub(super) struct MiddlewareTransformer {
     failed: Arc<AtomicBool>,
 }
 
+impl Configuration {
+    /// The middleware steps the pipeline runs.
+    fn steps(&self) -> impl Iterator<Item = &SourceMiddlewareConfig> + '_ {
+        self.middleware
+            .iter()
+            .filter(|step| self.pipeline.iter().any(|name| name == step.name.as_ref()))
+    }
+
+    /// Whether the output's current state is the input's, transformed on
+    /// read. An event map may create or delete unrelated identities.
+    /// Selecting its insert rules alone cannot reconstruct the state of that
+    /// history; the stateful middleware maintains that state instead.
+    pub(crate) fn projectable(&self) -> bool {
+        !self.steps().any(|step| step.kind.as_ref() == "map")
+    }
+}
+
 /// The configuration, with its pipeline built as construction builds it.
 pub(crate) fn parse(value: serde_json::Value) -> Result<Configuration> {
     use drasi_plugin_sdk::contracts::RefusesSetting;
@@ -133,17 +150,11 @@ impl MiddlewareTransformer {
             configuration.stream.clone(),
         )?;
         let failed = Arc::new(AtomicBool::new(false));
-        let steps = configuration.middleware.iter().filter(|step| {
-            configuration
-                .pipeline
-                .iter()
-                .any(|name| name == step.name.as_ref())
-        });
-        // An event map may create or delete unrelated identities. Selecting
-        // its insert rules alone cannot reconstruct the state of that history;
-        // the stateful middleware maintains that state instead.
-        let projectable = !steps.clone().any(|s| s.kind.as_ref() == "map");
-        let positional = projectable && steps.clone().all(|s| s.kind.as_ref() == "relabel");
+        let projectable = configuration.projectable();
+        let positional = projectable
+            && configuration
+                .steps()
+                .all(|step| step.kind.as_ref() == "relabel");
         let mapping = Arc::new(Mapping {
             pipeline,
             owner: identity.clone(),

@@ -583,6 +583,28 @@ impl Session for MySqlSession {
         Ok(erased)
     }
 
+    async fn count_owned(&mut self) -> Result<u64> {
+        let owner = literal(&self.owner)?;
+        let mut counted = 0;
+        for table in [self.table.clone(), self.table.dead_letter()] {
+            let sql = format!(
+                "SELECT COUNT(*) FROM {} WHERE owner={owner}",
+                quoted(&table, &self.database)
+            );
+            match self.query(&sql).await {
+                Ok(rows) => {
+                    let [row] = rows.as_slice() else {
+                        anyhow::bail!("invalid destination row count");
+                    };
+                    counted += field(row, 0)?.parse::<u64>()?;
+                }
+                Err(error) if server_error(&error).is_some_and(|error| error.code == 1146) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(counted)
+    }
+
     fn healthy(&self) -> bool {
         !self.broken
     }

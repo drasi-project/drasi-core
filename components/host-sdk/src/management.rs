@@ -134,7 +134,8 @@ fn validate_delivery_reaction(
     Ok(())
 }
 
-/// Delivery tracking over the entry's declared provider dependency.
+/// Delivery tracking over the entry's declared provider dependency, with
+/// what that store provides.
 fn resolve_delivery_reaction(
     config: &DeliveryReactionConfig,
     instance: &str,
@@ -152,13 +153,17 @@ fn resolve_delivery_reaction(
         provider.transaction_group().is_none(),
         "delivery reaction requires its own progress transaction, not a producer's shared group"
     );
+    // The tracking keeps its progress in the store, so it provides what the
+    // store provides.
+    let claims = dependency.claims().to_vec();
     Ok(ResourceHandle::new(
         ResourceRole::IndexBackend,
         Arc::new(drasi_lib::graph::DeliveryReactionResource {
             provider: plugin_services::delivery_reaction_provider(instance, graph, provider),
             options: delivery_options(config),
         }),
-    ))
+    )
+    .with_claims(claims))
 }
 
 /// An entry built over its component's store: a declaration of `role` whose

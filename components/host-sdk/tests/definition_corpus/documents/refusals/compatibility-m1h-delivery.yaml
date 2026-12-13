@@ -1,0 +1,15 @@
+# M1.h: a delivery reaction's delivery tracking keeps its progress across a
+# restart, so `delivery` requires `persistence` of the store it is kept in;
+# the default store, `memory`, provides none (5.5).
+# expect: reactions.notify.delivery :: `persistence` of its delivery tracking [M1.h]
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+sources:
+  orders: {kind: application, admission: {storage: durable}}
+reactions:
+  notify:
+    kind: drasi.network/http-delivery
+    inputs: [orders]
+    delivery: {maxStreams: 1, receiptsPerStream: 64}
+    config: {url: "https://hooks.example.com/orders"}

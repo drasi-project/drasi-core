@@ -307,9 +307,9 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         use drasi_plugin_sdk::contracts::{Capability, Claim, RefusesSetting};
-        // At configuration the identity slot is bound; at construction the
-        // Host marks the request instead.
-        let identity = request.bound("identity") || request.request.activation_credentials_bound;
+        // Bound at configuration and at construction alike: the Host passes
+        // every bound slot to `declare`.
+        let identity = request.bound("identity");
         let config = B::parse(&request.request.configuration, identity)?;
         let settings = B::settings(&config);
         let outputs = ReactionOutputs::from_inputs(&request.request.inputs, settings.outputs)
@@ -550,6 +550,29 @@ async fn erase_owner<B: StoredProcBackend>(
     erased
 }
 
+/// Counts `owner`'s cursor and dead-letter rows with `login`.
+async fn count_owned<B: StoredProcBackend>(
+    config: &B::Config,
+    login: &B::Login,
+    owner: &str,
+    budget: Duration,
+) -> Result<u64> {
+    let settings = B::settings(config);
+    let mut delivery = Delivery::new(
+        B::connector(config, login, owner)?,
+        settings.max_streams,
+        settings.on_permanent_failure,
+    );
+    let counted = delivery.count_owned().await;
+    if let Err(error) = delivery.close(budget).await {
+        log::warn!("{} count connection close: {error:#}", B::NAME);
+    }
+    if B::cleanup_pending(delivery.connector()) {
+        B::retire(delivery.connector_mut(), budget).await?;
+    }
+    counted
+}
+
 /// The graph of a creation request, which names its cursor owner.
 fn graph_of<B: StoredProcBackend>(request: &CreateRequest) -> Result<&str> {
     Ok(&request
@@ -567,8 +590,9 @@ fn graph_of<B: StoredProcBackend>(request: &CreateRequest) -> Result<&str> {
 
 /// Orphan pruning: the cursor rows of removed reactions of this kind. A
 /// cursor owner is a digest of its graph and reaction, which cannot be read
-/// back, so the inventory lists the removed reactions DrasiLib names
-/// (`query.candidates`); erasing one that kept no rows deletes nothing.
+/// back, so the inventory asks the destination, with the live reaction's
+/// login, for the rows of each removed reaction DrasiLib names
+/// (`query.candidates`), and lists those that kept rows.
 #[async_trait]
 impl<B: StoredProcBackend> drasi_plugin_sdk::OwnedStateInventory for StoredProcFactory<B> {
     async fn list(
@@ -577,17 +601,28 @@ impl<B: StoredProcBackend> drasi_plugin_sdk::OwnedStateInventory for StoredProcF
         query: &drasi_contracts::OwnedStateQuery,
     ) -> Result<Vec<drasi_contracts::OwnedStateEntry>> {
         let graph = graph_of::<B>(component)?;
-        Ok(query
+        let removed: Vec<_> = query
             .candidates
             .iter()
             .filter(|candidate| !query.live.contains(candidate))
-            .map(|candidate| {
-                drasi_contracts::OwnedStateEntry::owned(
-                    crate::owner(graph, candidate.as_str()),
+            .collect();
+        if removed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let config = B::parse(&component.configuration, false)?;
+        let login = B::login(&config, None, false)?;
+        let budget = B::settings(&config).shutdown_timeout();
+        let mut entries = Vec::new();
+        for candidate in removed {
+            let owner = crate::owner(graph, candidate.as_str());
+            if count_owned::<B>(&config, &login, &owner, budget).await? > 0 {
+                entries.push(drasi_contracts::OwnedStateEntry::owned(
+                    owner,
                     candidate.clone(),
-                )
-            })
-            .collect())
+                ));
+            }
+        }
+        Ok(entries)
     }
 
     /// Erases with the live reaction's configured login and settings.

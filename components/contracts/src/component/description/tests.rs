@@ -490,6 +490,42 @@ fn declarations_round_trip_and_validate_against_ports() {
     ));
 }
 
+/// A relayed starting state names a data output and a data input of the
+/// descriptor, and round-trips.
+#[test]
+fn a_relayed_starting_state_names_an_output_and_an_input() {
+    let descriptor = descriptor();
+    let relayed =
+        ComponentDescription::undeclared().with_relayed_starting_state(out(), input_port());
+    relayed.validate(&descriptor).unwrap();
+    assert_eq!(relayed.starting_state_relay(&out()), Some(&input_port()));
+    assert_eq!(relayed.starting_state_relay(&input_port()), None);
+    let decoded: ComponentDescription =
+        serde_json::from_value(serde_json::to_value(&relayed).unwrap()).unwrap();
+    assert_eq!(decoded, relayed);
+    for (output, input, error) in [
+        (
+            input_port(),
+            out(),
+            DescriptionError::WrongDirectionOrKind { port: input_port() },
+        ),
+        (
+            out(),
+            PortId::try_new("missing").unwrap(),
+            DescriptionError::UnknownPort {
+                port: PortId::try_new("missing").unwrap(),
+            },
+        ),
+    ] {
+        assert_eq!(
+            ComponentDescription::undeclared()
+                .with_relayed_starting_state(output, input)
+                .validate(&descriptor),
+            Err(error)
+        );
+    }
+}
+
 #[test]
 fn a_constructed_instance_matches_its_declaration_by_claims_and_relations() {
     let descriptor = descriptor();

@@ -488,6 +488,12 @@ async fn run_case<B: Backend>(backend: &mut B, case: &Case) -> Result<()> {
         // A refused transaction-control command may leave no row at all.
         Effects::AtMost(_) => ensure!(rows <= case.rows, "cursor rows: {rows}"),
     }
+    let owned = delivery.count_owned().await?;
+    ensure!(
+        owned == rows + dead_letters.len() as u64,
+        "owned rows: {owned}, cursor rows: {rows}, dead letters: {}",
+        dead_letters.len()
+    );
     delivery.close(std::time::Duration::from_secs(5)).await?;
     Ok(())
 }
@@ -781,6 +787,10 @@ impl Session for MemorySession {
         state.rows.clear();
         state.dead_letters.clear();
         Ok(erased)
+    }
+    async fn count_owned(&mut self) -> Result<u64> {
+        let state = self.state.lock().expect("state");
+        Ok((state.rows.len() + state.dead_letters.len()) as u64)
     }
     async fn close(self) -> Result<()> {
         Ok(())

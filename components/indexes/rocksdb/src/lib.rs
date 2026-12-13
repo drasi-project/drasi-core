@@ -82,7 +82,25 @@
 /// history must stay large; pessimistic mode never validates against history,
 /// which is what makes the small explicit `WRITE_BUFFER_HISTORY_BYTES` bound
 /// safe.
-pub type IndexDb = rocksdb::TransactionDB;
+///
+/// One opening of a database directory in this process
+/// ([`open_unified_db`]), shared by every user; it dereferences to the
+/// database. The last handle's drop closes the database and only then
+/// releases the directory, so an opening that finds the database closing
+/// waits for the close instead of finding the directory still locked.
+pub struct IndexDb {
+    db: rocksdb::TransactionDB,
+    // Declared after `db`, so it is dropped once the database has closed.
+    _opening: plugin::Opening,
+}
+
+impl std::ops::Deref for IndexDb {
+    type Target = rocksdb::TransactionDB;
+
+    fn deref(&self) -> &Self::Target {
+        &self.db
+    }
+}
 
 /// Looks up a column family that the index database was opened with. A
 /// missing one means the database was not opened by this crate.

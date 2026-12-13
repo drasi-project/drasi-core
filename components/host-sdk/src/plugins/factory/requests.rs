@@ -7,7 +7,7 @@ use super::*;
 
 impl PluginComponentFactory {
     pub(in crate::plugins) unsafe fn new(
-        metadata: FactoryMetadata,
+        mut metadata: FactoryMetadata,
         raw: abi::FactoryHandle,
         plugin: Arc<PluginOwner>,
         codec: Arc<BinaryEnvelopeCodec>,
@@ -25,6 +25,18 @@ impl PluginComponentFactory {
                 && table.release.is_some(),
             "incomplete factory table"
         );
+        // The delivery tracking the Host binds to a delivery reaction's
+        // `delivery` slot keeps its progress across a restart, so every
+        // instance requires `persistence` of that slot (a common field's
+        // requirement, which DrasiLib adds to the kind's lists).
+        if metadata.capabilities.services.delivery_reaction.is_some() {
+            let claim = delivery_persistence();
+            let lists = &mut metadata.kind_capabilities;
+            lists.may_require.retain(|listed| listed != &claim);
+            if !lists.requires.contains(&claim) {
+                lists.requires.push(claim);
+            }
+        }
         let services = &metadata.capabilities.services;
         anyhow::ensure!(
             extensions.recovery.is_some() == services.source_progress
@@ -396,6 +408,10 @@ impl PluginComponentFactory {
         mut declaration: drasi_lib::graph::InstanceDeclaration,
         descriptor: &ComponentDescriptor,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        let claim = delivery_persistence();
+        if self.delivery_reaction_mode().is_some() && !declaration.requires.contains(&claim) {
+            declaration = declaration.requiring(claim);
+        }
         anyhow::ensure!(
             declaration
                 .fingerprints
@@ -412,6 +428,14 @@ impl PluginComponentFactory {
             .map_err(|defect| {
                 anyhow::anyhow!(
                     "kind {} declares a claim outside its lists: {defect}",
+                    self.metadata.implementation.name
+                )
+            })?;
+        self.metadata
+            .relays_starting_state(&declaration)
+            .with_context(|| {
+                format!(
+                    "kind {} declares a relay it does not project",
                     self.metadata.implementation.name
                 )
             })?;
@@ -471,4 +495,9 @@ impl PluginComponentFactory {
     pub(super) fn supports_input_progress(&self) -> bool {
         self.descriptor.dependencies.contains_key("input_progress")
     }
+}
+
+/// `persistence` of a delivery reaction's `delivery` slot.
+fn delivery_persistence() -> drasi_contracts::Claim {
+    drasi_contracts::Claim::slot(drasi_contracts::Capability::Persistence, "delivery")
 }

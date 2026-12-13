@@ -25,7 +25,9 @@ use drasi_core::{
     models::{ElementReference, ElementTimestamp},
 };
 use prost::{bytes::Bytes, Message};
-use rocksdb::{AsColumnFamilyRef, Cache, Options, ReadOptions, SliceTransform, Transaction};
+use rocksdb::{
+    AsColumnFamilyRef, Cache, Options, ReadOptions, SliceTransform, Transaction, TransactionDB,
+};
 use tokio::task;
 
 use crate::storage_models::{StoredElementReference, StoredFutureElementRef};
@@ -286,7 +288,7 @@ fn parse_peek_head(
 }
 
 fn remove_internal(
-    txn: &Transaction<IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     index_cf: &impl AsColumnFamilyRef,
     queue_cf: &impl AsColumnFamilyRef,
     index_prefix: [u8; 12],

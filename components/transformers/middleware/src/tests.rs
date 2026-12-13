@@ -20,24 +20,43 @@ fn base() -> Value {
     })
 }
 
+/// Without an event map, the stateless middleware gives a new reader its
+/// input's current state, transformed on read: it relays its input's
+/// starting state. With one, it gives none.
 #[test]
-fn stateless_middleware_always_declares_a_volatile_output_with_starting_state() {
+fn stateless_middleware_relays_its_inputs_starting_state_unless_it_maps_events() {
     let declarations = KindDeclarations::new(&MiddlewareTransformerFactory);
+    let volatile = Claim::output(
+        Capability::OutputIdentity(IdentityGrade::Volatile),
+        PortId::output(),
+    );
+    let starting = Claim::output(Capability::StartingState, PortId::output());
     let declared = declarations.declare(base(), &[]);
     assert_eq!(
         claim_sets(&declared),
         (
-            [
-                Claim::output(
-                    Capability::OutputIdentity(IdentityGrade::Volatile),
-                    PortId::output()
-                ),
-                Claim::output(Capability::StartingState, PortId::output()),
-            ]
-            .into(),
+            [volatile.clone(), starting.clone()].into(),
             Default::default()
         )
     );
+    assert_eq!(
+        declared.relations.starting_state_relay(&PortId::output()),
+        Some(&PortId::input())
+    );
+    let mut mapped = base();
+    mapped["middleware"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "derive", "kind": "map", "config": {}}));
+    mapped["pipeline"] = json!(["rename", "derive"]);
+    let declared = declarations.declare(mapped, &[]);
+    assert_eq!(
+        claim_sets(&declared),
+        ([volatile].into(), Default::default())
+    );
+    assert!(declared.relations.relayed_starting_state.is_empty());
+    let lists = MiddlewareTransformerFactory.metadata().kind_capabilities;
+    assert!(lists.may_provide.contains(&starting) && !lists.provides.contains(&starting));
 }
 
 #[test]

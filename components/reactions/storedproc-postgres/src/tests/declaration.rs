@@ -59,13 +59,10 @@ fn claims_follow_the_guarantee_and_the_identity_binding() {
         (at_least_once_config.clone(), at_least_once.clone()),
     ] {
         kind.assert_claims(&kind.request(configuration.clone()), expected.clone());
-        // Bound at configuration, or marked by the Host at construction.
-        let mut bound = kind.request(configuration.clone());
+        // The identity slot is bound, at configuration and at construction.
+        let mut bound = kind.request(configuration);
         bound.bound.insert("identity".into(), Vec::new());
         kind.assert_claims(&bound, with_identity(&expected));
-        let mut constructed = kind.request(configuration);
-        constructed.request.activation_credentials_bound = true;
-        kind.assert_claims(&constructed, with_identity(&expected));
     }
 }
 

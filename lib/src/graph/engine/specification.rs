@@ -1238,7 +1238,9 @@ pub struct DeclareContext<'a> {
     /// The component's name, when it is known (application components are
     /// looked up by name).
     pub component_name: Option<&'a ComponentName>,
-    /// The configuration's values, resolved now; secrets are placeholders.
+    /// The configuration's values, resolved now; secrets are placeholders,
+    /// except when the factory refused one at a build: it is then asked
+    /// again with the secrets that build resolved ([`declare_for_build`]).
     pub configuration: &'a BTreeMap<Arc<str>, serde_json::Value>,
     /// The JSON pointers of the secret placeholders in `configuration`.
     pub unresolved: &'a [String],
@@ -1416,31 +1418,21 @@ impl ConstructionContext {
         bound_claims(&self.specification, &self.resources)
     }
 
-    /// Asks `factory` to declare this instance, with this build's resolved
-    /// values, its secrets as placeholders (a declaration may not depend on
-    /// a secret's value), its input bindings and what its bound resources
-    /// provide.
+    /// Asks `factory` to declare this instance ([`declare_for_build`]),
+    /// with this build's resolved values, its input bindings and what its
+    /// bound resources provide.
     pub fn declare(
         &self,
         factory: &dyn ComponentFactory,
     ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
-        let mut unresolved = Vec::new();
-        let configuration = secret_placeholders(
-            &self.specification.configuration,
+        declare_for_build(
+            factory,
+            &self.specification,
+            Some(self.component_name()),
             &self.configuration,
-            &mut unresolved,
-        );
-        let bound = self.bound_claims();
-        factory
-            .declare(&DeclareContext {
-                specification: &self.specification,
-                component_name: Some(self.component_name()),
-                configuration: &configuration,
-                unresolved: &unresolved,
-                inputs: &self.input_bindings,
-                bound: &bound,
-            })
-            .map_err(|error| refused_for_build(&self.specification, error))
+            &self.input_bindings,
+            &self.bound_claims(),
+        )
     }
 
     pub(crate) fn resource_handles(&self, dependency: &str) -> GraphResult<Vec<ResourceHandle>> {
@@ -1776,6 +1768,74 @@ pub(crate) fn bound_claims(
             (name.to_string(), claims)
         })
         .collect()
+}
+
+/// Asks `factory` to declare the instance `specification` describes, for a
+/// build with the values `resolved`: its secrets are placeholders, so the
+/// declaration and its fingerprints cannot depend on a secret's value. As
+/// at configuration, a refusal of a placeholder is not the plugin's rule
+/// about that secret: the factory is then asked again with the secret this
+/// build resolved (still listed as unresolved), so its rule judges the
+/// secret and never the reference's name.
+pub(crate) fn declare_for_build(
+    factory: &dyn ComponentFactory,
+    specification: &ComponentSpecification,
+    component_name: Option<&ComponentName>,
+    resolved: &BTreeMap<Arc<str>, serde_json::Value>,
+    inputs: &[InputBinding],
+    bound: &drasi_contracts::BoundClaims,
+) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
+    let mut unresolved = Vec::new();
+    let placeholders = secret_placeholders(&specification.configuration, resolved, &mut unresolved);
+    let declare = |configuration| {
+        factory.declare(&DeclareContext {
+            specification,
+            component_name,
+            configuration,
+            unresolved: &unresolved,
+            inputs,
+            bound,
+        })
+    };
+    match declare(&placeholders) {
+        Err(error)
+            if drasi_contracts::ConfigurationRefusal::of(&error)
+                .is_some_and(|refusal| refused_at_placeholder(refusal, &unresolved)) =>
+        {
+            declare(resolved)
+        }
+        declared => declared,
+    }
+    .map_err(|error| refused_for_build(specification, error))
+}
+
+/// Whether `refusal` is of a secret's placeholder: it names a setting at or
+/// inside one of the JSON pointers `unresolved`. A refusal that names no
+/// setting is never of one: a rule about a secret names its setting.
+pub(crate) fn refused_at_placeholder(
+    refusal: &drasi_contracts::ConfigurationRefusal,
+    unresolved: &[String],
+) -> bool {
+    let Some(field) = refusal.field.as_deref() else {
+        return false;
+    };
+    // `a.b[0]` as the JSON pointer `/a/b/0`.
+    let pointer: String = field
+        .split('.')
+        .flat_map(|part| part.split('['))
+        .map(|token| {
+            format!(
+                "/{}",
+                crate::management::references::escape(token.trim_end_matches(']'))
+            )
+        })
+        .collect();
+    unresolved.iter().any(|place| {
+        pointer == *place
+            || pointer
+                .strip_prefix(place.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
 }
 
 /// `resolved` with each secret reference of `configuration` given as its

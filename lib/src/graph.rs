@@ -431,7 +431,7 @@ pub(crate) use engine::CreationCheck;
 pub(crate) use engine::RejectedResources;
 pub(crate) use engine::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,
-    ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,
+    refused_at_placeholder, ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,
 };
 pub use engine::{
     emission_id, BindingToken, CapturedComponentConfiguration, ComponentAddition,

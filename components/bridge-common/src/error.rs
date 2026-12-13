@@ -124,7 +124,7 @@ impl BridgeError {
     }
 
     /// The message the peer receives: the context and the cause's text.
-    fn wire_message(&self) -> String {
+    pub(crate) fn wire_message(&self) -> String {
         match &self.cause {
             None => self.message.clone(),
             Some(cause) if self.message.is_empty() => bounded(cause.to_string()),

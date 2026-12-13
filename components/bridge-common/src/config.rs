@@ -306,32 +306,36 @@ impl BridgeConfig {
         value
     }
 
+    /// Checks every setting; a refusal names the setting it refuses.
     pub fn validate(&self) -> Result<()> {
-        for id in [
-            &self.link_id,
-            &self.sender_instance,
-            &self.receiver_instance,
+        for (field, id) in [
+            ("linkId", &self.link_id),
+            ("senderInstance", &self.sender_instance),
+            ("receiverInstance", &self.receiver_instance),
         ] {
-            identifier(id)?;
+            identifier(id).map_err(refused(field))?;
         }
-        self.namespace.validate()?;
-        self.transport.validate()?;
-        self.limits.validate()?;
+        self.namespace.validate().map_err(refused("namespace"))?;
         if self.namespace.source_prefixes.is_empty() {
-            return Err(BridgeError::invalid(
+            return Err(refusal(
+                "namespace.sourcePrefixes",
                 "the selected schema has no namespace authority",
             ));
         }
+        self.transport.validate().map_err(refused("transport"))?;
+        self.limits.validate().map_err(refused("limits"))?;
         if let Some(tls) = &self.tls {
-            tls.validate().map_err(BridgeError::invalid_cause)?;
+            tls.validate()
+                .map_err(|error| refusal("tls", format!("{error:#}")))?;
         }
         if self.transport.is_tls() != self.tls.is_some() {
-            return Err(BridgeError::invalid(
+            return Err(refusal(
+                "tls",
                 "the TLS transport requires exactly its TLS identity",
             ));
         }
         if let Some(directory) = &self.mapping_directory {
-            local_path(directory).map_err(|error| refusal("mappingDirectory", error))?;
+            local_path(directory).map_err(refused("mappingDirectory"))?;
         }
         Ok(())
     }
@@ -494,6 +498,11 @@ fn refusal(field: &str, message: impl std::fmt::Display) -> BridgeError {
         ErrorCode::Invalid,
         drasi_contracts::ConfigurationRefusal::at(field, message.to_string()),
     )
+}
+
+/// The refusal of the setting at `field` that `error` describes.
+fn refused(field: &str) -> impl FnOnce(BridgeError) -> BridgeError + '_ {
+    move |error| refusal(field, error.wire_message())
 }
 
 /// A bounded local path without parent traversal. Relative paths resolve

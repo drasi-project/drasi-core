@@ -171,6 +171,65 @@ fn finding_20_initial_state_with_no_lane() {
     );
 }
 
+/// M1.d through a relay: a stateless transformer that relays its input's
+/// starting state gives it only when its input's producer does, over any
+/// number of relays; whether or not the reader's input is a state lane
+/// (matched when the state is matched, or when its inputs are compiled).
+#[test]
+fn a_relay_gives_starting_state_only_when_its_input_does() {
+    let reader = "  t: {kind: test/transformer, inputs: [{from: last, initialState: true}]}\n";
+    let relays = |producer: &str, relay: &str, hops: usize| {
+        let mut text =
+            format!("version: 1\nsources:\n  feed: {{kind: {producer}}}\ntransformers:\n");
+        let mut from = "feed".to_owned();
+        for hop in 1..=hops {
+            let name = if hop == hops {
+                "last".to_owned()
+            } else {
+                format!("r{hop}")
+            };
+            text.push_str(&format!("  {name}: {{kind: {relay}, inputs: [{from}]}}\n"));
+            from = name;
+        }
+        text + reader
+    };
+    for (relay, hops) in [
+        ("test/relay", 1),
+        ("test/relay", 2),
+        ("test/lane-relay", 1),
+        ("test/lane-relay", 2),
+    ] {
+        let relays = |producer: &str, hops: usize| relays(producer, relay, hops);
+        // A source with a state lane gives starting state through each relay.
+        let desired = accepted(&relays("test/source", hops), &host());
+        // A relay with a state lane hands it to its reader on the lane.
+        assert_eq!(
+            crate::definition::fixtures::relationship(&desired, "last", "t")
+                .policy
+                .initial_state,
+            (relay == "test/lane-relay").then_some(true)
+        );
+        // A source without one breaks the relay, however far.
+        let message = refused(
+            &relays("test/feed", hops),
+            &host(),
+            "transformers.t.inputs[0].initialState",
+            "M1.d",
+        );
+        // The producer the last relay reads gives none.
+        let read = if hops == 1 { "feed" } else { "r1" };
+        assert!(
+            message.contains("relays its input's starting state")
+                && message.contains(&format!("reads `{read}`, which gives none")),
+            "{message}"
+        );
+    }
+    // The relay itself is not refused: only the reader that asks for
+    // starting state is.
+    let error = matched(&relays("test/feed", "test/relay", 2), &host()).expect_err("refused");
+    assert_eq!(error.issues.len(), 1, "{error}");
+}
+
 /// M1.e: under `committedProcessing`, a stateful producer on the recovery
 /// path publishes in its commit.
 #[test]

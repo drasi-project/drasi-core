@@ -542,3 +542,138 @@ fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
     ))
     .is_err());
 }
+
+/// A kind whose own rule refuses an `authToken` shorter than 16 characters,
+/// and records the values and placeholders each declaration saw.
+struct TokenRule {
+    descriptor: FactoryDescriptor,
+    seen: std::sync::Mutex<Vec<(serde_json::Value, Vec<String>)>>,
+}
+
+#[async_trait::async_trait]
+impl ComponentFactory for TokenRule {
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+    fn declare(&self, request: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+        let token = request.configuration["authToken"].clone();
+        self.seen
+            .lock()
+            .expect("seen")
+            .push((token.clone(), request.unresolved.to_vec()));
+        drasi_contracts::ConfigurationRefusal::ensure(
+            token.as_str().is_some_and(|token| token.len() >= 16),
+            "authToken",
+            "must be at least 16 characters",
+        )?;
+        Ok(InstanceDeclaration::undeclared())
+    }
+    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn create(
+        &self,
+        _: ConstructionContext,
+    ) -> Result<ConstructedComponent, ComponentCreationError> {
+        Err(ComponentCreationError::terminal(anyhow::anyhow!(
+            "builds nothing"
+        )))
+    }
+}
+
+/// At a build, as at configuration, a plugin's refusal of a secret's
+/// placeholder does not refuse the component: its rule judges the secret
+/// this build resolved, never the reference's name. A literal, or a secret
+/// that breaks the rule, is still refused at its setting.
+#[test]
+fn a_build_judges_the_secret_not_its_placeholder() {
+    let rule = TokenRule {
+        descriptor: FactoryDescriptor {
+            implementation: ImplementationIdentity::try_new("test/token", "1").expect("identity"),
+            role: ComponentRole::Reaction,
+            configuration_version: 1,
+            configuration: ConfigurationSchema {
+                fields: BTreeMap::new(),
+                allow_additional: true,
+            },
+            dependencies: BTreeMap::new(),
+        },
+        seen: Default::default(),
+    };
+    let specification = |token: ConfigurationValue| ComponentSpecification {
+        descriptor: descriptor(),
+        role: ComponentRole::Reaction,
+        completion: None,
+        implementation: rule.descriptor.implementation.clone(),
+        configuration_version: 1,
+        configuration: BTreeMap::from([(Arc::from("authToken"), token)]),
+        dependencies: BTreeMap::new(),
+    };
+    let build = |token: ConfigurationValue, value: &str| {
+        rule.seen.lock().expect("seen").clear();
+        let declared = declare_for_build(
+            &rule,
+            &specification(token),
+            None,
+            &BTreeMap::from([(Arc::from("authToken"), json!(value))]),
+            &[],
+            &Default::default(),
+        );
+        (declared, rule.seen.lock().expect("seen").clone())
+    };
+    let long = "a-token-of-twenty-chars";
+    // `${secret:token}` is 15 characters: the placeholder alone is refused,
+    // the secret it stands for is not.
+    let (declared, seen) = build(secret("secret:token"), long);
+    declared.expect("the secret meets the rule");
+    let unresolved = vec!["/authToken".to_owned()];
+    assert_eq!(
+        seen,
+        [(json!("${secret:token}"), unresolved.clone()), (json!(long), unresolved),]
+    );
+    // A secret that breaks the rule, and a literal, are refused there.
+    for (token, value) in [(secret("secret:token"), "short"), (literal(json!("short")), "short")] {
+        let error = build(token, value).0.expect_err("refused");
+        assert_eq!(
+            drasi_contracts::ConfigurationRefusal::of(&error)
+                .and_then(|refusal| refusal.field.as_deref()),
+            Some("authToken"),
+            "{error:#}"
+        );
+    }
+    // A placeholder the rule accepts is declared once, without the secret's
+    // value; the component judges the secret itself when it is built.
+    let (declared, seen) = build(secret("secret:a-long-enough-secret-name"), "short");
+    declared.expect("declared");
+    assert_eq!(
+        seen,
+        [(
+            json!("${secret:a-long-enough-secret-name}"),
+            vec!["/authToken".to_owned()]
+        )]
+    );
+}
+
+#[test]
+fn a_refusal_of_a_placeholder_names_a_setting_at_or_inside_it() {
+    let unresolved = ["/auth/token".to_owned(), "/headers/1".to_owned()];
+    for (field, expected) in [
+        (Some("auth.token"), true),
+        (Some("auth.token.inner"), true),
+        (Some("headers[1]"), true),
+        (Some("headers[0]"), false),
+        (Some("auth.tokens"), false),
+        (Some("auth"), false),
+        (None, false),
+    ] {
+        let refusal = drasi_contracts::ConfigurationRefusal {
+            field: field.map(str::to_owned),
+            message: "refused".into(),
+        };
+        assert_eq!(
+            refused_at_placeholder(&refusal, &unresolved),
+            expected,
+            "{field:?}"
+        );
+    }
+}

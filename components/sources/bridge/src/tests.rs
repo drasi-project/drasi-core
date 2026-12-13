@@ -185,17 +185,45 @@ fn fingerprints_follow_the_change_class_of_each_field() {
     }
 }
 
-/// The bridge's validation names no setting; it refuses the configuration
-/// as a whole.
+/// Each refusal of a link names the setting it refuses.
 #[test]
-fn invalid_links_are_refused() {
-    for configuration in [
-        with(json!({"namespace": {"version": 1, "sourcePrefixes": []}})),
-        with(json!({"linkId": ""})),
+fn refusals_name_their_setting() {
+    for (configuration, field) in [
+        (
+            with(json!({"namespace": {"version": 1, "sourcePrefixes": []}})),
+            "namespace.sourcePrefixes",
+        ),
+        (
+            with(json!({"namespace": {"version": 2, "sourcePrefixes": ["sender"]}})),
+            "namespace",
+        ),
+        (with(json!({"linkId": ""})), "linkId"),
+        (with(json!({"senderInstance": "a\u{0}b"})), "senderInstance"),
+        (
+            with(
+                json!({"transport": {"kind": "unix", "dataPath": "same.sock", "controlPath": "same.sock"}}),
+            ),
+            "transport",
+        ),
+        (with(json!({"limits": {"maxOperations": 0}})), "limits"),
+        (
+            with(
+                json!({"tls": {"kind": "bridgeTls", "version": 1, "role": "server",
+                "trustRoots": ["roots.der"], "certificateChain": ["chain.der"],
+                "privateKey": "key.der", "peerCertificateSha256": "a".repeat(64)}}),
+            ),
+            "tls",
+        ),
+        (
+            with(json!({"mappingDirectory": "mappings"})),
+            "mappingDirectory",
+        ),
     ] {
-        assert!(
-            declared(configuration.clone(), &[]).is_err(),
-            "{configuration}"
+        let refusal = declared(configuration.clone(), &[]).expect_err("refused");
+        assert_eq!(
+            refusal.field.as_deref(),
+            Some(field),
+            "{configuration}: {refusal}"
         );
     }
 }

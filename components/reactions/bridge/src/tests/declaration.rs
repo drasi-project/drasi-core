@@ -88,6 +88,49 @@ fn refusals_name_their_setting() {
             "mappingDirectory",
         ),
         (merged(durable(), &json!({"tls": tls("server")})), "tls"),
+        (merged(durable(), &json!({"tls": null})), "tls"),
+        (
+            merged(
+                durable(),
+                &json!({"tls": merged(tls("client"), &json!({"peerCertificateSha256": "short"}))}),
+            ),
+            "tls",
+        ),
+        (merged(durable(), &json!({"linkId": ""})), "linkId"),
+        (
+            merged(durable(), &json!({"senderInstance": " left"})),
+            "senderInstance",
+        ),
+        (
+            merged(durable(), &json!({"receiverInstance": ""})),
+            "receiverInstance",
+        ),
+        (
+            merged(
+                durable(),
+                &json!({"namespace": {"version": 2, "sourcePrefixes": ["source/"]}}),
+            ),
+            "namespace",
+        ),
+        (
+            merged(
+                durable(),
+                &json!({"namespace": {"version": 1, "sourcePrefixes": []}}),
+            ),
+            "namespace.sourcePrefixes",
+        ),
+        (
+            merged(
+                durable(),
+                &json!({"transport": {"kind": "tls", "dataAddress": "127.0.0.1:9001",
+                    "controlAddress": "127.0.0.1:9001", "serverName": "receiver"}}),
+            ),
+            "transport",
+        ),
+        (
+            merged(durable(), &json!({"limits": {"timeoutMs": 0}})),
+            "limits",
+        ),
     ] {
         kind.assert_refused(&kind.request(configuration), field);
     }

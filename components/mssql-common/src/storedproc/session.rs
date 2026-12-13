@@ -415,6 +415,24 @@ impl Session for TiberiusSession {
         Ok(u64::try_from(self.scalar_i64(query).await?)?)
     }
 
+    async fn count_owned(&mut self) -> Result<u64> {
+        let mut query = Query::new(format!(
+            "DECLARE @counted BIGINT = 0;
+             IF OBJECT_ID(@P2, N'U') IS NOT NULL
+                 SET @counted = @counted + (SELECT COUNT_BIG(*) FROM {table} WHERE owner = @P1);
+             IF OBJECT_ID(@P3, N'U') IS NOT NULL
+                 SET @counted = @counted
+                     + (SELECT COUNT_BIG(*) FROM {dead_letter} WHERE owner = @P1);
+             SELECT @counted;",
+            table = self.table,
+            dead_letter = self.dead_letter
+        ));
+        query.bind(self.owner.clone());
+        query.bind(self.table.clone());
+        query.bind(self.dead_letter.clone());
+        Ok(u64::try_from(self.scalar_i64(query).await?)?)
+    }
+
     async fn close(self) -> Result<()> {
         self.client.close().await?;
         Ok(())

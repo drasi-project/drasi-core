@@ -806,7 +806,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 let refusal = ConfigurationRefusal::from_error(&error);
                 if known.changed
                     && known.generated.is_none()
-                    && !secret_refused(&refusal, &checked.unresolved)
+                    && !crate::graph::refused_at_placeholder(&refusal, &checked.unresolved)
                 {
                     let config = location.key("config");
                     let at = match &refusal.field {
@@ -933,8 +933,18 @@ impl<'d, 'c> Matcher<'d, 'c> {
 
     /// What the producer of `from` provides on that output: its declared
     /// claims, and `startingState` on an output with a state lane when its
-    /// kind's lists do not say whether it gives it.
+    /// kind's lists do not say whether it gives it. An output that relays
+    /// its input's starting state gives none when a producer along the
+    /// relay gives none.
     fn producer_claims(&self, from: &g::Endpoint) -> Option<InstanceClaims> {
+        self.relayed_claims(from, &mut BTreeSet::new())
+    }
+
+    fn relayed_claims(
+        &self,
+        from: &g::Endpoint,
+        seen: &mut BTreeSet<(g::ComponentId, g::PortId)>,
+    ) -> Option<InstanceClaims> {
         let producer = self.known.get(&from.component)?;
         let mut claims = producer.declared.as_ref()?.claims();
         if !producer.lists_starting_state
@@ -946,7 +956,61 @@ impl<'d, 'c> Matcher<'d, 'c> {
         {
             claims = claims.providing(Claim::output(Capability::StartingState, from.port.clone()));
         }
+        let site = Site::Output(from.port.clone());
+        if claims.provides(Capability::StartingState, &site)
+            && self.broken_relay(from, seen).is_some()
+        {
+            claims.provides.retain(|claim| {
+                claim.capability != Capability::StartingState
+                    || !(claim.site == site || claim.site == Site::AnyOutput)
+            });
+        }
         Some(claims)
+    }
+
+    /// Why the output `from`, which relays its input's starting state,
+    /// gives none: its input reads nothing, or a producer it reads gives
+    /// none. `None` when it relays nothing, gives starting state, or that
+    /// cannot be known now.
+    fn broken_relay(
+        &self,
+        from: &g::Endpoint,
+        seen: &mut BTreeSet<(g::ComponentId, g::PortId)>,
+    ) -> Option<String> {
+        let producer = self.known.get(&from.component)?;
+        let input = producer
+            .declared
+            .as_ref()?
+            .relations
+            .starting_state_relay(&from.port)?
+            .clone();
+        if !seen.insert((from.component.clone(), from.port.clone())) {
+            return Some(format!("its input `{input}` reads its own output"));
+        }
+        let read: Vec<g::Endpoint> = self
+            .data_inputs(&from.component)
+            .into_iter()
+            .filter(|(relationship, _)| relationship.definition.to.port == input)
+            .map(|(relationship, _)| relationship.definition.from.clone())
+            .collect();
+        if read.is_empty() {
+            return Some(format!("its input `{input}` reads nothing"));
+        }
+        for upstream in read {
+            let claims = self.relayed_claims(&upstream, seen)?;
+            if !claims.provides(
+                Capability::StartingState,
+                &Site::Output(upstream.port.clone()),
+            ) {
+                let name = self
+                    .producer_name(&upstream.component)
+                    .unwrap_or_else(|| upstream.component.to_string());
+                return Some(format!(
+                    "its input `{input}` reads `{name}`, which gives none"
+                ));
+            }
+        }
+        None
     }
 
     /// What the connection of `relationship` provides by the connection law,
@@ -1064,10 +1128,16 @@ impl<'d, 'c> Matcher<'d, 'c> {
             let producer_name = self
                 .producer_name(&edge.from.component)
                 .unwrap_or_else(|| edge.from.component.to_string());
-            refused.push((
-                at,
-                input_message(&name, &producer_name, &incompatibility, rule, &claims),
-            ));
+            let message = match self.broken_relay(&edge.from, &mut BTreeSet::new()) {
+                Some(why) if rule == Rule::M1D => format!(
+                    "`{name}` requires `startingState` of `{producer_name}` [M1.d]; \
+                     `{producer_name}` relays its input's starting state, but {why}: remove \
+                     `initialState: true`, or connect `{producer_name}` to a producer that \
+                     gives starting state"
+                ),
+                _ => input_message(&name, &producer_name, &incompatibility, rule, &claims),
+            };
+            refused.push((at, message));
         }
         for (at, message) in refused {
             self.issue(Some(id), &at, message);
@@ -1917,37 +1987,6 @@ fn message(
             refusal.message
         )
     }
-}
-
-/// Whether `refusal` is of a secret's placeholder: it names a setting at or
-/// inside one of the JSON pointers `unresolved`. A refusal that names no
-/// setting is never of one: a rule about a secret names its setting.
-fn secret_refused(refusal: &ConfigurationRefusal, unresolved: &[String]) -> bool {
-    refusal
-        .field
-        .as_deref()
-        .is_some_and(|field| at_unresolved(field, unresolved))
-}
-
-/// Whether `field` (`a.b[0]`) is, or is inside, a value at one of the JSON
-/// pointers `unresolved`.
-fn at_unresolved(field: &str, unresolved: &[String]) -> bool {
-    let pointer: String = field
-        .split('.')
-        .flat_map(|part| part.split('['))
-        .map(|token| {
-            format!(
-                "/{}",
-                crate::management::references::escape(token.trim_end_matches(']'))
-            )
-        })
-        .collect();
-    unresolved.iter().any(|place| {
-        pointer == *place
-            || pointer
-                .strip_prefix(place.as_str())
-                .is_some_and(|rest| rest.starts_with('/'))
-    })
 }
 
 #[cfg(test)]

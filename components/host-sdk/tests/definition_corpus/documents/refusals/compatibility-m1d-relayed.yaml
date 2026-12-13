@@ -1,0 +1,23 @@
+# M1.d through a relay: the stateless middleware gives a new reader its
+# input's current state, transformed on read, so it gives starting state
+# only when its input's producer does; an application source gives none
+# (5.5).
+# expect: reactions.audit.inputs[0].initialState :: relays its input's starting state, but its input `in` reads `orders`, which gives none
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  renamed:
+    kind: drasi.standard/middleware
+    inputs: [orders]
+    config:
+      middleware:
+      - name: relabel
+        kind: relabel
+        config:
+          labelMappings: {Order: Renamed}
+      pipeline: [relabel]
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs: [{from: renamed, initialState: true}]

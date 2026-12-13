@@ -58,7 +58,8 @@ mod topology;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
 pub(crate) use specification::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,
-    ComponentUpdateExecution, ConstructionBindings, CreationCheck, CreationCheckSlot,
+    refused_at_placeholder, ComponentUpdateExecution, ConstructionBindings, CreationCheck,
+    CreationCheckSlot,
 };
 pub use specification::{
     ComponentCreationError, ComponentFactory, ComponentSpecification, ComponentUpdateContext,

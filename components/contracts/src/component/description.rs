@@ -311,6 +311,12 @@ pub struct ComponentDescription {
     /// catch-up requests.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rereads: bool,
+    /// The outputs whose starting state is their input's, read through the
+    /// component (a state projection), by output: such an output gives
+    /// starting state only when every producer connected to that input
+    /// does.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub relayed_starting_state: BTreeMap<PortId, PortId>,
 }
 
 impl Default for ComponentDescription {
@@ -332,6 +338,7 @@ impl ComponentDescription {
             coordination: None,
             element_identity: None,
             rereads: false,
+            relayed_starting_state: BTreeMap::new(),
         }
     }
 
@@ -386,6 +393,18 @@ impl ComponentDescription {
     pub fn with_rereads(mut self) -> Self {
         self.rereads = true;
         self
+    }
+
+    /// Declares that `output`'s starting state is `input`'s, read through
+    /// the component (see [`Self::relayed_starting_state`]).
+    pub fn with_relayed_starting_state(mut self, output: PortId, input: PortId) -> Self {
+        self.relayed_starting_state.insert(output, input);
+        self
+    }
+
+    /// The input whose starting state `output` relays, if it relays one.
+    pub fn starting_state_relay(&self, output: &PortId) -> Option<&PortId> {
+        self.relayed_starting_state.get(output)
     }
 
     /// Declares how the source identifies its elements.
@@ -472,6 +491,21 @@ impl ComponentDescription {
                 }
                 (PortDescription::Output(_), PortDirection::Output) if !bootstrap => {}
                 _ => return Err(DescriptionError::WrongDirectionOrKind { port: id.clone() }),
+            }
+        }
+        for (output, input) in &self.relayed_starting_state {
+            for (port, direction) in [
+                (output, PortDirection::Output),
+                (input, PortDirection::Input),
+            ] {
+                let declared = descriptor
+                    .ports()
+                    .iter()
+                    .find(|candidate| candidate.id() == port)
+                    .ok_or_else(|| DescriptionError::UnknownPort { port: port.clone() })?;
+                if declared.direction() != direction || declared.kind() != crate::PortKind::Data {
+                    return Err(DescriptionError::WrongDirectionOrKind { port: port.clone() });
+                }
             }
         }
         Ok(())

@@ -641,7 +641,8 @@ async fn delivery_reaction_graph_factory_requires_and_resolves_delivery_resource
                     provider: provider(&directory.path().join("progress"))?,
                     options: options(),
                 }),
-            ),
+            )
+            .with_persistence(true),
         )?
         .component(ComponentName::try_new("reaction")?, specification, factory)
         .source(
@@ -727,7 +728,8 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
                         provider: provider(&directory.path().join("progress"))?,
                         options: options(),
                     }),
-                ),
+                )
+                .with_persistence(true),
             )?
             .declare_resource(ResourceSpecification {
                 id: memory.clone(),
@@ -1303,11 +1305,17 @@ fn delivery_reaction_factories_declare_their_keyed_inputs() -> anyhow::Result<()
     let plugin = plugin()?;
     let external = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
     let transactional = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
-    // The kind's lists cross the boundary with the laws applied.
+    // The kind's lists cross the boundary with the laws applied; the Host
+    // adds the requirement of the `delivery` slot it binds.
     for factory in [&external, &transactional] {
         assert_eq!(
             drasi_lib::graph::ComponentFactory::kind_capabilities(factory.as_ref()),
-            sdk::wire::kind_lists::delivery_reaction().with_laws()
+            sdk::wire::kind_lists::delivery_reaction()
+                .with_requires(drasi_contracts::Claim::slot(
+                    drasi_contracts::Capability::Persistence,
+                    "delivery"
+                ))
+                .with_laws()
         );
     }
     let describe = |factory: &PluginComponentFactory, configuration: serde_json::Value| {

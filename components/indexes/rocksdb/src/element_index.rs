@@ -30,7 +30,7 @@ use drasi_core::{
     models::{Element, ElementReference, QueryJoin, QueryJoinKey},
 };
 use prost::{bytes::BytesMut, Message};
-use rocksdb::{Cache, Options, SliceTransform, Transaction};
+use rocksdb::{Cache, Options, SliceTransform, Transaction, TransactionDB};
 use tokio::task;
 
 use crate::storage_models::{
@@ -406,7 +406,7 @@ pub(crate) fn element_cf_descriptors(
 fn get_element_internal(
     context: Arc<Context>,
     element_key: &ReferenceHash,
-    txn: &Transaction<'_, IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
 ) -> Result<Option<StoredElement>, IndexError> {
     let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
 
@@ -424,7 +424,7 @@ fn get_element_internal(
 
 fn delete_element_internal(
     context: Arc<Context>,
-    txn: &Transaction<'_, IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     element_key: &ReferenceHash,
 ) -> Result<(), IndexError> {
     let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
@@ -499,7 +499,7 @@ fn delete_element_internal(
 
 fn set_element_internal(
     context: Arc<Context>,
-    txn: &Transaction<IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     element: StoredElement,
     slot_affinity: &Vec<usize>,
 ) -> Result<(), IndexError> {
@@ -607,7 +607,7 @@ fn set_element_internal(
 
 fn update_source_joins(
     context: Arc<Context>,
-    txn: &Transaction<IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     new_element: &StoredElement,
 ) -> Result<(), IndexError> {
     match new_element {
@@ -757,7 +757,7 @@ fn update_source_joins(
 
 fn delete_source_joins(
     context: Arc<Context>,
-    txn: &Transaction<IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     old_element: &StoredElement,
 ) -> Result<(), IndexError> {
     match old_element {
@@ -802,7 +802,7 @@ fn delete_source_joins(
 
 fn delete_source_join(
     context: Arc<Context>,
-    txn: &Transaction<IndexDb>,
+    txn: &Transaction<'_, TransactionDB>,
     old_element: &StoredElementReference,
     query_join: &QueryJoin,
     join_key: &QueryJoinKey,

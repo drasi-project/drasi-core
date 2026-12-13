@@ -768,6 +768,41 @@ impl Session for PgSession {
         Ok(erased)
     }
 
+    async fn count_owned(&mut self) -> anyhow::Result<u64> {
+        let mut counted = 0;
+        for table in [self.table.clone(), self.table.dead_letter()] {
+            let name = qualified(&table);
+            let exists: bool = timed(
+                self.limit,
+                self.client
+                    .query_one("SELECT to_regclass($1) IS NOT NULL", &[&name]),
+            )
+            .await?
+            .try_get(0)?;
+            if !exists {
+                continue;
+            }
+            match timed(
+                self.limit,
+                self.client.query_one(
+                    &format!("SELECT COUNT(*) FROM {name} WHERE owner = $1"),
+                    &[&self.owner],
+                ),
+            )
+            .await
+            {
+                Ok(row) => counted += u64::try_from(row.try_get::<_, i64>(0)?)?,
+                Err(error)
+                    if error
+                        .downcast_ref::<tokio_postgres::Error>()
+                        .and_then(tokio_postgres::Error::code)
+                        == Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(counted)
+    }
+
     fn healthy(&self) -> bool {
         !self.client.is_closed()
             && self
