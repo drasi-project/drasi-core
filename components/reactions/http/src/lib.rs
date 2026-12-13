@@ -99,27 +99,21 @@ fn managed() -> Capabilities {
     }
 }
 
-impl HttpReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+impl Factory for HttpReactionFactory {
+    /// Declares unkeyed inputs (delivery is not keyed on producer identity)
+    /// and nothing else, after the rules `create` applies: every alias and
+    /// template route names an incoming output.
+    fn declare(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         use drasi_plugin_sdk::contracts::RefusesSetting;
         let config = HttpReactionConfig::parse(request.request.configuration.clone())?;
         let outputs = ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
             .at_setting("outputs")?;
         config
             .validate_outputs(&outputs)
-            .at_setting("outputTemplates")
-    }
-}
-
-impl Factory for HttpReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
-    fn declare(
-        &self,
-        request: &drasi_plugin_sdk::wire::DeclareRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
-        let config = HttpReactionConfig::parse(request.request.configuration.clone())?;
+            .at_setting("outputTemplates")?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -168,22 +162,21 @@ impl drasi_plugin_sdk::UpdatePlanner for HttpReactionFactory {
     }
 }
 
-impl HttpDeliveryReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        HttpDeliveryConfig::parse(request.request.configuration.clone()).map(drop)
-    }
+/// The lists of [`NETWORK_HTTP_DELIVERY`]: its input always requires
+/// `exactlyOnceDelivery`, since it delivers each batch identity once
+/// through the host's delivery runner.
+pub fn delivery_kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
+    use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
+    KindCapabilities::new().with_requires(Claim::any_input(Capability::ExactlyOnceDelivery))
 }
 
 impl Factory for HttpDeliveryReactionFactory {
-    /// Describes exactly-once inputs keyed on durable producer identity.
+    /// Declares exactly-once inputs keyed on durable producer identity.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
-        let config =
-            delivery_reaction::HttpDeliveryConfig::parse(request.request.configuration.clone())?;
+        let config = HttpDeliveryConfig::parse(request.request.configuration.clone())?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
             config.on_permanent_failure,
@@ -206,7 +199,7 @@ impl Factory for HttpDeliveryReactionFactory {
             },
             ..managed()
         })
-        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::delivery_reaction())
+        .with_kind_capabilities(delivery_kind_capabilities())
     }
 
     fn create(

@@ -59,20 +59,12 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl CaptureReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        config::Configuration::parse(request.request.configuration.clone()).map(drop)
-    }
-}
-
 impl Factory for CaptureReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
+    /// Declares unkeyed inputs: delivery is not keyed on producer identity.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
         let configuration = config::Configuration::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
@@ -102,3 +94,6 @@ impl Factory for CaptureReactionFactory {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

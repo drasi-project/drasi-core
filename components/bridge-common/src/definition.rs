@@ -74,8 +74,27 @@ pub fn definition(role: ComponentRole) -> Schema {
         ));
         options.push(Field::on_permanent_failure());
     }
+    if !source {
+        options = options.into_iter().map(sender_change).collect();
+    }
     // Constant declarations; the crates' metadata tests prove they validate.
     Schema::new(options)
+}
+
+/// Marks a bridge sender's setting with what a change means for it. Every
+/// setting of the link contract is `state`: a durable sender's mapping
+/// records the contract it was made under and refuses another, and
+/// `mappingDirectory` locates the mapping. The transport and the TLS
+/// identity only connect it (`runtime`). The sender takes no update in
+/// place, so nothing is `live`. Its own instance and component ID are
+/// derived and take no class.
+fn sender_change(field: Field) -> Field {
+    use drasi_contracts::ChangeClass::{Runtime, State};
+    match field.name() {
+        "senderInstance" | "senderEndpoint" => field,
+        "transport" | "tls" | "onPermanentFailure" => field.change(Runtime),
+        _ => field.change(State),
+    }
 }
 
 /// Factory metadata shared by both endpoints. The bridge source declares

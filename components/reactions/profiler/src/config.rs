@@ -3,7 +3,7 @@
 
 //! The profiler reaction's configuration.
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +16,10 @@ fn report_interval_ms() -> u64 {
 }
 
 pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::contracts::ChangeClass::Runtime;
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+    // The samples live in memory only, and the reaction takes no update in
+    // place: a change rebuilds it.
     Schema::new([
         Field::new(
             "windowSize",
@@ -25,7 +28,8 @@ pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
             "Maximum number of profiling samples retained for percentile reports.",
         )
         .default(window_size())
-        .minimum(1),
+        .minimum(1)
+        .change(Runtime),
         Field::new(
             "reportIntervalMs",
             Integer,
@@ -33,7 +37,8 @@ pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
             "Positive interval between profiling reports, in milliseconds.",
         )
         .default(report_interval_ms())
-        .minimum(1),
+        .minimum(1)
+        .change(Runtime),
         Field::on_permanent_failure(),
     ])
 }
@@ -72,11 +77,17 @@ impl ProfilerReactionConfig {
     /// `windowSize` or `reportIntervalMs`.
     pub fn parse(value: serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
-        ensure!(config.window_size > 0, "windowSize must be positive");
-        ensure!(
+        use drasi_plugin_sdk::contracts::ConfigurationRefusal;
+        ConfigurationRefusal::ensure(
+            config.window_size > 0,
+            "windowSize",
+            "windowSize must be positive",
+        )?;
+        ConfigurationRefusal::ensure(
             config.report_interval_ms > 0,
-            "reportIntervalMs must be positive"
-        );
+            "reportIntervalMs",
+            "reportIntervalMs must be positive",
+        )?;
         Ok(config)
     }
 }

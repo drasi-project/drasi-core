@@ -447,10 +447,10 @@ impl Factory for DeliveryRecorderReactionFactory {
             delivery_reaction: Some(DeliveryReactionMode::External),
             ..HostServices::default()
         }))
-        // It delivers exactly once and keeps its delivery progress.
+        // It delivers exactly once; its delivery progress is the `delivery`
+        // slot's, not its own state.
         .with_kind_capabilities(
             KindCapabilities::new()
-                .with_provides(Claim::component(Capability::Persistence))
                 .with_requires(Claim::any_input(Capability::ExactlyOnceDelivery)),
         )
     }

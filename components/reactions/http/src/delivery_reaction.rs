@@ -82,18 +82,23 @@ pub struct HttpDeliveryConfig {
 impl HttpDeliveryConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // Constant declarations; `metadata_is_valid` proves they are accepted.
         Schema::new([
-            Field::new("url", String, true, "Absolute http/https URL of the confirming delivery endpoint, for example https://receiver.example/drasi/delivery/v1.").default_description("Required; no default."),
-            Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret(),
-            Field::new("timeoutMs", Integer, false, "Deadline for one delivery attempt, including reading the confirmation.").default(timeout_ms()).minimum(1).maximum(MAX_TIMEOUT.as_millis() as u64),
-            Field::new("connectTimeoutMs", Integer, false, "Deadline for establishing a TCP and TLS connection.").default(connect_timeout_ms()).minimum(1),
-            Field::new("maxMessageBytes", Integer, false, "Maximum serialized delivery request.").default(max_message_bytes()).minimum(1).maximum(MAX_MESSAGE_BYTES as u64),
+            Field::new("url", String, true, "Absolute http/https URL of the confirming delivery endpoint, for example https://receiver.example/drasi/delivery/v1.").default_description("Required; no default.").change(Runtime),
+            Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret().change(Live),
+            Field::new("timeoutMs", Integer, false, "Deadline for one delivery attempt, including reading the confirmation.").default(timeout_ms()).minimum(1).maximum(MAX_TIMEOUT.as_millis() as u64).change(Live),
+            Field::new("connectTimeoutMs", Integer, false, "Deadline for establishing a TCP and TLS connection.").default(connect_timeout_ms()).minimum(1).change(Runtime),
+            Field::new("maxMessageBytes", Integer, false, "Maximum serialized delivery request.").default(max_message_bytes()).minimum(1).maximum(MAX_MESSAGE_BYTES as u64).change(Live),
             Field::on_permanent_failure(),
         ]
         .into_iter()
-        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
+        .chain(
+            ClientTls::fields("The default roots are the bundled Mozilla roots.", true)
+                .into_iter()
+                .map(|field| field.change(Runtime)),
+        ))
     }
 
     /// Parses and validates a configuration object.

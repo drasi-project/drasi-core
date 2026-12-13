@@ -50,25 +50,19 @@ pub const NETWORK_SSE_REACTION: &str = "drasi.network/sse-reaction";
 /// Creates [`NETWORK_SSE_REACTION`] reactions.
 pub struct SseReactionFactory;
 
-impl SseReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        use drasi_plugin_sdk::contracts::RefusesSetting;
-        let config = SseReactionConfig::parse(request.request.configuration.clone())?;
-        let outputs = ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
-            .at_setting("outputs")?;
-        config.validate_outputs(&outputs).at_setting("routes")
-    }
-}
-
 impl Factory for SseReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
+    /// Declares unkeyed inputs (delivery is not keyed on producer identity)
+    /// and nothing else, after the rules `create` applies: every alias and
+    /// route names an incoming output.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
+        use drasi_plugin_sdk::contracts::RefusesSetting;
         let config = SseReactionConfig::parse(request.request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
+            .at_setting("outputs")?;
+        config.validate_outputs(&outputs).at_setting("routes")?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {

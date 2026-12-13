@@ -193,35 +193,40 @@ impl GrpcReactionConfig {
     }
 
     fn fields() -> impl Iterator<Item = drasi_plugin_sdk::config::Field> {
+        use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
         use drasi_plugin_sdk::{config::Field, config::ValueType::*};
         use serde_json::json;
         [
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
-            Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()),
-            Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint."),
-            Field::new("metadata", Object, false, "ASCII gRPC request metadata (name to value), sent as headers and in the request's metadata map. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied automatically and may not be set.").default(json!({})),
-            Field::map("secretMetadata", false, "Credential metadata (name to value), sent only as request headers and never logged. Names may not repeat metadata or template metadata names or use reserved names.", Field::item(String, "One metadata value; a secret reference.").secret()),
-            Field::new("timeoutMs", Integer, false, "Deadline for each ProcessChanges call in milliseconds, propagated to the receiver as grpc-timeout. Connection setup is bounded separately by connectTimeoutMs.").default(timeout_ms()).minimum(1),
-            Field::new("connectTimeoutMs", Integer, false, "Bound on each connection attempt (TCP, TLS and HTTP/2 setup), in milliseconds.").default(connect_timeout()).minimum(1),
-            Field::new("requireConnectedAtStart", Boolean, false, "Connect during Start with one attempt bounded by connectTimeoutMs and the Start deadline; a failed attempt fails Start with a retryable error. When false, Start does not contact the receiver and the first delivery connects.").default(false),
+            Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()).change(Runtime),
+            Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint.").change(Runtime),
+            Field::new("metadata", Object, false, "ASCII gRPC request metadata (name to value), sent as headers and in the request's metadata map. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied automatically and may not be set.").default(json!({})).change(Live),
+            Field::map("secretMetadata", false, "Credential metadata (name to value), sent only as request headers and never logged. Names may not repeat metadata or template metadata names or use reserved names.", Field::item(String, "One metadata value; a secret reference.").secret()).change(Live),
+            Field::new("timeoutMs", Integer, false, "Deadline for each ProcessChanges call in milliseconds, propagated to the receiver as grpc-timeout. Connection setup is bounded separately by connectTimeoutMs.").default(timeout_ms()).minimum(1).change(Live),
+            Field::new("connectTimeoutMs", Integer, false, "Bound on each connection attempt (TCP, TLS and HTTP/2 setup), in milliseconds.").default(connect_timeout()).minimum(1).change(Runtime),
+            Field::new("requireConnectedAtStart", Boolean, false, "Connect during Start with one attempt bounded by connectTimeoutMs and the Start deadline; a failed attempt fails Start with a retryable error. When false, Start does not contact the receiver and the first delivery connects.").default(false).change(Live),
             Field::on_permanent_failure(),
-            Field::new("keepAliveIntervalMs", Integer, false, "HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.").default(keepalive_interval()).minimum(0).maximum(MAX_KEEPALIVE_MS),
-            Field::new("keepAliveTimeoutMs", Integer, false, "Time to wait for a keepalive PING acknowledgement before closing the connection, in milliseconds.").default(keepalive_timeout()).minimum(1).maximum(MAX_KEEPALIVE_MS),
-            Field::new("compression", String, false, "Request compression: none or gzip.").default(json!(Compression::default())).allowed([json!(Compression::None), json!(Compression::Gzip)]),
-            Field::new("maxBatchSize", Integer, false, "Most changes in one request in fixed mode; may not be combined with adaptive.").default(default_max_batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64),
-            Field::new("batchFlushTimeoutMs", Integer, false, "Host collection deadline in fixed mode; sparse batches flush without acknowledging early.").default(flush_timeout()).minimum(1).maximum(MAX_FLUSH_TIMEOUT_MS),
-            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; mutually exclusive with maxBatchSize/batchFlushTimeoutMs.", "65536")),
-            Field::new("outputTemplates", Object, false, "Per-output-alias and default body and request-metadata templates. Templates replace only the payload; typed images, identity and operation are never rewritten.").try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"type": "object", "properties": {"routes": {"type": "object", drasi_plugin_sdk::contracts::definition::KEYS_KEYWORD: "inputLabels"}}}))),
-            Field::new("maxBatchBytes", Integer, false, "Host collection byte bound; larger individual inputs use direct handling.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64),
-            Field::new("maxRequestBytes", Integer, false, "Maximum encoded protobuf request; compatible changes split before this limit and a larger single change fails under failurePolicy.").default(request_bytes()).minimum(1).maximum(MAX_REQUEST_BYTES as u64),
-            Field::new("outputFormat", String, false, "canonicalJson includes the canonical JSON payload; proto sends the typed before/after fields without that payload.").default(json!(OutputFormat::default())).allowed([json!(OutputFormat::CanonicalJson), json!(OutputFormat::Proto)]),
+            Field::new("keepAliveIntervalMs", Integer, false, "HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.").default(keepalive_interval()).minimum(0).maximum(MAX_KEEPALIVE_MS).change(Runtime),
+            Field::new("keepAliveTimeoutMs", Integer, false, "Time to wait for a keepalive PING acknowledgement before closing the connection, in milliseconds.").default(keepalive_timeout()).minimum(1).maximum(MAX_KEEPALIVE_MS).change(Runtime),
+            Field::new("compression", String, false, "Request compression: none or gzip.").default(json!(Compression::default())).allowed([json!(Compression::None), json!(Compression::Gzip)]).change(Runtime),
+            Field::new("maxBatchSize", Integer, false, "Most changes in one request in fixed mode; may not be combined with adaptive.").default(default_max_batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64).change(Live),
+            Field::new("batchFlushTimeoutMs", Integer, false, "Host collection deadline in fixed mode; sparse batches flush without acknowledging early.").default(flush_timeout()).minimum(1).maximum(MAX_FLUSH_TIMEOUT_MS).change(Live),
+            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; mutually exclusive with maxBatchSize/batchFlushTimeoutMs.", "65536")).change(Live),
+            Field::new("outputTemplates", Object, false, "Per-output-alias and default body and request-metadata templates. Templates replace only the payload; typed images, identity and operation are never rewritten.").try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"type": "object", "properties": {"routes": {"type": "object", drasi_plugin_sdk::contracts::definition::KEYS_KEYWORD: "inputLabels"}}}))).change(Live),
+            Field::new("maxBatchBytes", Integer, false, "Host collection byte bound; larger individual inputs use direct handling.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64).change(Live),
+            Field::new("maxRequestBytes", Integer, false, "Maximum encoded protobuf request; compatible changes split before this limit and a larger single change fails under failurePolicy.").default(request_bytes()).minimum(1).maximum(MAX_REQUEST_BYTES as u64).change(Runtime),
+            Field::new("outputFormat", String, false, "canonicalJson includes the canonical JSON payload; proto sends the typed before/after fields without that payload.").default(json!(OutputFormat::default())).allowed([json!(OutputFormat::CanonicalJson), json!(OutputFormat::Proto)]).change(Live),
         ]
         .into_iter()
-        .chain(ClientTls::fields(
-            "The default roots are the bundled Mozilla roots. Requires an https:// or grpcs:// \
-             endpoint.",
-            true,
-        ))
+        .chain(
+            ClientTls::fields(
+                "The default roots are the bundled Mozilla roots. Requires an https:// or \
+                 grpcs:// endpoint.",
+                true,
+            )
+            .into_iter()
+            .map(|field| field.change(Runtime)),
+        )
     }
 
     /// Returns the exposed configuration. With an `adaptive` object the fixed
@@ -264,7 +269,7 @@ impl GrpcReactionConfig {
     ///
     /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
-        self.outputs.validate()?;
+        self.outputs.validate().at_setting("outputs")?;
         let destination = self.destination()?;
         tonic::transport::Endpoint::from_shared(destination.uri.clone())
             .context("invalid endpoint")

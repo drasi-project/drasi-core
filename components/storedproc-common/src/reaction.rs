@@ -283,32 +283,48 @@ impl<B: StoredProcBackend> StoredProcFactory<B> {
     }
 }
 
-impl<B: StoredProcBackend> StoredProcFactory<B> {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        use drasi_plugin_sdk::contracts::RefusesSetting;
-        let config = B::parse(&request.request.configuration, request.bound("identity"))?;
-        let outputs =
-            ReactionOutputs::from_inputs(&request.request.inputs, B::settings(&config).outputs)
-                .at_setting("outputs")?;
-        B::validate_outputs(&config, &outputs)
-    }
+/// The kind's four lists. Every instance owns rows in the destination's
+/// progress table keyed by its graph and component ID, so it requires
+/// `stableComponentIds`. Its inputs require `exactlyOnceDelivery` or a
+/// volatile `outputIdentity`, as `deliveryGuarantee` selects; under
+/// `exactlyOnce` the destination commits each effect with its cursor row,
+/// so it provides `exactlyOnceDelivery` to its destination. An instance
+/// with a bound identity requires `identity`.
+pub fn kind_capabilities() -> drasi_contracts::KindCapabilities {
+    use drasi_contracts::{Capability, Claim};
+    drasi_plugin_sdk::wire::kind_lists::delivery_reaction()
+        .with_requires(Claim::component(Capability::StableComponentIds))
+        .with_may_require(Claim::component(Capability::Identity))
+        .with_may_provide(Claim::component(Capability::ExactlyOnceDelivery))
 }
 
 impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
-    /// Describes a reaction whose inputs deliver with its configured
-    /// `deliveryGuarantee` and which applies its `onPermanentFailure`.
+    /// Declares the reaction ([`kind_capabilities`]) after the rules
+    /// `create` applies: the configuration as parsed with the identity
+    /// binding, and every route naming an incoming output.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
-        let config = B::parse(
-            &request.request.configuration,
-            request.request.activation_credentials_bound,
-        )?;
+        use drasi_plugin_sdk::contracts::{Capability, Claim, RefusesSetting};
+        // At configuration the identity slot is bound; at construction the
+        // Host marks the request instead.
+        let identity = request.bound("identity") || request.request.activation_credentials_bound;
+        let config = B::parse(&request.request.configuration, identity)?;
         let settings = B::settings(&config);
-        Ok(request.delivery_reaction(settings.delivery_guarantee, settings.on_permanent_failure))
+        let outputs = ReactionOutputs::from_inputs(&request.request.inputs, settings.outputs)
+            .at_setting("outputs")?;
+        B::validate_outputs(&config, &outputs)?;
+        let mut declaration = request
+            .delivery_reaction(settings.delivery_guarantee, settings.on_permanent_failure)
+            .requiring(Claim::component(Capability::StableComponentIds));
+        if settings.delivery_guarantee == DeliveryGuarantee::ExactlyOnce {
+            declaration = declaration.providing(Claim::component(Capability::ExactlyOnceDelivery));
+        }
+        if identity {
+            declaration = declaration.requiring(Claim::component(Capability::Identity));
+        }
+        Ok(declaration)
     }
 
     fn metadata(&self) -> FactoryMetadata {
@@ -333,7 +349,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
             },
             ..Capabilities::default()
         })
-        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::delivery_reaction())
+        .with_kind_capabilities(kind_capabilities())
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {

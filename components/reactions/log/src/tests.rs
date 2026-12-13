@@ -21,6 +21,8 @@ use drasi_plugin_sdk::{__host::ExportedPlugin, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
 
+mod declaration;
+
 const ID: &str = "b11e8f74-9ac7-5734-b9b8-d9fd4c356f13";
 const SOURCE: &str = "5c3e49cc-32f8-5b75-888d-30b75b572221";
 const OTHER: &str = "7d2a1f0e-4c3b-4a59-8e6d-1f2a3b4c5d6e";

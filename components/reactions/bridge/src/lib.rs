@@ -118,6 +118,8 @@ impl Factory for BridgeReactionFactory {
 mod tests {
     use super::*;
 
+    mod declaration;
+
     #[test]
     fn plugin_definition_is_valid() {
         plugin().expect("valid bridge reaction plugin");

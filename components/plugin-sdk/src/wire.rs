@@ -320,16 +320,18 @@ impl DeclareRequest {
     /// `exactlyOnceDelivery`, at least once a volatile `outputIdentity`),
     /// applying `on_permanent_failure` to an operation that can never be
     /// delivered (under `skip` the reaction settles it itself; see
-    /// `DeliveryFailure::skipped`). It keeps its delivery progress, so it
-    /// provides `persistence`.
+    /// `DeliveryFailure::skipped`). Its delivery progress is kept by the
+    /// resource bound to its `delivery` slot, never as its own state, so it
+    /// provides no `persistence`: that would require `restartableOutput` of
+    /// every input and refuse an at-least-once reaction behind a volatile
+    /// producer.
     pub fn delivery_reaction(
         &self,
         guarantee: drasi_contracts::DeliveryGuarantee,
         on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
     ) -> drasi_contracts::InstanceDeclaration {
-        use drasi_contracts::{Capability, Claim, IdentityGrade};
+        use drasi_contracts::{Capability, IdentityGrade};
         self.unkeyed_reaction(on_permanent_failure)
-            .providing(Claim::component(Capability::Persistence))
             .requiring_on_inputs(
                 &self.descriptor,
                 match guarantee {
@@ -424,7 +426,6 @@ pub mod kind_lists {
     /// ([`super::DeclareRequest::delivery_reaction`]).
     pub fn delivery_reaction() -> KindCapabilities {
         KindCapabilities::new()
-            .with_provides(Claim::component(Capability::Persistence))
             .with_may_require(Claim::any_input(Capability::ExactlyOnceDelivery))
             .with_may_require(Claim::any_input(Capability::OutputIdentity(
                 IdentityGrade::Volatile,

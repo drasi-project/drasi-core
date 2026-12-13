@@ -4427,17 +4427,15 @@ with a permanent, never-skipped error ("receipt expired", "unfinished
 operations", "an earlier attempt … ended the delivery transaction"). The
 owner digest omits the construction scope, so two instances with the same
 graph and component IDs on one database share a `maxStreams` budget and an
-Erase; and a delivery reaction provides `persistence` even under
-`atLeastOnce` (`DeclareRequest::delivery_reaction`).
+Erase.
 
 **What remains:** a runbook (and optionally a management command) that resets
 one stream's cursor for an owner; decide whether the owner digest includes the
 construction scope (a format bump) or document that graph IDs must be
-globally unique; declare consumer progress persistence per guarantee.
+globally unique.
 
 **Evidence:** `drasi-core/components/storedproc-common/src/cursor.rs`
-(`owner`, `decide`); `drasi-core/components/plugin-sdk/src/wire.rs`
-(`DeclareRequest::delivery_reaction`).
+(`owner`, `decide`).
 
 **Done when:** each stalled-cursor error names its recovery and the owner
 scope is decided.

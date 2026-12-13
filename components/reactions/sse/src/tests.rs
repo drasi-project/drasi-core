@@ -30,6 +30,8 @@ use serde_json::{json, Value};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use tokio::time::Instant;
 
+mod declaration;
+
 const ID: &str = "268e23f4-4a61-59ee-8d8f-0ab7a4b9f5c1";
 const OUTPUT_COMPONENT_ID: &str = "76b8e87b-4275-567c-a37f-d48582112ba1";
 const TOKEN: &str = "0123456789abcdef-token";

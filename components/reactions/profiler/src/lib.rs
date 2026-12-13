@@ -63,20 +63,12 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl ProfilerReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        ProfilerReactionConfig::parse(request.request.configuration.clone()).map(drop)
-    }
-}
-
 impl Factory for ProfilerReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
+    /// Declares unkeyed inputs: delivery is not keyed on producer identity.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
         let config = ProfilerReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
@@ -110,6 +102,8 @@ impl Factory for ProfilerReactionFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod declaration;
     use drasi_plugin_sdk::__host::ExportedPlugin;
     use drasi_plugin_sdk::contracts::ComponentRole;
 

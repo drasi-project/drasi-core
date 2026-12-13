@@ -256,19 +256,24 @@ impl MySqlStoredProcConfig {
             "maxProtocolBytes",
             format!("maxProtocolBytes must be in {MIN_PROTOCOL_BYTES}..={MAX_PROTOCOL_BYTES}"),
         )?;
-        ensure!(self.ssl_mode != TlsMode::Prefer, settings::PREFER_REFUSED);
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.ssl_mode != TlsMode::Prefer,
+            "sslMode",
+            settings::PREFER_REFUSED,
+        )?;
         let tls = self.client_tls();
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             self.ssl_mode == TlsMode::Require || !tls.is_configured(),
-            "client TLS settings require sslMode require"
-        );
+            "sslMode",
+            "client TLS settings require sslMode require",
+        )?;
         tls.validate()?;
         settings::validate_transport(
             self.ssl_mode == TlsMode::Require,
             self.allow_remote_plaintext,
             &self.host,
         )?;
-        self.progress()?;
+        self.progress().at_setting("progressTable")?;
         settings::validate_max_streams(self.max_streams)?;
         for (name, value) in [
             ("commandTimeoutMs", self.command_timeout_ms),
@@ -277,7 +282,7 @@ impl MySqlStoredProcConfig {
         ] {
             settings::validate_duration(name, value)?;
         }
-        self.outputs.validate()?;
+        self.outputs.validate().at_setting("outputs")?;
         ensure!(
             !self.routes.is_empty() || self.default_template.is_some(),
             "configure routes or defaultTemplate with at least one command template"
@@ -324,8 +329,8 @@ impl MySqlStoredProcConfig {
         drasi_template_common::routing::validate_routes(
             self.routes.keys().map(String::as_str),
             outputs.aliases(),
-        )?;
-        Ok(())
+        )
+        .at_setting("routes")
     }
 
     /// Returns the template for an output alias and operation, by the shared rule:
@@ -366,11 +371,12 @@ fn default_ssl_mode() -> TlsMode {
 
 /// Returns the field descriptions, defaults and ranges published to hosts.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {
-    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+    use drasi_plugin_sdk::{config::Field, config::ValueType::*};
     use serde_json::json;
     let template = "An object with optional added, updated and deleted entries, each {\"template\": \"CALL proc({{param after.id}})\"}. Every value must use {{param <path>}}, which binds a positional ? parameter; plain {{x}}, raw {{{x}}}, {{json x}}, partials and decorators are rejected. if, unless, each and with may select or exclude a command.";
     // Constant declarations; `metadata_is_valid` proves they are accepted.
-    Schema::new([
+    settings::marked(
+            [
         Field::new("host", String, false, "MySQL server host name or address. TLS verifies the certificate against this name.").default("localhost"),
         Field::new("port", Integer, false, "MySQL server port.").default(DEFAULT_PORT).minimum(1).maximum(65_535),
         Field::new("database", String, true, "Database that holds the procedures and the delivery progress table (letters, digits and underscores).").default_description("Required; no default."),
@@ -394,7 +400,11 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
     .chain(ClientTls::fields(
         "The default roots are the system roots. Requires sslMode require.",
         true,
-    )))
+    )),
+            |field| {
+            (field == "maxProtocolBytes").then_some(drasi_plugin_sdk::contracts::ChangeClass::Runtime)
+        },
+        )
 }
 
 #[cfg(test)]

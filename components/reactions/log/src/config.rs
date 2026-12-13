@@ -5,7 +5,7 @@
 //!
 //! See `CONFIGURATION.md` in this crate for the operator reference.
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::contracts::{ConfigurationConstraint, OutputAliases, PermanentFailurePolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -204,19 +204,23 @@ impl LogReactionConfig {
     }
 
     fn validate(&self) -> Result<()> {
-        self.outputs.validate()?;
-        ensure!(
+        use drasi_plugin_sdk::contracts::{ConfigurationRefusal, RefusesSetting};
+        self.outputs.validate().at_setting("outputs")?;
+        ConfigurationRefusal::ensure(
             !self.target.is_empty() && !self.target.chars().any(char::is_control),
-            "log target must be nonempty and contain no control characters"
-        );
-        for route in self.routes.keys() {
-            ensure!(!route.is_empty(), "log route names must be nonempty");
-        }
-        Ok(())
+            "target",
+            "log target must be nonempty and contain no control characters",
+        )?;
+        ConfigurationRefusal::ensure(
+            self.routes.keys().all(|route| !route.is_empty()),
+            "routes",
+            "log route names must be nonempty",
+        )
     }
 
     /// Returns the published field definitions, defaults and nested schemas.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::contracts::ChangeClass::Live;
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         Schema::new([
             Field::new(
@@ -236,7 +240,8 @@ impl LogReactionConfig {
             .try_constraint(ConfigurationConstraint::input_label_keys(
                 operation_templates_schema(),
             ))
-            .default(json!({})),
+            .default(json!({}))
+            .change(Live),
             Field::new(
                 "defaultTemplate",
                 Object,
@@ -244,7 +249,8 @@ impl LogReactionConfig {
                 "Templates {added?, updated?, deleted?}, each {template: string}, for operations that the output's route does not define.",
             )
             .try_constraint(constraint(operation_templates_schema()))
-            .default_description("none: such changes use `format`"),
+            .default_description("none: such changes use `format`")
+            .change(Live),
             Field::new(
                 "format",
                 String,
@@ -252,14 +258,16 @@ impl LogReactionConfig {
                 "Representation of a change without a template, and of a failed render under the fallback policy: 'json' (full change context) or 'compact' ([ADD] after, [UPDATE] before -> after, [DELETE] before).",
             )
             .allowed([json!("json"), json!("compact")])
-            .default("json"),
+            .default("json")
+            .change(Live),
             Field::new(
                 "includeHeader",
                 Boolean,
                 false,
                 "Emit one header line per input naming the output, sequence and change count; change lines are then indented.",
             )
-            .default(false),
+            .default(false)
+            .change(Live),
             Field::new(
                 "level",
                 String,
@@ -267,7 +275,8 @@ impl LogReactionConfig {
                 "Level of each log record when output is 'log'.",
             )
             .allowed(["error", "warn", "info", "debug", "trace"].map(|level| json!(level)))
-            .default("info"),
+            .default("info")
+            .change(Live),
             Field::new(
                 "target",
                 String,
@@ -275,7 +284,8 @@ impl LogReactionConfig {
                 "Target of each log record when output is 'log'.",
             )
             .try_constraint(constraint(json!({"type": "string", "minLength": 1})))
-            .default(DEFAULT_TARGET),
+            .default(DEFAULT_TARGET)
+            .change(Live),
             Field::new(
                 "output",
                 String,
@@ -283,7 +293,8 @@ impl LogReactionConfig {
                 "Where lines go: 'log' (the host's logger, also when the reaction is loaded as a plugin library), 'stdout' or 'stderr' (complete lines, flushed before the input completes).",
             )
             .allowed([json!("log"), json!("stdout"), json!("stderr")])
-            .default("log"),
+            .default("log")
+            .change(Live),
             Field::new(
                 "renderFailurePolicy",
                 String,
@@ -291,7 +302,8 @@ impl LogReactionConfig {
                 "On a template render failure: 'fallback' emits the change in `format` with a warning; 'strict' emits nothing from the input and fails it permanently, so onPermanentFailure applies.",
             )
             .allowed([json!("fallback"), json!("strict")])
-            .default("fallback"),
+            .default("fallback")
+            .change(Live),
             Field::on_permanent_failure(),
         ])
     }

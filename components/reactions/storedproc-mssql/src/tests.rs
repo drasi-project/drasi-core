@@ -6,6 +6,7 @@
 //! `drasi_storedproc_common::conformance`.
 
 mod config;
+mod declaration;
 mod delivery;
 mod injection;
 mod management;

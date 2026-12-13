@@ -338,7 +338,7 @@ impl BridgeConfig {
             ));
         }
         if let Some(directory) = &self.mapping_directory {
-            local_path(directory)?;
+            local_path(directory).map_err(|error| refusal("mappingDirectory", error))?;
         }
         Ok(())
     }
@@ -364,18 +364,21 @@ impl BridgeConfig {
                     TlsRole::Client
                 }
             {
-                return Err(BridgeError::invalid(
+                return Err(refusal(
+                    "tls",
                     "bridge TLS client/server role does not match its endpoint",
                 ));
             }
         }
         if source && self.mapping_directory.is_some() {
-            return Err(BridgeError::invalid(
+            return Err(refusal(
+                "mappingDirectory",
                 "a bridge source has no sender mapping directory",
             ));
         }
         if !source && (self.profile == Profile::Durable) != self.mapping_directory.is_some() {
-            return Err(BridgeError::invalid(
+            return Err(refusal(
+                "mappingDirectory",
                 "a durable sender requires its mapping directory; a volatile sender forbids it",
             ));
         }
@@ -493,6 +496,15 @@ impl LinkContract {
     }
 }
 
+/// An invalid setting at `field`, which a factory's declaration reports as
+/// a refusal of that setting.
+fn refusal(field: &str, message: impl std::fmt::Display) -> BridgeError {
+    BridgeError::caused(
+        ErrorCode::Invalid,
+        drasi_contracts::ConfigurationRefusal::at(field, message.to_string()),
+    )
+}
+
 /// A bounded local path without parent traversal. Relative paths resolve
 /// against the process working directory.
 pub(crate) fn local_path(value: &str) -> Result<()> {
@@ -550,10 +562,12 @@ pub fn receiver_kind_capabilities() -> drasi_contracts::KindCapabilities {
 /// The declaration of a bridge sender (a reaction). A durable sender keys its
 /// persisted sender mapping on the producer's restart-stable identity and
 /// sequence, so it requires exactly-once delivery of its input from a
-/// durable producer (and provides `persistence`); a volatile or unidentified
-/// producer is refused when the edge is bound. The mapping itself is the
-/// sender's own synced file, and it carries no starting state, so its input
-/// asks for none. A volatile sender does not key on producer identity.
+/// durable producer; a volatile or unidentified producer is refused when
+/// the edge is bound. The mapping is the sender's own synced file, so it
+/// provides `persistence`; the file is named after the sender's instance,
+/// graph and component ID, so it requires `stableComponentIds`. It carries
+/// no starting state, so its input asks for none. A volatile sender keeps
+/// nothing and does not key on producer identity.
 pub fn sender_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     config: &BridgeConfig,
@@ -564,7 +578,8 @@ pub fn sender_declaration(
     match config.profile {
         Profile::Durable => InstanceDeclaration::new(relations.with_upstream_initial_state(false))
             .providing(Claim::component(Capability::Persistence))
-            .requiring_on_inputs(descriptor, Capability::ExactlyOnceDelivery),
+            .requiring_on_inputs(descriptor, Capability::ExactlyOnceDelivery)
+            .requiring(Claim::component(Capability::StableComponentIds)),
         Profile::Volatile => InstanceDeclaration::new(relations),
     }
 }
@@ -575,4 +590,5 @@ pub fn sender_kind_capabilities() -> drasi_contracts::KindCapabilities {
     drasi_contracts::KindCapabilities::new()
         .with_may_provide(Claim::component(Capability::Persistence))
         .with_may_require(Claim::any_input(Capability::ExactlyOnceDelivery))
+        .with_may_require(Claim::component(Capability::StableComponentIds))
 }

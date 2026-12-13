@@ -256,6 +256,17 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 
 ## Delivery guarantee and producer epochs
 
+The reaction's own claims: it requires `stableComponentIds`, because its
+cursor rows are keyed by its graph and component ID, and `identity` when an
+identity is bound. Under `exactlyOnce` it provides `exactlyOnceDelivery` to
+its destination (each effect commits with its cursor row); under
+`atLeastOnce` it provides nothing. It does not provide `persistence`: its
+delivery progress is the resource bound to its `delivery` slot. The change
+class of `host`, `port`, `database`, `progressTable` and `deliveryGuarantee`
+is `state` (a changed guarantee's rows never match the other's items), of the
+login, transport and `onPermanentFailure` `runtime`, and of the routes,
+templates, `maxStreams` and timeouts `live`.
+
 The factory's pure `Factory::declare` reads the reaction's own
 `deliveryGuarantee` and declares it as the input's requirement
 (`exactlyOnceDelivery` or `outputIdentity(volatile)`) in the reaction's

@@ -34,6 +34,35 @@ service reaches `Factory::create` together in `ServiceBindings`. A consumer
 cannot also declare Host-owned batching; any other combination may be
 declared and bound together.
 
+## Capabilities and change classes
+
+A reaction publishes its kind's four lists (`FactoryMetadata::with_kind_capabilities`)
+and declares each instance's claims in `Factory::declare`, which also applies the
+rules `create` applies (aliases and routes against the bound inputs), each
+refusal naming its setting:
+
+- A reaction that keys delivery on producer identity requires it of its inputs:
+  `exactlyOnceDelivery` (exactly once) or a volatile `outputIdentity` (at least
+  once). A delivery reaction's progress is the `delivery` slot's resource, not
+  its own state, so it does not provide `persistence`; a reaction whose own
+  state survives a restart (the durable bridge sender's mapping file) does.
+- A reaction that commits each effect with its own receipt in the destination
+  provides `exactlyOnceDelivery` at the component (the stored-procedure
+  reactions under `exactlyOnce`).
+- A reaction that keeps state outside the graph named after its component ID
+  (destination cursor rows, a mapping file) requires `stableComponentIds`.
+- An instance with a bound identity requires `identity`. Secret references
+  and the common fields (`delivery`, `initialState`, ...) are DrasiLib's to
+  declare.
+
+Every published field carries its change class (`Field::change`): `live` only
+when the reaction applies the change in place (its planner's Pause boundary),
+`runtime` when it is rebuilt with its state kept, `state` when its stored state
+no longer applies. Each crate checks its kinds with the shared test support in
+[`testing/declaration.rs`](testing/declaration.rs): the lists, the claims per
+configuration, every refusal's setting, and that each field's class moves the
+fingerprints as it says and agrees with the update planner.
+
 ## Starting state
 
 A reaction that keeps its inputs' current results (a view, a cache) lists

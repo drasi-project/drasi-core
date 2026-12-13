@@ -142,10 +142,11 @@ pub struct MsSqlStoredProcConfig {
 impl MsSqlStoredProcConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
-        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+        use drasi_plugin_sdk::{config::Field, config::ValueType::*};
         use serde_json::json;
         // Constant declarations; `metadata_is_valid` proves they are accepted.
-        Schema::new([
+        settings::marked(
+            [
             Field::new("host", String, true, "SQL Server host name or IP address. Also the endpoint passed to an activation identity provider.").default_description("Required; no default."),
             Field::new("port", Integer, false, "SQL Server TCP port.").default(DEFAULT_PORT).minimum(1).maximum(u16::MAX as u64),
             Field::new("database", String, true, "Database that holds the procedures and the progress table.").default_description("Required; no default."),
@@ -170,7 +171,15 @@ impl MsSqlStoredProcConfig {
             "The default roots are the system roots. Requires encryption; mutually exclusive \
              with trustServerCertificate. SQL Server takes no client certificate.",
             false,
-        )))
+        )),
+            |field| {
+                matches!(
+                    field,
+                    "encryption" | "trustServerCertificate" | "hostNameInCertificate"
+                )
+                .then_some(drasi_plugin_sdk::contracts::ChangeClass::Runtime)
+            },
+        )
     }
 
     /// Deserializes and validates everything that does not depend on the
@@ -194,7 +203,10 @@ impl MsSqlStoredProcConfig {
             self.password.as_ref().map(SecretString::expose),
             true,
         )?;
-        ProgressTable::parse(&self.progress_table)?;
+        drasi_plugin_sdk::contracts::RefusesSetting::at_setting(
+            ProgressTable::parse(&self.progress_table),
+            "progressTable",
+        )?;
         drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_MAX_STREAMS).contains(&self.max_streams),
             "maxStreams",
@@ -211,7 +223,10 @@ impl MsSqlStoredProcConfig {
             format!("connectTimeoutMs must be in 1..={MAX_CONNECT_TIMEOUT_MS}"),
         )?;
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
-        self.outputs.validate()?;
+        drasi_plugin_sdk::contracts::RefusesSetting::at_setting(
+            self.outputs.validate(),
+            "outputs",
+        )?;
         ensure!(
             !Commands::compile(Placeholder::AtP, self.templates())?.is_empty(),
             "configure at least one command template in routes or defaultTemplate"
@@ -236,11 +251,12 @@ impl MsSqlStoredProcConfig {
             outputs.aliases().count() <= 256,
             "the SQL Server reaction accepts at most 256 outputs"
         );
+        use drasi_plugin_sdk::contracts::RefusesSetting;
         drasi_mssql_common::storedproc::routing::validate_routes(
             self.routes.keys().map(String::as_str),
             outputs.aliases(),
-        )?;
-        Ok(())
+        )
+        .at_setting("routes")
     }
 
     /// Returns the validated cursor table.

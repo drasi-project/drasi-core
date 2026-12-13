@@ -1004,4 +1004,5 @@ async fn batching_policy_follows_in_place_updates() -> Result<()> {
     Ok(())
 }
 
+mod declaration;
 mod delivery;

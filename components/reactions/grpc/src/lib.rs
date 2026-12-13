@@ -105,25 +105,27 @@ fn managed() -> Capabilities {
     }
 }
 
-impl GrpcReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        use drasi_plugin_sdk::contracts::RefusesSetting;
-        let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
-        ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
-            .at_setting("outputs")
-            .map(drop)
-    }
+/// The rules `create` applies to the bound inputs, as refusals: every
+/// alias names an incoming output, and every template route one of them.
+fn check_outputs(
+    config: &GrpcReactionConfig,
+    inputs: &[drasi_plugin_sdk::contracts::InputBinding],
+) -> anyhow::Result<()> {
+    use drasi_plugin_sdk::contracts::RefusesSetting;
+    let outputs = ReactionOutputs::from_inputs(inputs, &config.outputs).at_setting("outputs")?;
+    config
+        .validate_outputs(&outputs)
+        .at_setting("outputTemplates")
 }
 
 impl Factory for GrpcReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
+    /// Declares unkeyed inputs: delivery is not keyed on producer identity.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
         let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
+        check_outputs(&config, &request.request.inputs)?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -171,21 +173,22 @@ impl drasi_plugin_sdk::UpdatePlanner for GrpcReactionFactory {
     }
 }
 
-impl GrpcDeliveryReactionFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        GrpcDeliveryConfig::parse(request.request.configuration.clone()).map(drop)
-    }
+/// The lists of [`NETWORK_GRPC_DELIVERY`]: its input always requires
+/// `exactlyOnceDelivery`, since it delivers through the host's delivery
+/// runner keyed on durable producer identity.
+pub fn delivery_kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
+    use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
+    KindCapabilities::new().with_requires(Claim::any_input(Capability::ExactlyOnceDelivery))
 }
 
 impl Factory for GrpcDeliveryReactionFactory {
-    /// Describes exactly-once inputs keyed on durable producer identity.
+    /// Declares exactly-once inputs keyed on durable producer identity.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
         let config = GrpcDeliveryConfig::parse(request.request.configuration.clone())?;
+        check_outputs(config.settings(), &request.request.inputs)?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
             config.settings().on_permanent_failure,
@@ -208,7 +211,7 @@ impl Factory for GrpcDeliveryReactionFactory {
             },
             ..managed()
         })
-        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::delivery_reaction())
+        .with_kind_capabilities(delivery_kind_capabilities())
     }
 
     fn create(

@@ -163,31 +163,36 @@ pub struct HttpReactionConfig {
 impl HttpReactionConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
         // Constant declarations; `metadata_is_valid` proves they are accepted.
         Schema::new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. The alias names the output in default URLs, template routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
-            Field::new("url", String, false, "Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.").default_description("None; url or baseUrl is required."),
-            Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url."),
-            Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret(),
-            Field::new("headers", Object, false, "Static request headers. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied by the reaction and may not be set. content-type defaults to application/json.").default(json!({})),
-            Field::map("secretHeaders", false, "Secret static request headers (for example API keys), merged into headers. The same naming rules apply and a name may not also appear in headers.", Field::item(String, "One header value; a secret reference.").secret()),
-            Field::new("outputTemplates", Object, false, "Per-output-alias (routes) and default (defaultTemplate) Handlebars templates for each operation (added, updated, deleted): body template, url, method and headers. Template headers may not name the reaction's reserved headers.").try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"type": "object", "properties": {"routes": {"type": "object", drasi_plugin_sdk::contracts::definition::KEYS_KEYWORD: "inputLabels"}}}))),
-            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; requires batchEndpoint. The host retains inputs until delivery completes.", "65536")),
-            Field::new("batchEndpoint", String, false, "Path relative to the base URL for POST {\"batch\":[...]} delivery; requires adaptive."),
-            Field::new("maxBatchBytes", Integer, false, "Host collection byte bound for one batch of inputs.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64),
-            Field::new("maxRequestBytes", Integer, false, "Maximum rendered request body; adaptive batches split at this boundary.").default(request_bytes()).minimum(1).maximum(MAX_REQUEST_BYTES as u64),
-            Field::new("timeoutMs", Integer, false, "Deadline for one HTTP attempt, from connecting until the response body is read.").default(timeout_ms()).minimum(1),
-            Field::new("connectTimeoutMs", Integer, false, "Deadline for establishing a TCP and TLS connection.").default(connect_timeout_ms()).minimum(1),
-            Field::new("poolIdleTimeoutMs", Integer, false, "Idle pooled connections are closed after this many milliseconds.").default(pool_idle_timeout_ms()).minimum(1),
-            Field::new("poolMaxIdlePerHost", Integer, false, "Idle pooled connections kept per host; 0 disables connection reuse.").default(pool_max_idle_per_host()).minimum(0).maximum(MAX_POOL_IDLE_PER_HOST as u64),
+            Field::new("url", String, false, "Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.").default_description("None; url or baseUrl is required.").change(Runtime),
+            Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url.").change(Runtime),
+            Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret().change(Live),
+            Field::new("headers", Object, false, "Static request headers. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied by the reaction and may not be set. content-type defaults to application/json.").default(json!({})).change(Live),
+            Field::map("secretHeaders", false, "Secret static request headers (for example API keys), merged into headers. The same naming rules apply and a name may not also appear in headers.", Field::item(String, "One header value; a secret reference.").secret()).change(Live),
+            Field::new("outputTemplates", Object, false, "Per-output-alias (routes) and default (defaultTemplate) Handlebars templates for each operation (added, updated, deleted): body template, url, method and headers. Template headers may not name the reaction's reserved headers.").try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"type": "object", "properties": {"routes": {"type": "object", drasi_plugin_sdk::contracts::definition::KEYS_KEYWORD: "inputLabels"}}}))).change(Live),
+            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; requires batchEndpoint. The host retains inputs until delivery completes.", "65536")).change(Live),
+            Field::new("batchEndpoint", String, false, "Path relative to the base URL for POST {\"batch\":[...]} delivery; requires adaptive.").change(Runtime),
+            Field::new("maxBatchBytes", Integer, false, "Host collection byte bound for one batch of inputs.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64).change(Live),
+            Field::new("maxRequestBytes", Integer, false, "Maximum rendered request body; adaptive batches split at this boundary.").default(request_bytes()).minimum(1).maximum(MAX_REQUEST_BYTES as u64).change(Live),
+            Field::new("timeoutMs", Integer, false, "Deadline for one HTTP attempt, from connecting until the response body is read.").default(timeout_ms()).minimum(1).change(Live),
+            Field::new("connectTimeoutMs", Integer, false, "Deadline for establishing a TCP and TLS connection.").default(connect_timeout_ms()).minimum(1).change(Runtime),
+            Field::new("poolIdleTimeoutMs", Integer, false, "Idle pooled connections are closed after this many milliseconds.").default(pool_idle_timeout_ms()).minimum(1).change(Runtime),
+            Field::new("poolMaxIdlePerHost", Integer, false, "Idle pooled connections kept per host; 0 disables connection reuse.").default(pool_max_idle_per_host()).minimum(0).maximum(MAX_POOL_IDLE_PER_HOST as u64).change(Runtime),
             Field::on_permanent_failure(),
-            Field::new("successStatusCodes", Array, false, "Response statuses (200..=299) that complete a delivery. 202 is excluded by default because it only reports queuing.").default(json!(DEFAULT_SUCCESS_STATUS_CODES)),
-            Field::new("unroutedChanges", String, false, "What happens to a change whose operation has no template route (neither its alias's route nor defaultTemplate): send posts the change notification to the default destination; ignore completes it without a request, so a route that lists only added delivers nothing for updates and deletes.").default(json!(UnroutedChanges::default())).allowed([json!(UnroutedChanges::Send), json!(UnroutedChanges::Ignore)]),
+            Field::new("successStatusCodes", Array, false, "Response statuses (200..=299) that complete a delivery. 202 is excluded by default because it only reports queuing.").default(json!(DEFAULT_SUCCESS_STATUS_CODES)).change(Live),
+            Field::new("unroutedChanges", String, false, "What happens to a change whose operation has no template route (neither its alias's route nor defaultTemplate): send posts the change notification to the default destination; ignore completes it without a request, so a route that lists only added delivers nothing for updates and deletes.").default(json!(UnroutedChanges::default())).allowed([json!(UnroutedChanges::Send), json!(UnroutedChanges::Ignore)]).change(Live),
         ]
         .into_iter()
-        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
+        .chain(
+            ClientTls::fields("The default roots are the bundled Mozilla roots.", true)
+                .into_iter()
+                .map(|field| field.change(Runtime)),
+        ))
     }
 
     /// Deserializes and validates everything that does not depend on the
@@ -250,7 +255,7 @@ impl HttpReactionConfig {
     }
 
     fn validate(&self) -> Result<()> {
-        self.outputs.validate()?;
+        self.outputs.validate().at_setting("outputs")?;
         drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.url.is_empty() || self.base_url.is_some(),
             "url",

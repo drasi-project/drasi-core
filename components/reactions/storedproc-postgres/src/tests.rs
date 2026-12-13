@@ -24,6 +24,8 @@ use drasi_plugin_sdk::{
 use drasi_reaction_common::OperationType;
 use serde_json::{json, Value};
 
+mod declaration;
+
 const OUTPUT_COMPONENT_ID: &str = "6439b52f-06c0-5e90-8905-d736f18e34ee";
 const REACTION_ID: &str = "a21a4fde-f642-54e1-93cf-bb9e177949d7";
 const GRAPH: &str = "graph-under-test";

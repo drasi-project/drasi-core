@@ -123,21 +123,22 @@ pub struct SseReactionConfig {
 impl SseReactionConfig {
     /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         Schema::new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in routes and snapshot URLs.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
-            Field::new("port", Integer, false, "TCP port; zero requests an available local port.").default(port()).minimum(0).maximum(u16::MAX as u64),
-            Field::new("ssePath", String, false, "Absolute event-stream path without query, fragment or control characters; /snapshot and its descendants are reserved.").default(path()),
-            Field::new("heartbeatIntervalMs", Integer, false, "Interval in milliseconds between JSON heartbeat data frames ({\"type\":\"heartbeat\",\"ts\"}); suspended while paused.").default(heartbeat()).minimum(1),
-            Field::new("keepAliveIntervalMs", Integer, false, "Interval in milliseconds between SSE comment keep-alives (': keep-alive'); continue while paused so proxies keep idle streams open.").default(keep_alive()).minimum(1),
-            Field::new("eventIds", Boolean, false, "Send an 'id:' field with a monotonic per-path counter. Volatile: counters restart with each activation and Last-Event-ID is not replayed.").default(false),
-            Field::new("broadcastCapacity", Integer, false, "Maximum retained notifications per path broadcast buffer; a lagging client is disconnected and must obtain a fresh snapshot.").default(capacity()).minimum(1).maximum(MAX_BROADCAST_CAPACITY as u64),
-            Field::new("routes", Object, false, "Per-output-alias added/updated/deleted body templates and optional static or templated paths; full aliases take precedence over their last dotted segment.").default(serde_json::json!({})).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::input_label_keys(serde_json::json!({}))),
-            Field::new("defaultTemplate", Object, false, "Fallback operation templates for outputs without a matching route; an empty body uses the default graph-change SSE payload."),
-            Field::new("maxPaths", Integer, false, "Maximum number of configured and dynamically rendered event paths, including the base path. Idle dynamic paths are pruned when the bound is reached; exceeding it otherwise fails before broadcasting the input.").default(max_paths()).minimum(1).maximum(MAX_PATHS as u64),
-            Field::new("maxSubscribers", Integer, false, "Maximum simultaneously connected event-stream subscribers across all paths; further subscriptions get 503.").default(max_subscribers()).minimum(1).maximum(MAX_SUBSCRIBERS as u64),
-            Field::new("allowQueryToken", Boolean, false, "Also accept the bearer token as the access_token query parameter, for browser EventSource clients that cannot set headers. Query strings may be logged by proxies.").default(true),
-            Field::array("corsAllowedOrigins", false, "Origins (scheme://host[:port]) allowed to read cross-origin; [\"*\"] allows any origin. Empty sends no CORS headers.", Field::item(String, "An origin, scheme://host[:port], or * alone.")).default(serde_json::json!([])).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"maxItems": MAX_CORS_ORIGINS}))),
+            Field::new("port", Integer, false, "TCP port; zero requests an available local port.").default(port()).minimum(0).maximum(u16::MAX as u64).change(Runtime),
+            Field::new("ssePath", String, false, "Absolute event-stream path without query, fragment or control characters; /snapshot and its descendants are reserved.").default(path()).change(Runtime),
+            Field::new("heartbeatIntervalMs", Integer, false, "Interval in milliseconds between JSON heartbeat data frames ({\"type\":\"heartbeat\",\"ts\"}); suspended while paused.").default(heartbeat()).minimum(1).change(Live),
+            Field::new("keepAliveIntervalMs", Integer, false, "Interval in milliseconds between SSE comment keep-alives (': keep-alive'); continue while paused so proxies keep idle streams open.").default(keep_alive()).minimum(1).change(Live),
+            Field::new("eventIds", Boolean, false, "Send an 'id:' field with a monotonic per-path counter. Volatile: counters restart with each activation and Last-Event-ID is not replayed.").default(false).change(Live),
+            Field::new("broadcastCapacity", Integer, false, "Maximum retained notifications per path broadcast buffer; a lagging client is disconnected and must obtain a fresh snapshot.").default(capacity()).minimum(1).maximum(MAX_BROADCAST_CAPACITY as u64).change(Runtime),
+            Field::new("routes", Object, false, "Per-output-alias added/updated/deleted body templates and optional static or templated paths; full aliases take precedence over their last dotted segment.").default(serde_json::json!({})).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::input_label_keys(serde_json::json!({}))).change(Live),
+            Field::new("defaultTemplate", Object, false, "Fallback operation templates for outputs without a matching route; an empty body uses the default graph-change SSE payload.").change(Live),
+            Field::new("maxPaths", Integer, false, "Maximum number of configured and dynamically rendered event paths, including the base path. Idle dynamic paths are pruned when the bound is reached; exceeding it otherwise fails before broadcasting the input.").default(max_paths()).minimum(1).maximum(MAX_PATHS as u64).change(Runtime),
+            Field::new("maxSubscribers", Integer, false, "Maximum simultaneously connected event-stream subscribers across all paths; further subscriptions get 503.").default(max_subscribers()).minimum(1).maximum(MAX_SUBSCRIBERS as u64).change(Live),
+            Field::new("allowQueryToken", Boolean, false, "Also accept the bearer token as the access_token query parameter, for browser EventSource clients that cannot set headers. Query strings may be logged by proxies.").default(true).change(Live),
+            Field::array("corsAllowedOrigins", false, "Origins (scheme://host[:port]) allowed to read cross-origin; [\"*\"] allows any origin. Empty sends no CORS headers.", Field::item(String, "An origin, scheme://host[:port], or * alone.")).default(serde_json::json!([])).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"maxItems": MAX_CORS_ORIGINS}))).change(Live),
             Field::on_permanent_failure(),
         ]
         .into_iter()
@@ -145,6 +146,14 @@ impl SseReactionConfig {
             auth_token: "Bearer token required on event-stream and snapshot routes (Authorization: Bearer <token>, or ?access_token= when allowQueryToken). At least 16 visible ASCII characters.",
             rate_limit: "Per-client-address rate limit on new subscriptions, snapshot reads and preflights. Unset disables rate limiting.",
             header_read_timeout: "Deadline in milliseconds for a client to send complete request headers (and finish a TLS handshake).",
+        })
+        .into_iter()
+        // The listener's address, limits and TLS are bound when it starts;
+        // tokens and rate limits are read per request.
+        .map(|field| match field.name() {
+            "authToken" | "authTokenSecondary" | "allowUnauthenticated" | "rateLimitPerSecond"
+            | "rateLimitBurst" => field.change(Live),
+            _ => field.change(Runtime),
         })))
     }
 
@@ -173,7 +182,7 @@ impl SseReactionConfig {
     }
 
     fn validate(&self) -> Result<()> {
-        self.outputs.validate()?;
+        self.outputs.validate().at_setting("outputs")?;
         self.listener.validate()?;
         drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(valid_path(&self.sse_path), "ssePath", "ssePath must be an absolute HTTP path without query, fragment or control characters and outside /snapshot")?;
         shared::duration(self.heartbeat_interval_ms, "heartbeatIntervalMs")?;

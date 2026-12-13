@@ -15,10 +15,19 @@
 //! | `shutdownTimeoutMs` | Bound on closing or retiring the session at Stop and Dispose when the host gives no deadline. |
 //!
 //! There is no in-reaction retry budget: the graph retries transient failures.
+//!
+//! Each setting's change class (`x-drasi-change`, [`marked`]) follows how a
+//! reaction applies it: `state` for the cursor's identity and
+//! `deliveryGuarantee` (cursor rows of one guarantee never match items of
+//! the other), `runtime` for the login, transport and `onPermanentFailure`,
+//! and `live` for what the running reaction reads per operation or connect
+//! (routes, templates, `maxStreams`, timeouts). The output aliases are
+//! derived from the graph and take no class.
 
 use crate::cursor::{DEFAULT_MAX_STREAMS, MAX_STREAMS_LIMIT};
 use anyhow::Result;
-use drasi_plugin_sdk::{config::Field, config::ValueType};
+use drasi_plugin_sdk::contracts::ChangeClass;
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::json;
 use std::time::Duration;
 
@@ -72,6 +81,42 @@ pub const ALLOW_REMOTE_PLAINTEXT: &str = "Permit sslMode disable for a host that
 pub const PREFER_REFUSED: &str = "sslMode prefer is refused by the stored-procedure reactions: it \
     would silently send data unencrypted to a server that does not offer TLS; use sslMode \
     require, or disable (with allowRemotePlaintext for a non-loopback host)";
+
+/// The change class of a setting every stored-procedure reaction has, as
+/// [`crate::reaction::plan`] applies its update; `None` for a backend's own
+/// setting.
+pub fn shared_change(field: &str) -> Option<ChangeClass> {
+    use ChangeClass::*;
+    Some(match field {
+        "host" | "port" | "database" | "progressTable" | "deliveryGuarantee" => State,
+        "user"
+        | "password"
+        | "sslMode"
+        | "allowRemotePlaintext"
+        | "tlsCaPem"
+        | "tlsClientCertificatePem"
+        | "tlsClientPrivateKeyPem"
+        | "onPermanentFailure" => Runtime,
+        "routes" | "defaultTemplate" | "maxStreams" | "commandTimeoutMs" | "connectTimeoutMs"
+        | "shutdownTimeoutMs" => Live,
+        _ => return None,
+    })
+}
+
+/// The schema of `fields`, each marked with its change class: the backend's
+/// `own` class, else the shared one ([`shared_change`]). A field neither
+/// classifies stays unmarked, which counts as `state`.
+pub fn marked(
+    fields: impl IntoIterator<Item = Field>,
+    own: impl Fn(&str) -> Option<ChangeClass>,
+) -> Schema {
+    Schema::new(fields.into_iter().map(|field| {
+        match own(field.name()).or_else(|| shared_change(field.name())) {
+            Some(class) => field.change(class),
+            None => field,
+        }
+    }))
+}
 
 /// The published `sslMode` option of the reactions: `require` (the default) or
 /// `disable`, the values of the shared `TlsMode` (`drasi-network-common`)

@@ -226,7 +226,12 @@ minimum delay. A confirmation mismatch and other rejections (400, 422, …) are
 permanent.
 
 Profile: only the operation in flight can repeat (a lost confirmation resends
-the batch with the same identity, which a confirming receiver recognizes). The
+the batch with the same identity, which a confirming receiver recognizes).
+Its input always requires `exactlyOnceDelivery` (the kind's lists say so),
+and it claims nothing else: its delivery progress is the `delivery` slot's
+resource, not its own `persistence`, and since the receiver closes the
+duplicate window, it does not provide `exactlyOnceDelivery` to its
+destination. The HTTP reaction claims nothing. The
 receiver contract, including how `HttpDeliveryEndpoint` derives the identity
 again from its configured consumer scope, is described in
 [NETWORK.md](../../network-common/NETWORK.md#opt-in-http-completion-service).

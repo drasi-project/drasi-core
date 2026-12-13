@@ -25,10 +25,14 @@ identity for the `tls` transport.
 The sender completes an input as `Handled` in both profiles, once the receiver
 has admitted it. It declares what it requires, so the graph checks it when the
 edge is bound: a durable sender keys its mapping on the producer's durable
-identity and declares exactly-once input from a durable producer and a durable
-progress, so a volatile or unidentified producer is refused at wiring (the
-sender node carries a terminal binding failure). A volatile sender declares an
-unkeyed input.
+identity and requires `exactlyOnceDelivery` of its input, so a volatile or
+unidentified producer is refused at wiring (the sender node carries a
+terminal binding failure). Its mapping file is its own state, so it provides
+`persistence`, and the file is named after its instance, graph and component
+ID, so it requires `stableComponentIds`. A volatile sender claims nothing and
+declares an unkeyed input. Every setting of the link contract, and
+`mappingDirectory`, is a `state` change (a mapping refuses another contract);
+`transport`, `tls` and `onPermanentFailure` are `runtime`.
 
 Its input is a snapshot input: at each start a volatile sender receives the
 producer's current contents, keeps them current with each change the receiver

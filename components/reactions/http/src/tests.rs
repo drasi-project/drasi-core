@@ -4,6 +4,7 @@
 //! In-crate tests: a recording HTTP destination, the reaction conformance kit,
 //! delivery semantics, and the delivery reaction.
 
+mod declaration;
 mod delivery_reaction;
 mod reaction;
 

@@ -9,7 +9,8 @@ use anyhow::{ensure, Result};
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
 use drasi_plugin_sdk::contracts::{
-    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, RefusesSetting,
+    SecretString,
 };
 use drasi_postgres_common::storedproc::session::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
@@ -197,9 +198,10 @@ impl PostgresStoredProcConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::contracts::ConfigurationConstraint as Constraint;
-        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+        use drasi_plugin_sdk::{config::Field, config::ValueType::*};
         // Constant declarations; the factory tests prove they are accepted.
-        Schema::new([
+        settings::marked(
+            [
             Field::new("host", String, false, "PostgreSQL host name or address. TLS verifies the certificate against this name.").default(DEFAULT_HOST),
             Field::new("port", Integer, false, "PostgreSQL port.").default(DEFAULT_PORT).minimum(1).maximum(u16::MAX as u64),
             Field::new("database", String, true, "Database that holds the procedures and the progress table.").default_description("Required; no default."),
@@ -222,7 +224,9 @@ impl PostgresStoredProcConfig {
         .chain(ClientTls::fields(
             "The default roots are the system roots. Requires sslMode require.",
             true,
-        )))
+        )),
+            |_| None,
+        )
     }
 
     /// Deserializes and validates everything that does not depend on the
@@ -240,14 +244,18 @@ impl PostgresStoredProcConfig {
     ///
     /// Returns an error naming the first invalid setting or template.
     pub fn validate(&self) -> Result<()> {
-        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
-            self.port > 0
-                && !self.host.is_empty()
-                && !self.database.is_empty()
-                && !self.user.is_empty(),
-            "host",
-            "PostgreSQL host, port, database and user are required",
-        )?;
+        for (name, present) in [
+            ("host", !self.host.is_empty()),
+            ("port", self.port > 0),
+            ("database", !self.database.is_empty()),
+            ("user", !self.user.is_empty()),
+        ] {
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+                present,
+                name,
+                format!("PostgreSQL {name} is required"),
+            )?;
+        }
         for (name, value) in [
             ("host", self.host.as_str()),
             ("database", &self.database),
@@ -264,20 +272,25 @@ impl PostgresStoredProcConfig {
         settings::validate_duration("connectTimeoutMs", self.connect_timeout_ms)?;
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
         settings::validate_max_streams(self.max_streams)?;
-        self.table()?;
-        ensure!(self.ssl_mode != TlsMode::Prefer, settings::PREFER_REFUSED);
+        self.table().at_setting("progressTable")?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.ssl_mode != TlsMode::Prefer,
+            "sslMode",
+            settings::PREFER_REFUSED,
+        )?;
         let tls = self.client_tls();
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             self.ssl_mode == TlsMode::Require || !tls.is_configured(),
-            "client TLS settings require sslMode require"
-        );
+            "sslMode",
+            "client TLS settings require sslMode require",
+        )?;
         tls.validate()?;
         settings::validate_transport(
             self.ssl_mode == TlsMode::Require,
             self.allow_remote_plaintext,
             &self.host,
         )?;
-        self.outputs.validate()?;
+        self.outputs.validate().at_setting("outputs")?;
         let commands = Commands::compile(Placeholder::Dollar, self.templates())?;
         ensure!(
             !commands.is_empty(),
@@ -324,8 +337,8 @@ impl PostgresStoredProcConfig {
         drasi_template_common::routing::validate_routes(
             self.routes.keys().map(String::as_str),
             outputs.aliases(),
-        )?;
-        Ok(())
+        )
+        .at_setting("routes")
     }
 
     /// Returns the client TLS settings ([`ClientTls`]).

@@ -177,9 +177,14 @@ with `items_processed == 1`, and the runner then records it, so:
 stream and producer, the producer's sequence and the change's ordinal. It is
 the same for every retry and replay of the operation and differs across a
 durable query's output generations, so a receiver that keeps the IDs it has
-processed closes the remaining window. The inputs are declared `exactlyOnce`: a producer without a durable
-output identity is refused when the edge is bound. There is no host
-batching; a delivery reaction cannot also declare Host-owned batching.
+processed closes the remaining window. Its input always requires
+`exactlyOnceDelivery` (the kind's lists say so): a producer without a durable
+output identity is refused when the edge is bound. It claims nothing else:
+its delivery progress is the `delivery` slot's resource, not its own
+`persistence`, and since only a receiver that keeps the IDs closes the
+duplicate window, it does not provide `exactlyOnceDelivery` to its
+destination. There is no host batching; a delivery reaction cannot also
+declare Host-owned batching.
 
 ## Classification
 

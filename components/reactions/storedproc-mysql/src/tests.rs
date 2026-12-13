@@ -21,6 +21,8 @@ use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::reaction::input_port;
 use serde_json::{json, Value};
 
+mod declaration;
+
 const OUTPUT_COMPONENT_ID: &str = "05a0315c-fc56-5d56-ab43-c9391eddf076";
 const REACTION_ID: &str = "ada6c229-bc29-54e3-ae61-b603c07a41b2";
 
