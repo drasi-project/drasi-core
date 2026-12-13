@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use super::super::{error::Location, DefinitionIssue, DerivedSetting, InputEntry, Publication};
 use super::{derived_setting, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
+use crate::management::references::escape;
+use crate::management::ReferenceAddress;
 
 /// One input as a derived setting sees it.
 struct View {
@@ -19,6 +21,7 @@ struct View {
     stream: String,
     label: String,
     config: Option<ConfigurationValue>,
+    config_sites: Vec<values::ConfigSite>,
 }
 
 impl Compiler<'_, '_> {
@@ -70,7 +73,7 @@ impl Compiler<'_, '_> {
             );
         }
         self.members[index].derived = derived;
-        let (config, issues) = self.convert_config(index, None);
+        let (config, issues, _) = self.convert_config(index, None);
         failed |= !issues.is_empty();
         self.issues.extend(issues);
         self.members[index].config = config;
@@ -191,20 +194,27 @@ impl Compiler<'_, '_> {
         &self,
         index: usize,
         namespaces: Option<&dyn Fn(&str) -> Result<String, String>>,
-    ) -> (BTreeMap<Arc<str>, ConfigurationValue>, Vec<DefinitionIssue>) {
+    ) -> (
+        BTreeMap<Arc<str>, ConfigurationValue>,
+        Vec<DefinitionIssue>,
+        Vec<values::ConfigSite>,
+    ) {
         let member = &self.members[index];
         let mut issues = Vec::new();
         let mut converted = BTreeMap::new();
         let Some(factory) = &member.factory else {
-            return (converted, issues);
+            return (converted, issues, Vec::new());
         };
         let schema = &factory.descriptor().configuration;
+        let sites = std::cell::RefCell::new(Vec::new());
         let scope = values::Scope {
             components: &self.ids,
             secret_stores: &self.secret_stores,
             own_secret_store: None,
             namespaces,
             uses_configuration: &self.uses_configuration,
+            run: self.run(),
+            sites: &sites,
         };
         let location = member.location.key("config");
         for (key, value) in member.entry.config.iter().flatten() {
@@ -224,12 +234,14 @@ impl Compiler<'_, '_> {
                 .map(|constraint| constraint.position())
                 .unwrap_or_default();
             let secret = field.is_some_and(|field| field.secret) || position.is_secret();
+            let place = values::At::new(&position, &at, &format!("/{}", escape(key)))
+                .with_type(field.and_then(|field| json_type(field.value_type)));
             converted.insert(
                 Arc::from(key.as_str()),
-                values::convert(value, &position, secret, &at, &scope, &mut issues),
+                values::convert(value, &place, secret, &scope, &mut issues),
             );
         }
-        (converted, issues)
+        (converted, issues, sites.into_inner())
     }
 
     /// The factory's description of a component from its stored settings;
@@ -459,6 +471,7 @@ impl Compiler<'_, '_> {
                     stream,
                     label,
                     config: None,
+                    config_sites: Vec::new(),
                 })
             })
             .collect()
@@ -477,6 +490,7 @@ impl Compiler<'_, '_> {
                     stream: producer.streams.get(&input.from_port)?.to_string(),
                     label: input.label.clone(),
                     config: input.config.clone(),
+                    config_sites: input.config_sites.clone(),
                 })
             })
             .collect()
@@ -495,7 +509,7 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let resolver = |text: &str| self.namespace(text);
-            let (config, issues) = self.convert_config(index, Some(&resolver));
+            let (config, issues, mut sites) = self.convert_config(index, Some(&resolver));
             let mut failed = false;
             for issue in issues {
                 if !self.issues.contains(&issue) {
@@ -508,10 +522,37 @@ impl Compiler<'_, '_> {
             }
             let mut configuration = config;
             configuration.extend(self.derived_values(index, true));
+            if let Some((field, _)) = self.members[index]
+                .derived
+                .iter()
+                .find(|(_, setting)| **setting == DerivedSetting::Inputs)
+            {
+                for (item, view) in self.resolved_views(index).into_iter().enumerate() {
+                    for site in view.config_sites {
+                        sites.push(values::ConfigSite {
+                            pointer: format!("/{}/{item}{}", escape(field), site.pointer),
+                            ..site
+                        });
+                    }
+                }
+            }
             let Some(specification) = self.specify(index, configuration) else {
                 self.members[index].valid = false;
                 continue;
             };
+            if let Some(id) = self.members[index].id.clone() {
+                for site in sites {
+                    self.record_site(
+                        &site.field,
+                        site.expression,
+                        ReferenceAddress::Configuration {
+                            component: id.clone(),
+                            pointer: site.pointer,
+                            json_type: site.json_type,
+                        },
+                    );
+                }
+            }
             let location = self.members[index].location.key("config");
             if specification.descriptor.ports() != first.descriptor.ports() {
                 self.issue(
@@ -677,5 +718,19 @@ fn setting_location(
             }
         }
         None => config.clone(),
+    }
+}
+
+/// The JSON type a top-level configuration field declares.
+pub(super) fn json_type(value_type: g::ConfigurationType) -> Option<&'static str> {
+    match value_type {
+        g::ConfigurationType::Boolean => Some("boolean"),
+        g::ConfigurationType::Integer => Some("integer"),
+        g::ConfigurationType::String
+        | g::ConfigurationType::ComponentId
+        | g::ConfigurationType::ComponentName => Some("string"),
+        g::ConfigurationType::Object => Some("object"),
+        g::ConfigurationType::Array => Some("array"),
+        g::ConfigurationType::Json => None,
     }
 }

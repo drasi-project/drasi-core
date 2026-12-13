@@ -23,6 +23,8 @@ independently (the last call wins):
 - `with_management_resources(Arc<dyn ManagementResourceResolver>)`: constructs
   declared provider recipes. Database, plugin loading and key-management
   implementations remain outside drasi-lib.
+- `with_parameters(BTreeMap<String, Value>)`: the parameter values of this run,
+  which fill `${param:NAME}` references; they are never stored.
 
 The builder restores saved declarations and attempts their construction. It does
 not require every component to construct successfully. Call `start()` to activate
@@ -454,6 +456,27 @@ inspection remains separate.
 old definition as a new accepted revision. It does not rewind processing state,
 index data, credentials held in external vaults, or external side effects.
 Existing state/configuration compatibility checks still apply.
+
+## Environment and parameter references
+
+A graph definition may write `${env:NAME}`, `${env:NAME:-default}` or
+`${param:NAME}` as the value of a setting outside `config` (a capacity, a size,
+a timeout, a policy flag), and `${param:NAME}` inside `config`, also inside a
+longer string. Where the graph's shape is written (names, kinds, stores,
+connections) a reference is refused. The desired state holds the value each
+reference last resolved to; the configuration record
+(`DesiredInstance.configuration.references`) keeps each reference as written,
+with its field and the place its value lands, and `DesiredInstance.parameters`
+keeps the parameter declarations.
+
+Every `start()` resolves them again with the current environment and the
+`with_parameters` values, whether the configuration was seeded in this process
+or loaded from the store. A changed value is assessed through the component
+factory's update plan, as an apply would, then stored as a new revision and
+applied before anything starts. A reference that does not resolve, or a change
+that is refused, refuses the start, naming the field and its reference.
+Environment references inside `config` and secret references stay references
+and resolve when their component is built.
 
 ## Implementation boundaries
 

@@ -110,7 +110,7 @@ fn the_complete_example_reads_every_section() {
         vec![InputEntry::Map(InputSettings {
             from: "late-orders".into(),
             pipe: Some(PipeEntry {
-                capacity: Some(256),
+                capacity: Some(256.into()),
                 ..PipeEntry::default()
             }),
             ..InputSettings::default()
@@ -239,7 +239,7 @@ fn shorthand_and_map_forms_read_the_same_settings() {
             .telemetry
             .unwrap()
             .sampling,
-        Some(Sampling::Fraction(0.25))
+        Some(Sampling::Fraction(0.25).into())
     );
     let entry = &definition.transformers["t"];
     assert_eq!(
@@ -250,7 +250,7 @@ fn shorthand_and_map_forms_read_the_same_settings() {
         entry.results,
         Some(ResultsEntry::Settings(ResultsSettings {
             ports: vec!["out".into()],
-            mode: Some(ResultsMode::Broadcast),
+            mode: Some(ResultsMode::Broadcast.into()),
             ..ResultsSettings::default()
         }))
     );
@@ -261,13 +261,16 @@ fn shorthand_and_map_forms_read_the_same_settings() {
     assert_eq!(pipe.kind, Some(PipeKind::Qos));
     assert_eq!(
         pipe.start,
-        Some(SubscriptionStart::After(StartAfter { after: 7 }))
+        Some(SubscriptionStart::After(StartAfter { after: 7 }).into())
     );
     assert_eq!(
         input.policy.as_ref().unwrap().state_transfer,
-        Some(StateTransfer::TemporaryFile(TemporaryFileTransfer {
-            temporary_file: TemporaryFileLimits { max_file_bytes: 9 },
-        }))
+        Some(
+            StateTransfer::TemporaryFile(TemporaryFileTransfer {
+                temporary_file: TemporaryFileLimits { max_file_bytes: 9 },
+            })
+            .into()
+        )
     );
     assert_eq!(
         parse(&yaml_serde::to_string(&definition).unwrap()).unwrap(),
@@ -384,4 +387,37 @@ fn a_structure_check_reports_every_problem_at_its_location() {
         "{issues:#?}"
     );
     assert!(check_structure(&yaml_serde::from_str(COMPLETE_EXAMPLE).unwrap()).is_empty());
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn settings_take_references_and_the_structure_check_locates_a_bad_value() {
+    let document: Value = yaml_serde::from_str(
+        r#"
+version: 1
+instance: {activationTimeoutMs: "${env:TIMEOUT}", telemetry: {profile: "${param:PROFILE}"}}
+defaults: {pipeCapacity: "${env:CAP:-32}"}
+sources:
+  s: {kind: k, autoStart: "${env:AUTO}"}
+reactions:
+  r:
+    kind: k
+    inputs:
+      - from: s
+        pipe: {capacity: "${param:CAPACITY}", subscriber: "reader-${param:SUFFIX}"}
+        policy: {propagateFailure: "${env:PROPAGATE}", bootstrapWindow: {maxBytes: lots}}
+"#,
+    )
+    .unwrap();
+    let pointers: Vec<_> = check_structure(&document)
+        .into_iter()
+        .map(|issue| issue.pointer)
+        .collect();
+    assert_eq!(
+        pointers,
+        [
+            "/reactions/r/inputs/0/policy/bootstrapWindow/maxBytes",
+            "/sources/s/autoStart"
+        ]
+    );
 }

@@ -6,16 +6,16 @@
 
 use std::{collections::BTreeMap, num::NonZeroUsize};
 
-use drasi_contracts::resources::{QosChannelSettings, QosRecovery, QosRetention};
+use drasi_contracts::resources::{QosChannelSettings, QosRecovery};
 
 use super::super::{
-    error::Location, Activation, BootstrapEntry, BootstrapMode, DefinitionIssue, DerivedSetting,
-    GapPolicy, InputEntry, InputSettings, LagPolicy, PipeEntry, PipeKind, PolicyEntry, Retention,
-    RoleSection, StateTransfer, SubscriptionStart, SubscriptionStartName,
+    error::Location, BootstrapEntry, BootstrapMode, DefinitionIssue, DerivedSetting, GapPolicy,
+    InputEntry, InputSettings, PipeEntry, PipeKind, PolicyEntry, Retention, RoleSection,
 };
-use super::{failure_mode, values, Compiler};
+use super::{failure_mode, lit, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
-use crate::management::ResourceOrigin;
+use crate::management::references;
+use crate::management::{ConnectionSetting, ReferenceAddress, ResourceOrigin, ResourceSetting};
 
 /// The default capacity of a pipe that names none (3.9).
 const DEFAULT_PIPE_CAPACITY: u64 = 32;
@@ -26,6 +26,8 @@ pub(super) struct Input {
     pub(super) from_port: g::PortId,
     pub(super) label: String,
     pub(super) config: Option<ConfigurationValue>,
+    /// The parameter references in `config`.
+    pub(super) config_sites: Vec<values::ConfigSite>,
     /// Whether the input supplies the component's starting state.
     pub(super) supplies: bool,
     pub(super) relationship: g::DesiredRelationship,
@@ -35,20 +37,74 @@ pub(super) struct Input {
 pub(super) type ChannelKey = (usize, g::PortId, String);
 
 /// The channel the `qos` pipes of one key share, and the settings they must
-/// agree on.
+/// agree on, resolved and as written.
 pub(super) struct Channel {
     resource: g::ResourceId,
-    settings: (u64, Retention, u64, Option<QosRecovery>),
+    settings: (
+        u64,
+        Retention,
+        u64,
+        Option<QosRecovery>,
+        Vec<Option<String>>,
+    ),
     first: String,
 }
+
+/// The settings of a `qos` pipe that its channel holds.
+const CHANNEL_SETTINGS: [&str; 5] = [
+    "capacity",
+    "retention",
+    "maxEntryBytes",
+    "recovery.failureScope",
+    "recovery.receiptCapacity",
+];
 
 impl Compiler<'_, '_> {
     pub(super) fn pipe_capacity(&self) -> u64 {
         self.definition
             .defaults
             .as_ref()
-            .and_then(|defaults| defaults.pipe_capacity)
+            .and_then(|defaults| lit(&defaults.pipe_capacity))
             .unwrap_or(DEFAULT_PIPE_CAPACITY)
+    }
+
+    /// The field of `defaults.pipeCapacity`.
+    pub(super) fn default_capacity_field() -> Location {
+        Location::root().key("defaults").key("pipeCapacity")
+    }
+
+    /// Records the sites of a connection's settings written at `fields`.
+    fn connection_sites(
+        &mut self,
+        edge: &g::EdgeDefinition,
+        fields: impl IntoIterator<Item = (Location, ConnectionSetting)>,
+    ) {
+        for (field, setting) in fields {
+            self.site(
+                &field,
+                ReferenceAddress::Connection {
+                    edge: edge.clone(),
+                    setting,
+                },
+            );
+        }
+    }
+
+    /// Records the sites of a resource entry's settings written at `fields`.
+    pub(super) fn resource_sites(
+        &mut self,
+        resource: &g::ResourceId,
+        fields: impl IntoIterator<Item = (Location, ResourceSetting)>,
+    ) {
+        for (field, setting) in fields {
+            self.site(
+                &field,
+                ReferenceAddress::Resource {
+                    resource: resource.clone(),
+                    setting,
+                },
+            );
+        }
     }
 
     /// Resolves every component's inputs and bootstrap provider.
@@ -275,14 +331,14 @@ impl Compiler<'_, '_> {
                     ),
                 );
             }
-            let config = match &settings.config {
-                None => None,
+            let (config, config_sites) = match &settings.config {
+                None => (None, Vec::new()),
                 Some(_) if !takes_inputs => {
                     self.issue(
                         &field("config"),
                         format!("kind `{consumer_kind}` takes no per-input settings"),
                     );
-                    None
+                    (None, Vec::new())
                 }
                 Some(config) => {
                     self.input_config(config, input_position_field.as_ref(), &field("config"))
@@ -303,21 +359,22 @@ impl Compiler<'_, '_> {
             let Some(consumer_id) = consumer.id.clone() else {
                 continue;
             };
+            let edge = g::EdgeDefinition::new(
+                from.clone(),
+                g::Endpoint::new(consumer_id.clone(), to_port.clone()),
+            );
             let policy = self.policy(
                 settings.policy.as_ref(),
                 initial_state,
                 supplies,
                 &field("policy"),
-            );
-            let edge = g::EdgeDefinition::new(
-                from.clone(),
-                g::Endpoint::new(consumer_id.clone(), to_port.clone()),
+                &edge,
             );
             let pipe = match self.members[producer].journal.clone() {
                 Some(journal) => self.journal_pipe(
                     settings.pipe.as_ref(),
                     &journal,
-                    &consumer_id,
+                    &edge,
                     &field("pipe"),
                     &settings.from,
                 ),
@@ -331,6 +388,7 @@ impl Compiler<'_, '_> {
                 from_port,
                 label,
                 config,
+                config_sites,
                 supplies,
                 relationship: g::DesiredRelationship {
                     definition: edge,
@@ -349,39 +407,44 @@ impl Compiler<'_, '_> {
         config: &super::super::PluginConfig,
         field: Option<&g::ConfigurationField>,
         location: &Location,
-    ) -> Option<ConfigurationValue> {
+    ) -> (Option<ConfigurationValue>, Vec<values::ConfigSite>) {
         for key in ["component", "port"] {
             if config.contains_key(key) {
                 self.issue(
                     &location.key(key),
                     format!("`{key}` is derived from the input; an author never writes it"),
                 );
-                return None;
+                return (None, Vec::new());
             }
         }
         let position = field
             .and_then(|field| field.constraint.as_ref())
             .map(|constraint| constraint.position().item())
             .unwrap_or_default();
+        let sites = std::cell::RefCell::new(Vec::new());
         let scope = values::Scope {
             components: &self.ids,
             secret_stores: &self.secret_stores,
             own_secret_store: None,
             namespaces: None,
             uses_configuration: &self.uses_configuration,
+            run: self.run(),
+            sites: &sites,
         };
         let mut issues = Vec::new();
         let value = values::convert(
             &serde_json::Value::Object(config.clone()),
-            &position,
+            &values::At::new(&position, location, ""),
             false,
-            location,
             &scope,
             &mut issues,
         );
         let failed = !issues.is_empty();
         self.issues.extend(issues);
-        (!failed).then_some(value)
+        if failed {
+            return (None, Vec::new());
+        }
+        (Some(value), sites.into_inner())
     }
 
     fn policy(
@@ -390,6 +453,7 @@ impl Compiler<'_, '_> {
         initial_state: Option<bool>,
         supplies: bool,
         location: &Location,
+        edge: &g::EdgeDefinition,
     ) -> g::RelationshipPolicy {
         let defaults = g::RelationshipPolicy::default();
         let Some(entry) = entry else {
@@ -403,35 +467,33 @@ impl Compiler<'_, '_> {
                 ..defaults
             };
         };
-        let state_transfer = match entry.state_transfer {
-            None | Some(StateTransfer::Named(_)) => g::StateTransfer::Stream,
-            Some(StateTransfer::TemporaryFile(file)) => {
-                match std::num::NonZeroU64::new(file.temporary_file.max_file_bytes) {
-                    Some(max_file_bytes) => g::StateTransfer::TemporaryFile { max_file_bytes },
-                    None => {
-                        self.issue(
-                            &location
-                                .key("stateTransfer")
-                                .key("temporaryFile")
-                                .key("maxFileBytes"),
-                            "maxFileBytes is at least 1",
-                        );
-                        g::StateTransfer::Stream
-                    }
+        let state_transfer = match lit(&entry.state_transfer) {
+            None => g::StateTransfer::Stream,
+            Some(transfer) => match references::state_transfer(&transfer) {
+                Ok(transfer) => transfer,
+                Err(message) => {
+                    let at = location.key("stateTransfer");
+                    let at = if self.expressions.contains_key(at.as_str()) {
+                        at
+                    } else {
+                        at.key("temporaryFile").key("maxFileBytes")
+                    };
+                    self.issue(&at, message);
+                    g::StateTransfer::Stream
                 }
-            }
+            },
         };
         let mut bootstrap_window = defaults.bootstrap_window;
         if let Some(window) = &entry.bootstrap_window {
             for (key, value, target) in [
                 (
                     "maxEnvelopes",
-                    window.max_envelopes,
+                    lit(&window.max_envelopes),
                     &mut bootstrap_window.max_envelopes,
                 ),
                 (
                     "maxBytes",
-                    window.max_bytes,
+                    lit(&window.max_bytes),
                     &mut bootstrap_window.max_bytes,
                 ),
             ] {
@@ -446,35 +508,74 @@ impl Compiler<'_, '_> {
                 }
             }
         }
+        let window = location.key("bootstrapWindow");
+        self.connection_sites(
+            edge,
+            [
+                (
+                    location.key("stateTransfer"),
+                    ConnectionSetting::StateTransfer,
+                ),
+                (
+                    window.key("maxEnvelopes"),
+                    ConnectionSetting::BootstrapWindowEnvelopes,
+                ),
+                (
+                    window.key("maxBytes"),
+                    ConnectionSetting::BootstrapWindowBytes,
+                ),
+                (
+                    location.key("requiredForCreation"),
+                    ConnectionSetting::RequiredForCreation,
+                ),
+                (
+                    location.key("requiredForBinding"),
+                    ConnectionSetting::RequiredForBinding,
+                ),
+                (
+                    location.key("dynamicallyReplaceable"),
+                    ConnectionSetting::DynamicallyReplaceable,
+                ),
+                (
+                    location.key("rebindOnConsumerReplace"),
+                    ConnectionSetting::RebindOnConsumerReplace,
+                ),
+                (location.key("activation"), ConnectionSetting::Activation),
+                (
+                    location.key("propagateFailure"),
+                    ConnectionSetting::PropagateFailure,
+                ),
+                (
+                    location.key("fenceProducerOnFailure"),
+                    ConnectionSetting::FenceProducerOnFailure,
+                ),
+                (
+                    location.key("orphanPermitted"),
+                    ConnectionSetting::OrphanPermitted,
+                ),
+            ],
+        );
         g::RelationshipPolicy {
             initial_state,
             state_transfer,
             bootstrap_window,
-            required_for_creation: entry
-                .required_for_creation
+            required_for_creation: lit(&entry.required_for_creation)
                 .unwrap_or(defaults.required_for_creation),
-            required_for_binding: entry
-                .required_for_binding
+            required_for_binding: lit(&entry.required_for_binding)
                 .unwrap_or(defaults.required_for_binding),
-            dynamically_replaceable: entry
-                .dynamically_replaceable
+            dynamically_replaceable: lit(&entry.dynamically_replaceable)
                 .unwrap_or(defaults.dynamically_replaceable),
-            rebind_on_consumer_replace: entry
-                .rebind_on_consumer_replace
+            rebind_on_consumer_replace: lit(&entry.rebind_on_consumer_replace)
                 .unwrap_or(defaults.rebind_on_consumer_replace),
-            activation: match entry.activation {
-                Some(Activation::RequiresRunning) => g::ActivationCoupling::RequiresRunning,
-                Some(Activation::Independent) => g::ActivationCoupling::Independent,
+            activation: match lit(&entry.activation) {
+                Some(activation) => references::activation(activation),
                 None if supplies => g::ActivationCoupling::RequiresRunning,
                 None => g::ActivationCoupling::Independent,
             },
-            propagate_failure: entry
-                .propagate_failure
-                .unwrap_or(defaults.propagate_failure),
-            fence_producer_on_failure: entry
-                .fence_producer_on_failure
+            propagate_failure: lit(&entry.propagate_failure).unwrap_or(defaults.propagate_failure),
+            fence_producer_on_failure: lit(&entry.fence_producer_on_failure)
                 .unwrap_or(defaults.fence_producer_on_failure),
-            orphan_permitted: entry.orphan_permitted.unwrap_or(defaults.orphan_permitted),
+            orphan_permitted: lit(&entry.orphan_permitted).unwrap_or(defaults.orphan_permitted),
         }
     }
 
@@ -484,7 +585,7 @@ impl Compiler<'_, '_> {
         &mut self,
         entry: Option<&PipeEntry>,
         journal: &Journal,
-        consumer: &g::ComponentId,
+        edge: &g::EdgeDefinition,
         location: &Location,
         source: &str,
     ) -> Option<g::DesiredPipe> {
@@ -512,18 +613,28 @@ impl Compiler<'_, '_> {
                 ok = false;
             }
         }
-        ok.then(|| {
-            g::DesiredPipe::Qos(
-                journal.definition.pipe(
-                    journal.resource.clone(),
-                    entry
-                        .subscriber
-                        .clone()
-                        .unwrap_or_else(|| consumer.to_string()),
-                    subscription_start(entry.start.as_ref()),
-                ),
-            )
-        })
+        if !ok {
+            return None;
+        }
+        self.connection_sites(
+            edge,
+            [
+                (journal.field.key("capacity"), ConnectionSetting::Capacity),
+                (journal.field.key("retention"), ConnectionSetting::Retention),
+                (location.key("subscriber"), ConnectionSetting::Subscriber),
+                (location.key("start"), ConnectionSetting::Start),
+            ],
+        );
+        Some(g::DesiredPipe::Qos(
+            journal.definition.pipe(
+                journal.resource.clone(),
+                lit(&entry.subscriber).unwrap_or_else(|| edge.to.component.to_string()),
+                lit(&entry.start)
+                    .as_ref()
+                    .map(references::subscription_start)
+                    .unwrap_or(g::SubscriptionStart::Earliest),
+            ),
+        ))
     }
 
     /// The stored pipe of one input (3.5).
@@ -535,7 +646,6 @@ impl Compiler<'_, '_> {
         location: &Location,
     ) -> Option<g::DesiredPipe> {
         let port = &edge.from.port;
-        let consumer = &edge.to.component;
         let default = PipeEntry::default();
         let entry = entry.unwrap_or(&default);
         let kind = entry.kind.unwrap_or(PipeKind::Bounded);
@@ -584,38 +694,57 @@ impl Compiler<'_, '_> {
                 }
             }
         };
+        let capacity_field = match entry.capacity {
+            Some(_) => location.key("capacity"),
+            None => Self::default_capacity_field(),
+        };
         match kind {
             PipeKind::Bounded => {
                 let capacity = positive(
                     self,
                     "capacity",
-                    entry.capacity.unwrap_or(self.pipe_capacity()),
+                    lit(&entry.capacity).unwrap_or(self.pipe_capacity()),
                 )?;
                 if !ok {
                     return None;
                 }
-                Some(match entry.max_bytes {
+                let pipe = match lit(&entry.max_bytes) {
                     Some(max_bytes) => g::DesiredPipe::ByteBounded(g::ByteBoundedPipeConfig {
                         capacity,
                         max_bytes: positive(self, "maxBytes", max_bytes)?,
                     }),
                     None => g::DesiredPipe::Bounded { capacity },
-                })
+                };
+                self.connection_sites(
+                    edge,
+                    [
+                        (capacity_field, ConnectionSetting::Capacity),
+                        (location.key("maxBytes"), ConnectionSetting::MaxBytes),
+                    ],
+                );
+                Some(pipe)
             }
             PipeKind::Broadcast => {
                 let capacity = positive(
                     self,
                     "capacity",
-                    entry.capacity.unwrap_or(self.pipe_capacity()),
+                    lit(&entry.capacity).unwrap_or(self.pipe_capacity()),
                 )?;
-                ok.then_some(g::DesiredPipe::Broadcast {
+                if !ok {
+                    return None;
+                }
+                self.connection_sites(
+                    edge,
+                    [
+                        (capacity_field, ConnectionSetting::Capacity),
+                        (location.key("lagPolicy"), ConnectionSetting::LagPolicy),
+                    ],
+                );
+                Some(g::DesiredPipe::Broadcast {
                     capacity,
-                    lag_policy: match entry.lag_policy {
-                        Some(LagPolicy::SkipWithNotification) => {
-                            g::BroadcastLagPolicy::SkipWithNotification
-                        }
-                        _ => g::BroadcastLagPolicy::Report,
-                    },
+                    lag_policy: lit(&entry.lag_policy)
+                        .map(references::lag_policy)
+                        .unwrap_or(g::BroadcastLagPolicy::Report),
                 })
             }
             PipeKind::Retained => {
@@ -628,7 +757,7 @@ impl Compiler<'_, '_> {
                 if !ok {
                     return None;
                 }
-                self.qos(entry, producer, port, consumer, location)
+                self.qos(entry, producer, port, edge, location)
             }
         }
     }
@@ -640,9 +769,10 @@ impl Compiler<'_, '_> {
         entry: &PipeEntry,
         producer: usize,
         port: &g::PortId,
-        consumer: &g::ComponentId,
+        edge: &g::EdgeDefinition,
         location: &Location,
     ) -> Option<g::DesiredPipe> {
+        let consumer = &edge.to.component;
         let Some(storage) = entry.storage.clone() else {
             self.issue(&location.key("storage"), "a qos pipe names its `storage`");
             return None;
@@ -651,7 +781,7 @@ impl Compiler<'_, '_> {
             self.issue(&location.key("storage"), super::undeclared_store(&storage));
             return None;
         };
-        let Some(capacity) = entry.capacity else {
+        let Some(capacity) = lit(&entry.capacity) else {
             self.issue(&location.key("capacity"), "a qos pipe names its `capacity`");
             return None;
         };
@@ -659,8 +789,7 @@ impl Compiler<'_, '_> {
             self.issue(&location.key("capacity"), "capacity is at least 1");
             return None;
         };
-        let max_entry_bytes = entry
-            .max_entry_bytes
+        let max_entry_bytes = lit(&entry.max_entry_bytes)
             .unwrap_or(drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES.get() as u64);
         let Some(max_entry) = usize::try_from(max_entry_bytes)
             .ok()
@@ -676,9 +805,8 @@ impl Compiler<'_, '_> {
             None => None,
             Some(recovery) => {
                 let at = location.key("recovery");
-                let scope = recovery.failure_scope.map(failure_mode);
-                let receipts = recovery
-                    .receipt_capacity
+                let scope = lit(&recovery.failure_scope).map(failure_mode);
+                let receipts = lit(&recovery.receipt_capacity)
                     .and_then(|value| usize::try_from(value).ok())
                     .and_then(NonZeroUsize::new);
                 match (scope, receipts) {
@@ -703,7 +831,7 @@ impl Compiler<'_, '_> {
                 }
             }
         };
-        let retention = entry.retention.unwrap_or(Retention::Backpressure);
+        let retention = lit(&entry.retention).unwrap_or(Retention::Backpressure);
         let producer_member = &self.members[producer];
         let (Some(producer_id), Some(stream)) = (
             producer_member.id.clone(),
@@ -711,11 +839,21 @@ impl Compiler<'_, '_> {
         ) else {
             return None;
         };
+        let written = CHANNEL_SETTINGS
+            .iter()
+            .map(|key| {
+                let field = key
+                    .split('.')
+                    .fold(location.clone(), |field, key| field.key(key));
+                self.expressions.get(field.as_str()).cloned()
+            })
+            .collect();
         let settings = (
             capacity.get() as u64,
             retention,
             max_entry_bytes,
             recovery.clone(),
+            written,
         );
         let key = (producer, port.clone(), storage.clone());
         let resource = match self.channels.get(&key) {
@@ -724,7 +862,7 @@ impl Compiler<'_, '_> {
                 self.issue(
                     location,
                     format!(
-                        "this qos pipe shares its channel with the one at {first}, and their capacity, retention, maxEntryBytes and recovery must be equal"
+                        "this qos pipe shares its channel with the one at {first}, and their capacity, retention, maxEntryBytes and recovery must be written the same"
                     ),
                 );
                 return None;
@@ -749,11 +887,8 @@ impl Compiler<'_, '_> {
                             stream: stream.clone(),
                             capacity,
                             durable,
-                            retention: match retention {
-                                Retention::Backpressure => QosRetention::Backpressure,
-                                Retention::PruneOldest => QosRetention::PruneOldest,
-                            },
-                            max_entry_bytes: entry.max_entry_bytes.map(|_| max_entry),
+                            retention: references::qos_retention(retention),
+                            max_entry_bytes: entry.max_entry_bytes.as_ref().map(|_| max_entry),
                         },
                         provider: None,
                         recovery,
@@ -775,25 +910,49 @@ impl Compiler<'_, '_> {
                 resource
             }
         };
+        let recovery = location.key("recovery");
+        self.resource_sites(
+            &resource,
+            [
+                (location.key("capacity"), ResourceSetting::Capacity),
+                (location.key("retention"), ResourceSetting::Retention),
+                (
+                    location.key("maxEntryBytes"),
+                    ResourceSetting::MaxEntryBytes,
+                ),
+                (recovery.key("failureScope"), ResourceSetting::FailureScope),
+                (
+                    recovery.key("receiptCapacity"),
+                    ResourceSetting::ReceiptCapacity,
+                ),
+            ],
+        );
+        self.connection_sites(
+            edge,
+            [
+                (location.key("capacity"), ConnectionSetting::Capacity),
+                (location.key("retention"), ConnectionSetting::Retention),
+                (location.key("gapPolicy"), ConnectionSetting::GapPolicy),
+                (location.key("subscriber"), ConnectionSetting::Subscriber),
+                (location.key("start"), ConnectionSetting::Start),
+            ],
+        );
         let definition = g::QosChannelDefinition {
             stream,
             capacity,
             durable: !volatile,
-            retention: match retention {
-                Retention::Backpressure => g::RetentionPolicy::Backpressure,
-                Retention::PruneOldest => g::RetentionPolicy::PruneOldest,
-            },
+            retention: references::retention_policy(retention),
         };
         let mut pipe = definition.pipe(
             resource,
-            entry
-                .subscriber
-                .clone()
-                .unwrap_or_else(|| consumer.to_string()),
-            subscription_start(entry.start.as_ref()),
+            lit(&entry.subscriber).unwrap_or_else(|| consumer.to_string()),
+            lit(&entry.start)
+                .as_ref()
+                .map(references::subscription_start)
+                .unwrap_or(g::SubscriptionStart::Earliest),
         );
-        if entry.gap_policy == Some(GapPolicy::SkipWithNotification) {
-            pipe.gap_policy = g::ReplayGapPolicy::SkipWithNotification;
+        if let Some(policy) = lit(&entry.gap_policy) {
+            pipe.gap_policy = references::gap_policy(policy);
         }
         Some(g::DesiredPipe::Qos(pipe))
     }
@@ -859,16 +1018,20 @@ impl Compiler<'_, '_> {
             );
             return true;
         };
-        let capacity = provider
-            .pipe
-            .and_then(|pipe| pipe.capacity)
-            .or_else(|| {
-                self.definition
-                    .defaults
-                    .as_ref()
-                    .and_then(|defaults| defaults.bootstrap_pipe_capacity)
-            })
-            .unwrap_or(self.pipe_capacity());
+        let defaults = self.definition.defaults.as_ref();
+        let (capacity, field) = match (
+            provider.pipe.as_ref().and_then(|pipe| lit(&pipe.capacity)),
+            defaults.and_then(|defaults| lit(&defaults.bootstrap_pipe_capacity)),
+        ) {
+            (Some(capacity), _) => (capacity, location.key("pipe").key("capacity")),
+            (None, Some(capacity)) => (
+                capacity,
+                Location::root()
+                    .key("defaults")
+                    .key("bootstrapPipeCapacity"),
+            ),
+            (None, None) => (self.pipe_capacity(), Self::default_capacity_field()),
+        };
         let Some(capacity) = usize::try_from(capacity)
             .ok()
             .filter(|capacity| *capacity > 0)
@@ -882,11 +1045,11 @@ impl Compiler<'_, '_> {
         let (Some(from), Some(to)) = (supplier.id.clone(), member.id.clone()) else {
             return true;
         };
+        let edge =
+            g::EdgeDefinition::new(g::Endpoint::new(from, output), g::Endpoint::new(to, input));
+        self.connection_sites(&edge, [(field, ConnectionSetting::Capacity)]);
         self.relationships.push(g::DesiredRelationship {
-            definition: g::EdgeDefinition::new(
-                g::Endpoint::new(from, output),
-                g::Endpoint::new(to, input),
-            ),
+            definition: edge,
             policy: g::RelationshipPolicy::default(),
             pipe: g::DesiredPipe::Bounded { capacity },
         });
@@ -942,7 +1105,7 @@ impl Compiler<'_, '_> {
             self.issue(&location.key("storage"), super::undeclared_store(&storage));
             return None;
         };
-        let Some(capacity) = entry.capacity else {
+        let Some(capacity) = lit(&entry.capacity) else {
             self.issue(
                 &location.key("capacity"),
                 "a retained pipe names its `capacity`",
@@ -953,7 +1116,7 @@ impl Compiler<'_, '_> {
             self.issue(&location.key("capacity"), "capacity is at least 1");
             return None;
         };
-        let retention = entry.retention.unwrap_or(Retention::Backpressure);
+        let retention = lit(&entry.retention).unwrap_or(Retention::Backpressure);
         let resource = g::ResourceId::try_new(format!(
             "retained/{}/{}/{}/{}",
             edge.to.component, edge.to.port, edge.from.component, edge.from.port
@@ -969,26 +1132,32 @@ impl Compiler<'_, '_> {
             resource.as_str(),
             g::ResourceEntry::RetainedHistory {
                 capacity,
-                retention: match retention {
-                    Retention::Backpressure => QosRetention::Backpressure,
-                    Retention::PruneOldest => QosRetention::PruneOldest,
-                },
+                retention: references::qos_retention(retention),
                 durable,
             },
             ResourceOrigin::Pipe { edge: edge.clone() },
+        );
+        self.resource_sites(
+            &resource,
+            [
+                (location.key("capacity"), ResourceSetting::Capacity),
+                (location.key("retention"), ResourceSetting::Retention),
+            ],
+        );
+        self.connection_sites(
+            edge,
+            [
+                (location.key("capacity"), ConnectionSetting::Capacity),
+                (location.key("retention"), ConnectionSetting::Retention),
+                (location.key("gapPolicy"), ConnectionSetting::GapPolicy),
+            ],
         );
         Some(g::DesiredPipe::Retained(g::RetainedPipeConfig {
             resource,
             capacity,
             durable,
-            retention: match retention {
-                Retention::Backpressure => g::RetentionPolicy::Backpressure,
-                Retention::PruneOldest => g::RetentionPolicy::PruneOldest,
-            },
-            gap_policy: match entry.gap_policy {
-                Some(GapPolicy::SkipWithNotification) => g::ReplayGapPolicy::SkipWithNotification,
-                _ => g::ReplayGapPolicy::Strict,
-            },
+            retention: references::retention_policy(retention),
+            gap_policy: references::gap_policy(lit(&entry.gap_policy).unwrap_or(GapPolicy::Strict)),
         }))
     }
 
@@ -1009,18 +1178,8 @@ impl Compiler<'_, '_> {
 pub(super) struct Journal {
     pub(super) resource: g::ResourceId,
     pub(super) definition: g::QosChannelDefinition,
-}
-
-fn subscription_start(start: Option<&SubscriptionStart>) -> g::SubscriptionStart {
-    match start {
-        None | Some(SubscriptionStart::Named(SubscriptionStartName::Earliest)) => {
-            g::SubscriptionStart::Earliest
-        }
-        Some(SubscriptionStart::Named(SubscriptionStartName::Latest)) => {
-            g::SubscriptionStart::Latest
-        }
-        Some(SubscriptionStart::After(after)) => g::SubscriptionStart::After(after.after),
-    }
+    /// The source's `admission` field.
+    pub(super) field: Location,
 }
 
 fn kind_name(kind: PipeKind) -> &'static str {

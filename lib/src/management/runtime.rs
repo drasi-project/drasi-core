@@ -84,6 +84,9 @@ enum Command {
         crate::graph::instance::StartupCancellation,
         oneshot::Sender<Result<ManagementStatus>>,
     ),
+    /// Resolves the stored references with the values of this run before
+    /// the instance starts.
+    ResolveForStart(oneshot::Sender<Result<()>>),
     Register(Arc<dyn ComponentFactory>, oneshot::Sender<Result<()>>),
     Receipt(String, oneshot::Sender<Result<Option<AcceptanceReceipt>>>),
     Snapshot(String, oneshot::Sender<Result<CommittedConfiguration>>),

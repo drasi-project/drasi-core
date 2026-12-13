@@ -37,9 +37,10 @@ pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
 mod record;
 pub use record::{
-    ComponentBindings, ComponentRecord, ConfigurationRecord, GeneratedFor, IdentityBinding,
-    ResourceOrigin,
+    ComponentBindings, ComponentRecord, ConfigurationRecord, ConnectionSetting, GeneratedFor,
+    IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin, ResourceSetting,
 };
+pub(crate) mod references;
 mod updates;
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
@@ -54,7 +55,9 @@ use crate::graph::{
     ImplementationIdentity, LifecyclePolicy, PortId, ResourceEntry, ResourceHandle, ResourceId,
     ResourceSpecification, StreamId,
 };
-use drasi_contracts::definition::{Defaults, InstanceSettings, ProviderSection};
+use drasi_contracts::definition::{
+    Defaults, InstanceSettings, ParameterDefinition, ProviderSection,
+};
 
 /// A reconstructible component definition: a factory kind and its configuration.
 ///
@@ -131,6 +134,9 @@ pub struct DesiredInstance {
     /// The authored `instance` settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<InstanceSettings>,
+    /// The declared parameters. The values of a run are never stored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parameters: BTreeMap<String, ParameterDefinition>,
     /// The facts only configuration needs, keyed by the topology's
     /// components and resources; the running graph never receives them.
     #[serde(default, skip_serializing_if = "ConfigurationRecord::is_empty")]
@@ -173,6 +179,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
             "providers",
             "defaults",
             "instance",
+            "parameters",
             "configuration",
         ];
 
@@ -200,6 +207,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 let mut providers = None;
                 let mut defaults = None;
                 let mut instance = None;
+                let mut parameters = None;
                 let mut configuration = None;
                 let mut unknown = None;
                 while let Some(key) = map.next_key::<String>()? {
@@ -218,11 +226,14 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                         "providers" if providers.is_none() => providers = Some(map.next_value()?),
                         "defaults" if defaults.is_none() => defaults = Some(map.next_value()?),
                         "instance" if instance.is_none() => instance = Some(map.next_value()?),
+                        "parameters" if parameters.is_none() => {
+                            parameters = Some(map.next_value()?)
+                        }
                         "configuration" if configuration.is_none() => {
                             configuration = Some(map.next_value()?)
                         }
                         "topology" | "retirement" | "providers" | "defaults" | "instance"
-                        | "configuration" => {
+                        | "parameters" | "configuration" => {
                             return Err(A::Error::custom(format!("duplicate field `{key}`")));
                         }
                         _ => {
@@ -242,6 +253,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                     providers: providers.unwrap_or_default(),
                     defaults: defaults.unwrap_or_default(),
                     instance: instance.unwrap_or_default(),
+                    parameters: parameters.unwrap_or_default(),
                     configuration: configuration.unwrap_or_default(),
                 })
             }
@@ -261,6 +273,7 @@ impl Default for DesiredInstance {
             providers: Vec::new(),
             defaults: None,
             instance: None,
+            parameters: BTreeMap::new(),
             configuration: ConfigurationRecord::default(),
             topology: crate::graph::Graph::empty(
                 crate::graph::instance::components::INSTANCE_GRAPH_ID,
@@ -285,6 +298,7 @@ impl From<DesiredTopology> for DesiredInstance {
             providers: Vec::new(),
             defaults: None,
             instance: None,
+            parameters: BTreeMap::new(),
             configuration: ConfigurationRecord::default(),
         }
     }
@@ -468,6 +482,8 @@ pub(crate) struct ManagementOptions {
     pub(crate) factories: FactoryRegistry,
     pub(crate) resources: Arc<dyn ManagementResourceResolver>,
     pub(crate) store: Option<Arc<dyn ConfigurationStore>>,
+    /// The parameter values of this run; never stored.
+    pub(crate) parameters: BTreeMap<String, serde_json::Value>,
 }
 
 impl Default for ManagementOptions {
@@ -476,6 +492,7 @@ impl Default for ManagementOptions {
             factories: FactoryRegistry::standard(),
             resources: Arc::new(NoManagementResources),
             store: None,
+            parameters: BTreeMap::new(),
         }
     }
 }
@@ -966,9 +983,9 @@ mod tests {
                         storage: Some("main".into()),
                         identity: Some(IdentityBinding::None),
                         delivery: Some(Delivery {
-                            failure_scope: FailureScope::PowerLoss,
-                            max_streams: 4,
-                            receipts_per_stream: 16,
+                            failure_scope: FailureScope::PowerLoss.into(),
+                            max_streams: 4.into(),
+                            receipts_per_stream: 16.into(),
                         }),
                         publication: Some(Publication::NonAtomic),
                         results: Some(ResultsEntry::Enabled(true)),
@@ -1043,7 +1060,7 @@ mod tests {
         desired.instance = Some(InstanceSettings {
             id: Some("drasi-lib".into()),
             telemetry: Some(TelemetryEntry {
-                profile: Some(TelemetryProfileName::Basic),
+                profile: Some(TelemetryProfileName::Basic.into()),
                 ..Default::default()
             }),
             ..Default::default()

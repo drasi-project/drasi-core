@@ -3,9 +3,18 @@
 
 //! Plugin settings as stored values: `${...}` references, the `$${` escape,
 //! positions that name components or a producer's record namespace, and
-//! nested definitions (3.10, 4.1 to 4.3).
+//! nested definitions (3.10, 3.11, 4.1 to 4.3).
+//!
+//! An environment or secret reference is stored as a reference and resolved
+//! when the component is built. A parameter reference, as the whole value or
+//! inside a longer string, is resolved now; its site is recorded so that
+//! each start resolves it again.
 
-use std::{cell::Cell, collections::BTreeMap, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    sync::Arc,
+};
 
 use drasi_contracts::{
     definition::{NestedKind, ReferenceTarget, NESTED_KEYWORD, REFERENCE_KEYWORD},
@@ -16,10 +25,7 @@ use serde_json::Value;
 use super::super::error::Location;
 use super::super::DefinitionIssue;
 use crate::graph::{ComponentId, ConfigurationValue, ResourceId};
-
-/// The words after `${` that start a placeholder. The loader substitutes
-/// `param:` and `definition:`; the compiler stores the others as references.
-const WORDS: [&str; 6] = ["env-json:", "env:", "secret-json:", "secret:", "param:", "definition:"];
+use crate::management::references::{self, Piece, Run};
 
 /// The resource that resolves environment references.
 pub(super) const CONFIGURATION_RESOURCE: &str = "configuration";
@@ -38,66 +44,100 @@ pub(super) struct Scope<'c> {
     pub(super) namespaces: Option<&'c dyn Fn(&str) -> Result<String, String>>,
     /// Set when an environment reference needs the `configuration` entry.
     pub(super) uses_configuration: &'c Cell<bool>,
+    /// The values parameter references resolve against.
+    pub(super) run: Run<'c>,
+    /// The parameter references resolved so far.
+    pub(super) sites: &'c RefCell<Vec<ConfigSite>>,
 }
 
-/// One string of a setting.
-enum Text {
-    /// Text without a reference, with any `$${` escape resolved.
-    Literal(String),
-    /// A reference that is the whole value.
-    Reference { word: &'static str, body: String },
+/// A parameter reference in a `config` block: the JSON pointer of its
+/// position, the field it was written in and the expression as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ConfigSite {
+    pub(super) pointer: String,
+    pub(super) field: String,
+    pub(super) expression: String,
+    pub(super) json_type: Option<String>,
 }
 
-fn parse(text: &str) -> Result<Text, String> {
-    let mut output = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("${") {
-        let after = &rest[start + 2..];
-        let Some(word) = WORDS.iter().find(|word| after.starts_with(**word)) else {
-            output.push_str(&rest[..start + 2]);
-            rest = after;
-            continue;
-        };
-        if rest[..start].ends_with('$') {
-            output.push_str(&rest[..start - 1]);
-            output.push_str("${");
-            rest = after;
-            continue;
+/// A position in a `config` block: its schema, its place in the document
+/// and its JSON pointer in the block.
+pub(super) struct At<'p> {
+    position: ConfigurationPosition<'p>,
+    location: Location,
+    pointer: String,
+    json_type: Option<&'static str>,
+}
+
+impl<'p> At<'p> {
+    pub(super) fn new(
+        position: &ConfigurationPosition<'p>,
+        location: &Location,
+        pointer: &str,
+    ) -> Self {
+        Self {
+            position: position.clone(),
+            location: location.clone(),
+            pointer: pointer.to_owned(),
+            json_type: None,
         }
-        let Some(end) = after.find('}') else {
-            return Err(format!("unterminated reference in \"{text}\""));
-        };
-        if !output.is_empty() || start != 0 || end + 1 != after.len() {
-            return Err(
-                "a reference must be the whole value; a reference inside a longer string is not supported (write `$${` for a literal `${`)"
-                    .into(),
-            );
-        }
-        let body = after[word.len()..end].to_owned();
-        return Ok(Text::Reference { word, body });
     }
-    output.push_str(rest);
-    Ok(Text::Literal(output))
+
+    /// The JSON type of a top-level field, which its declaration gives.
+    pub(super) fn with_type(mut self, json_type: Option<&'static str>) -> Self {
+        self.json_type = json_type;
+        self
+    }
+
+    fn member(&self, name: &str) -> Self {
+        Self {
+            position: self.position.member(name),
+            location: self.location.key(name),
+            pointer: format!("{}/{}", self.pointer, references::escape(name)),
+            json_type: None,
+        }
+    }
+
+    fn item(&self, position: &ConfigurationPosition<'p>, index: usize) -> Self {
+        Self {
+            position: position.clone(),
+            location: self.location.index(index),
+            pointer: format!("{}/{index}", self.pointer),
+            json_type: None,
+        }
+    }
+
+    fn json_type(&self) -> Option<&str> {
+        self.json_type.or_else(|| self.position.json_type())
+    }
 }
 
 /// Converts an authored setting into its stored value, collecting every
 /// problem at its location.
 pub(super) fn convert(
     value: &Value,
-    position: &ConfigurationPosition<'_>,
+    at: &At<'_>,
     secret: bool,
-    location: &Location,
     scope: &Scope<'_>,
     issues: &mut Vec<DefinitionIssue>,
 ) -> ConfigurationValue {
+    let location = &at.location;
+    let position = &at.position;
     if let Some(nested) = position
         .keyword(NESTED_KEYWORD)
         .and_then(|value| serde_json::from_value::<NestedKind>(value.clone()).ok())
     {
+        let filled = fill_parameters(value, at, scope, issues);
         if nested == NestedKind::Definition {
             // The instance it is for compiles it; only its structure is checked.
-            for issue in drasi_contracts::definition::check_structure(value) {
-                let inner = Location::of_pointer(value, &issue.pointer);
+            if filled.get("parameters").is_some() {
+                issues.push(DefinitionIssue::new(
+                    location.key("parameters").as_str(),
+                    "a nested definition has no `parameters` section; `${param:NAME}` inside it is a parameter of this definition",
+                ));
+            }
+            for issue in drasi_contracts::definition::check_structure(&filled) {
+                let inner = Location::of_pointer(&filled, &issue.pointer);
                 let at = if inner.as_str().is_empty() {
                     location.clone()
                 } else {
@@ -106,7 +146,7 @@ pub(super) fn convert(
                 issues.push(DefinitionIssue::new(at.as_str(), issue.message));
             }
         }
-        return ConfigurationValue::Literal(value.clone());
+        return ConfigurationValue::Literal(filled);
     }
     let target = position
         .keyword(REFERENCE_KEYWORD)
@@ -139,25 +179,7 @@ pub(super) fn convert(
         _ => {}
     }
     match value {
-        Value::String(text) => match parse(text) {
-            Err(message) => {
-                issues.push(DefinitionIssue::new(location.as_str(), message));
-                ConfigurationValue::Literal(value.clone())
-            }
-            Ok(Text::Literal(text)) => {
-                if secret {
-                    issues.push(secret_literal(location));
-                }
-                ConfigurationValue::Literal(Value::String(text))
-            }
-            Ok(Text::Reference { word, body }) => match reference(word, &body, secret, scope) {
-                Ok(reference) => reference,
-                Err(message) => {
-                    issues.push(DefinitionIssue::new(location.as_str(), message));
-                    ConfigurationValue::Literal(value.clone())
-                }
-            },
-        },
+        Value::String(text) => string(text, at, secret, scope, issues),
         Value::Object(members) => {
             if secret {
                 issues.push(secret_literal(location));
@@ -165,18 +187,11 @@ pub(super) fn convert(
             let converted: BTreeMap<Arc<str>, ConfigurationValue> = members
                 .iter()
                 .map(|(name, member)| {
-                    let position = position.member(name);
-                    let secret = position.is_secret();
+                    let at = at.member(name);
+                    let secret = at.position.is_secret();
                     (
                         Arc::from(name.as_str()),
-                        convert(
-                            member,
-                            &position,
-                            secret,
-                            &location.key(name),
-                            scope,
-                            issues,
-                        ),
+                        convert(member, &at, secret, scope, issues),
                     )
                 })
                 .collect();
@@ -192,14 +207,7 @@ pub(super) fn convert(
                 .iter()
                 .enumerate()
                 .map(|(index, item)| {
-                    convert(
-                        item,
-                        &position,
-                        secret,
-                        &location.index(index),
-                        scope,
-                        issues,
-                    )
+                    convert(item, &at.item(&position, index), secret, scope, issues)
                 })
                 .collect();
             match converted
@@ -217,6 +225,146 @@ pub(super) fn convert(
             }
             ConfigurationValue::Literal(value.clone())
         }
+    }
+}
+
+/// One string of a setting.
+fn string(
+    text: &str,
+    at: &At<'_>,
+    secret: bool,
+    scope: &Scope<'_>,
+    issues: &mut Vec<DefinitionIssue>,
+) -> ConfigurationValue {
+    let location = &at.location;
+    let literal = || ConfigurationValue::Literal(Value::String(text.to_owned()));
+    let pieces = match references::scan(text) {
+        Ok(pieces) => pieces,
+        Err(message) => {
+            issues.push(DefinitionIssue::new(location.as_str(), message));
+            return literal();
+        }
+    };
+    let words: Vec<&str> = pieces
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Reference { word, .. } => Some(*word),
+            _ => None,
+        })
+        .collect();
+    if words.is_empty() {
+        if secret {
+            issues.push(secret_literal(location));
+        }
+        let mut output = String::new();
+        for piece in &pieces {
+            match piece {
+                Piece::Text(text) => output.push_str(text),
+                Piece::Escape => output.push_str("${"),
+                Piece::Reference { .. } => {}
+            }
+        }
+        return ConfigurationValue::Literal(Value::String(output));
+    }
+    if words.iter().all(|word| *word == "param:") {
+        if secret {
+            issues.push(DefinitionIssue::new(
+                location.as_str(),
+                "a parameter cannot fill a secret setting; write `${secret:NAME}` or `${env:NAME}`",
+            ));
+            return literal();
+        }
+        let resolved = match references::evaluate(text, &scope.run) {
+            Ok(value) => value,
+            Err(message) => {
+                issues.push(DefinitionIssue::new(
+                    location.as_str(),
+                    format!("`{text}`: {message}"),
+                ));
+                return literal();
+            }
+        };
+        let whole = pieces.len() == 1;
+        let json_type = if whole { at.json_type() } else { None };
+        scope.sites.borrow_mut().push(ConfigSite {
+            pointer: at.pointer.clone(),
+            field: location.as_str().to_owned(),
+            expression: text.to_owned(),
+            json_type: json_type.map(str::to_owned),
+        });
+        return ConfigurationValue::Literal(references::coerce(resolved, json_type));
+    }
+    match pieces.as_slice() {
+        [Piece::Reference { word, body }] => match reference(word, body, secret, scope) {
+            Ok(reference) => reference,
+            Err(message) => {
+                issues.push(DefinitionIssue::new(location.as_str(), message));
+                literal()
+            }
+        },
+        _ => {
+            issues.push(DefinitionIssue::new(
+                location.as_str(),
+                "a reference inside a longer string is allowed only for a parameter; write `${env:NAME}` or `${secret:NAME}` as the whole value, or `$${` for a literal `${`",
+            ));
+            literal()
+        }
+    }
+}
+
+/// A nested value with its parameter references filled; every other
+/// reference is left for the instance it is for.
+fn fill_parameters(
+    value: &Value,
+    at: &At<'_>,
+    scope: &Scope<'_>,
+    issues: &mut Vec<DefinitionIssue>,
+) -> Value {
+    match value {
+        Value::String(text) if references::has_parameter(text) => {
+            match references::fill_parameters(text, &scope.run) {
+                Ok(filled) => {
+                    scope.sites.borrow_mut().push(ConfigSite {
+                        pointer: at.pointer.clone(),
+                        field: at.location.as_str().to_owned(),
+                        expression: text.clone(),
+                        json_type: None,
+                    });
+                    filled
+                }
+                Err(message) => {
+                    issues.push(DefinitionIssue::new(
+                        at.location.as_str(),
+                        format!("`{text}`: {message}"),
+                    ));
+                    value.clone()
+                }
+            }
+        }
+        Value::Object(members) => Value::Object(
+            members
+                .iter()
+                .map(|(name, member)| {
+                    (
+                        name.clone(),
+                        fill_parameters(member, &at.member(name), scope, issues),
+                    )
+                })
+                .collect(),
+        ),
+        Value::Array(items) => {
+            let position = at.position.item();
+            Value::Array(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        fill_parameters(item, &at.item(&position, index), scope, issues)
+                    })
+                    .collect(),
+            )
+        }
+        _ => value.clone(),
     }
 }
 
@@ -339,7 +487,7 @@ fn reference(
             })
         }
         _ => Err(format!(
-            "`${{{word}{body}}}` was not substituted when the document was loaded"
+            "`${{{word}{body}}}` is filled only when a definition is read from a file"
         )),
     }
 }
@@ -347,41 +495,38 @@ fn reference(
 /// Resolves the `$${` escape in a structural string, which takes no
 /// reference.
 pub(super) fn literal_text(text: &str) -> Result<String, String> {
-    match parse(text)? {
-        Text::Literal(text) => Ok(text),
-        Text::Reference { .. } => Err(
-            "references are allowed only inside a `config` block; this field is structural".into(),
-        ),
+    let mut output = String::new();
+    for piece in references::scan(text)? {
+        match piece {
+            Piece::Text(text) => output.push_str(text),
+            Piece::Escape => output.push_str("${"),
+            Piece::Reference { .. } => {
+                return Err(
+                    "references are allowed only inside a `config` block and in settings; this field is structural"
+                        .into(),
+                )
+            }
+        }
     }
+    Ok(output)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn literal(text: &str) -> Option<String> {
-        match parse(text) {
-            Ok(Text::Literal(text)) => Some(text),
-            _ => None,
-        }
-    }
-
     #[test]
-    fn a_reference_is_a_whole_value_and_the_escape_writes_a_literal() {
-        assert!(matches!(
-            parse("${env:HOST}"),
-            Ok(Text::Reference { word: "env:", ref body }) if body == "HOST"
-        ));
-        assert_eq!(literal("$${env:HOST}").as_deref(), Some("${env:HOST}"));
+    fn a_structural_string_resolves_the_escape_and_takes_no_reference() {
+        assert_eq!(literal_text("$${env:HOST}").as_deref(), Ok("${env:HOST}"));
         assert_eq!(
-            literal("price ${{after.price}} $${x}").as_deref(),
-            Some("price ${{after.price}} $${x}")
+            literal_text("price ${{after.price}} $${x}").as_deref(),
+            Ok("price ${{after.price}} $${x}")
         );
         assert_eq!(
-            literal("$${secret:A} and $$x").as_deref(),
-            Some("${secret:A} and $$x")
+            literal_text("$${secret:A} and $$x").as_deref(),
+            Ok("${secret:A} and $$x")
         );
-        assert!(parse("host=${env:HOST}").is_err());
-        assert!(parse("${env:HOST").is_err());
+        assert!(literal_text("host=${env:HOST}").is_err());
+        assert!(literal_text("${env:HOST").is_err());
     }
 }

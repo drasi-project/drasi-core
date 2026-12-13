@@ -6,14 +6,18 @@
 //!
 //! The document types live in `drasi_contracts::definition` and are
 //! re-exported here. This module reads and writes them as YAML
-//! ([`GraphDefinitionExt`]); loading substitutes parameters and checks the
-//! document's structure, reporting every problem with its location in the
-//! document. [`compile`] turns a loaded definition into the desired state it
-//! describes.
+//! ([`GraphDefinitionExt`]); loading fills `${definition:dir}` and checks
+//! the document's structure, reporting every problem with its location in
+//! the document. [`compile`] turns a loaded definition into the desired state
+//! it describes, resolving its environment and parameter references with the
+//! values of this run.
 
 mod compile;
 mod error;
 mod load;
+mod settings;
+
+pub(crate) use settings::check_stored_settings;
 
 pub use compile::{compile, compile_with_ids, CompileContext, ProviderDescriptor};
 pub use drasi_contracts::definition::*;

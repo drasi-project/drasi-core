@@ -14,9 +14,10 @@ use drasi_contracts::resources::{ProviderReference, ProviderSelector};
 use super::super::{
     error::Location, PluginConfig, ProviderSection, APPLICATION_KIND, MEMORY_STORE,
 };
-use super::{values, Compiler, Store};
+use super::{settings::json_type, values, Compiler, Store};
 use crate::graph as g;
-use crate::management::{DesiredProvider, ResourceOrigin};
+use crate::management::references::{self, escape};
+use crate::management::{DesiredProvider, ReferenceAddress, ResourceOrigin};
 
 /// A declared store, secret store or identity provider, whatever its section.
 struct Declared<'d> {
@@ -179,27 +180,52 @@ impl Compiler<'_, '_> {
                 );
             }
             let mut enable_archive = false;
-            for (key, value) in provider.config.into_iter().flatten() {
-                match (key.as_str(), value) {
+            let mut resolved = provider.config.cloned();
+            for (key, value) in resolved.iter_mut().flatten() {
+                let at = location.key("config").key(key);
+                if let serde_json::Value::String(text) = &*value {
+                    if references::has_parameter(text) {
+                        let expression = text.clone();
+                        match references::evaluate(&expression, &self.run())
+                            .and_then(|value| references::convert::<bool>(&value))
+                        {
+                            Ok(flag) => *value = serde_json::Value::Bool(flag),
+                            Err(message) => {
+                                self.issue(&at, format!("`{expression}`: {message}"));
+                                continue;
+                            }
+                        }
+                        self.record_site(
+                            at.as_str(),
+                            expression,
+                            ReferenceAddress::Provider {
+                                section: provider.section,
+                                name: provider.name.to_owned(),
+                                pointer: format!("/{}", escape(key)),
+                                json_type: Some("boolean".into()),
+                            },
+                        );
+                    }
+                }
+                match (key.as_str(), &*value) {
                     ("enableArchive", serde_json::Value::Bool(value)) => enable_archive = *value,
-                    ("enableArchive", _) => self.issue(
-                        &location.key("config").key(key),
-                        "enableArchive is `true` or `false`",
-                    ),
+                    ("enableArchive", _) => {
+                        self.issue(&at, "enableArchive is `true` or `false`");
+                    }
                     _ => self.issue(
-                        &location.key("config").key(key),
+                        &at,
                         "unknown setting; a memory store's one setting is `enableArchive`",
                     ),
                 }
             }
-            if let Some(authored) = provider.config {
+            if let Some(resolved) = resolved {
                 config = Some(
-                    authored
-                        .iter()
+                    resolved
+                        .into_iter()
                         .map(|(key, value)| {
                             (
                                 Arc::from(key.as_str()),
-                                g::ConfigurationValue::Literal(value.clone()),
+                                g::ConfigurationValue::Literal(value),
                             )
                         })
                         .collect(),
@@ -343,6 +369,7 @@ impl Compiler<'_, '_> {
         };
         let schema = &descriptor.configuration;
         let components = BTreeMap::new();
+        let sites = std::cell::RefCell::new(Vec::new());
         let scope = values::Scope {
             components: &components,
             secret_stores: &self.secret_stores,
@@ -350,6 +377,8 @@ impl Compiler<'_, '_> {
                 .then_some(provider.name),
             namespaces: None,
             uses_configuration: &self.uses_configuration,
+            run: self.run(),
+            sites: &sites,
         };
         let mut issues = Vec::new();
         let converted: BTreeMap<Arc<str>, g::ConfigurationValue> = provider
@@ -363,21 +392,32 @@ impl Compiler<'_, '_> {
                     .map(|constraint| constraint.position())
                     .unwrap_or_default();
                 let secret = field.is_some_and(|field| field.secret) || position.is_secret();
+                let at = values::At::new(
+                    &position,
+                    &location.key("config").key(key),
+                    &format!("/{}", escape(key)),
+                )
+                .with_type(field.and_then(|field| json_type(field.value_type)));
                 (
                     Arc::from(key.as_str()),
-                    values::convert(
-                        value,
-                        &position,
-                        secret,
-                        &location.key("config").key(key),
-                        &scope,
-                        &mut issues,
-                    ),
+                    values::convert(value, &at, secret, &scope, &mut issues),
                 )
             })
             .collect();
         let failed = !issues.is_empty();
         self.issues.extend(issues);
+        for site in sites.into_inner() {
+            self.record_site(
+                &site.field,
+                site.expression,
+                ReferenceAddress::Provider {
+                    section: provider.section,
+                    name: provider.name.to_owned(),
+                    pointer: site.pointer,
+                    json_type: site.json_type,
+                },
+            );
+        }
         if !failed {
             if let Err(error) =
                 schema.validate_values(&converted, &self.declarations(), &BTreeMap::new())

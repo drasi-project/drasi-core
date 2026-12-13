@@ -2,24 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::definition::{ComponentEntry, InputEntry, InputSettings, PipeEntry};
+use crate::definition::{ComponentEntry, InputEntry, InputSettings, PipeEntry, Setting};
 use serde_json::json;
 
 fn load_text(text: &str) -> Result<GraphDefinition, DefinitionError> {
     load(text, &LoadOptions::default())
-}
-
-fn with_values(text: &str, values: &[(&str, Value)]) -> Result<GraphDefinition, DefinitionError> {
-    load(
-        text,
-        &LoadOptions {
-            parameters: values
-                .iter()
-                .map(|(name, value)| ((*name).to_owned(), value.clone()))
-                .collect(),
-            ..LoadOptions::default()
-        },
-    )
 }
 
 fn issue_at<'a>(error: &'a DefinitionError, location: &str) -> &'a DefinitionIssue {
@@ -35,7 +22,7 @@ parameters:
     default: 25
     description: Temperature threshold.
   CAPACITY:
-    default: 64
+    env: SENSOR_CAPACITY
 sources:
   sensors:
     kind: drasi.standard/mock
@@ -52,7 +39,7 @@ transformers:
 "#;
 
 #[test]
-fn parameters_fill_structural_fields_with_their_type_and_longer_strings_as_text() {
+fn parameters_and_references_are_kept_as_written() {
     let definition = load_text(PARAMETERS).unwrap();
     let hot = &definition.transformers["hot"];
     assert_eq!(
@@ -60,7 +47,7 @@ fn parameters_fill_structural_fields_with_their_type_and_longer_strings_as_text(
         InputEntry::Map(InputSettings {
             from: "sensors".into(),
             pipe: Some(PipeEntry {
-                capacity: Some(64),
+                capacity: Some(Setting::Reference("${param:CAPACITY}".into())),
                 ..PipeEntry::default()
             }),
             ..InputSettings::default()
@@ -69,62 +56,50 @@ fn parameters_fill_structural_fields_with_their_type_and_longer_strings_as_text(
     let config = hot.config.as_ref().unwrap();
     assert_eq!(
         config["query"],
-        json!("MATCH (s:Reading) WHERE s.temperature > 25 RETURN s.id AS id")
+        json!("MATCH (s:Reading) WHERE s.temperature > ${param:THRESHOLD} RETURN s.id AS id")
     );
-    // A reference and an escaped `$${` are left for the compiler.
     assert_eq!(config["token"], json!("${env:TOKEN}"));
     assert_eq!(config["literal"], json!("$${param:THRESHOLD}"));
-    assert!(definition.parameters.is_empty());
-
-    let host = with_values(PARAMETERS, &[("THRESHOLD", json!(40))]).unwrap();
+    assert_eq!(definition.parameters["THRESHOLD"].default, Some(json!(25)));
     assert_eq!(
-        host.transformers["hot"].config.as_ref().unwrap()["query"],
-        json!("MATCH (s:Reading) WHERE s.temperature > 40 RETURN s.id AS id")
+        definition.parameters["CAPACITY"].env.as_deref(),
+        Some("SENSOR_CAPACITY")
     );
 }
 
 #[test]
-fn an_environment_value_takes_the_type_of_the_default() {
-    let variable = "DRASI_LIB_DEFINITION_TEST_CAPACITY";
-    std::env::set_var(variable, "128");
-    let text = format!(
-        "version: 1\nparameters:\n  CAPACITY: {{env: {variable}, default: 8}}\n  NAME: {{env: {variable}}}\n\
-         sources:\n  s:\n    kind: k\n    config: {{capacity: \"${{param:CAPACITY}}\", name: \"${{param:NAME}}\"}}\n"
-    );
-    let definition = load_text(&text).unwrap();
-    std::env::remove_var(variable);
-    let config = definition.sources["s"].config.as_ref().unwrap();
-    assert_eq!(config["capacity"], json!(128));
-    assert_eq!(config["name"], json!("128"));
-}
-
-#[test]
-fn parameter_refusals_name_their_location() {
+fn parameter_declarations_are_checked_where_they_are_written() {
     let error = load_text(
-        "version: 1\nparameters:\n  UNSET: {description: nothing}\n\
-         sources:\n  s: {kind: k, config: {a: \"${param:MISSING}\", b: \"${param:UNSET}\"}}\n",
+        "version: 1\nparameters:\n  \"BAD NAME\": {default: 1}\n  P: {default: 1, typo: 2}\n  E: {env: \"A=B\"}\n",
     )
     .unwrap_err();
-    assert!(issue_at(&error, "parameters.UNSET")
+    assert!(issue_at(&error, "parameters.BAD NAME")
         .message
-        .contains("no value"));
-    assert!(issue_at(&error, "sources.s.config.a")
-        .message
-        .contains("not declared"));
-
-    let error = with_values(
-        "version: 1\nsources:\n  s: {kind: k}\n",
-        &[("EXTRA", json!(1))],
-    )
-    .unwrap_err();
-    assert!(issue_at(&error, "parameters.EXTRA")
-        .message
-        .contains("does not declare"));
-
-    let error = load_text("version: 1\nparameters:\n  P: {default: 1, typo: 2}\n").unwrap_err();
+        .contains("parameter name"));
     assert!(issue_at(&error, "parameters.P.typo")
         .message
         .contains("unknown key"));
+    assert!(issue_at(&error, "parameters.E.env")
+        .message
+        .contains("environment variable"));
+}
+
+#[test]
+fn a_reference_where_a_literal_is_written_is_refused_naming_the_field() {
+    let error = load_text(
+        "version: 1\nsources:\n  s: {kind: k, autoStart: \"${env:AUTO}\", inputMerge: \"${param:MERGE}\"}\n",
+    )
+    .unwrap_err();
+    for (location, field) in
+        [("sources.s.autoStart", "autoStart"), ("sources.s.inputMerge", "inputMerge")]
+    {
+        assert_eq!(
+            issue_at(&error, location).message,
+            format!(
+                "`{field}` takes no reference: it is part of the graph's shape, or a setting written literally"
+            )
+        );
+    }
 }
 
 #[test]

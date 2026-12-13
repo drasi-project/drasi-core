@@ -5,7 +5,7 @@
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
-use super::{FailureScope, GapPolicy, Retention};
+use super::{FailureScope, GapPolicy, Retention, Setting};
 
 /// Instance settings. An omitted setting takes the value shown.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -22,25 +22,25 @@ pub struct InstanceSettings {
     pub allow_external_component_ids: Option<bool>,
     /// Per-component activation deadline. Default 300000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub activation_timeout_ms: Option<u64>,
+    pub activation_timeout_ms: Option<Setting<u64>>,
     /// Overall startup deadline. Default 600000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub startup_timeout_ms: Option<u64>,
+    pub startup_timeout_ms: Option<Setting<u64>>,
     /// Overall stop deadline. Default 60000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shutdown_timeout_ms: Option<u64>,
+    pub shutdown_timeout_ms: Option<Setting<u64>>,
     /// Per-component construction deadline. Default 5000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub construction_timeout_ms: Option<u64>,
+    pub construction_timeout_ms: Option<Setting<u64>>,
     /// Per-resource construction deadline. Default 30000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resource_construction_timeout_ms: Option<u64>,
+    pub resource_construction_timeout_ms: Option<Setting<u64>>,
     /// Per-owner cleanup deadline. Default 5000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup_timeout_ms: Option<u64>,
+    pub cleanup_timeout_ms: Option<Setting<u64>>,
     /// Drain same-graph feedback before a whole-graph stop. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub feedback_shutdown: Option<bool>,
+    pub feedback_shutdown: Option<Setting<bool>>,
     /// DrasiLib's own telemetry settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telemetry: Option<TelemetryEntry>,
@@ -54,34 +54,34 @@ pub struct InstanceSettings {
 pub struct TelemetryEntry {
     /// Default `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<TelemetryProfileName>,
+    pub profile: Option<Setting<TelemetryProfileName>>,
     /// Tracing on, within the profile. Default `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tracing: Option<bool>,
+    pub tracing: Option<Setting<bool>>,
     /// Metrics on, within the profile. Default `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metrics: Option<bool>,
+    pub metrics: Option<Setting<bool>>,
     /// Substrings; a metric whose name contains one is excluded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exclude_metrics: Vec<String>,
+    pub exclude_metrics: Vec<Setting<String>>,
     /// Which traces are recorded. Default `always`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sampling: Option<Sampling>,
+    pub sampling: Option<Setting<Sampling>>,
     /// Refuse to start without distributed tracing. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub require_distributed_tracing: Option<bool>,
+    pub require_distributed_tracing: Option<Setting<bool>>,
     /// Refuse to start without plugin metrics. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub require_plugin_metrics: Option<bool>,
+    pub require_plugin_metrics: Option<Setting<bool>>,
     /// Refuse to start without plugin query observations. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub require_plugin_query_observations: Option<bool>,
+    pub require_plugin_query_observations: Option<Setting<bool>>,
     /// Source-to-reaction timing. Absent means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handled_branch_latency: Option<HandledBranchLatency>,
     /// A filter that selects which spans are recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trace_directives: Option<String>,
+    pub trace_directives: Option<Setting<String>>,
     /// The links, and bytes of linked context, one span carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_limits: Option<LinkLimits>,
@@ -150,29 +150,29 @@ impl<'de> Deserialize<'de> for Sampling {
 }
 
 /// Source-to-reaction timing limits. `{}` turns timing on with the defaults.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct HandledBranchLatency {
     /// The most records kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_records: Option<u64>,
+    pub max_records: Option<Setting<u64>>,
     /// The most bytes kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_bytes: Option<u64>,
+    pub max_bytes: Option<Setting<u64>>,
 }
 
 /// Span link limits.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LinkLimits {
     /// The most links one span carries. Default 128.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_links: Option<u64>,
+    pub max_links: Option<Setting<u64>>,
     /// The most bytes of linked context one span carries. Default 65536.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_bytes: Option<u64>,
+    pub max_bytes: Option<Setting<u64>>,
 }
 
 /// Graph-wide defaults. They are stored, so components added later get them.
@@ -192,10 +192,10 @@ pub struct Defaults {
     pub auto_start: Option<bool>,
     /// The capacity of a pipe that names none. Default 32.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pipe_capacity: Option<u64>,
+    pub pipe_capacity: Option<Setting<u64>>,
     /// The capacity of a bootstrap provider's pipe. Default `pipeCapacity`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_pipe_capacity: Option<u64>,
+    pub bootstrap_pipe_capacity: Option<Setting<u64>>,
     /// Capabilities every pipe of the graph must have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipe_requirements: Vec<PipeRequirement>,
@@ -282,16 +282,16 @@ pub enum PipeRequirement {
 }
 
 /// Default limits of readers of current output.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SnapshotDefaults {
     /// The most concurrent readers. Default 16.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_readers: Option<u64>,
+    pub max_readers: Option<Setting<u64>>,
     /// How long a read may take. Default 300000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
+    pub timeout_ms: Option<Setting<u64>>,
 }
 
 /// How one connection delivers. `kind` defaults to `bounded`; each kind
@@ -306,33 +306,33 @@ pub struct PipeEntry {
     /// The pipe's capacity. Default `defaults.pipeCapacity` for `bounded`
     /// and `broadcast`; required for `retained` and `qos`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<u64>,
+    pub capacity: Option<Setting<u64>>,
     /// `bounded`: also bound the queue by size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_bytes: Option<u64>,
+    pub max_bytes: Option<Setting<u64>>,
     /// `broadcast`: what a receiver that falls behind does. Default `report`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lag_policy: Option<LagPolicy>,
+    pub lag_policy: Option<Setting<LagPolicy>>,
     /// `retained`, `qos`: the store that keeps the history; required.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<String>,
     /// `retained`, `qos`: what happens when full. Default `backpressure`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retention: Option<Retention>,
+    pub retention: Option<Setting<Retention>>,
     /// `retained`, `qos`: what a receiver that needs a dropped entry does.
     /// Default `strict`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gap_policy: Option<GapPolicy>,
+    pub gap_policy: Option<Setting<GapPolicy>>,
     /// `qos`: the largest entry accepted. Default 67108864.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_entry_bytes: Option<u64>,
+    pub max_entry_bytes: Option<Setting<u64>>,
     /// `qos`: the name the channel keeps a position for. Default the
     /// consumer's component ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subscriber: Option<String>,
+    pub subscriber: Option<Setting<String>>,
     /// `qos`: where a new subscriber begins. Default `earliest`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<SubscriptionStart>,
+    pub start: Option<Setting<SubscriptionStart>>,
     /// `qos`: the producer publishes again after a restart without
     /// duplicating.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,7 +417,7 @@ impl<'de> Deserialize<'de> for SubscriptionStart {
 }
 
 /// A QoS channel's replay recovery.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct QosRecovery {
@@ -425,10 +425,10 @@ pub struct QosRecovery {
     pub kind: QosRecoveryKind,
     /// The failure the receipts survive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure_scope: Option<FailureScope>,
+    pub failure_scope: Option<Setting<FailureScope>>,
     /// The receipts kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub receipt_capacity: Option<u64>,
+    pub receipt_capacity: Option<Setting<u64>>,
 }
 
 /// The kind of a QoS channel's recovery.
@@ -447,36 +447,36 @@ pub enum QosRecoveryKind {
 pub struct PolicyEntry {
     /// How starting state travels. Default `stream`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state_transfer: Option<StateTransfer>,
+    pub state_transfer: Option<Setting<StateTransfer>>,
     /// What is kept for a subscriber while it subscribes. Default 1024
     /// envelopes and 16 MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_window: Option<BootstrapWindow>,
     /// The consumer cannot be created without the producer. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub required_for_creation: Option<bool>,
+    pub required_for_creation: Option<Setting<bool>>,
     /// The connection must bind for the consumer to run. Default `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub required_for_binding: Option<bool>,
+    pub required_for_binding: Option<Setting<bool>>,
     /// The connection may be rebound while running. Default `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dynamically_replaceable: Option<bool>,
+    pub dynamically_replaceable: Option<Setting<bool>>,
     /// Rebind when the consumer is recreated. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rebind_on_consumer_replace: Option<bool>,
+    pub rebind_on_consumer_replace: Option<Setting<bool>>,
     /// Whether the producer must be running first. Default `requiresRunning`
     /// when the input supplies starting state, else `independent`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub activation: Option<Activation>,
+    pub activation: Option<Setting<Activation>>,
     /// The producer's failure fails the consumer. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub propagate_failure: Option<bool>,
+    pub propagate_failure: Option<Setting<bool>>,
     /// The consumer's failure stops the producer. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fence_producer_on_failure: Option<bool>,
+    pub fence_producer_on_failure: Option<Setting<bool>>,
     /// The connection may stay unbound. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub orphan_permitted: Option<bool>,
+    pub orphan_permitted: Option<Setting<bool>>,
 }
 
 /// How starting state travels: `stream` or `{temporaryFile: {maxFileBytes}}`.
@@ -538,16 +538,16 @@ impl<'de> Deserialize<'de> for StateTransfer {
 }
 
 /// What is kept for a subscriber while it subscribes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BootstrapWindow {
     /// The most envelopes kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_envelopes: Option<u64>,
+    pub max_envelopes: Option<Setting<u64>>,
     /// The most bytes kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_bytes: Option<u64>,
+    pub max_bytes: Option<Setting<u64>>,
 }
 
 /// Whether the producer must be running before the consumer.

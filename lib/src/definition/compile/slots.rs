@@ -12,13 +12,12 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 use drasi_contracts::resources::{
     DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, QosChannelSettings, QosRecovery,
-    QosRetention,
 };
 
 use super::super::{error::Location, Admission, Retention, RoleSection, NO_IDENTITY};
-use super::{failure_mode, inputs::Journal, Compiler};
+use super::{failure_mode, inputs::Journal, lit, Compiler};
 use crate::graph as g;
-use crate::management::ResourceOrigin;
+use crate::management::{references, ResourceOrigin, ResourceSetting};
 
 /// The resource of the graph's one catalog of results (5.3).
 const CATALOG_RESOURCE: &str = "query-catalog";
@@ -193,23 +192,23 @@ impl Compiler<'_, '_> {
             }
             limit
         };
-        let capacity = limit("capacity", admission.capacity, ADMISSION_CAPACITY);
+        let capacity = limit("capacity", lit(&admission.capacity), ADMISSION_CAPACITY);
         let max_producers = limit(
             "maxProducers",
-            admission.max_producers,
+            lit(&admission.max_producers),
             ADMISSION_MAX_PRODUCERS,
         );
         let receipts = limit(
             "receiptsPerProducer",
-            admission.receipts_per_producer,
+            lit(&admission.receipts_per_producer),
             ADMISSION_RECEIPTS,
         );
-        let max_entry_bytes = match admission.max_entry_bytes {
+        let max_entry_bytes = match lit(&admission.max_entry_bytes) {
             None => None,
             Some(bytes) => Some(limit("maxEntryBytes", Some(bytes), bytes)?),
         };
         let (capacity, max_producers, receipts) = (capacity?, max_producers?, receipts?);
-        let retention = admission.retention.unwrap_or(Retention::Backpressure);
+        let retention = lit(&admission.retention).unwrap_or(Retention::Backpressure);
         let durable = !volatile;
         let resource = g::ResourceId::try_new(format!("qos/{component}/{port}/{storage}")).ok()?;
         if durable {
@@ -224,18 +223,14 @@ impl Compiler<'_, '_> {
                     stream: stream.clone(),
                     capacity,
                     durable,
-                    retention: match retention {
-                        Retention::Backpressure => QosRetention::Backpressure,
-                        Retention::PruneOldest => QosRetention::PruneOldest,
-                    },
+                    retention: references::qos_retention(retention),
                     max_entry_bytes,
                 },
                 provider: None,
                 recovery: Some(QosRecovery::Admission {
                     component: component.clone(),
                     failure_scope: failure_mode(
-                        admission
-                            .failure_scope
+                        lit(&admission.failure_scope)
                             .unwrap_or(super::super::FailureScope::ProcessRestart),
                     ),
                     max_producers,
@@ -248,17 +243,32 @@ impl Compiler<'_, '_> {
                 storage,
             },
         );
+        self.resource_sites(
+            &resource,
+            [
+                (location.key("capacity"), ResourceSetting::Capacity),
+                (location.key("retention"), ResourceSetting::Retention),
+                (
+                    location.key("maxEntryBytes"),
+                    ResourceSetting::MaxEntryBytes,
+                ),
+                (location.key("failureScope"), ResourceSetting::FailureScope),
+                (location.key("maxProducers"), ResourceSetting::MaxProducers),
+                (
+                    location.key("receiptsPerProducer"),
+                    ResourceSetting::ReceiptsPerProducer,
+                ),
+            ],
+        );
         Some(Journal {
             resource,
             definition: g::QosChannelDefinition {
                 stream,
                 capacity,
                 durable,
-                retention: match retention {
-                    Retention::Backpressure => g::RetentionPolicy::Backpressure,
-                    Retention::PruneOldest => g::RetentionPolicy::PruneOldest,
-                },
+                retention: references::retention_policy(retention),
             },
+            field: location.clone(),
         })
     }
 
@@ -468,8 +478,15 @@ impl Compiler<'_, '_> {
                     return Ok(None);
                 };
                 let location = delivery_location;
-                let max_streams = positive(delivery.max_streams);
-                let receipts = positive(delivery.receipts_per_stream);
+                let (Some(&failure_scope), Some(&max_streams), Some(&receipts)) = (
+                    delivery.failure_scope.value(),
+                    delivery.max_streams.value(),
+                    delivery.receipts_per_stream.value(),
+                ) else {
+                    return Err(());
+                };
+                let max_streams = positive(max_streams);
+                let receipts = positive(receipts);
                 let (Some(max_streams), Some(receipts_per_stream)) = (max_streams, receipts) else {
                     for (key, value) in
                         [("maxStreams", max_streams), ("receiptsPerStream", receipts)]
@@ -487,16 +504,27 @@ impl Compiler<'_, '_> {
                     g::ResourceRole::IndexBackend,
                     resource.as_str(),
                     g::ResourceEntry::DeliveryReaction(DeliveryReaction {
-                        failure_scope: failure_mode(delivery.failure_scope),
+                        failure_scope: failure_mode(failure_scope),
                         max_streams,
                         receipts_per_stream,
                     }),
                     origin(),
                 );
+                self.resource_sites(
+                    &resource,
+                    [
+                        (location.key("failureScope"), ResourceSetting::FailureScope),
+                        (location.key("maxStreams"), ResourceSetting::MaxStreams),
+                        (
+                            location.key("receiptsPerStream"),
+                            ResourceSetting::ReceiptsPerStream,
+                        ),
+                    ],
+                );
                 Some(resource)
             }
             Binding::OutputSnapshots => {
-                let Some(snapshots) = self.output_snapshots(index)? else {
+                let Some((snapshots, fields)) = self.output_snapshots(index)? else {
                     return Ok(None);
                 };
                 let resource = own("output-snapshots")?;
@@ -507,6 +535,7 @@ impl Compiler<'_, '_> {
                     g::ResourceEntry::OutputSnapshots(snapshots),
                     origin(),
                 );
+                self.resource_sites(&resource, fields);
                 Some(resource)
             }
             Binding::Middleware => Some(self.graph_resource(
@@ -560,7 +589,10 @@ impl Compiler<'_, '_> {
     /// The `outputSnapshots` entry of a component that reads current
     /// output: its `snapshots`, with `defaults.snapshots` and the
     /// component's inputs as defaults.
-    fn output_snapshots(&mut self, index: usize) -> Result<Option<OutputSnapshots>, ()> {
+    fn output_snapshots(
+        &mut self,
+        index: usize,
+    ) -> Result<Option<(OutputSnapshots, [(Location, ResourceSetting); 2])>, ()> {
         let member = &self.members[index];
         let location = member.location.key("snapshots");
         let authored = member.entry.snapshots.clone().unwrap_or_default();
@@ -568,16 +600,32 @@ impl Compiler<'_, '_> {
             .definition
             .defaults
             .as_ref()
-            .and_then(|defaults| defaults.snapshots)
+            .and_then(|defaults| defaults.snapshots.clone())
             .unwrap_or_default();
-        let max_readers = authored
-            .max_readers
-            .or(defaults.max_readers)
-            .unwrap_or(SNAPSHOT_MAX_READERS);
-        let timeout_ms = authored
-            .timeout_ms
-            .or(defaults.timeout_ms)
-            .unwrap_or(SNAPSHOT_TIMEOUT_MS);
+        let defaults_field = Location::root().key("defaults").key("snapshots");
+        let pick =
+            |key: &str, own: Option<u64>, default: Option<u64>, fallback: u64| match (own, default)
+            {
+                (Some(value), _) => (value, location.key(key)),
+                (None, Some(value)) => (value, defaults_field.key(key)),
+                (None, None) => (fallback, location.key(key)),
+            };
+        let (max_readers, readers_field) = pick(
+            "maxReaders",
+            lit(&authored.max_readers),
+            lit(&defaults.max_readers),
+            SNAPSHOT_MAX_READERS,
+        );
+        let (timeout_ms, timeout_field) = pick(
+            "timeoutMs",
+            lit(&authored.timeout_ms),
+            lit(&defaults.timeout_ms),
+            SNAPSHOT_TIMEOUT_MS,
+        );
+        let fields = [
+            (readers_field, ResourceSetting::MaxReaders),
+            (timeout_field, ResourceSetting::TimeoutMs),
+        ];
         let mut outputs = Vec::new();
         let mut failed = false;
         if authored.outputs.is_empty() {
@@ -641,11 +689,14 @@ impl Compiler<'_, '_> {
         if failed {
             return Err(());
         }
-        Ok((!outputs.is_empty()).then_some(OutputSnapshots {
-            outputs,
-            timeout_ms,
-            max_readers,
-        }))
+        Ok((!outputs.is_empty()).then_some((
+            OutputSnapshots {
+                outputs,
+                timeout_ms,
+                max_readers,
+            },
+            fields,
+        )))
     }
 
     /// The authored fields that do not apply to a plugin component (3.3).

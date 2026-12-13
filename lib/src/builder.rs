@@ -56,7 +56,7 @@
 //! # }
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::config::DispatchMode;
@@ -214,6 +214,19 @@ impl DrasiLibBuilder {
         self.management
             .get_or_insert_with(Default::default)
             .resources = resources;
+        self
+    }
+
+    /// Sets the parameter values of this run.
+    ///
+    /// They fill `${param:NAME}` references whether the configuration is
+    /// compiled from a definition or loaded from the configuration store,
+    /// and each start uses them. They are never stored. A value for a
+    /// parameter the configuration does not declare refuses the start.
+    pub fn with_parameters(mut self, values: BTreeMap<String, serde_json::Value>) -> Self {
+        self.management
+            .get_or_insert_with(Default::default)
+            .parameters = values;
         self
     }
 

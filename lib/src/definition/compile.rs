@@ -17,6 +17,12 @@
 //! for a store something uses. `results` is refused at the field: results
 //! reads from a definition are deferred. The built-in kinds' settings are a
 //! later stage.
+//!
+//! Environment and parameter references are resolved with the values of
+//! this run before anything is compiled; the compiled state holds the
+//! resolved values, and the configuration record keeps each reference and
+//! the place its value lands (3.10). A reference where the graph's shape is
+//! written is refused.
 
 use std::{
     cell::Cell,
@@ -27,14 +33,16 @@ use std::{
 use serde_json::Value;
 
 use super::error::Location;
+use super::settings::Settings;
 use super::{
     ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition,
     ProviderSection, RoleSection, StorageDefault, APPLICATION_KIND, DERIVED_KEYWORD,
 };
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
+use crate::management::references::{self, Run};
 use crate::management::{
     ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance, DesiredProvider,
-    IdentityBinding, ResourceOrigin,
+    IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin,
 };
 
 mod generated;
@@ -71,9 +79,12 @@ pub struct CompileContext<'a> {
     /// The names under which the program supplies application components
     /// (`kind: application`).
     pub application_components: &'a BTreeSet<String>,
+    /// The parameter values given for this run. They are not stored.
+    pub parameters: &'a BTreeMap<String, Value>,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
+static NO_VALUES: BTreeMap<String, Value> = BTreeMap::new();
 
 impl<'a> CompileContext<'a> {
     /// A context with the registered `factories` and the instance's ID, no
@@ -86,7 +97,15 @@ impl<'a> CompileContext<'a> {
             instance_id,
             graph_id: g::instance::components::INSTANCE_GRAPH_ID,
             application_components: &NO_NAMES,
+            parameters: &NO_VALUES,
         }
+    }
+
+    /// The parameter values given for this run
+    /// ([`crate::DrasiLibBuilder::with_parameters`]).
+    pub fn with_parameters(mut self, parameters: &'a BTreeMap<String, Value>) -> Self {
+        self.parameters = parameters;
+        self
     }
 
     /// The provider factories the host offers.
@@ -130,9 +149,10 @@ pub struct ProviderDescriptor {
 /// Compiles `definition` into the desired state it describes.
 ///
 /// The definition is one that [`super::GraphDefinitionExt`] loaded: its
-/// parameters are substituted and its structure is checked. Every component
-/// kind resolves to a factory in `context`, and each entry keeps the ID of
-/// the current component it matches.
+/// structure is checked. Its environment and parameter references resolve
+/// with the process environment and the parameter values of `context`.
+/// Every component kind resolves to a factory in `context`, and each entry
+/// keeps the ID of the current component it matches.
 ///
 /// # Errors
 ///
@@ -168,7 +188,18 @@ fn compile_into(
     context: &CompileContext<'_>,
     ids: Option<&mut g::ComponentIds>,
 ) -> Result<DesiredInstance, DefinitionError> {
-    let mut compiler = Compiler::new(definition, context);
+    let run = Run {
+        declarations: &definition.parameters,
+        parameters: context.parameters,
+    };
+    let mut settings = Settings::new(run, true);
+    let mut resolved = definition.clone();
+    settings.definition(&mut resolved);
+    let mut compiler = Compiler::new(&resolved, definition, context);
+    compiler.issues.extend(run.undeclared());
+    compiler.issues.extend(settings.issues);
+    compiler.expressions = settings.expressions;
+    compiler.shape();
     compiler.instance();
     compiler.providers();
     compiler.defaults();
@@ -254,8 +285,13 @@ impl Member<'_> {
 }
 
 pub(super) struct Compiler<'d, 'c> {
+    /// The definition with every setting's reference resolved.
     definition: &'d GraphDefinition,
+    /// The definition as written.
+    authored: &'d GraphDefinition,
     context: &'c CompileContext<'c>,
+    /// Each setting's reference as written, by the field it was written in.
+    expressions: BTreeMap<String, String>,
     issues: Vec<DefinitionIssue>,
     uses_configuration: Cell<bool>,
     secret_stores: BTreeMap<String, g::ResourceId>,
@@ -284,10 +320,16 @@ pub(super) struct Compiler<'d, 'c> {
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
-    fn new(definition: &'d GraphDefinition, context: &'c CompileContext<'c>) -> Self {
+    fn new(
+        definition: &'d GraphDefinition,
+        authored: &'d GraphDefinition,
+        context: &'c CompileContext<'c>,
+    ) -> Self {
         Self {
             definition,
+            authored,
             context,
+            expressions: BTreeMap::new(),
             issues: Vec::new(),
             uses_configuration: Cell::new(false),
             secret_stores: BTreeMap::new(),
@@ -313,6 +355,61 @@ impl<'d, 'c> Compiler<'d, 'c> {
     fn issue(&mut self, location: &Location, message: impl Into<String>) {
         self.issues
             .push(DefinitionIssue::new(location.as_str(), message));
+    }
+
+    /// The values references resolve against in this run.
+    fn run(&self) -> Run<'_> {
+        Run {
+            declarations: &self.authored.parameters,
+            parameters: self.context.parameters,
+        }
+    }
+
+    /// Records that the value of the setting written at `field` lands at
+    /// `address`, when that setting is a reference.
+    fn site(&mut self, field: &Location, address: ReferenceAddress) {
+        if let Some(expression) = self.expressions.get(field.as_str()).cloned() {
+            self.record_site(field.as_str(), expression, address);
+        }
+    }
+
+    /// Records that the value of `expression`, written at `field`, lands at
+    /// `address`.
+    fn record_site(&mut self, field: &str, expression: String, address: ReferenceAddress) {
+        let site = ReferenceSite {
+            field: field.to_owned(),
+            expression,
+            address,
+        };
+        if !self.configuration.references.contains(&site) {
+            self.configuration.references.push(site);
+        }
+    }
+
+    /// Refuses a reference where the graph's shape is written: every
+    /// reference outside a `config` block that is not a setting's (3.10).
+    fn shape(&mut self) {
+        let Ok(document) = serde_json::to_value(self.authored) else {
+            return;
+        };
+        let mut found = Vec::new();
+        if let Value::Object(sections) = &document {
+            for (key, value) in sections {
+                if key != "parameters" {
+                    shaped(value, &Location::root().key(key), &mut found);
+                }
+            }
+        }
+        for (location, field) in found {
+            if !self.expressions.contains_key(location.as_str()) {
+                self.issue(
+                    &location,
+                    format!(
+                        "`{field}` takes no reference: it is part of the graph's shape, so a change at start would rename, rewire or remove components; write its value"
+                    ),
+                );
+            }
+        }
     }
 
     fn allows_external_ids(&self) -> bool {
@@ -399,8 +496,11 @@ impl<'d, 'c> Compiler<'d, 'c> {
             }
         }
         for (key, value) in [
-            ("pipeCapacity", defaults.pipe_capacity),
-            ("bootstrapPipeCapacity", defaults.bootstrap_pipe_capacity),
+            ("pipeCapacity", lit(&defaults.pipe_capacity)),
+            (
+                "bootstrapPipeCapacity",
+                lit(&defaults.bootstrap_pipe_capacity),
+            ),
         ] {
             if value == Some(0) {
                 self.issue(&location.key(key), "a pipe capacity is at least 1");
@@ -574,7 +674,11 @@ impl<'d, 'c> Compiler<'d, 'c> {
             }
         }
         if let Some(description) = &entry.description {
-            if let Err(message) = values::literal_text(description) {
+            // A reference here is refused as part of the shape.
+            if let (Err(message), false) = (
+                values::literal_text(description),
+                super::holds_reference(description),
+            ) {
                 self.issue(&location.key("description"), message);
             }
         }
@@ -846,6 +950,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             topology.revision = current.topology.revision;
         }
         let mut locations = BTreeMap::new();
+        let authored = self.authored;
         for member in std::mem::take(&mut self.members) {
             let (Some(id), Some(descriptor)) = (member.id.clone(), member.descriptor.clone())
             else {
@@ -894,6 +999,11 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 },
                 construction,
             });
+            // The record keeps the settings as written, references included.
+            let entry = authored
+                .section(member.section)
+                .get(member.name)
+                .unwrap_or(entry);
             let record = ComponentRecord {
                 description: entry
                     .description
@@ -968,15 +1078,29 @@ impl<'d, 'c> Compiler<'d, 'c> {
         let mut providers = std::mem::take(&mut self.providers);
         providers
             .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));
-        Ok(DesiredInstance {
+        let desired = DesiredInstance {
             version: crate::management::DESIRED_INSTANCE_VERSION,
             topology,
             retirement: None,
             providers,
-            defaults: self.definition.defaults.clone(),
-            instance: self.definition.instance.clone(),
+            defaults: self.authored.defaults.clone(),
+            instance: self.authored.instance.clone(),
+            parameters: self.authored.parameters.clone(),
             configuration: std::mem::take(&mut self.configuration),
-        })
+        };
+        // Every site resolves to the value just compiled; a start resolves
+        // them again with the values of its run.
+        let resolution = references::resolve(&desired, self.context.parameters)?;
+        if let Some(site) = resolution.changed.first() {
+            return Err(DefinitionError::single(
+                site.field.as_str(),
+                format!(
+                    "`{}` does not land where it was compiled; this is a defect in DrasiLib",
+                    site.expression
+                ),
+            ));
+        }
+        Ok(desired)
     }
 
     /// The binding token of an application component: the current one when
@@ -999,19 +1123,54 @@ impl<'d, 'c> Compiler<'d, 'c> {
     }
 }
 
+/// The value of a setting whose reference is resolved.
+fn lit<T: Clone>(setting: &Option<super::Setting<T>>) -> Option<T> {
+    setting.as_ref().and_then(super::Setting::value).cloned()
+}
+
 fn undeclared_store(store: &str) -> String {
     format!("store `{store}` is not declared under storage; `memory` always exists")
 }
 
 fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::FailureMode {
-    use drasi_core_types::interface::FailureMode;
-    match scope {
-        super::FailureScope::ProcessRestart => FailureMode::ProcessRestart,
-        super::FailureScope::PowerLoss => FailureMode::PowerLoss,
-        super::FailureScope::StorageLoss => FailureMode::StorageLoss,
-    }
+    references::failure_mode(scope)
 }
 
+/// Collects every string and key outside a `config` block that holds a
+/// reference, with the field it is written in.
+fn shaped(value: &Value, location: &Location, found: &mut Vec<(Location, String)>) {
+    match value {
+        Value::String(text) if super::holds_reference(text) => {
+            let field = location
+                .as_str()
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .split('[')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            found.push((location.clone(), field));
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                shaped(item, &location.index(index), found);
+            }
+        }
+        Value::Object(members) => {
+            for (key, member) in members {
+                let at = location.key(key);
+                if super::holds_reference(key) {
+                    found.push((at.clone(), "name".to_owned()));
+                }
+                if key != "config" {
+                    shaped(member, &at, found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
 fn pipe_capability(requirement: super::PipeRequirement) -> g::PipeCapability {
     use super::PipeRequirement as R;
     match requirement {

@@ -72,6 +72,7 @@ impl Management {
             status,
             confirmed: confirmed.clone(),
             transition: None,
+            parameters: options.parameters,
         };
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
@@ -418,6 +419,12 @@ impl Management {
         self.request(|reply| Command::Reconcile(self.graph.startup_cancellation(), reply))
             .await
     }
+    /// Resolves the stored configuration's references with the values of
+    /// this run before the instance starts; see `Driver::resolve_for_start`.
+    pub(crate) async fn resolve_for_start(&self) -> Result<()> {
+        self.request(Command::ResolveForStart).await
+    }
+
     pub(crate) async fn reconcile_for_startup(
         &self,
         mut cancellation: crate::graph::instance::StartupCancellation,

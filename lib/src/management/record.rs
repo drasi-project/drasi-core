@@ -24,12 +24,16 @@ pub struct ConfigurationRecord {
     /// What each generated resource entry was generated for.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resource_origins: BTreeMap<ResourceId, ResourceOrigin>,
+    /// Where each environment or parameter reference lands in the desired
+    /// state. The desired state holds the value each last resolved to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<ReferenceSite>,
 }
 
 impl ConfigurationRecord {
     /// Whether the record holds nothing.
     pub fn is_empty(&self) -> bool {
-        self.components.is_empty() && self.resource_origins.is_empty()
+        self.components.is_empty() && self.resource_origins.is_empty() && self.references.is_empty()
     }
 
     /// The component that `id` was generated for, and the field.
@@ -37,14 +41,18 @@ impl ConfigurationRecord {
         self.components.get(id)?.origin.as_ref()
     }
 
-    /// Drops the entries of components and resources `topology` no longer has.
+    /// Drops the entries of components, resources and connections `topology`
+    /// no longer has.
     pub(crate) fn retain_known(&mut self, topology: &DesiredTopology) {
         let (components, resources) = known(topology);
         self.components.retain(|id, _| components.contains(id));
         self.resource_origins.retain(|id, _| resources.contains(id));
+        self.references
+            .retain(|site| site.address.targets(topology, &components, &resources));
     }
 
-    /// Refuses an entry for a component or resource `topology` does not have.
+    /// Refuses an entry for a component, resource or connection `topology`
+    /// does not have.
     pub(crate) fn validate(&self, topology: &DesiredTopology) -> anyhow::Result<()> {
         let (components, resources) = known(topology);
         if let Some(id) = self.components.keys().find(|id| !components.contains(id)) {
@@ -56,6 +64,16 @@ impl ConfigurationRecord {
             .find(|id| !resources.contains(id))
         {
             anyhow::bail!("resource origin names undeclared resource {id}");
+        }
+        if let Some(site) = self
+            .references
+            .iter()
+            .find(|site| !site.address.targets(topology, &components, &resources))
+        {
+            anyhow::bail!(
+                "the reference of {} lands where the desired state has nothing",
+                site.field
+            );
         }
         Ok(())
     }
@@ -188,4 +206,149 @@ pub enum ResourceOrigin {
     },
     /// The graph as a whole, for a graph-wide entry such as `configuration`.
     Graph,
+}
+
+/// One environment or parameter reference: the field it was written in, the
+/// expression as written, and where its resolved value is stored. Each start
+/// resolves it again (3.10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReferenceSite {
+    /// The field of the definition, for example
+    /// `transformers.hot.inputs[0].pipe.capacity`.
+    pub field: String,
+    /// The value as written: `${env:NAME}`, `${env:NAME:-default}`,
+    /// `${param:NAME}`, or a string with parameter references in it.
+    pub expression: String,
+    /// Where the resolved value is stored.
+    pub address: ReferenceAddress,
+}
+
+/// Where a resolved reference is stored in the desired state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ReferenceAddress {
+    /// A setting of a connection's pipe or policy.
+    Connection {
+        /// The connection.
+        edge: EdgeDefinition,
+        /// The setting.
+        setting: ConnectionSetting,
+    },
+    /// A setting of a generated resource entry.
+    Resource {
+        /// The entry's resource.
+        resource: ResourceId,
+        /// The setting.
+        setting: ResourceSetting,
+    },
+    /// A position in a component's configuration.
+    Configuration {
+        /// The component.
+        component: ComponentId,
+        /// The JSON pointer of the position in the configuration object.
+        pointer: String,
+        /// The JSON type the plugin's schema gives the position, to which a
+        /// resolved string is converted; `None` keeps the resolved value.
+        json_type: Option<String>,
+    },
+    /// A position in a declared store's or provider's configuration, both in
+    /// its declaration and in its resource entry.
+    Provider {
+        /// The section that declares it.
+        section: ProviderSection,
+        /// Its name.
+        name: String,
+        /// The JSON pointer of the position in the configuration object.
+        pointer: String,
+        /// As for [`ReferenceAddress::Configuration`].
+        json_type: Option<String>,
+    },
+}
+
+impl ReferenceAddress {
+    fn targets(
+        &self,
+        topology: &DesiredTopology,
+        components: &BTreeSet<&ComponentId>,
+        resources: &BTreeSet<&ResourceId>,
+    ) -> bool {
+        match self {
+            Self::Connection { edge, .. } => topology
+                .relationships
+                .iter()
+                .any(|relationship| &relationship.definition == edge),
+            Self::Resource { resource, .. } => resources.contains(resource),
+            Self::Configuration { component, .. } => components.contains(component),
+            Self::Provider { .. } => true,
+        }
+    }
+}
+
+/// A connection setting a reference may fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectionSetting {
+    /// The pipe's capacity.
+    Capacity,
+    /// A bounded pipe's size limit.
+    MaxBytes,
+    /// A broadcast pipe's lag policy.
+    LagPolicy,
+    /// A retained or `qos` pipe's retention.
+    Retention,
+    /// A retained or `qos` pipe's gap policy.
+    GapPolicy,
+    /// A `qos` pipe's subscriber name.
+    Subscriber,
+    /// A `qos` pipe's subscription start.
+    Start,
+    /// `policy.stateTransfer`.
+    StateTransfer,
+    /// `policy.bootstrapWindow.maxEnvelopes`.
+    BootstrapWindowEnvelopes,
+    /// `policy.bootstrapWindow.maxBytes`.
+    BootstrapWindowBytes,
+    /// `policy.requiredForCreation`.
+    RequiredForCreation,
+    /// `policy.requiredForBinding`.
+    RequiredForBinding,
+    /// `policy.dynamicallyReplaceable`.
+    DynamicallyReplaceable,
+    /// `policy.rebindOnConsumerReplace`.
+    RebindOnConsumerReplace,
+    /// `policy.activation`.
+    Activation,
+    /// `policy.propagateFailure`.
+    PropagateFailure,
+    /// `policy.fenceProducerOnFailure`.
+    FenceProducerOnFailure,
+    /// `policy.orphanPermitted`.
+    OrphanPermitted,
+}
+
+/// A setting of a generated resource entry a reference may fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResourceSetting {
+    /// A `qos` channel's or retained history's capacity.
+    Capacity,
+    /// A `qos` channel's or retained history's retention.
+    Retention,
+    /// A `qos` channel's largest entry.
+    MaxEntryBytes,
+    /// The failure a `qos` channel's receipts or a delivery ledger survive.
+    FailureScope,
+    /// A replay channel's receipts.
+    ReceiptCapacity,
+    /// An admission journal's most writers.
+    MaxProducers,
+    /// An admission journal's receipts per writer.
+    ReceiptsPerProducer,
+    /// A delivery ledger's most streams.
+    MaxStreams,
+    /// A delivery ledger's receipts per stream.
+    ReceiptsPerStream,
+    /// The most readers of current output.
+    MaxReaders,
+    /// How long a read of current output may take.
+    TimeoutMs,
 }

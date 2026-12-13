@@ -23,11 +23,13 @@ mod entries;
 mod markers;
 #[cfg(feature = "schema")]
 mod schema;
+mod setting;
 #[cfg(test)]
 mod tests;
 
 pub use entries::*;
 pub use markers::*;
+pub use setting::*;
 
 /// The format version this release reads and writes.
 pub const GRAPH_DEFINITION_VERSION: u32 = 1;
@@ -46,8 +48,8 @@ pub type PluginConfig = Map<String, Value>;
 pub struct GraphDefinition {
     /// The format version; always 1.
     pub version: u32,
-    /// Values substituted when the document is loaded. A normal-form
-    /// definition has none.
+    /// The parameters `${param:NAME}` refers to. Their declarations are
+    /// stored; the values of a run are given by the host at each start.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parameters: BTreeMap<String, ParameterDefinition>,
     /// Instance settings.
@@ -207,12 +209,15 @@ impl GraphDefinition {
     }
 }
 
-/// A value substituted for `${param:NAME}` when the document is loaded.
+/// A parameter `${param:NAME}` refers to. Its value for a run is the one the
+/// host gives, else the environment variable `env` names when it is set,
+/// else `default`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ParameterDefinition {
-    /// The value when neither the host nor `env` supplies one.
+    /// The value when neither the host nor `env` supplies one. A value read
+    /// from `env` is converted to its type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
     /// What the parameter means.
@@ -408,13 +413,13 @@ pub struct BootstrapProvider {
 }
 
 /// The pipe from a bootstrap provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BootstrapPipe {
     /// The queue's capacity. Default `defaults.bootstrapPipeCapacity`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<u64>,
+    pub capacity: Option<Setting<u64>>,
 }
 
 impl<'de> Deserialize<'de> for BootstrapEntry {
@@ -515,22 +520,22 @@ pub struct Admission {
     pub storage: String,
     /// The journal's capacity. Default 10000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<u64>,
+    pub capacity: Option<Setting<u64>>,
     /// What happens when the journal is full. Default `backpressure`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retention: Option<Retention>,
+    pub retention: Option<Setting<Retention>>,
     /// The failure accepted writes survive. Default `processRestart`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure_scope: Option<FailureScope>,
+    pub failure_scope: Option<Setting<FailureScope>>,
     /// The most writers kept. Default 64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_producers: Option<u64>,
+    pub max_producers: Option<Setting<u64>>,
     /// The receipts kept per writer. Default 128.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub receipts_per_producer: Option<u64>,
+    pub receipts_per_producer: Option<Setting<u64>>,
     /// The largest entry accepted. Default 67108864.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_entry_bytes: Option<u64>,
+    pub max_entry_bytes: Option<Setting<u64>>,
 }
 
 /// `results`: `false`, `true` or settings. `true` is the settings with every
@@ -574,13 +579,13 @@ pub struct ResultsSettings {
     pub ports: Vec<String>,
     /// How long a read waits for the starting state. Default 300000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
+    pub timeout_ms: Option<Setting<u64>>,
     /// How subscribers are served. Default `channel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<ResultsMode>,
+    pub mode: Option<Setting<ResultsMode>>,
     /// The size of a subscriber's queue. Default 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<u64>,
+    pub capacity: Option<Setting<u64>>,
 }
 
 /// How subscribers to a component's results are served.
@@ -600,11 +605,11 @@ pub enum ResultsMode {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Delivery {
     /// The failure recorded deliveries survive.
-    pub failure_scope: FailureScope,
+    pub failure_scope: Setting<FailureScope>,
     /// The most input streams tracked.
-    pub max_streams: u64,
+    pub max_streams: Setting<u64>,
     /// The receipts kept per stream.
-    pub receipts_per_stream: u64,
+    pub receipts_per_stream: Setting<u64>,
 }
 
 /// Readers of current output.
@@ -618,10 +623,10 @@ pub struct SnapshotsEntry {
     pub outputs: Vec<String>,
     /// The most concurrent readers. Default `defaults.snapshots.maxReaders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_readers: Option<u64>,
+    pub max_readers: Option<Setting<u64>>,
     /// How long a read may take. Default `defaults.snapshots.timeoutMs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
+    pub timeout_ms: Option<Setting<u64>>,
 }
 
 /// What must survive a failure.
@@ -741,10 +746,38 @@ pub struct StepEntry {
 /// `config` schema.
 #[cfg(feature = "schema")]
 pub fn graph_definition_schema() -> Value {
-    let generator = schemars::generate::SchemaSettings::draft07().into_generator();
+    let generator = schemars::generate::SchemaSettings::draft07()
+        .with_transform(schemars::transform::RecursiveTransform(
+            optional_as_condition,
+        ))
+        .into_generator();
     generator
         .into_root_schema_for::<GraphDefinition>()
         .to_value()
+}
+
+/// Writes an optional value's `anyOf: [<schema>, null]` as `if null then
+/// true else <schema>`, so that a problem inside the value is reported at its
+/// own location instead of at the optional field.
+#[cfg(feature = "schema")]
+fn optional_as_condition(schema: &mut schemars::Schema) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    let null = serde_json::json!({"type": "null"});
+    let other = match object.get("anyOf") {
+        Some(Value::Array(options)) if options.len() == 2 && !object.contains_key("if") => {
+            match options.iter().position(|option| *option == null) {
+                Some(position) => options[1 - position].clone(),
+                None => return,
+            }
+        }
+        _ => return,
+    };
+    object.remove("anyOf");
+    object.insert("if".into(), null);
+    object.insert("then".into(), Value::Bool(true));
+    object.insert("else".into(), other);
 }
 
 /// One structural problem of a definition document: its location as a JSON

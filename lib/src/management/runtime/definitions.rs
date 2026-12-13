@@ -237,6 +237,7 @@ pub(in crate::management) fn normalize_for_store(
         canonical_graph(topology);
     }
     desired.configuration.validate(&desired.topology)?;
+    super::super::references::validate(&desired)?;
     super::super::declarations::normalize(&mut desired)?;
     Ok(desired)
 }

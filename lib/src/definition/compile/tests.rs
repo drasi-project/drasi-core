@@ -24,6 +24,7 @@ mod generated;
 mod identity;
 mod references;
 mod refusals;
+mod run_values;
 mod slots;
 
 const INSTANCE: &str = "test-instance";

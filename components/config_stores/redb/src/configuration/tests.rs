@@ -72,7 +72,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         ..Default::default()
     });
     desired.instance = Some(drasi_contracts::definition::InstanceSettings {
-        feedback_shutdown: Some(true),
+        feedback_shutdown: Some(true.into()),
         ..Default::default()
     });
     Ok(desired.normalized()?)

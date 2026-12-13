@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! JSON Schema of the forms that are either a scalar or a map.
+//! JSON Schema of the forms that are either a scalar or a map, and of the
+//! settings that may take a reference.
 //!
 //! Each is written `if <scalar type> then <scalar schema> else <map
 //! schema>`, rather than `anyOf`, so that a problem inside the map form is
@@ -21,6 +22,30 @@ fn either(description: &str, scalar_type: &str, scalar: Value, otherwise: Value)
     schema.insert("then".into(), scalar);
     schema.insert("else".into(), otherwise);
     Schema::from(schema)
+}
+
+/// Text that holds a reference word not escaped as `$${`.
+const REFERENCE_PATTERN: &str = r"(^|[^$])\$\{(env-json|env|secret-json|secret|param|definition):";
+
+impl<T: JsonSchema> JsonSchema for Setting<T> {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Owned(format!("Setting_{}", T::schema_name()))
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = Map::new();
+        schema.insert(
+            "if".into(),
+            json!({"type": "string", "pattern": REFERENCE_PATTERN}),
+        );
+        schema.insert("then".into(), json!({"type": "string"}));
+        schema.insert("else".into(), generator.subschema_for::<T>().to_value());
+        Schema::from(schema)
+    }
 }
 
 impl JsonSchema for InputEntry {

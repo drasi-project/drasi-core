@@ -30,6 +30,8 @@ pub(super) struct Driver {
     pub(super) status: watch::Sender<ManagementStatus>,
     pub(super) confirmed: Arc<AtomicBool>,
     pub(super) transition: Option<super::super::transitions::PreparedRecoveryTransition>,
+    /// The parameter values of this run; never stored.
+    pub(super) parameters: BTreeMap<String, serde_json::Value>,
 }
 
 pub(super) struct PendingRealization {
@@ -627,6 +629,81 @@ impl Driver {
         status
     }
 
+    /// Resolves the references of the stored configuration with the values
+    /// of this run, before the instance starts (3.10).
+    ///
+    /// When every value is unchanged nothing happens. Otherwise the new
+    /// values are assessed as an apply would assess them: each changed
+    /// component through its factory's update plan. An accepted change is
+    /// stored, as a new revision whose references are unchanged, and applied
+    /// before the start continues; a refused one refuses the start, naming
+    /// the fields and their references.
+    pub(super) async fn resolve_for_start(&mut self) -> Result<()> {
+        anyhow::ensure!(
+            !self.shutdown.load(Ordering::Acquire),
+            "instance is shut down"
+        );
+        fn resolve(
+            desired: &DesiredInstance,
+            parameters: &BTreeMap<String, serde_json::Value>,
+        ) -> Result<super::super::references::Resolution> {
+            super::super::references::resolve(desired, parameters).map_err(|error| {
+                anyhow::Error::new(error)
+                    .context("the configuration's references do not resolve for this start")
+            })
+        }
+        // Unchanged values need neither the store nor the graph.
+        if resolve(&self.current.desired, &self.parameters)?
+            .changed
+            .is_empty()
+        {
+            return Ok(());
+        }
+        self.settle_realization().await?;
+        self.refresh_committed().await?;
+        let resolution = resolve(&self.current.desired, &self.parameters)?;
+        if resolution.changed.is_empty() {
+            return Ok(());
+        }
+        let fields = resolution
+            .changed
+            .iter()
+            .map(|site| format!("{} (`{}`)", site.field, site.expression))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let refused = |error: anyhow::Error| {
+            error.context(format!(
+                "this start resolves new values for {fields}, and the change they make is refused"
+            ))
+        };
+        for proposed in &resolution.desired.topology.components {
+            let ComponentConstruction::Factory(specification) = &proposed.construction else {
+                continue;
+            };
+            let unchanged = self
+                .current
+                .desired
+                .topology
+                .components
+                .iter()
+                .any(|current| current == proposed);
+            if let (false, Some(factory)) =
+                (unchanged, self.factories.get(&specification.implementation))
+            {
+                factory.validate(specification).map_err(refused)?;
+            }
+        }
+        let request = self.store.new_request_id().await?;
+        self.commit_prepared(self.current.revision, request, resolution.desired, None)
+            .await
+            .map_err(refused)?;
+        let status = self.reconcile().await.map_err(refused)?;
+        match status.error {
+            Some(error) => Err(refused(anyhow::anyhow!(error))),
+            None => Ok(()),
+        }
+    }
+
     pub(super) async fn reconcile(&mut self) -> Result<ManagementStatus> {
         self.reconcile_cancellable(self.graph.startup_cancellation())
             .await
@@ -812,6 +889,9 @@ impl Driver {
                 }
                 Command::Reconcile(cancellation, reply) => {
                     let _ = reply.send(self.reconcile_cancellable(cancellation).await);
+                }
+                Command::ResolveForStart(reply) => {
+                    let _ = reply.send(self.resolve_for_start().await);
                 }
                 Command::Register(factory, reply) => {
                     let result = if self.shutdown.load(Ordering::Acquire) {

@@ -369,6 +369,12 @@ impl DrasiLib {
 
     /// Starts the instance and every component whose lifecycle policy has auto-start.
     ///
+    /// First the stored configuration's environment and parameter references
+    /// are resolved with the current environment and the parameter values of
+    /// this run ([`DrasiLibBuilder::with_parameters`](crate::DrasiLibBuilder::with_parameters)).
+    /// A value that differs from the stored one is assessed as an apply
+    /// would assess it, then stored and applied before anything starts.
+    ///
     /// Components with `auto_start = false` stay stopped, also after a restart.
     /// Every eligible component is attempted. A component whose producer must
     /// be running (for example a reaction whose query is stopped) waits for it
@@ -386,6 +392,9 @@ impl DrasiLib {
     /// * [`DrasiError::InvalidState`] if the instance has been shut down, is
     ///   already running, or a previous stop did not finish (call `stop` or
     ///   `shutdown` again first).
+    /// * [`DrasiError::InvalidConfig`] if a reference does not resolve, or the
+    ///   values this start resolves make a change that is refused; the error
+    ///   names each field and its reference.
     /// * An error with a [`crate::error::PartialStartError`] cause when a
     ///   component or managed resource failed to start or the deadline expired.
     ///   For managed components its cause is an
@@ -420,6 +429,23 @@ impl DrasiLib {
             self.config.startup_timeout_ms,
             crate::graph::DEFAULT_STARTUP_TIMEOUT,
         )?;
+        // Every start uses the current values of the configuration's
+        // references; configuration management resolves them first.
+        if let Some(management) = self.management.get() {
+            if !*self.running.read().await
+                && !self.is_shutdown.load(std::sync::atomic::Ordering::Acquire)
+            {
+                deadline
+                    .wait(
+                        "resolving configuration references",
+                        false,
+                        management.resolve_for_start(),
+                    )
+                    .await
+                    .map_err(anyhow::Error::from)?
+                    .map_err(DrasiError::invalid_config_cause)?;
+            }
+        }
         let lifecycle = deadline
             .wait(
                 "waiting for lifecycle access",

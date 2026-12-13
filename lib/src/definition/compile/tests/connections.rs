@@ -198,8 +198,11 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
         Some("Durable indexes.")
     );
     assert_eq!(
-        desired.defaults.as_ref().and_then(|d| d.pipe_capacity),
-        Some(64)
+        desired
+            .defaults
+            .as_ref()
+            .and_then(|d| d.pipe_capacity.clone()),
+        Some(64.into())
     );
 }
 

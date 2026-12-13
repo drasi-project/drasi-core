@@ -130,11 +130,19 @@ impl Compiler<'_, '_> {
         let Ok(out) = g::PortId::try_new("out") else {
             return;
         };
+        let edge = g::EdgeDefinition::new(
+            g::Endpoint::new(id.clone(), out.clone()),
+            g::Endpoint::new(served_id.clone(), input),
+        );
+        self.site(
+            &Self::default_capacity_field(),
+            crate::management::ReferenceAddress::Connection {
+                edge: edge.clone(),
+                setting: crate::management::ConnectionSetting::Capacity,
+            },
+        );
         self.relationships.push(g::DesiredRelationship {
-            definition: g::EdgeDefinition::new(
-                g::Endpoint::new(id.clone(), out.clone()),
-                g::Endpoint::new(served_id.clone(), input),
-            ),
+            definition: edge,
             policy: g::RelationshipPolicy {
                 initial_state: Some(false),
                 activation: g::ActivationCoupling::RequiresRunning,
