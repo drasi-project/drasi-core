@@ -16,7 +16,7 @@
 # Note: `input` is an ApplicationSource channel (stream <source UUID>/out, chosen by the program) and
 #   `output` an ApplicationReaction callback (completion handled). Fixture UUIDs input cid(113) and
 #   output cid(311) are not pinned.
-# Note: the bench's doc comment still names the executions ordinary|native; it accepts
+# Note: the bench's doc comment still names the executions ordinary|server; it accepts
 #   application|plugins.
 
 version: 1

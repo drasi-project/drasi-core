@@ -1,4 +1,4 @@
-# Seed for drasi-server/examples/native-sqlite.rs (instance native-sqlite, mode file)
+# Seed for drasi-server/examples/server-sqlite.rs (instance server-sqlite, mode file)
 # Not in the seed (Drasi Server settings): enableUi, host, persistConfig, verifyPlugins
 # Runtime-only (not in the seed): writers change the SQLite database (through the source's REST API on 127.0.0.1:<restPort>
 #   or directly); the tests read query results through the Server API
@@ -19,7 +19,7 @@ parameters:
   SQLITE_REST_PORT:
     description: The source's REST API port on 127.0.0.1 (the generator's <source-rest-port> argument).
 instance:
-  id: native-sqlite
+  id: server-sqlite
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8

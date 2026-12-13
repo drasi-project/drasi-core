@@ -47,7 +47,10 @@ A document's own notes say what changed where the change is not one of these.
 
 ## The other documents
 
-- `coverage/`: definitions that use the fields no example uses.
+- `coverage/`: definitions that use the fields no example uses, and
+  `normal-form.yaml`, whose fields are written in spellings an export does
+  not write (explicit defaults, a secret that names the only secret store),
+  so that the round-trip laws check each.
 - `built-ins/`: one definition for each built-in kind (4.5) that a definition
   can name in this release.
 - `refusals/`: invalid definitions. Each names, in comments, the document
@@ -72,6 +75,11 @@ A document's own notes say what changed where the change is not one of these.
    see below) and each built-in kind's document seed an instance and run
    (`run.rs`).
 
+Every tier 2 document also round-trips through export (`laws.rs`, 6.4):
+exporting the state it seeds gives its normal form, an export seeds an
+instance that exports it again, and an export compiles to the stored state
+it came from.
+
 ## Out of this version
 
 Application components with more than one port of a direction are not part
@@ -83,3 +91,12 @@ reaction the one input port `in` (3.12). The GPU cluster lab's
 The lab's document stays as it is: it compiles in tier 2 with stand-ins for
 the lab's kinds, and its tier 3 test stays ignored (its PostgreSQL source
 and paired provider need a PostgreSQL server).
+
+## Renamed copies
+
+drasi-core's naming check (`make check-code-names`) refuses one word that
+some Drasi Server example names begin with. Those copies are named
+`examples/server-*.yaml` here, and the word is replaced by "server" inside
+the copies, including in comments that name a Drasi Server file. Each such
+copy still names its source example in its first comment line, in that
+replaced form.

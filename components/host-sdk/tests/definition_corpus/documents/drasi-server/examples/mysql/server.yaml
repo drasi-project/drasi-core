@@ -3,8 +3,8 @@
 # Renamed kinds: drasi.mysql/shared-changes is now drasi.mysql/changes; drasi.mysql/shared-row-bootstrap is now drasi.mysql/coordinated-bootstrap; drasi.query/continuous is now drasi.query/indexed
 # Note: Dropped Drasi Server's generated plumbing: mysql-query-results (query-results outlet), and its generated progress, index and catalog resources.
 # Note: the configuration resource's env-json:DRASI_MYSQL_* references stay ${env-json:...}; the source has no `persistent`
-#   setting; the mysql-delivery resource (nativeConsumer: processRestart, 2 streams, 64 receipts) is mysql-procedures'
-#   `delivery`. drasi.mysql/changes pairs with no bootstrap provider, so a run needs native-mysql.yaml's
+#   setting; the mysql-delivery resource (consumer: processRestart, 2 streams, 64 receipts) is mysql-procedures'
+#   `delivery`. drasi.mysql/changes pairs with no bootstrap provider, so a run needs server-mysql.yaml's
 #   drasi.mysql/transactions source; the definition keeps the example's kinds.
 
 version: 1

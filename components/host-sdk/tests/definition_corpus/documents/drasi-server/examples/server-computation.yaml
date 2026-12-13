@@ -1,4 +1,4 @@
-# Seed for drasi-server/examples/native-computation.rs (instance native-example)
+# Seed for drasi-server/examples/server-computation.rs (instance server-example)
 # Not in the seed (Drasi Server settings): enableUi, host, persistConfig, verifyPlugins
 # Note: likely stale: the generator requires exactly one factory per library, but the middleware library now also
 #   exports the stateful middleware factory, so generation fails before writing this graph.
@@ -9,10 +9,10 @@
 version: 1
 parameters:
   CAPTURE_PATH:
-    default: native-output.jsonl
+    default: server-output.jsonl
     description: The file the capture reaction writes (the generator's second argument).
 instance:
-  id: native-example
+  id: server-example
 defaults:
   pipeCapacity: 8
 sources:

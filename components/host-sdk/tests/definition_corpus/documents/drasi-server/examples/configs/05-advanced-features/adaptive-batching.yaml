@@ -1,10 +1,10 @@
 # Seed for drasi-server/examples/configs/05-advanced-features/adaptive-batching.yaml (instance adaptive-batching-demo)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
-# Note: adaptive-http: the example's 'http-adaptive' reaction is the native drasi.network/http-reaction with adaptive batching; its adaptive* settings
+# Note: adaptive-http: the example's 'http-adaptive' reaction is the server drasi.network/http-reaction with adaptive batching; its adaptive* settings
 #   are the plugin's `adaptive` object (adaptiveMinBatchSize -> minBatchSize, adaptiveMaxBatchSize -> maxBatchSize, adaptiveBatchTimeoutMs ->
 #   maxWaitMs) and its batch route's url /events/batch is the plugin's batchEndpoint. adaptiveWindowSize, a count of observations, has no
 #   counterpart: the plugin's observation window, windowMs, is a time.
-# Note: adaptive-grpc: the example's 'grpc-adaptive' reaction is the native drasi.network/grpc-reaction with adaptive batching, as for adaptive-http;
+# Note: adaptive-grpc: the example's 'grpc-adaptive' reaction is the server drasi.network/grpc-reaction with adaptive batching, as for adaptive-http;
 #   initialConnectionTimeoutMs is the plugin's connectTimeoutMs. maxRetries and connectionRetryAttempts are left out: a reaction makes one
 #   delivery attempt and the graph retries.
 

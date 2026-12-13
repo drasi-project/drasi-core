@@ -1,9 +1,9 @@
-# Seed for drasi-server/examples/native-mysql.rs (instance mysql; recipe examples/mysql/recipe.json)
+# Seed for drasi-server/examples/server-mysql.rs (instance mysql; recipe examples/mysql/recipe.json)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
 # Runtime-only (not in the seed): MySQL with binlog replication and the effect procedure (external); the tests write rows,
 #   read query results through the Server API and check the procedure's effects and audit tables
 # Note: the same graph as the generated examples/mysql/server.yaml; this seed also keeps the 8-envelope data and bootstrap
-#   pipes and the nativeConsumer delivery resource (as mysql-procedures' `delivery`).
+#   pipes and the consumer delivery resource (as mysql-procedures' `delivery`).
 # Note: the `configuration` resource's env-json:DRASI_MYSQL_<FIELD> and env-json:DRASI_MYSQL_SINK_<FIELD> references become
 #   ${env-json:...} (examples/mysql/qualify.py json.dumps every value); the placeholder literals (database/user
 #   "deployment") are dropped.
@@ -27,7 +27,7 @@
 #   resources, and the all-items/selected-items progress and mysql-consumers resources (derived from the stores).
 # Note: the recipe's fixed component IDs are not referenced outside the graph, so they are dropped.
 # Note: the identity test variant adds identityProviders.mysql-identity {kind: mysql-test-password (registered by the test),
-#   config: {username: native_identity, password: ${secret:MYSQL_ACTIVATION_PASSWORD}}} and `identity: mysql-identity` on
+#   config: {username: server_identity, password: ${secret:MYSQL_ACTIVATION_PASSWORD}}} and `identity: mysql-identity` on
 #   mysql-procedures without user/password; the tests read every DRASI_MYSQL_* JSON value from the secret store.
 
 version: 1

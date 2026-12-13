@@ -1,8 +1,8 @@
 # Seed for learning-drasi-server/tutorials/trading (instance trading-server)
 # Note: runs drasi-server/examples/trading through scripts/demo.py:200-310 server/trading-sources-only.yaml
-#   patched to host 127.0.0.1 and a per-run port (demo.py:275-281), server/trading-native-recipe.json, and the
-#   components the app's setup step registers (demo.py:285 runs app/scripts/qualify-native-setup.ts:
-#   ensureTradingResources.ts:242-245 posts app/public/native-computation.json, built from the recipe and
+#   patched to host 127.0.0.1 and a per-run port (demo.py:275-281), server/trading-server-recipe.json, and the
+#   components the app's setup step registers (demo.py:285 runs app/scripts/qualify-server-setup.ts:
+#   ensureTradingResources.ts:242-245 posts app/public/server-computation.json, built from the recipe and
 #   ALL_QUERIES in app/src/services/queries.ts; :268-271 creates sse-stream from app/src/drasi/config.ts:59-66).
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, plugins, port, verifyPlugins
 # Runtime-only (not in the seed): scripts/exercise.py defines two queries (:17-35), creates them with
@@ -17,10 +17,10 @@
 #   drasi_user password (POSTGRES_PASSWORD), explicit slot and publication names, and per-run ports for the price feed
 #   (DRASI_HTTP_PRICE_FEED_PORT), the Trading API (TRADING_SNAPSHOT_URL) and SSE (VITE_TRADING_SSE_PORT); those
 #   references have no defaults. The DRASI_PG_* and DRASI_HTTP_PRICE_FEED_SETTINGS values it derives with
-#   native-postgres settings are written out from the recipe here.
-# Note: price-feed-bootstrap's `settings` is the recipe's bootstrapProvider without `kind`, as native-postgres.rs
+#   server-postgres settings are written out from the recipe here.
+# Note: price-feed-bootstrap's `settings` is the recipe's bootstrapProvider without `kind`, as server-postgres.rs
 #   builds it; the bundle's `source` and `stream` are graph-owned and dropped.
-# Note: native-postgres.rs pairs each source with drasi.postgres/shared-row-bootstrap (per-query snapshots beside a
+# Note: server-postgres.rs pairs each source with drasi.postgres/shared-row-bootstrap (per-query snapshots beside a
 #   configured slot), which no longer exists. The paired drasi.postgres/coordinated-row-bootstrap takes a snapshot only
 #   for a source with coordinatedSnapshot: true, which needs a managed slot, persistent: true and durable progress;
 #   with the recipe's external slots it would start every query with the live stream and no rows. The recipe's
@@ -32,7 +32,7 @@
 #   without its drasi_password default, which a secret setting refuses (3.10).
 # Note: price-feed-bootstrap's timeoutSeconds (10) is timeoutMs (10000).
 # Note: slotOwnership, persistent and the transaction, protocol, I/O and feedback limits are fixed by
-#   native-postgres.rs (postgres_literals, then persistent: false); `publication` is the recipe's publicationName.
+#   server-postgres.rs (postgres_literals, then persistent: false); `publication` is the recipe's publicationName.
 # Note: dropped Drasi Server's generated plumbing: postgres-query-results (query-results outlet), the query-results
 #   catalog, the postgres-configuration store (its values become ${env:} references), and the per-query
 #   sourceProgress and per-source consumerProgress resources; query-indexes (memoryIndexes) becomes `storage: memory`.
@@ -43,7 +43,7 @@
 # Note: no IDs are pinned. demo.py:295-301 records the instance's assigned source and query IDs in endpoints.json,
 #   and exercise.py reads them from there (price-ticker-query input, price-feed event URL). The price generator
 #   (simple_price_generator.py:102-108) and the app's setup path (run only when a query or sse-stream is missing,
-#   stopped or starting; ensureTradingResources.ts:47-66, :128-140, :248) still use native-computation.json's
+#   stopped or starting; ensureTradingResources.ts:47-66, :128-140, :248) still use server-computation.json's
 #   UUIDs, which demo.py build regenerates.
 # Note: the price feed and sse-stream listen on loopback, so the listeners need no authToken. The sse-reaction
 #   still sends no CORS headers by default (corsAllowedOrigins; the dashboard runs on another loopback port) and sends

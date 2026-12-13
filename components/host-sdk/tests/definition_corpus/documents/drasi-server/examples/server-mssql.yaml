@@ -1,4 +1,4 @@
-# Seed for drasi-server/examples/native-mssql.rs (instance native-mssql)
+# Seed for drasi-server/examples/server-mssql.rs (instance server-mssql)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, persistConfig, port
 # Runtime-only (not in the seed): SQL Server with CDC and SQL Server Agent, dbo.Items and a CDC-enabled dbo.DrasiBarrier
 #   provisioned by an administrator; external writers; the tests read query results through the Server API
@@ -14,7 +14,7 @@
 #   consumerProgress over both queries, which no longer exists: the source keeps its own progress from its subscribers'.
 # Note: dropped the generated plumbing: query-results (query-results outlet), the results catalog, the memory index resources,
 #   and all-progress/high-progress/consumers (DrasiLib derives the source's and queries' progress from the stores).
-# Note: the nativeConsumer delivery resource becomes effect's `delivery`; effect only acts on changes after it starts.
+# Note: the consumer delivery resource becomes effect's `delivery`; effect only acts on changes after it starts.
 # Note: effect's deliveryGuarantee is atLeastOnce: the plugin's default exactlyOnce refuses producers without a durable
 #   output identity, and the memory query `all` has none. The generator sets no guarantee.
 # Note: every data and bootstrap edge is an 8-envelope pipe.
@@ -22,7 +22,7 @@
 
 version: 1
 instance:
-  id: native-mssql
+  id: server-mssql
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8

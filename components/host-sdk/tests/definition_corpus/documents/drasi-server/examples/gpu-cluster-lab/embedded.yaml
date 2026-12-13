@@ -1,9 +1,9 @@
 # Seed for drasi-server/examples/gpu-cluster-lab/embedded/src/main.rs (instance gpu-demo)
 # Not in the seed (gpu-runtime host settings): LISTEN_ADDRESS (default 0.0.0.0:8080), the read-only Server v1 API, embedded UI
 #   and / redirect, /health/ready, /internal/runtime/{start,stop} and /internal/diagnostics/metrics (Bearer INTERNAL_TOKEN),
-#   plugin libraries (GPU_NATIVE_PLUGIN, GPU_NETWORK_PLUGIN, GPU_POLICY_PLUGIN, GPU_OPTIMIZATION_PLUGIN), the host's
+#   plugin libraries (GPU_Server_PLUGIN, GPU_NETWORK_PLUGIN, GPU_POLICY_PLUGIN, GPU_OPTIMIZATION_PLUGIN), the host's
 #   start/shutdown waits, RUST_LOG, Compose ports and volumes
-# App plugin (libgpu_native, built by the demo): gpu.lab/configuration, gpu.lab/telemetry-simulator, gpu.lab/placement-planner,
+# App plugin (libgpu_server, built by the demo): gpu.lab/configuration, gpu.lab/telemetry-simulator, gpu.lab/placement-planner,
 #   gpu.lab/runtime-status, gpu.lab/plan-writer; program-registered middleware kind gpu-postgres-json
 # Runtime-only (not in the seed): the host waits until input-configuration matches a read-only database snapshot, then sends the
 #   bootstrap boundary to configuration through input-configuration (gpu.lab/database-bootstrap-complete or
@@ -41,7 +41,7 @@
 #   with two input ports (graph and query), has no form: an application reaction has the one input port `in` (3.12).
 # Note: the program writes the policy transformer's settings in snake_case (rego_version, output_label,
 #   copy_input_properties, output_properties, on_error, timeout_ms; shared/crates/contracts/src/policy.rs,
-#   shared/crates/native/src/plugins.rs), which the current plugin refuses; the seed uses its camelCase keys.
+#   shared/crates/server/src/plugins.rs), which the current plugin refuses; the seed uses its camelCase keys.
 # Note: the policy module sources must match shared/policies/*.rego exactly: the planner compares the policy transformer's
 #   policy_hash with gpu_contracts::policy::bundle_hash(). That function still hashes the key rego_version, while the
 #   plugin hashes regoVersion (src/policy.rs), so the two differ until the program follows the plugin.

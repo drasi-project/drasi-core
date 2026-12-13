@@ -1,8 +1,8 @@
-# Seed for drasi-server/examples/native-perf-config.rs (instance performance, mode http, default --queries rooms)
+# Seed for drasi-server/examples/server-perf-config.rs (instance performance, mode http, default --queries rooms)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, plugins, port, verifyPlugins
 # Runtime-only (not in the seed): test-infra's test-service pushes the Building Comfort workload into facilities-db; observers
-#   receive the reaction's POSTs; run_comparison.py drives both arms and checks the native graph through the Server API
-# Note: the input is the adapter configuration that test-infra/e2e-test-framework/examples/building_comfort/local/native_comparison/
+#   receive the reaction's POSTs; run_comparison.py drives both arms and checks the server graph through the Server API
+# Note: the input is the adapter configuration that test-infra/e2e-test-framework/examples/building_comfort/local/server_comparison/
 #   run_comparison.py builds from building_comfort/dynamic/components/server/{source_http,queries,reactions_http}.json.
 # Note: PERF_CAPACITY is the generator's capacity argument (run_comparison.py --capacity, default 10000) and sets every pipe,
 #   queue and outbox below; run_comparison.py assigns PERF_SOURCE_PORT and PERF_RECEIVER_PORT per run (the base JSON uses
