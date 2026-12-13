@@ -557,7 +557,7 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
 
 #[tokio::test]
 async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_output() {
-    use drasi_core::{graph::IndexProvider, interface::FailureMode};
+    use drasi_core::graph::IndexProvider;
     use std::num::NonZeroUsize;
     struct Admitted {
         descriptor: ComponentDescriptor,
@@ -608,7 +608,6 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
             construction_scope: "admission-observations".into(),
             graph_id: "admission-observations".into(),
             component_id: id("source"),
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: NonZeroUsize::new(2).unwrap(),
             receipts_per_producer: NonZeroUsize::new(4).unwrap(),
         }),

@@ -659,7 +659,7 @@ impl sdk::PluginSource for Probe {
             None
         } else {
             Some((
-                StorageDurability::LOCAL_POWER_LOSS,
+                StorageDurability::LOCAL_PROCESS_RESTART,
                 id(if self.mode == "wrong-consumer" {
                     1091
                 } else {

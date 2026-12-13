@@ -603,7 +603,7 @@ fn definition(
                 ResourceRole::StateStore,
                 json!({
                     "kind":"qos", "provider":"disk", "channel":channel.settings(None),
-                    "recovery":{"kind":"replay","failureScope":"processRestart","receiptCapacity":8}
+                    "recovery":{"kind":"replay","receiptCapacity":8}
                 }),
             );
             DesiredPipe::Qos(QosPipeConfig {

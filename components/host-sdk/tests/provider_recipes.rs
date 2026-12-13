@@ -770,7 +770,7 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         )?
         .with_index_provider(
             "registered",
-            Arc::new(DeclaredStore(StorageDurability::LOCAL_POWER_LOSS)),
+            Arc::new(DeclaredStore(StorageDurability::LOCAL_PROCESS_RESTART)),
         )?;
     let rocksdb = |path: &str, temporary: bool| {
         json!({"kind":"indexes","temporary":temporary,"provider":{

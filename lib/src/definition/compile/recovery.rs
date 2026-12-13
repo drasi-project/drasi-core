@@ -193,7 +193,5 @@ fn transport(pipe: &g::DesiredPipe, scope: Option<FailureScope>) -> Option<Strin
 fn scope_name(scope: FailureScope) -> &'static str {
     match scope {
         FailureScope::ProcessRestart => "processRestart",
-        FailureScope::PowerLoss => "powerLoss",
-        FailureScope::StorageLoss => "storageLoss",
     }
 }

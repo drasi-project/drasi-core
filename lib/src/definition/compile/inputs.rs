@@ -12,7 +12,7 @@ use super::super::{
     error::Location, BootstrapEntry, BootstrapMode, DefinitionIssue, DerivedSetting, GapPolicy,
     InputEntry, InputSettings, PipeEntry, PipeKind, PolicyEntry, Retention, RoleSection,
 };
-use super::{failure_mode, lit, values, Compiler};
+use super::{lit, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references;
 use crate::management::{ConnectionSetting, ReferenceAddress, ResourceOrigin, ResourceSetting};
@@ -85,13 +85,8 @@ pub(super) struct Channel {
 }
 
 /// The settings of a `qos` pipe that its channel holds.
-const CHANNEL_SETTINGS: [&str; 5] = [
-    "capacity",
-    "retention",
-    "maxEntryBytes",
-    "recovery.failureScope",
-    "recovery.receiptCapacity",
-];
+const CHANNEL_SETTINGS: [&str; 4] =
+    ["capacity", "retention", "maxEntryBytes", "recovery.receiptCapacity"];
 
 impl Compiler<'_, '_> {
     pub(super) fn pipe_capacity(&self) -> u64 {
@@ -1144,23 +1139,12 @@ impl Compiler<'_, '_> {
             None => None,
             Some(recovery) => {
                 let at = location.key("recovery");
-                let scope = lit(&recovery.failure_scope).map(failure_mode);
                 let receipts = lit(&recovery.receipt_capacity)
                     .and_then(|value| usize::try_from(value).ok())
                     .and_then(NonZeroUsize::new);
-                match (scope, receipts) {
-                    (Some(failure_scope), Some(receipt_capacity)) => Some(QosRecovery::Replay {
-                        failure_scope,
-                        receipt_capacity,
-                    }),
-                    (None, _) => {
-                        self.issue(
-                            &at.key("failureScope"),
-                            "replay recovery names its `failureScope`",
-                        );
-                        return None;
-                    }
-                    (_, None) => {
+                match receipts {
+                    Some(receipt_capacity) => Some(QosRecovery::Replay { receipt_capacity }),
+                    None => {
                         self.issue(
                             &at.key("receiptCapacity"),
                             "replay recovery names its `receiptCapacity`, at least 1",
@@ -1281,7 +1265,6 @@ impl Compiler<'_, '_> {
                     location.key("maxEntryBytes"),
                     ResourceSetting::MaxEntryBytes,
                 ),
-                (recovery.key("failureScope"), ResourceSetting::FailureScope),
                 (
                     recovery.key("receiptCapacity"),
                     ResourceSetting::ReceiptCapacity,

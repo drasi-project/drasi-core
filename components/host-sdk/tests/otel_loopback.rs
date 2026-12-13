@@ -313,7 +313,7 @@ mod durable {
 
     use super::*;
     use async_trait::async_trait;
-    use drasi_core::{graph::IndexProvider, interface::FailureMode};
+    use drasi_core::graph::IndexProvider;
     use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
     use std::{num::NonZeroUsize, sync::Mutex};
 
@@ -385,7 +385,6 @@ mod durable {
                 construction_scope: "otel-durable".into(),
                 graph_id: "otel-durable".into(),
                 component_id: ComponentId::try_new(SOURCE_ID)?,
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: NonZeroUsize::new(2).expect("producers"),
                 receipts_per_producer: NonZeroUsize::new(8).expect("receipts"),
             })

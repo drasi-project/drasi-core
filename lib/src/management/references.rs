@@ -378,8 +378,6 @@ pub(crate) fn positive(value: &Value) -> Result<NonZeroUsize, String> {
 pub(crate) fn failure_mode(scope: d::FailureScope) -> FailureMode {
     match scope {
         d::FailureScope::ProcessRestart => FailureMode::ProcessRestart,
-        d::FailureScope::PowerLoss => FailureMode::PowerLoss,
-        d::FailureScope::StorageLoss => FailureMode::StorageLoss,
     }
 }
 
@@ -777,20 +775,6 @@ fn resource_entry(
         }
         (S::MaxEntryBytes, E::Qos { channel, .. }) => {
             set(&mut channel.max_entry_bytes, Some(positive(value)?))
-        }
-        (
-            S::FailureScope,
-            E::Qos {
-                recovery:
-                    Some(
-                        QosRecovery::Replay { failure_scope, .. }
-                        | QosRecovery::Admission { failure_scope, .. },
-                    ),
-                ..
-            },
-        ) => set(failure_scope, failure_mode(convert(value)?)),
-        (S::FailureScope, E::DeliveryReaction(delivery)) => {
-            set(&mut delivery.failure_scope, failure_mode(convert(value)?))
         }
         (
             S::ReceiptCapacity,

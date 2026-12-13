@@ -5,7 +5,6 @@
 
 use std::num::NonZeroUsize;
 
-use drasi_core_types::interface::FailureMode;
 use serde::{Deserialize, Serialize};
 
 use crate::data::{ComponentId, StreamId};
@@ -72,9 +71,6 @@ pub enum QosRecovery {
         /// The admitting source.
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
         component: ComponentId,
-        /// The failure the journal must survive.
-        #[cfg_attr(feature = "schema", schemars(with = "super::FailureModeSchema"))]
-        failure_scope: FailureMode,
         /// The most producers with retained sessions.
         max_producers: NonZeroUsize,
         /// The most retry receipts kept per producer.
@@ -82,9 +78,6 @@ pub enum QosRecovery {
     },
     /// Output replay receipts.
     Replay {
-        /// The failure the journal must survive.
-        #[cfg_attr(feature = "schema", schemars(with = "super::FailureModeSchema"))]
-        failure_scope: FailureMode,
         /// The most replay receipts kept.
         receipt_capacity: NonZeroUsize,
     },

@@ -453,13 +453,13 @@ these options themselves. The standard Host/Server resource recipes do not
 automatically persist or restore these new owner policies.
 
 **What "durable" survives:** the Rust storage interfaces now expose
-`StorageDurability`, with separate declarations for process restart, power loss,
-and permanent loss of local storage. Unknown declarations cannot satisfy a strong
-requirement. Memory stores promise none; the RocksDB query/retained provider
-promises process restart, and with `syncWrites: true`
-(`RocksIndexOptions::with_sync_writes`) it syncs its write-ahead log on every
-commit and promises power-loss survival when the storage hardware honors sync.
-It does not promise recovery after losing the local storage. Consumer-progress
+`StorageDurability`, which declares whether committed data survives a process
+restart (the one `persistence` capability). An unknown declaration cannot
+satisfy the requirement. Memory stores promise none; the RocksDB query/retained
+provider promises process restart, and `syncWrites: true`
+(`RocksIndexOptions::with_sync_writes`) syncs its write-ahead log on every
+commit without declaring more. It does not promise recovery after losing the
+local storage. Consumer-progress
 wrappers preserve their store's declaration.
 
 These descriptions do not change retention policy or make independent writes
@@ -539,7 +539,7 @@ admission below and does not make separate stores commit together. See
 Persistent QoS also keeps decoded retained envelopes in memory. Disk persistence
 does not turn it into a disk-only buffer. `QosChannel::durability()` preserves the
 constructed storage provider's failure-survival declaration; it does not infer
-power-loss safety from the channel's `durable` flag. See the
+it from the channel's `durable` flag. See the
 [QoS guide](computation-graph-qos.md) for construction and resource recipes.
 
 An optional Rust admission service now lets clients register a producer session

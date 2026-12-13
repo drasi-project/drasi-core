@@ -4,7 +4,7 @@
 use super::super::*;
 use drasi_core::{
     graph::{BundleResource, IndexProvider, TransactionDomain},
-    interface::{FailureMode, IndexError, IndexSet, SessionControl},
+    interface::{IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use std::sync::atomic::AtomicU8;
@@ -129,7 +129,6 @@ impl Fixture {
                 construction_scope: "scope".into(),
                 graph_id: "graph".into(),
                 component_id: source_id(),
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: NonZeroUsize::new(2).unwrap(),
                 receipts_per_producer: NonZeroUsize::new(4).unwrap(),
             }),

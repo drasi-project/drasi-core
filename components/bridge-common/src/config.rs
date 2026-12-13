@@ -9,7 +9,6 @@ use drasi_contracts::{
     PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion,
     Schema, SchemaDescriptor, StreamId,
 };
-use drasi_core_types::interface::FailureMode;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -259,10 +258,6 @@ fn is_stall(policy: &drasi_contracts::PermanentFailurePolicy) -> bool {
     *policy == drasi_contracts::PermanentFailurePolicy::Stall
 }
 
-fn failure_scope() -> FailureMode {
-    FailureMode::ProcessRestart
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BridgeConfig {
@@ -276,8 +271,6 @@ pub struct BridgeConfig {
     pub peer_stream: StreamId,
     pub delivery: PortableDelivery,
     pub profile: Profile,
-    #[serde(default = "failure_scope")]
-    pub failure_scope: FailureMode,
     pub namespace: Namespace,
     pub transport: Transport,
     #[serde(default)]
@@ -442,7 +435,6 @@ impl BridgeConfig {
             delivery: self.delivery,
             schema_descriptor: self.delivery.schema().descriptor().clone(),
             profile: self.profile,
-            failure_scope: self.failure_scope,
             namespace: self.namespace.clone(),
             limits: self.limits.clone(),
         }
@@ -474,7 +466,6 @@ pub struct LinkContract {
     pub delivery: PortableDelivery,
     pub schema_descriptor: SchemaDescriptor,
     pub profile: Profile,
-    pub failure_scope: FailureMode,
     pub namespace: Namespace,
     pub limits: Limits,
 }

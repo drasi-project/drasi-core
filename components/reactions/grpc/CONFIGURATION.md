@@ -204,14 +204,14 @@ reactions:
   items-out:
     kind: drasi.network/grpc-delivery
     inputs: [items]
-    delivery: {failureScope: processRestart, maxStreams: 4, receiptsPerStream: 64}
+    delivery: {maxStreams: 4, receiptsPerStream: 64}
     config:
       endpoint: grpc://127.0.0.1:50064
       metadata: {x-query-sequence: items}
 ```
 
-`failureScope` must be one the component's store survives (`processRestart`
-needs a durable store such as `drasi.rocksdb/indexes`). Each request's
+`delivery` requires `persistence` of the component's store (a durable store
+such as `drasi.rocksdb/indexes`). Each request's
 `x-drasi-delivery-id` is the operation's delivery ID (see
 [DESIGN.md](DESIGN.md#delivery-reaction-drasinetworkgrpc-delivery)). Under
 `onPermanentFailure: skip` an operation the receiver can never accept is

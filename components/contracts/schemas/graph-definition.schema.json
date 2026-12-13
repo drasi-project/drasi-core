@@ -42,25 +42,6 @@
           },
           "then": true
         },
-        "failureScope": {
-          "description": "The failure accepted writes survive. Default `processRestart`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/FailureScope"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "maxEntryBytes": {
           "description": "The largest entry accepted. Default 67108864.",
           "else": {
@@ -550,19 +531,6 @@
       "additionalProperties": false,
       "description": "A reaction's delivery tracking. Every setting is required.",
       "properties": {
-        "failureScope": {
-          "description": "The failure recorded deliveries survive.",
-          "else": {
-            "$ref": "#/definitions/FailureScope"
-          },
-          "if": {
-            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-            "type": "string"
-          },
-          "then": {
-            "type": "string"
-          }
-        },
         "maxStreams": {
           "description": "The most input streams tracked.",
           "else": {
@@ -595,7 +563,6 @@
         }
       },
       "required": [
-        "failureScope",
         "maxStreams",
         "receiptsPerStream"
       ],
@@ -607,16 +574,6 @@
         {
           "const": "processRestart",
           "description": "A restart of the process.",
-          "type": "string"
-        },
-        {
-          "const": "powerLoss",
-          "description": "A loss of power.",
-          "type": "string"
-        },
-        {
-          "const": "storageLoss",
-          "description": "A loss of the storage device.",
           "type": "string"
         }
       ]
@@ -1599,25 +1556,6 @@
       "additionalProperties": false,
       "description": "A QoS channel's replay recovery.",
       "properties": {
-        "failureScope": {
-          "description": "The failure the receipts survive.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/FailureScope"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "kind": {
           "allOf": [
             {

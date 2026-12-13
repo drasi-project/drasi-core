@@ -8,13 +8,11 @@ pub(super) use drasi_contracts::output::identity::Candidate;
 use drasi_contracts::output::identity::Producer;
 pub use drasi_contracts::output::identity::ReplayRejection;
 use drasi_contracts::sync::MutexExt;
-use drasi_core::interface::FailureMode;
 
 /// One persistent producer and a bounded retry window per outgoing channel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReplayOptions {
-    pub failure_scope: FailureMode,
     pub receipt_capacity: NonZeroUsize,
 }
 
@@ -69,10 +67,6 @@ impl ReplayState {
 
     pub(super) fn options(&self) -> ReplayOptions {
         self.options.clone()
-    }
-
-    pub(super) fn failure_scope(&self) -> FailureMode {
-        self.options.failure_scope
     }
 
     pub(super) fn check(&self, candidate: &Candidate) -> Result<Option<u64>, PipeError> {
@@ -190,7 +184,7 @@ impl QosChannel {
     pub async fn enable_replay(&self, options: ReplayOptions) -> Result<(), PipeError> {
         options.validate(&self.definition)?;
         self.durability
-            .require(options.failure_scope)
+            .require()
             .map_err(|error| PipeError::Backend(error.into()))?;
         let mut state = self.state.lock().await;
         self.check()?;

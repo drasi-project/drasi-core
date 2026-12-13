@@ -1233,8 +1233,7 @@ mod tests {
     /// Every authored fact of 5.2 that has a new home.
     fn authored() -> DesiredInstance {
         use drasi_contracts::definition::{
-            Delivery, FailureScope, Publication, StorageDefault, TelemetryEntry,
-            TelemetryProfileName,
+            Delivery, Publication, StorageDefault, TelemetryEntry, TelemetryProfileName,
         };
         let environment = ResourceId::try_new("environment").unwrap();
         let store = ResourceId::try_new("main-indexes").unwrap();
@@ -1250,7 +1249,6 @@ mod tests {
                         storage: Some("main".into()),
                         identity: Some(IdentityBinding::None),
                         delivery: Some(Delivery {
-                            failure_scope: FailureScope::PowerLoss.into(),
                             max_streams: 4.into(),
                             receipts_per_stream: 16.into(),
                         }),

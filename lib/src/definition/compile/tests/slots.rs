@@ -8,7 +8,6 @@
 use drasi_contracts::resources::{
     DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, QosRecovery, QosRetention,
 };
-use drasi_core_types::interface::FailureMode;
 use serde_json::json;
 
 use super::*;
@@ -59,7 +58,7 @@ reactions:
     kind: test/delivering
     storage: main
     inputs: [totals]
-    delivery: {failureScope: powerLoss, maxStreams: 8, receiptsPerStream: 32}
+    delivery: {maxStreams: 8, receiptsPerStream: 32}
 "#;
 
 #[test]
@@ -129,7 +128,6 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
     assert_eq!(
         topology.resource_configurations[&delivery],
         ResourceEntry::DeliveryReaction(DeliveryReaction {
-            failure_scope: FailureMode::PowerLoss,
             max_streams: 8.try_into().unwrap(),
             receipts_per_stream: 32.try_into().unwrap(),
         })
@@ -234,7 +232,7 @@ reactions:
   zero:
     kind: test/delivering
     inputs: [orders]
-    delivery: {failureScope: processRestart, maxStreams: 0, receiptsPerStream: 1}
+    delivery: {maxStreams: 0, receiptsPerStream: 1}
   last: {kind: test/plain-reaction, waitForReaders: true, inputs: [orders]}
 "#,
     )
@@ -296,7 +294,7 @@ storage:
 sources:
   api:
     kind: test/admitting
-    admission: {storage: main, capacity: 50, maxProducers: 2, failureScope: powerLoss}
+    admission: {storage: main, capacity: 50, maxProducers: 2}
   idle:
     kind: test/admitting
     storage: main
@@ -325,7 +323,6 @@ fn a_source_with_admission_gets_one_journal_that_every_reader_reads() {
             provider: None,
             recovery: Some(QosRecovery::Admission {
                 component: api.clone(),
-                failure_scope: FailureMode::PowerLoss,
                 max_producers: 2.try_into().unwrap(),
                 receipts_per_producer: 128.try_into().unwrap(),
             }),
@@ -420,6 +417,58 @@ transformers:
     // A journal on a store without `persistence` is refused when the whole
     // state is matched (M1.h).
     assert_eq!(error.issues.len(), 5, "{error}");
+}
+
+/// Persistence is one capability (5.5): `admission`, `delivery` and a `qos`
+/// pipe's `recovery` have no `failureScope`, and a component's
+/// `recovery.failureScope` takes only `processRestart`.
+#[test]
+fn failure_scope_is_refused_where_persistence_has_no_grades() {
+    const STORE: &str = "version: 1\nstorage:\n  main: {kind: test/indexes, config: {path: /data}}\nsources:\n  orders: {kind: test/feed}\n";
+    for (document, location, fragment) in [
+        (
+            "version: 1\nstorage:\n  main: {kind: test/indexes, config: {path: /data}}\nsources:\n  api: {kind: test/admitting, admission: {storage: main, failureScope: processRestart}}\n".to_owned(),
+            "sources.api.admission.failureScope",
+            "unknown key",
+        ),
+        (
+            format!("{STORE}reactions:\n  alerts: {{kind: test/delivering, storage: main, inputs: [orders], delivery: {{failureScope: processRestart, maxStreams: 8, receiptsPerStream: 32}}}}\n"),
+            "reactions.alerts.delivery.failureScope",
+            "unknown key",
+        ),
+        (
+            format!("{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [{{from: orders, pipe: {{kind: qos, storage: main, recovery: {{kind: replay, failureScope: processRestart, receiptCapacity: 4}}}}}}]}}\n"),
+            "reactions.log.inputs[0].pipe.recovery.failureScope",
+            "unknown key",
+        ),
+        (
+            format!("{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [orders], recovery: {{failureScope: powerLoss, guarantees: [replay]}}}}\n"),
+            "reactions.log.recovery.failureScope",
+            "powerLoss",
+        ),
+        (
+            format!("{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [orders], recovery: {{failureScope: storageLoss, guarantees: [replay]}}}}\n"),
+            "reactions.log.recovery.failureScope",
+            "storageLoss",
+        ),
+    ] {
+        let error = GraphDefinition::from_yaml(&document).unwrap_err();
+        assert!(
+            refused_at(&error, location).contains(fragment),
+            "{location}: {error}"
+        );
+        assert_eq!(error.issues.len(), 1, "{error}");
+    }
+    let desired = compile_yaml(&format!(
+        "{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [orders], recovery: {{failureScope: processRestart, guarantees: [replay]}}}}\n"
+    ))
+    .unwrap();
+    assert_eq!(
+        desired.topology.recovery_requirements[0].scope,
+        crate::graph::RecoveryScope::Failure(
+            drasi_core_types::interface::FailureMode::ProcessRestart
+        )
+    );
 }
 
 /// An admission journal never drops an accepted write (3.5): it has no

@@ -123,7 +123,7 @@ Server definitions use `resource_dependencies`.
 Both hosts provide `sharedStorage` and `sharedQos` recipes. `sharedStorage` names
 its producer `component` and uses a registered `provider` in Host SDK or a
 RocksDB `path` in Server. `sharedQos` supplies its channel `definition` and
-`recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 64}`.
+`recovery: {kind: replay, receiptCapacity: 64}`.
 Its single `IndexBackend` dependency selects the actual group; there is no
 second provider open or hidden host cache. The producer still binds that
 group as its indexes, and each pipe retains its `shared_storage` setting.
@@ -370,7 +370,7 @@ last accepted producer sequence and source position.
 Interrupted or uncertain storage operations fence the channel. Await shutdown,
 reopen the same store and resolve/retry against committed state; an uncertain
 write is never reported as definite nonacceptance. The configured backend
-determines the crash/power-loss boundary.
+determines the crash boundary.
 
 `QosChannel::erase` permanently deletes a non-shared journal: retained records,
 subscriber cursors, producer sessions, receipts and component state, in one
@@ -400,7 +400,6 @@ the saved settings:
 
 ```rust,ignore
 channel.enable_replay(ReplayOptions {
-    failure_scope: FailureMode::ProcessRestart,
     receipt_capacity: NonZeroUsize::new(128).unwrap(),
 }).await?;
 ```
@@ -580,7 +579,6 @@ channel.enable_admission(AdmissionOptions {
     construction_scope: "my-instance".into(),
     graph_id: "my-graph".into(),
     component_id: ComponentId::try_new("source")?,
-    failure_scope: FailureMode::ProcessRestart,
     max_producers: NonZeroUsize::new(64).unwrap(),
     receipts_per_producer: NonZeroUsize::new(128).unwrap(),
 }).await?;
@@ -589,8 +587,7 @@ let receipt = channel.admit(&session, 1, &input).await?;
 ```
 
 The channel must be persistent and backed by a provider explicitly
-guaranteeing the chosen failure scope (`PowerLoss` needs a provider that syncs
-its commits, such as RocksDB with `syncWrites`). Acceptance uses the existing
+guaranteeing that committed data survives a process restart (`persistence`). Acceptance uses the existing
 atomic transaction and journal, not a second WAL. Admission never drops an
 accepted write: the channel's retention must be `Backpressure`
 (`enable_admission` refuses `PruneOldest`), so a full journal refuses the

@@ -99,8 +99,8 @@ reactions:
         retention: backpressure
         subscriber: alerts
         start: earliest
-        recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 128}
+        recovery: {kind: replay, receiptCapacity: 128}
         maxEntryBytes: 1048576
     storage: durable
     completion: handled
-    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 128}
+    delivery: {maxStreams: 1, receiptsPerStream: 128}

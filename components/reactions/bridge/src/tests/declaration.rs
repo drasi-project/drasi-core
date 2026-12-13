@@ -93,6 +93,22 @@ fn refusals_name_their_setting() {
     }
 }
 
+/// Persistence has one grade, so a link has no `failureScope`.
+#[test]
+fn failure_scope_is_an_unknown_setting() {
+    let kind = kind();
+    let refusal = kind
+        .declare(&kind.request(merged(
+            durable(),
+            &json!({"failureScope": "processRestart"}),
+        )))
+        .expect_err("failureScope is refused");
+    assert!(
+        refusal.to_string().contains("unknown field `failureScope`"),
+        "{refusal}"
+    );
+}
+
 #[test]
 fn change_classes_move_their_fingerprints() {
     kind().assert_changes(
@@ -110,7 +126,6 @@ fn change_classes_move_their_fingerprints() {
                 "profile",
                 json!({"profile": "volatile", "mappingDirectory": null}),
             ),
-            ("failureScope", json!("powerLoss")),
             (
                 "namespace",
                 json!({"version": 1, "sourcePrefixes": ["other/"]}),

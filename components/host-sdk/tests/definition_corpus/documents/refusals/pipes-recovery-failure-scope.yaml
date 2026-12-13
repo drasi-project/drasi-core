@@ -1,0 +1,15 @@
+# Persistence is one capability: a `qos` pipe's `recovery` is
+# `{kind: replay, receiptCapacity}`, with no `failureScope`.
+# expect: reactions.watch.inputs[0].pipe.recovery.failureScope :: unknown key
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: /var/lib/drasi/indexes}}
+sources:
+  orders: {kind: application}
+reactions:
+  watch:
+    kind: application
+    completion: handled
+    inputs:
+    - from: orders
+      pipe: {kind: qos, storage: durable, capacity: 8, recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 4}}

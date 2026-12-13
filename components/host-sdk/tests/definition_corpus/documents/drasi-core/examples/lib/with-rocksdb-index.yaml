@@ -42,7 +42,6 @@ sources:
     admission:
       storage: rocksdb
       capacity: 1000
-      failureScope: processRestart
       maxProducers: 4
       receiptsPerProducer: 64
       maxEntryBytes: 1048576

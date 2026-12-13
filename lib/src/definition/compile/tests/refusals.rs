@@ -98,7 +98,7 @@ reactions:
   log:
     kind: test/plain-reaction
     publication: atomic
-    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 1}
+    delivery: {maxStreams: 1, receiptsPerStream: 1}
     inputs: [{from: orders, pipe: {kind: qos, capacity: 4}}]
 "#,
     )

@@ -1176,18 +1176,10 @@ impl<'a> Exporter<'a> {
                     .filter(|bytes| *bytes != drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES)
                     .map(|bytes| Setting::Value(bytes.get() as u64))
             });
-        if let Some(StoredQosRecovery::Replay {
-            failure_scope,
-            receipt_capacity,
-        }) = recovery
-        {
+        if let Some(StoredQosRecovery::Replay { receipt_capacity }) = recovery {
             let at = field.key("recovery");
             pipe.recovery = Some(QosRecovery {
                 kind: QosRecoveryKind::Replay,
-                failure_scope: Some(
-                    written(ResourceSetting::FailureScope, &at.key("failureScope"))
-                        .map_or(Setting::Value(scope(*failure_scope)), Setting::Reference),
-                ),
                 receipt_capacity: Some(
                     written(ResourceSetting::ReceiptCapacity, &at.key("receiptCapacity")).map_or(
                         Setting::Value(receipt_capacity.get() as u64),
@@ -1773,8 +1765,6 @@ fn scope(mode: drasi_core_types::interface::FailureMode) -> FailureScope {
     use drasi_core_types::interface::FailureMode as M;
     match mode {
         M::ProcessRestart => FailureScope::ProcessRestart,
-        M::PowerLoss => FailureScope::PowerLoss,
-        M::StorageLoss => FailureScope::StorageLoss,
     }
 }
 

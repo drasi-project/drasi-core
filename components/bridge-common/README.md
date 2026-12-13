@@ -34,7 +34,7 @@ enforced by the receiver's admission journal and the sender's exactly-once
 input description. The reaction completes an input as `Handled` in both profiles
 (see below). Neither factory declares management, so every configuration
 change reconstructs the endpoint. The independently versioned bridge wire is
-**4** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
+**5** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
 **1**.
 
 ## Configuration and registration
@@ -58,7 +58,6 @@ shows the source's configuration keys:
   "stream": "analysis/ingress",
   "peerStream": "plant/changes",
   "delivery": "events",
-  "failureScope": "processRestart",
   "namespace": {
     "version": 1,
     "sourcePrefixes": [
@@ -90,7 +89,7 @@ The sender has no `stream` and writes `profile` (`volatile` or `durable`,
 the receiver's profile); the rest of its semantic configuration is identical,
 with `peerStream` naming the receiver's stream. The source's `stream` is its
 output's, which a graph definition fills in.
-`failureScope` and `limits` are optional, with defaults shown. The sender
+`limits` is optional, with defaults shown. The sender
 retries a refused or interrupted input until its time budget runs out, with
 the shared backoff of the plugins (`drasi_contracts::reconnect`): the first
 retry waits a random time between half and all of `retryDelayMs` (0–5000),
@@ -134,7 +133,6 @@ configured for producer admission **before** constructing the source:
 - `construction_scope = receiverInstance`
 - `graph_id =` the actual receiving graph ID
 - `component_id = receiverEndpoint`
-- `failure_scope =` the selected, actually supported failure mode
 - `max_producers = 1`, `receipts_per_producer = 1`
 
 Every outgoing edge uses that same journal. The standard admission host checks
@@ -149,8 +147,7 @@ The durable sender keeps its mapping in a file it owns:
 `<mappingDirectory>/<sha256(senderInstance, graphId, senderEndpoint)>.mapping`,
 replaced atomically (synced temporary file, rename, synced directory) and
 guarded by an exclusive `.lock` file while the reaction is started, so a second
-sender cannot share it. A synced local file survives process restarts and
-power loss, so `failureScope: storageLoss` is refused. Erasing disposal
+sender cannot share it. A synced local file survives a process restart. Erasing disposal
 removes the file idempotently. Use an actual retained/acknowledged input pipe.
 Calling the reaction manually makes preserving that upstream obligation the
 caller's job. Receiver journals and sender mappings belong to their respective
@@ -180,7 +177,7 @@ admission. No fragment gets its own acknowledgement.
   also carries the producer's current contents (see
   [Starting state](#starting-state)).
 - **Durable:** success means the actual receiver QoS transaction committed both
-  the envelope and its retry receipt, at `failureScope`.
+  the envelope and its retry receipt, which survive a process restart.
 
 The reaction declares `Handled` in both profiles (plugin reaction completion is fixed
 per factory): `handle` returns only once the receiver has admitted the input,

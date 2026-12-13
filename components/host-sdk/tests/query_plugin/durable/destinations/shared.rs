@@ -145,7 +145,6 @@ impl SharedFixture {
             retention: RetentionPolicy::Backpressure,
         };
         let replay = ReplayOptions {
-            failure_scope: FailureMode::ProcessRestart,
             receipt_capacity: NonZeroUsize::new(4).expect("positive receipt capacity"),
         };
         let channels = [

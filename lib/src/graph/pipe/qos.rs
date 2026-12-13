@@ -736,7 +736,6 @@ pub(crate) async fn stage_admission_journal(
             construction_scope: "scope".into(),
             graph_id: "graph".into(),
             component_id: crate::test_fixtures::component_id(9001),
-            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
             max_producers: one,
             receipts_per_producer: one,
         },

@@ -4,7 +4,7 @@
 use super::*;
 use drasi_core::{
     graph::{BundleResource, IndexBundle, IndexProvider, Transaction, TransactionDomain},
-    interface::{CheckpointStore, FailureMode, IndexError, IndexSet, SessionControl},
+    interface::{CheckpointStore, IndexError, IndexSet, SessionControl},
 };
 use std::{
     num::NonZeroUsize,
@@ -153,7 +153,6 @@ async fn channel(
         codec()?,
         "output",
         QosRecoveryOptions::Replay(ReplayOptions {
-            failure_scope: FailureMode::ProcessRestart,
             receipt_capacity: NonZeroUsize::new(4).expect("positive receipt capacity"),
         }),
     )

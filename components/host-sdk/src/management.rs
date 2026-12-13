@@ -52,15 +52,10 @@ fn validate_shared_qos(
             && specification.ownership == ResourceOwnership::Graph,
         "shared QoS requires a graph-owned state-store declaration"
     );
-    let QosRecovery::Replay {
-        failure_scope,
-        receipt_capacity,
-    } = &config.recovery
-    else {
+    let QosRecovery::Replay { receipt_capacity } = &config.recovery else {
         anyhow::bail!("shared QoS requires output replay, not client admission");
     };
     let replay = ReplayOptions {
-        failure_scope: *failure_scope,
         receipt_capacity: *receipt_capacity,
     };
     QosRecoveryOptions::Replay(replay.clone())
@@ -106,10 +101,11 @@ async fn resolve_shared_qos(
     .resource())
 }
 
-/// Delivery runner options of a `deliveryReaction` entry.
+/// Delivery runner options of a `deliveryReaction` entry: its ledger
+/// survives a process restart.
 fn delivery_options(config: &DeliveryReactionConfig) -> DeliveryOptions {
     DeliveryOptions {
-        scope: RecoveryScope::Failure(config.failure_scope),
+        scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
         max_streams: config.max_streams,
         receipts_per_stream: config.receipts_per_stream,
     }

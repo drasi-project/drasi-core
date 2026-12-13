@@ -27,17 +27,6 @@ pub use services::{
     SOURCE_TIME_MERGE_STORAGE,
 };
 
-/// The JSON Schema form of [`drasi_core_types::interface::FailureMode`].
-#[cfg(feature = "schema")]
-#[derive(schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[allow(dead_code)]
-enum FailureModeSchema {
-    ProcessRestart,
-    PowerLoss,
-    StorageLoss,
-}
-
 fn is_false(value: &bool) -> bool {
     !*value
 }

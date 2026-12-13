@@ -15,7 +15,7 @@ use drasi_contracts::{
     runtime::workers::{SnapshotRun, SnapshotWorker},
     *,
 };
-use drasi_core_types::{interface::FailureMode, models::SourceChange};
+use drasi_core_types::models::SourceChange;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -311,7 +311,7 @@ impl MySqlSnapshot {
         // subscriber's progress, so a memory subscriber may take a snapshot.
         // A durable subscriber keeps its handover as durably as its progress.
         if progress.persistent {
-            state.durability().require(FailureMode::ProcessRestart)?;
+            state.durability().require()?;
         }
         let handover = state
             .read()

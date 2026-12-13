@@ -67,8 +67,8 @@ impl RocksIndexOptions {
     /// Sets whether the write-ahead log is synced before a graph commit or
     /// standalone write returns, so acknowledged data survives an
     /// operating-system crash or power loss (assuming the device honours sync
-    /// requests). Graph providers opened with this option declare power-loss
-    /// durability.
+    /// requests). The declared durability stays the one `persistence`:
+    /// surviving a process restart.
     pub fn with_sync_writes(mut self, sync_writes: bool) -> Self {
         self.sync_writes = sync_writes;
         self

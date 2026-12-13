@@ -3901,17 +3901,15 @@ of changing storage names until startup succeeds.
 
 #### State a failure boundary
 
-`StorageDurability` reports separate evidence for process restart, power loss,
-and storage loss. Each field is Guaranteed, NotGuaranteed, or Unknown.
-The RocksDB provider declares local process-restart survival; that
-does not assert survival of power loss or losing its disk. Configure it with
-`syncWrites: true` to sync every commit and declare power-loss survival, for
-example for admission with `FailureMode::PowerLoss`.
+`StorageDurability` reports whether committed data survives a process
+restart: Guaranteed, NotGuaranteed, or Unknown. Persistence is that one
+capability, with no grades. The RocksDB provider declares process-restart
+survival; `syncWrites: true` syncs every commit but declares nothing more.
 
 `RecoveryScope::MemoryLifetime` asks about the current lifetime.
 `RecoveryScope::Failure(FailureMode::ProcessRestart)` asks about reconstruction
-after process failure. Select the failure mode you need and can
-support; a class name containing "persistent" is not evidence.
+after process failure. A class name containing "persistent" is not
+evidence.
 
 After assembling the relevant owners, add an explicit requirement:
 
@@ -3921,7 +3919,7 @@ it does not silently enroll unrelated branches as required subscribers.
 
 | Guarantee | Required evidence at that boundary |
 |---|---|
-| Acceptance | Success returned upstream protects the input at the selected failure scope |
+| Acceptance | Success returned upstream protects the input for the selected scope |
 | Replay | Accepted input can reach this boundary again after interruption |
 | CommittedProcessing | Participating state, input progress and output commit together |
 | Publication | Committed output reaches recoverable storage before its owner releases it |
@@ -4704,7 +4702,6 @@ let journal = QosChannel::persistent_with_recovery(
     codec()?,
     "low-stock",
     QosRecoveryOptions::Replay(ReplayOptions {
-        failure_scope: FailureMode::ProcessRestart,
         receipt_capacity: size(128),
     }),
 )
@@ -4830,8 +4827,6 @@ Open the input channel with producer admission:
 
 <!-- illustration: source-admission -->
 ```rust
-use drasi_core::interface::FailureMode;
-
 let incoming = QosChannel::persistent_with_recovery(
     channel_definition("inventory/out", "low-stock")?,
     provider.create_indexes(GRAPH, &component_id(768)).await?,
@@ -4841,7 +4836,6 @@ let incoming = QosChannel::persistent_with_recovery(
         construction_scope: INSTANCE.into(),
         graph_id: GRAPH.into(),
         component_id: component_id(758),
-        failure_scope: FailureMode::ProcessRestart,
         max_producers: NonZeroUsize::new(1).expect("positive capacity"),
         receipts_per_producer: NonZeroUsize::new(32).expect("positive capacity"),
     }),
@@ -4898,7 +4892,7 @@ ensure!(first == retry, "identical retry must return the original receipt");
 ```
 
 Here `input` is the same encoded inventory envelope in both calls. The receipt
-proves storage-backed acceptance at the configured failure scope, not query
+proves storage-backed acceptance that survives a process restart, not query
 completion or a business effect.
 
 `admit` never waits. When the admission mailbox is full, or a subscriber is

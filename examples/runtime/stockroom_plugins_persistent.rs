@@ -243,7 +243,6 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
             construction_scope: INSTANCE.into(),
             graph_id: GRAPH.into(),
             component_id: named_component_id("inventory"),
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: size(1),
             receipts_per_producer: size(32),
         }),
@@ -261,7 +260,6 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         codec()?,
         "low-stock",
         QosRecoveryOptions::Replay(ReplayOptions {
-            failure_scope: FailureMode::ProcessRestart,
             receipt_capacity: size(32),
         }),
     )

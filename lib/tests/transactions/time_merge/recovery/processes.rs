@@ -3,7 +3,7 @@
 
 use super::persistent_faults::process::{write_boundary, OwnedChild, WATCHDOG};
 use super::*;
-use drasi_core::{graph::IndexProvider, interface::FailureMode};
+use drasi_core::graph::IndexProvider;
 use drasi_lib::{ComponentName, DrasiLib};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -48,7 +48,6 @@ async fn output_channel(path: &Path, fault: Arc<Fault>) -> Arc<QosChannel> {
         codec(),
         "output",
         QosRecoveryOptions::Replay(ReplayOptions {
-            failure_scope: FailureMode::ProcessRestart,
             receipt_capacity: size(8),
         }),
     )
@@ -146,7 +145,6 @@ impl Fixture {
                 construction_scope: INSTANCE.into(),
                 graph_id: GRAPH.into(),
                 component_id: source.clone(),
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: size(1),
                 receipts_per_producer: size(8),
             }),

@@ -502,10 +502,6 @@ pub enum Completion {
 pub enum FailureScope {
     /// A restart of the process.
     ProcessRestart,
-    /// A loss of power.
-    PowerLoss,
-    /// A loss of the storage device.
-    StorageLoss,
 }
 
 /// What happens when a durable channel is full.
@@ -542,9 +538,6 @@ pub struct Admission {
     /// The journal's capacity. Default 10000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<Setting<u64>>,
-    /// The failure accepted writes survive. Default `processRestart`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure_scope: Option<Setting<FailureScope>>,
     /// The most writers kept. Default 64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_producers: Option<Setting<u64>>,
@@ -561,8 +554,6 @@ pub struct Admission {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Delivery {
-    /// The failure recorded deliveries survive.
-    pub failure_scope: Setting<FailureScope>,
     /// The most input streams tracked.
     pub max_streams: Setting<u64>,
     /// The receipts kept per stream.

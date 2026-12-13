@@ -22,7 +22,7 @@ use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
-use drasi_plugin_sdk::types::{interface::FailureMode, models::SourceChange};
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::capture::changes::{change_checkpoint, change_position, ChangePosition};
 use drasi_postgres_common::capture::schema::table_label;
@@ -309,7 +309,7 @@ impl PostgresCoordinatedBootstrap {
             // to the source, which owns every slot under its prefix.
             None => {
                 if let Some(state) = state {
-                    state.durability().require(FailureMode::ProcessRestart)?;
+                    state.durability().require()?;
                 }
                 (fresh()?, false)
             }
@@ -430,7 +430,7 @@ impl DurableBootstrapProvider for PostgresCoordinatedBootstrap {
             });
         }
         let state = state.context("PostgreSQL snapshot requires query-owned handover state")?;
-        state.durability().require(FailureMode::ProcessRestart)?;
+        state.durability().require()?;
         anyhow::ensure!(
             progress.recovered && progress.persistent && progress.failure.is_none(),
             "PostgreSQL handover requires recovered persistent owner progress"

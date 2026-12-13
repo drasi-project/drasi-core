@@ -19,8 +19,9 @@
 //! graph-scoped provider is [`provider::RocksDbGraphIndexProvider`]; its
 //! static-only provider plugin is [`provider::plugin`] (index providers are
 //! never loaded dynamically). Writes of one commit go through one RocksDB
-//! transaction; with synced writes ([`RocksIndexOptions::with_sync_writes`])
-//! committed data survives power loss, otherwise a process restart.
+//! transaction; committed data survives a process restart, and with synced
+//! writes ([`RocksIndexOptions::with_sync_writes`]) the write-ahead log is
+//! synced before a commit returns.
 //!
 //! Index clearing deletes data within the active transaction (or a standalone
 //! atomic write batch), preserving column families and their configured options.

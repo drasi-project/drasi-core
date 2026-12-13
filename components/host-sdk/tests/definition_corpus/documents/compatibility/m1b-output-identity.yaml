@@ -16,7 +16,7 @@ reactions:
     kind: drasi.mysql/storedproc
     inputs: [big]
     storage: durable
-    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 64}
+    delivery: {maxStreams: 1, receiptsPerStream: 64}
     config:
       host: db.example
       database: app

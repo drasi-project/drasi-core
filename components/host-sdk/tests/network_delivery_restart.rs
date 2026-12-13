@@ -78,7 +78,7 @@ fn definition(port: u16) -> Result<GraphDefinition> {
                 "kind": "drasi.network/grpc-delivery",
                 "id": REACTION_ID,
                 "inputs": ["items"],
-                "delivery": {"failureScope": "processRestart", "maxStreams": 4, "receiptsPerStream": 8},
+                "delivery": {"maxStreams": 4, "receiptsPerStream": 8},
                 "config": {
                     "endpoint": format!("grpc://127.0.0.1:{port}"),
                     "outputFormat": "proto",

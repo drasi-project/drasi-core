@@ -887,7 +887,6 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         peer_stream: StreamId::try_new("c/input")?,
         delivery: PortableDelivery::Events,
         profile: Profile::Volatile,
-        failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
         on_permanent_failure: Default::default(),
         namespace: Namespace {
             version: 1,
@@ -1096,7 +1095,6 @@ fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Resu
         peer_stream: StreamId::try_new("external/out")?,
         delivery: PortableDelivery::Events,
         profile: Profile::Volatile,
-        failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
         on_permanent_failure: Default::default(),
         namespace: Namespace {
             version: 1,

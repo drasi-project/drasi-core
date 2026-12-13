@@ -379,19 +379,16 @@ fn a_connection_provides_by_the_connection_law() {
 fn a_store_provides_persistence_only_when_it_guarantees_a_restart() {
     use drasi_core_types::interface::{FailureSurvival, StorageDurability};
     let persistence = vec![Claim::component(Capability::Persistence)];
-    let unknown_restart = StorageDurability {
-        process_restart: FailureSurvival::Unknown,
-        ..StorageDurability::LOCAL_POWER_LOSS
-    };
     for (durability, expected) in [
-        (
-            StorageDurability::LOCAL_PROCESS_RESTART,
-            persistence.clone(),
-        ),
-        (StorageDurability::LOCAL_POWER_LOSS, persistence),
+        (StorageDurability::LOCAL_PROCESS_RESTART, persistence),
         (StorageDurability::VOLATILE, Vec::new()),
         (StorageDurability::UNKNOWN, Vec::new()),
-        (unknown_restart, Vec::new()),
+        (
+            StorageDurability {
+                process_restart: FailureSurvival::NotGuaranteed,
+            },
+            Vec::new(),
+        ),
     ] {
         assert_eq!(storage_claims(durability), expected, "{durability:?}");
     }

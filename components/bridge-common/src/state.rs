@@ -14,7 +14,6 @@ use drasi_contracts::{
     decode_bounded_messagepack, encode_bounded_messagepack, DeliveryBatchIdentity, DeliveryScope,
     InputEnvelope, ProducerSession,
 };
-use drasi_core_types::interface::StorageDurability;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -315,9 +314,6 @@ impl SenderState {
                     contract.profile == Profile::Durable,
                     "volatile mapping cannot own durable storage"
                 );
-                // A synced local file survives process restarts and power loss,
-                // never the loss of the machine's storage.
-                StorageDurability::LOCAL_POWER_LOSS.require(contract.failure_scope)?;
             }
             None => anyhow::ensure!(
                 contract.profile == Profile::Volatile,

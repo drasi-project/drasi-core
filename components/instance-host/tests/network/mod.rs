@@ -11,7 +11,6 @@ use drasi_bridge_common::{
 };
 use drasi_core::{
     graph::IndexProvider,
-    interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -247,7 +246,6 @@ fn admission_recovery(component: &ComponentId) -> serde_json::Value {
     json!({
         "kind":"admission",
         "component":component,
-        "failureScope":"processRestart",
         "maxProducers":1,
         "receiptsPerProducer":1
     })
@@ -390,7 +388,6 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         peer_stream: StreamId::try_new("receiver/in")?,
         delivery: PortableDelivery::Events,
         profile: Profile::Durable,
-        failure_scope: FailureMode::ProcessRestart,
         on_permanent_failure: Default::default(),
         namespace: Namespace {
             version: 1,
@@ -454,7 +451,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .get_mut("bridge-in")
         .context("bridge source")?
         .admission = Some(serde_json::from_value(json!({
-        "storage": "persistent", "capacity": 2, "failureScope": "processRestart",
+        "storage": "persistent", "capacity": 2,
         "maxProducers": 1, "receiptsPerProducer": 1
     }))?);
     standard(
@@ -557,7 +554,6 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
                 construction_scope: "left".into(),
                 graph_id: "__drasi_lib_runtime__".into(),
                 component_id: id(113),
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: NonZeroUsize::MIN,
                 receipts_per_producer: NonZeroUsize::MIN,
             }),

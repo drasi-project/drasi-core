@@ -56,9 +56,6 @@ pub fn definition(role: ComponentRole) -> Schema {
         );
     }
     options.extend([
-        Field::new("failureScope", String, false, "The failure a durable link's commits survive.")
-            .default(Value::from("processRestart"))
-            .allowed(["processRestart", "powerLoss", "storageLoss"].map(Value::from)),
         Field::new("namespace", Object, true, "Namespace authority: {version: 1, sourcePrefixes: [...]} over element namespaces."),
         Field::new("transport", Object, true, "unix {dataPath, controlPath}, namedPipe {dataPipe, controlPipe} or tls {dataAddress, controlAddress, serverName}."),
         Field::new("limits", Object, false, "Frame, value, queue, timeout and retry limits.")
@@ -92,8 +89,7 @@ pub fn definition(role: ComponentRole) -> Schema {
 /// The change class of one of `role`'s settings, `None` where it is left
 /// unmarked (`state`). Neither endpoint applies a change in place. For the
 /// source, what the link carries and how its journal's records are named
-/// (`linkId`, the peer, `peerStream`, `delivery`, `failureScope`,
-/// `namespace`) is `state`; how it reaches its peer (`transport`, `limits`,
+/// (`linkId`, the peer, `peerStream`, `delivery`, `namespace`) is `state`; how it reaches its peer (`transport`, `limits`,
 /// `tls`) is `runtime`. The reaction's settings are its own kind's.
 fn change_class(role: ComponentRole, name: &str) -> Option<drasi_contracts::ChangeClass> {
     use drasi_contracts::ChangeClass::{Runtime, State};
@@ -101,7 +97,7 @@ fn change_class(role: ComponentRole, name: &str) -> Option<drasi_contracts::Chan
         (ComponentRole::Source, "transport" | "limits" | "tls") => Some(Runtime),
         (
             ComponentRole::Source,
-            "linkId" | "senderInstance" | "peerStream" | "delivery" | "failureScope" | "namespace",
+            "linkId" | "senderInstance" | "peerStream" | "delivery" | "namespace",
         ) => Some(State),
         _ => None,
     }

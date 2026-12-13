@@ -330,7 +330,7 @@ impl Spec {
             if recorder.delivery {
                 entry.insert(
                     "delivery".into(),
-                    json!({"failureScope": "processRestart", "maxStreams": 4, "receiptsPerStream": 64}),
+                    json!({"maxStreams": 4, "receiptsPerStream": 64}),
                 );
             }
             reactions.insert(name.clone(), Value::Object(entry));

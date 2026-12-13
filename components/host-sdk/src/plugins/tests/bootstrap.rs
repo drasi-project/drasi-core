@@ -79,7 +79,7 @@ struct State {
 #[async_trait]
 impl BootstrapState for State {
     fn durability(&self) -> StorageDurability {
-        StorageDurability::LOCAL_POWER_LOSS
+        StorageDurability::LOCAL_PROCESS_RESTART
     }
     async fn read(&self) -> anyhow::Result<Option<Bytes>> {
         Ok(self.value.lock().unwrap().clone())

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
     graph::{InMemoryIndexProvider, Transaction},
-    interface::{CheckpointKey, FailureMode},
+    interface::CheckpointKey,
 };
 use drasi_lib::ComponentName;
 use std::{path::Path, sync::atomic::Ordering};
@@ -427,7 +427,6 @@ async fn persistent_qos_receipt_deduplicates_unconfirmed_merger_output_after_reo
         codec,
         "merge-journal",
         QosRecoveryOptions::Replay(ReplayOptions {
-            failure_scope: FailureMode::ProcessRestart,
             receipt_capacity: size(8),
         }),
     )

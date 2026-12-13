@@ -158,7 +158,7 @@ impl QosChannel {
         replay.validate(&definition)?;
         group
             .durability()
-            .require(replay.failure_scope)
+            .require()
             .map_err(|error| PipeError::Backend(error.into()))?;
         let transaction = group
             .journal_transaction(journal)
@@ -333,7 +333,7 @@ impl QosChannel {
             admission.validate(&definition, metadata.head)?;
             resources
                 .durability()
-                .require(admission.failure_scope())
+                .require()
                 .map_err(|error| PipeError::Backend(error.into()))?;
         }
         if let Some(replay) = &metadata.replay {
@@ -345,7 +345,7 @@ impl QosChannel {
             replay.validate(&definition, metadata.head)?;
             resources
                 .durability()
-                .require(replay.failure_scope())
+                .require()
                 .map_err(|error| PipeError::Backend(error.into()))?;
         }
         let mut records = records;

@@ -90,7 +90,6 @@ async fn group(
         retention: RetentionPolicy::Backpressure,
     };
     let replay = ReplayOptions {
-        failure_scope: FailureMode::ProcessRestart,
         receipt_capacity: NonZeroUsize::new(2).expect("receipt capacity"),
     };
     let left = group
@@ -353,7 +352,6 @@ async fn delivery_channels(
         .await?;
         channel
             .enable_replay(ReplayOptions {
-                failure_scope: FailureMode::ProcessRestart,
                 receipt_capacity: NonZeroUsize::new(2).expect("receipt capacity"),
             })
             .await?;

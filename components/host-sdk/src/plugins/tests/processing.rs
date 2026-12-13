@@ -6,8 +6,8 @@ use crate::plugins::processing::ProcessingBinding;
 use drasi_core::{
     graph::{BundleCleanup, InMemoryIndexProvider, IndexBundle, IndexProvider, Transaction},
     interface::{
-        ElementIndex, ElementStream, FailureMode, IndexError, IndexJoin, IndexSet,
-        OutboxPageLimits, PushType, RowMutation,
+        ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet, OutboxPageLimits, PushType,
+        RowMutation,
     },
 };
 use std::sync::atomic::AtomicBool;
@@ -54,7 +54,7 @@ async fn transaction_case() -> anyhow::Result<()> {
     service
         .run(move |context| async move {
             let state = context.atomic_state_info().await?;
-            state.durability.require(FailureMode::ProcessRestart)?;
+            state.durability.require()?;
             assert!(state.persistent_checkpoints);
             context.set_element(&initial, &[0]).await?;
             context

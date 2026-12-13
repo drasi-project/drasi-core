@@ -644,7 +644,6 @@ mod durable {
             construction_scope: "instance".into(),
             graph_id: "byte-budget".into(),
             component_id: component(77),
-            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
             max_producers: nonzero(2),
             receipts_per_producer: nonzero(8),
         })
@@ -733,7 +732,6 @@ mod durable {
                     "history",
                     codec()?,
                     ReplayOptions {
-                        failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
                         receipt_capacity: nonzero(8),
                     },
                     OutboxPageLimits {
@@ -1115,7 +1113,6 @@ mod durable {
 
         let directory = tempfile::tempdir()?;
         let recovery = QosRecoveryOptions::Replay(ReplayOptions {
-            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
             receipt_capacity: nonzero(8),
         });
         let outputs = admitted_outputs(&directory.path().join("source")).await?;
@@ -1213,7 +1210,6 @@ mod durable {
             QosRecoveryOptions::Disabled,
             admission_options(),
             QosRecoveryOptions::Replay(ReplayOptions {
-                failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
                 receipt_capacity: nonzero(8),
             }),
         ] {

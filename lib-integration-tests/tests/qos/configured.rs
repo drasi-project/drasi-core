@@ -5,6 +5,17 @@ async fn open(
     definition: QosChannelDefinition,
     recovery: QosRecoveryOptions,
 ) -> Result<Arc<QosChannel>> {
+    open_declaring(path, None, definition, recovery).await
+}
+
+/// Opens the channel on indexes that declare `durability` instead of the
+/// store's own, when given.
+async fn open_declaring(
+    path: &Path,
+    durability: Option<drasi_core::interface::StorageDurability>,
+    definition: QosChannelDefinition,
+    recovery: QosRecoveryOptions,
+) -> Result<Arc<QosChannel>> {
     let provider = lib_integration_tests::rocksdb_indexes(path);
     let indexes = provider
         .create_indexes(
@@ -13,6 +24,10 @@ async fn open(
                 .expect("fixture UUID"),
         )
         .await?;
+    let indexes = match durability {
+        Some(durability) => indexes.with_durability(durability),
+        None => indexes,
+    };
     let codec =
         FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(1 << 20).expect("limit"))?;
     subscribed(
@@ -155,12 +170,11 @@ async fn tracked_configuration_establishes_only_an_empty_journal_boundary() -> R
 #[tokio::test(flavor = "current_thread")]
 async fn unsupported_configured_survival_does_not_initialize_channel_metadata() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let mut options = admission_options()?;
-    options.failure_scope = drasi_core::interface::FailureMode::StorageLoss;
-    assert!(open(
+    assert!(open_declaring(
         directory.path(),
+        Some(drasi_core::interface::StorageDurability::UNKNOWN),
         definition(true, RetentionPolicy::Backpressure, 2),
-        QosRecoveryOptions::Admission(options)
+        QosRecoveryOptions::Admission(admission_options()?)
     )
     .await
     .is_err());

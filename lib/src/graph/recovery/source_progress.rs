@@ -897,10 +897,7 @@ impl CommittedProgressPublication {
         } else {
             if self.atomic {
                 owner.resources().atomic_result_transaction()?;
-                owner
-                    .resources()
-                    .durability()
-                    .require(drasi_core::interface::FailureMode::ProcessRestart)?;
+                owner.resources().durability().require()?;
             }
             anyhow::ensure!(
                 owner

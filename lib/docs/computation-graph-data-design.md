@@ -1731,8 +1731,9 @@ Failure/cancellation is not proof of rollback. Uncertain storage state must be
 resolved through recovery before processing continues as healthy. Memory
 processing does not promise rollback merely because it uses the same wrappers.
 
-`StorageDurability` states separate guarantees for process restart, power loss
-and storage loss: guaranteed, not guaranteed or unknown. A multi-store guarantee
+`StorageDurability` states whether committed data survives a process restart:
+guaranteed, not guaranteed or unknown. Persistence is that one capability, with
+no grades. A multi-store guarantee
 is limited by what they actually share. Local atomic commit does not survive
 permanent storage loss by itself. Optional
 [shared outgoing transactions](#162-shared-storage-and-linear-transformations)

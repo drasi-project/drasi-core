@@ -25,22 +25,16 @@ impl QosRecoveryOptions {
         match recovery {
             QosRecovery::Admission {
                 component,
-                failure_scope,
                 max_producers,
                 receipts_per_producer,
             } => Self::Admission(AdmissionOptions {
                 construction_scope: instance.into(),
                 graph_id: graph.into(),
                 component_id: component.clone(),
-                failure_scope: *failure_scope,
                 max_producers: *max_producers,
                 receipts_per_producer: *receipts_per_producer,
             }),
-            QosRecovery::Replay {
-                failure_scope,
-                receipt_capacity,
-            } => Self::Replay(ReplayOptions {
-                failure_scope: *failure_scope,
+            QosRecovery::Replay { receipt_capacity } => Self::Replay(ReplayOptions {
                 receipt_capacity: *receipt_capacity,
             }),
         }
@@ -61,13 +55,11 @@ impl QosRecoveryOptions {
         durability: drasi_core::interface::StorageDurability,
     ) -> Result<(), PipeError> {
         self.validate(definition)?;
-        let failure_scope = match self {
-            Self::Disabled => return Ok(()),
-            Self::Admission(options) => options.failure_scope,
-            Self::Replay(options) => options.failure_scope,
-        };
+        if matches!(self, Self::Disabled) {
+            return Ok(());
+        }
         durability
-            .require(failure_scope)
+            .require()
             .map_err(|error| PipeError::Backend(error.into()))
     }
 

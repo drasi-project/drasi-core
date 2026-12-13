@@ -199,13 +199,9 @@ impl IndexProvider for RocksDbGraphIndexProvider {
         .map_err(IndexError::other)?
     }
 
-    /// Process-restart durable; power-loss durable only with synced writes.
+    /// Survives a process restart, with or without synced writes.
     fn durability(&self) -> drasi_core::graph::StorageDurability {
-        if self.options.sync_writes() {
-            drasi_core::graph::StorageDurability::LOCAL_POWER_LOSS
-        } else {
-            drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART
-        }
+        drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART
     }
 }
 

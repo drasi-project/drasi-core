@@ -1,0 +1,15 @@
+# Persistence is one capability: `delivery` requires `persistence` of its
+# store, so it has no `failureScope`.
+# expect: reactions.notify.delivery.failureScope :: unknown key
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: /var/lib/drasi/indexes}}
+sources:
+  orders: {kind: application}
+reactions:
+  notify:
+    kind: drasi.network/http-delivery
+    inputs: [orders]
+    storage: durable
+    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 8}
+    config: {url: "https://hooks.example.com/orders"}

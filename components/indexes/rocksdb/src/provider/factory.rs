@@ -100,8 +100,8 @@ fn configuration() -> Schema {
             ValueType::Boolean,
             false,
             "Sync the write-ahead log before each commit returns, so acknowledged data survives \
-             an operating-system crash or power loss. The provider then declares power-loss \
-             durability; without it, only process restarts.",
+             an operating-system crash or power loss. Either way the provider declares one \
+             `persistence`: surviving a process restart.",
         )
         .default(Value::from(false))
         .change(ChangeClass::Runtime),
@@ -311,7 +311,7 @@ mod tests {
             ),
             (
                 json!({"path": "synced", "syncWrites": true}),
-                drasi_core::graph::StorageDurability::LOCAL_POWER_LOSS,
+                drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
             ),
             (
                 json!({"memoryBudgetBytes": 8 * 1024 * 1024, "directIo": true}),

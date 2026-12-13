@@ -51,7 +51,7 @@ reactions:
     kind: drasi.mysql/storedproc
     inputs: [all-items, selected-items]
     storage: durable
-    delivery: {failureScope: processRestart, maxStreams: 2, receiptsPerStream: 64}
+    delivery: {maxStreams: 2, receiptsPerStream: 64}
     config:
       # The queries keep their state in memory, so their outputs carry a
       # volatile identity: delivery is at least once (5.5, M1.c).

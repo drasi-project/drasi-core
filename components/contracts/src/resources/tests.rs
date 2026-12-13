@@ -46,12 +46,10 @@ fn entries_are_tagged_by_their_camel_case_kind() {
         ),
         (
             ResourceEntry::DeliveryReaction(DeliveryReaction {
-                failure_scope: drasi_core_types::interface::FailureMode::PowerLoss,
                 max_streams: NonZeroUsize::MIN,
                 receipts_per_stream: NonZeroUsize::MIN,
             }),
-            json!({"kind": "deliveryReaction", "failureScope": "powerLoss",
-                "maxStreams": 1, "receiptsPerStream": 1}),
+            json!({"kind": "deliveryReaction", "maxStreams": 1, "receiptsPerStream": 1}),
         ),
         (
             ResourceEntry::Qos {
@@ -83,8 +81,7 @@ fn unknown_fields_and_kinds_are_refused() {
     for refused in [
         json!({"kind": "configuration", "secrets": {"token": "literal"}}),
         json!({"kind": "memoryIndexes", "archive": true}),
-        json!({"kind": "deliveryReaction", "failureScope": "processRestart",
-            "maxStreams": 1, "receiptsPerStream": 1, "extra": 1}),
+        json!({"kind": "deliveryReaction", "maxStreams": 1, "receiptsPerStream": 1, "extra": 1}),
         json!({"kind": "qos", "channel": {"stream": "s", "capacity": 1, "durable": false,
             "retention": "backpressure", "limit": 1}}),
         json!({"kind": "unknownKind"}),
@@ -92,6 +89,43 @@ fn unknown_fields_and_kinds_are_refused() {
         assert!(
             serde_json::from_value::<ResourceEntry>(refused.clone()).is_err(),
             "{refused} must be refused"
+        );
+    }
+}
+
+#[test]
+fn failure_scope_is_refused_as_an_unknown_field() {
+    let channel = json!({"stream": "s", "capacity": 1, "durable": true,
+        "retention": "backpressure"});
+    for (accepted, recovery) in [
+        (
+            json!({"kind": "deliveryReaction", "maxStreams": 1, "receiptsPerStream": 1}),
+            None,
+        ),
+        (
+            json!({"kind": "qos", "channel": channel,
+                "recovery": {"kind": "replay", "receiptCapacity": 1}}),
+            Some("recovery"),
+        ),
+        (
+            json!({"kind": "qos", "channel": channel, "recovery": {"kind": "admission",
+                "component": "00000000-0000-0000-0000-000000000001",
+                "maxProducers": 1, "receiptsPerProducer": 1}}),
+            Some("recovery"),
+        ),
+    ] {
+        serde_json::from_value::<ResourceEntry>(accepted.clone()).expect("accepted");
+        let mut refused = accepted;
+        let target = match recovery {
+            Some(key) => &mut refused[key],
+            None => &mut refused,
+        };
+        target["failureScope"] = json!("processRestart");
+        let error = serde_json::from_value::<ResourceEntry>(refused.clone())
+            .expect_err("failureScope must be refused");
+        assert!(
+            error.to_string().contains("unknown field `failureScope`"),
+            "{refused}: {error}"
         );
     }
 }

@@ -34,7 +34,6 @@ fn definition(capacity: usize) -> QosChannelDefinition {
 
 fn options(capacity: usize) -> ReplayOptions {
     ReplayOptions {
-        failure_scope: FailureMode::ProcessRestart,
         receipt_capacity: NonZeroUsize::new(capacity).unwrap(),
     }
 }
@@ -672,14 +671,26 @@ async fn replay_configuration_is_opt_in_immutable_and_durability_checked() {
     volatile_definition.durable = false;
     let volatile = QosChannel::volatile(volatile_definition).unwrap();
     assert!(volatile.enable_replay(options(2)).await.is_err());
+    // Storage that does not guarantee surviving a process restart is refused.
+    let directory = tempfile::tempdir().unwrap();
+    let undeclared = QosChannel::persistent(
+        definition(2),
+        resources(directory.path())
+            .await
+            .with_durability(drasi_core::interface::StorageDurability::UNKNOWN),
+        codec(),
+        JOURNAL,
+    )
+    .await
+    .unwrap();
+    let error = undeclared.enable_replay(options(2)).await.unwrap_err();
+    assert!(error.to_string().contains("process restart"), "{error}");
+    undeclared.shutdown().await.unwrap();
     for retention in [RetentionPolicy::Backpressure, RetentionPolicy::PruneOldest] {
         let directory = tempfile::tempdir().unwrap();
         let mut definition = definition(2);
         definition.retention = retention;
         let channel = open(directory.path(), definition.clone()).await;
-        let mut power = options(2);
-        power.failure_scope = FailureMode::PowerLoss;
-        assert!(channel.enable_replay(power).await.is_err());
         assert!(channel.enable_replay(options(1025)).await.is_err());
         if retention == RetentionPolicy::PruneOldest {
             assert!(channel.enable_replay(options(2)).await.is_err());
@@ -692,7 +703,6 @@ async fn replay_configuration_is_opt_in_immutable_and_durability_checked() {
                     construction_scope: "scope".into(),
                     graph_id: "graph".into(),
                     component_id: crate::test_fixtures::component_id(77),
-                    failure_scope: FailureMode::ProcessRestart,
                     max_producers: NonZeroUsize::new(1).unwrap(),
                     receipts_per_producer: NonZeroUsize::new(1).unwrap(),
                 })

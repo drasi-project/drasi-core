@@ -224,7 +224,6 @@ impl<'r> Settings<'r> {
 
     fn admission(&mut self, admission: &mut Admission, at: &Location) {
         self.value(&mut admission.capacity, &at.key("capacity"));
-        self.value(&mut admission.failure_scope, &at.key("failureScope"));
         self.value(&mut admission.max_producers, &at.key("maxProducers"));
         self.value(
             &mut admission.receipts_per_producer,
@@ -234,7 +233,6 @@ impl<'r> Settings<'r> {
     }
 
     fn delivery(&mut self, delivery: &mut Delivery, at: &Location) {
-        self.one(&mut delivery.failure_scope, &at.key("failureScope"));
         self.one(&mut delivery.max_streams, &at.key("maxStreams"));
         self.one(
             &mut delivery.receipts_per_stream,
@@ -258,7 +256,6 @@ impl<'r> Settings<'r> {
         self.value(&mut pipe.start, &at.key("start"));
         if let Some(recovery) = &mut pipe.recovery {
             let at = at.key("recovery");
-            self.value(&mut recovery.failure_scope, &at.key("failureScope"));
             self.value(&mut recovery.receipt_capacity, &at.key("receiptCapacity"));
         }
     }

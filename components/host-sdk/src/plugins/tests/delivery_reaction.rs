@@ -912,10 +912,9 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
         ownership: ResourceOwnership::Graph,
         binding: "delivery".into(),
     };
-    let recipe: drasi_lib::graph::ResourceEntry = serde_json::from_value(
-        json!({"kind":"deliveryReaction","failureScope":FailureMode::ProcessRestart,
-        "maxStreams":2,"receiptsPerStream":2}),
-    )?;
+    let recipe: drasi_lib::graph::ResourceEntry =
+        serde_json::from_value(json!({"kind":"deliveryReaction",
+        "maxStreams":2,"receiptsPerStream":2}))?;
     assert!(resolver
         .resolve(GRAPH, GRAPH, &delivery_reaction, &recipe)
         .await
@@ -1039,20 +1038,20 @@ async fn delivery_reaction_rejected_construction_awaits_acquired_storage_cleanup
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
     let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::Transactional);
-    let mut unsupported = options();
-    unsupported.scope = RecoveryScope::Failure(FailureMode::PowerLoss);
+    provider.weakened.store(true, Ordering::Release);
     assert!(factory
         .create_delivery_reaction(
             id(423),
             json!({}),
             scope(),
             provider.clone(),
-            unsupported,
+            options(),
             Vec::new()
         )
         .await
         .is_err());
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);
+    provider.weakened.store(false, Ordering::Release);
     let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),

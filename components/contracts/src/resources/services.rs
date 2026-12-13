@@ -5,7 +5,6 @@
 
 use std::num::NonZeroUsize;
 
-use drasi_core_types::interface::FailureMode;
 use serde::{Deserialize, Serialize};
 
 use crate::data::{ComponentId, PortId, ResourceId};
@@ -17,9 +16,6 @@ use crate::ImplementationIdentity;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DeliveryReaction {
-    /// The failure the delivery ledger must survive.
-    #[cfg_attr(feature = "schema", schemars(with = "super::FailureModeSchema"))]
-    pub failure_scope: FailureMode,
     /// The most delivery streams tracked.
     pub max_streams: NonZeroUsize,
     /// The most receipts kept per stream.

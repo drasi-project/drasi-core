@@ -76,7 +76,7 @@ async fn resources(path: &Path, graph: &str) -> IndexBundle {
 
 #[tokio::test]
 async fn constructed_durability_does_not_upgrade_transaction_participation() {
-    use drasi_core::interface::{FailureMode, StorageDurability};
+    use drasi_core::interface::StorageDurability;
     let directory = tempfile::tempdir().expect("directory");
     let provider = provider(directory.path());
     assert_eq!(
@@ -92,14 +92,7 @@ async fn constructed_durability_does_not_upgrade_transaction_participation() {
         .await
         .expect("resources");
     assert_eq!(resources.durability(), provider.durability());
-    assert!(resources
-        .durability()
-        .require(FailureMode::ProcessRestart)
-        .is_ok());
-    assert!(resources
-        .durability()
-        .require(FailureMode::PowerLoss)
-        .is_err());
+    assert!(resources.durability().require().is_ok());
     let independent = rebind_resources(
         &resources,
         resources.indexes().session_control.clone(),

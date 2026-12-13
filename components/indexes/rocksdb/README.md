@@ -33,11 +33,9 @@ The `drasi.rocksdb/indexes` provider (`provider::plugin()`) declares
 process-restart survival by default, so a store provides `persistence` (a
 `temporary` store, removed at shutdown, provides none). With `syncWrites: true`
 (`RocksIndexOptions::with_sync_writes(true)`), every computation commit and
-standalone write syncs the write-ahead log before returning, and the provider
-declares power-loss survival (`StorageDurability::LOCAL_POWER_LOSS`), so
-admission and replay can require `FailureMode::PowerLoss`. The guarantee
-assumes the file system and device honor sync requests. Neither setting
-survives losing the storage itself.
+standalone write syncs the write-ahead log before returning; the provider
+still declares one `persistence`, survival of a process restart. Neither
+setting survives losing the storage itself.
 
 ## Validation
 

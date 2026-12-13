@@ -15,7 +15,7 @@ use drasi_contracts::resources::{
 };
 
 use super::super::{error::Location, Admission, Retention, RoleSection, NO_IDENTITY};
-use super::{failure_mode, inputs::Journal, lit, Compiler};
+use super::{inputs::Journal, lit, Compiler};
 use crate::graph as g;
 use crate::management::{references, ResourceOrigin, ResourceSetting};
 
@@ -253,10 +253,6 @@ impl Compiler<'_, '_> {
                 provider: None,
                 recovery: Some(QosRecovery::Admission {
                     component: component.clone(),
-                    failure_scope: failure_mode(
-                        lit(&admission.failure_scope)
-                            .unwrap_or(super::super::FailureScope::ProcessRestart),
-                    ),
                     max_producers,
                     receipts_per_producer: receipts,
                 }),
@@ -275,7 +271,6 @@ impl Compiler<'_, '_> {
                     location.key("maxEntryBytes"),
                     ResourceSetting::MaxEntryBytes,
                 ),
-                (location.key("failureScope"), ResourceSetting::FailureScope),
                 (location.key("maxProducers"), ResourceSetting::MaxProducers),
                 (
                     location.key("receiptsPerProducer"),
@@ -604,8 +599,7 @@ impl Compiler<'_, '_> {
                     return Ok(None);
                 };
                 let location = delivery_location;
-                let (Some(&failure_scope), Some(&max_streams), Some(&receipts)) = (
-                    delivery.failure_scope.value(),
+                let (Some(&max_streams), Some(&receipts)) = (
                     delivery.max_streams.value(),
                     delivery.receipts_per_stream.value(),
                 ) else {
@@ -630,7 +624,6 @@ impl Compiler<'_, '_> {
                     g::ResourceRole::IndexBackend,
                     resource.as_str(),
                     g::ResourceEntry::DeliveryReaction(DeliveryReaction {
-                        failure_scope: failure_mode(failure_scope),
                         max_streams,
                         receipts_per_stream,
                     }),
@@ -639,7 +632,6 @@ impl Compiler<'_, '_> {
                 self.resource_sites(
                     &resource,
                     [
-                        (location.key("failureScope"), ResourceSetting::FailureScope),
                         (location.key("maxStreams"), ResourceSetting::MaxStreams),
                         (
                             location.key("receiptsPerStream"),

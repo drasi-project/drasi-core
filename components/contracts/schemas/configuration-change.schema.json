@@ -59,25 +59,6 @@
           },
           "then": true
         },
-        "failureScope": {
-          "description": "The failure accepted writes survive. Default `processRestart`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/FailureScope"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "maxEntryBytes": {
           "description": "The largest entry accepted. Default 67108864.",
           "else": {
@@ -1087,19 +1068,6 @@
       "additionalProperties": false,
       "description": "A reaction's delivery tracking. Every setting is required.",
       "properties": {
-        "failureScope": {
-          "description": "The failure recorded deliveries survive.",
-          "else": {
-            "$ref": "#/definitions/FailureScope"
-          },
-          "if": {
-            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-            "type": "string"
-          },
-          "then": {
-            "type": "string"
-          }
-        },
         "maxStreams": {
           "description": "The most input streams tracked.",
           "else": {
@@ -1132,40 +1100,10 @@
         }
       },
       "required": [
-        "failureScope",
         "maxStreams",
         "receiptsPerStream"
       ],
       "type": "object"
-    },
-    "FailureModeSchema": {
-      "description": "The JSON Schema form of [`drasi_core_types::interface::FailureMode`].",
-      "enum": [
-        "processRestart",
-        "powerLoss",
-        "storageLoss"
-      ],
-      "type": "string"
-    },
-    "FailureScope": {
-      "description": "The failure a guarantee must survive.",
-      "oneOf": [
-        {
-          "const": "processRestart",
-          "description": "A restart of the process.",
-          "type": "string"
-        },
-        {
-          "const": "powerLoss",
-          "description": "A loss of power.",
-          "type": "string"
-        },
-        {
-          "const": "storageLoss",
-          "description": "A loss of the storage device.",
-          "type": "string"
-        }
-      ]
     },
     "GeneratedFor": {
       "additionalProperties": false,
@@ -1920,14 +1858,6 @@
               "description": "The admitting source.",
               "type": "string"
             },
-            "failureScope": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/FailureModeSchema"
-                }
-              ],
-              "description": "The failure the journal must survive."
-            },
             "kind": {
               "const": "admission",
               "type": "string"
@@ -1948,7 +1878,6 @@
           "required": [
             "kind",
             "component",
-            "failureScope",
             "maxProducers",
             "receiptsPerProducer"
           ],
@@ -1958,14 +1887,6 @@
           "additionalProperties": false,
           "description": "Output replay receipts.",
           "properties": {
-            "failureScope": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/FailureModeSchema"
-                }
-              ],
-              "description": "The failure the journal must survive."
-            },
             "kind": {
               "const": "replay",
               "type": "string"
@@ -1979,7 +1900,6 @@
           },
           "required": [
             "kind",
-            "failureScope",
             "receiptCapacity"
           ],
           "type": "object"
@@ -2286,14 +2206,6 @@
           "additionalProperties": false,
           "description": "Delivery tracking for a reaction.",
           "properties": {
-            "failureScope": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/FailureModeSchema"
-                }
-              ],
-              "description": "The failure the delivery ledger must survive."
-            },
             "kind": {
               "const": "deliveryReaction",
               "type": "string"
@@ -2313,7 +2225,6 @@
           },
           "required": [
             "kind",
-            "failureScope",
             "maxStreams",
             "receiptsPerStream"
           ],

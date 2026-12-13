@@ -1445,7 +1445,6 @@ fn admission_options() -> Result<AdmissionOptions> {
         construction_scope: "instance".into(),
         graph_id: "qos".into(),
         component_id: ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?,
-        failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
         max_producers: NonZeroUsize::new(2).expect("producer limit"),
         receipts_per_producer: NonZeroUsize::new(2).expect("receipt window"),
     })
@@ -1622,12 +1621,6 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
     let directory = tempfile::tempdir()?;
     let definition = definition(true, RetentionPolicy::Backpressure, 2);
     let channel = persistent(directory.path(), definition.clone()).await?;
-    let mut unsupported = admission_options()?;
-    unsupported.failure_scope = drasi_core::interface::FailureMode::PowerLoss;
-    assert!(
-        channel.enable_admission(unsupported).await.is_err(),
-        "RocksDB without sync cannot promise power-loss survival"
-    );
     channel.enable_admission(admission_options()?).await?;
     let mut changed = admission_options()?;
     changed.receipts_per_producer = NonZeroUsize::new(3).expect("window");
@@ -1640,14 +1633,12 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
     Ok(())
 }
 
-/// Power loss cannot be simulated in-process; this proves the declaration
-/// chain (synced RocksDB → power-loss durability → admission accepts
-/// `FailureMode::PowerLoss`) and that synced commits replay after reopen.
+/// Synced RocksDB declares the one `persistence` and its admitted commits
+/// replay after reopen.
 #[tokio::test]
-async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reopen() -> Result<()>
-{
+async fn synced_rocksdb_admission_replays_after_reopen() -> Result<()> {
     use drasi_core::graph::IndexProvider;
-    use drasi_core::interface::{FailureMode, StorageDurability};
+    use drasi_core::interface::StorageDurability;
     use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 
     let directory = tempfile::tempdir()?;
@@ -1656,7 +1647,10 @@ async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reo
             directory.path(),
             RocksIndexOptions::new(false, false, Default::default()).with_sync_writes(true),
         );
-        assert_eq!(provider.durability(), StorageDurability::LOCAL_POWER_LOSS);
+        assert_eq!(
+            provider.durability(),
+            StorageDurability::LOCAL_PROCESS_RESTART
+        );
         let indexes = provider
             .create_indexes(
                 "qos",
@@ -1673,10 +1667,11 @@ async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reo
             "journal",
         )
         .await?;
-        assert_eq!(channel.durability(), StorageDurability::LOCAL_POWER_LOSS);
-        let mut options = admission_options()?;
-        options.failure_scope = FailureMode::PowerLoss;
-        channel.enable_admission(options).await?;
+        assert_eq!(
+            channel.durability(),
+            StorageDurability::LOCAL_PROCESS_RESTART
+        );
+        channel.enable_admission(admission_options()?).await?;
         subscribed(channel).await
     };
     {
@@ -1872,7 +1867,6 @@ async fn admission_metadata_corruption_cannot_fabricate_a_retry_receipt() -> Res
         "position",
         "missing-receipt",
         "bounds",
-        "durability",
         "progress-identity",
         "shared-epoch",
         "shared-position",
@@ -1933,10 +1927,6 @@ async fn admission_metadata_corruption_cannot_fabricate_a_retry_receipt() -> Res
                 admission["producers"][client_id]["receipts"] = serde_json::json!({})
             }
             "bounds" => admission["options"]["max_producers"] = serde_json::json!(1025),
-            "durability" => {
-                admission["options"]["failure_scope"] =
-                    serde_json::to_value(drasi_core::interface::FailureMode::PowerLoss)?
-            }
             "progress-identity" => {
                 admission["identity"]["incarnation"] =
                     serde_json::json!("b747582e-b71a-4281-85cd-9918953316ee")
@@ -2685,7 +2675,6 @@ async fn a_subscriber_added_to_a_replay_receipt_journal_keeps_its_receipts() -> 
     let channel = persistent(directory.path(), desired.clone()).await?;
     channel
         .enable_replay(ReplayOptions {
-            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
             receipt_capacity: NonZeroUsize::new(8).expect("receipt capacity"),
         })
         .await?;
@@ -2728,7 +2717,6 @@ async fn a_subscriber_added_to_a_replay_receipt_journal_keeps_its_receipts() -> 
     let reopened = persistent(directory.path(), desired).await?;
     reopened
         .enable_replay(ReplayOptions {
-            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
             receipt_capacity: NonZeroUsize::new(8).expect("receipt capacity"),
         })
         .await?;

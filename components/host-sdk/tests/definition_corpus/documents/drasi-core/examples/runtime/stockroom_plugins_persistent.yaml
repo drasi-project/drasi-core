@@ -39,7 +39,6 @@ sources:
     admission:
       storage: durable
       capacity: 32
-      failureScope: processRestart
       maxProducers: 1
       receiptsPerProducer: 32
       maxEntryBytes: 1048576
@@ -67,11 +66,10 @@ reactions:
         retention: backpressure
         subscriber: alerts
         start: earliest
-        recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 32}
+        recovery: {kind: replay, receiptCapacity: 32}
         maxEntryBytes: 1048576
     storage: durable
     completion: handled
     delivery:
-      failureScope: processRestart
       maxStreams: 1
       receiptsPerStream: 32

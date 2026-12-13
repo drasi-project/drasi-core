@@ -5,7 +5,7 @@
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
-use super::{FailureScope, GapPolicy, Retention, Setting};
+use super::{GapPolicy, Retention, Setting};
 
 /// Instance settings. An omitted setting takes the value shown.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -423,9 +423,6 @@ impl<'de> Deserialize<'de> for SubscriptionStart {
 pub struct QosRecovery {
     /// Always `replay`.
     pub kind: QosRecoveryKind,
-    /// The failure the receipts survive.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure_scope: Option<Setting<FailureScope>>,
     /// The receipts kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt_capacity: Option<Setting<u64>>,

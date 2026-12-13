@@ -99,7 +99,6 @@ reactions:
     # Delivery tracking requires `persistence` of its store (5.5, M1.h).
     storage: queries
     delivery:
-      failureScope: processRestart
       maxStreams: 2
       receiptsPerStream: 64
     config:

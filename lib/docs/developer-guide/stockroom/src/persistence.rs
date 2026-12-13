@@ -428,7 +428,6 @@ impl PersistentStockroom {
             codec()?,
             "low-stock",
             QosRecoveryOptions::Replay(ReplayOptions {
-                failure_scope: FailureMode::ProcessRestart,
                 receipt_capacity: size(128),
             }),
         )

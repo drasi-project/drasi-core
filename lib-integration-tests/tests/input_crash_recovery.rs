@@ -19,7 +19,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
     graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
-    interface::{FailureMode, IndexError, IndexSet, OutboxPageLimits, OutboxWriter},
+    interface::{IndexError, IndexSet, OutboxPageLimits, OutboxWriter},
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
@@ -486,7 +486,6 @@ async fn fixture(
                 construction_scope: GRAPH.into(),
                 graph_id: GRAPH.into(),
                 component_id: input_id.clone(),
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: size(2),
                 receipts_per_producer: size(TOTAL as usize),
             })),
@@ -707,7 +706,6 @@ async fn fixture(
                 retention: RetentionPolicy::Backpressure,
             };
             let replay = ReplayOptions {
-                failure_scope: FailureMode::ProcessRestart,
                 receipt_capacity: size(TOTAL as usize + 4),
             };
             let channel = if let Some(limits) = page_limits {

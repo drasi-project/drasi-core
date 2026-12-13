@@ -201,12 +201,12 @@ fn an_acknowledged_persistent_output_needs_a_persistent_connection() {
 /// `persistence`.
 #[test]
 fn finding_11_persistence_requested_of_a_volatile_store() {
-    let delivery = "version: 1\nsources:\n  feed: {kind: test/restartable}\nreactions:\n  r: {kind: test/delivering, delivery: {failureScope: processRestart, maxStreams: 4, receiptsPerStream: 4}, inputs: [feed]}\n";
+    let delivery = "version: 1\nsources:\n  feed: {kind: test/restartable}\nreactions:\n  r: {kind: test/delivering, delivery: {maxStreams: 4, receiptsPerStream: 4}, inputs: [feed]}\n";
     let message = refused(delivery, &host(), "reactions.r.delivery", "M1.h");
     assert!(message.contains("its delivery tracking"), "{message}");
     accepted(
         &format!(
-            "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\nreactions:\n  r: {{kind: test/delivering, storage: main, delivery: {{failureScope: processRestart, maxStreams: 4, receiptsPerStream: 4}}, inputs: [feed]}}\n"
+            "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\nreactions:\n  r: {{kind: test/delivering, storage: main, delivery: {{maxStreams: 4, receiptsPerStream: 4}}, inputs: [feed]}}\n"
         ),
         &host(),
     );
@@ -227,7 +227,7 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/restartable}\ntransformers:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 4}}}]}\n";
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/restartable}\ntransformers:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
     refused(
         text,
         &host(),

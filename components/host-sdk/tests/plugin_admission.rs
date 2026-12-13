@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_core::{graph::IndexProvider, interface::FailureMode};
+use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk};
@@ -217,7 +217,6 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
             construction_scope: "graph".into(),
             graph_id: "graph".into(),
             component_id: ComponentId::try_new("55f1777b-fd8e-511e-ae80-87fec79a2466")?,
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: NonZeroUsize::new(2).unwrap(),
             receipts_per_producer: NonZeroUsize::new(2).unwrap(),
         })

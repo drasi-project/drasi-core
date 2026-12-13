@@ -12,7 +12,6 @@ use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time:
 use anyhow::{Context, Result};
 use drasi_core::{
     graph::IndexProvider,
-    interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -63,7 +62,6 @@ async fn journal(path: &Path) -> Result<Arc<QosChannel>> {
             construction_scope: "late-subscribers".into(),
             graph_id: "late-subscribers".into(),
             component_id: ComponentId::try_new(SOURCE)?,
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: size(1),
             receipts_per_producer: size(4),
         }),

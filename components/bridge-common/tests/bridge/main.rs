@@ -18,7 +18,6 @@ use anyhow::Result;
 use bytes::Bytes;
 use drasi_core::{
     graph::IndexProvider,
-    interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -249,7 +248,6 @@ fn configuration(
             .expect("fixture stream"),
         delivery: schema,
         profile,
-        failure_scope: FailureMode::ProcessRestart,
         on_permanent_failure: Default::default(),
         namespace: namespace(),
         transport: Transport::Unix {
@@ -443,7 +441,6 @@ async fn channel(
             construction_scope: instance.into(),
             graph_id: GRAPH.into(),
             component_id: component,
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: NonZeroUsize::MIN,
             receipts_per_producer: NonZeroUsize::MIN,
         }),

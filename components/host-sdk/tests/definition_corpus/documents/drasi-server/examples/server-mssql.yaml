@@ -68,7 +68,6 @@ reactions:
     bootstrap: none
     storage: delivery-state
     delivery:
-      failureScope: processRestart
       maxStreams: 2
       receiptsPerStream: 64
     config:

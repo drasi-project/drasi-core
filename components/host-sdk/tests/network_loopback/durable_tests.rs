@@ -3,7 +3,7 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_core::{graph::IndexProvider, interface::FailureMode};
+use drasi_core::graph::IndexProvider;
 use drasi_lib::observability::ExecutionContext;
 use drasi_source_grpc::proto::admission as proto;
 use std::{future::Future, num::NonZeroUsize};
@@ -1219,7 +1219,6 @@ impl Harness {
                 construction_scope: "durable-network".into(),
                 graph_id: "durable-network".into(),
                 component_id: ComponentId::try_new(SOURCE_ID)?,
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: NonZeroUsize::new(2).expect("producer limit"),
                 receipts_per_producer: NonZeroUsize::new(2).expect("receipt limit"),
             })

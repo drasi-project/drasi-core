@@ -41,7 +41,7 @@ reactions:
   alerts:
     kind: test/delivering
     inputs: [totals]
-    delivery: {failureScope: processRestart, maxStreams: 8, receiptsPerStream: 4}
+    delivery: {maxStreams: 8, receiptsPerStream: 4}
   audit: {kind: test/plain-reaction, inputs: [orders, totals]}
 "#;
 

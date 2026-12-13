@@ -18,7 +18,7 @@ use drasi_contracts::{
 };
 use drasi_core::{
     graph::{IndexBundle, Transaction},
-    interface::{FailureMode, PushType},
+    interface::PushType,
     models::ElementReference,
 };
 use drasi_plugin_abi::{self as abi, processing::*};
@@ -141,9 +141,7 @@ impl Scheduling {
     pub(super) fn validate(&self, owner: &Transaction) -> anyhow::Result<()> {
         let resources = owner.resources();
         resources.atomic_result_transaction()?;
-        resources
-            .durability()
-            .require(FailureMode::ProcessRestart)?;
+        resources.durability().require()?;
         anyhow::ensure!(
             resources
                 .checkpoint_store()

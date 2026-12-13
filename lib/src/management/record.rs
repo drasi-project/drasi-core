@@ -436,8 +436,6 @@ pub enum ResourceSetting {
     Retention,
     /// A `qos` channel's largest entry.
     MaxEntryBytes,
-    /// The failure a `qos` channel's receipts or a delivery ledger survive.
-    FailureScope,
     /// A replay channel's receipts.
     ReceiptCapacity,
     /// An admission journal's most writers.

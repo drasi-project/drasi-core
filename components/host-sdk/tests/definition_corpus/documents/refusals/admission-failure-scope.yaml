@@ -1,0 +1,8 @@
+# Persistence is one capability: an admission journal on a persistent store
+# survives a process restart, so `admission` has no `failureScope`.
+# expect: sources.orders.admission.failureScope :: unknown key
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: /var/lib/drasi/indexes}}
+sources:
+  orders: {kind: application, admission: {storage: durable, failureScope: processRestart}}

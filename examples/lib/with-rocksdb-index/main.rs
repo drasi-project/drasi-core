@@ -52,7 +52,6 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use drasi_core::graph::IndexProvider;
-use drasi_core::interface::FailureMode;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
@@ -132,7 +131,6 @@ async fn main() -> Result<()> {
             construction_scope: INSTANCE.into(),
             graph_id: GRAPH.into(),
             component_id: ComponentId::try_new(SOURCE_ID)?,
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: size(4),
             receipts_per_producer: size(64),
         }),

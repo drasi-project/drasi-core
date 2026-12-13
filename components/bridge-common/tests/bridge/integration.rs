@@ -1392,9 +1392,7 @@ async fn sender_mapping_file_persists_gaps_rejects_expiry_and_configuration_chan
             sequence: 1,
             position: 7,
         },
-        boundary: AcceptanceBoundary::DurableAdmission {
-            failure_scope: FailureMode::ProcessRestart,
-        },
+        boundary: AcceptanceBoundary::DurableAdmission,
         contract: config.contract(false).fingerprint()?,
     };
     state.complete(receipt).await?;

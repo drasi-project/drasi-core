@@ -5,7 +5,6 @@
 //! the outgoing QoS pipes. No second WAL, queue or pruning worker is created.
 
 use super::*;
-use drasi_core::interface::FailureMode;
 use sha2::{Digest, Sha256};
 
 pub(super) const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
@@ -19,7 +18,6 @@ pub struct AdmissionOptions {
     pub construction_scope: String,
     pub graph_id: String,
     pub component_id: ComponentId,
-    pub failure_scope: FailureMode,
     pub max_producers: NonZeroUsize,
     pub receipts_per_producer: NonZeroUsize,
 }
@@ -141,10 +139,6 @@ impl AdmissionState {
         &self.identity
     }
 
-    pub(super) fn failure_scope(&self) -> FailureMode {
-        self.options.failure_scope
-    }
-
     pub(super) fn validate_entry(
         &self,
         position: u64,
@@ -258,7 +252,7 @@ impl QosChannel {
         options.validate_channel(&self.definition)?;
 
         self.durability
-            .require(options.failure_scope)
+            .require()
             .map_err(|error| PipeError::Backend(error.into()))?;
         let mut state = self.state.lock().await;
         self.check()?;
@@ -501,7 +495,7 @@ impl QosChannel {
             .as_ref()
             .ok_or(AdmissionRejection::NotEnabled)?;
         self.durability
-            .require(admission.options.failure_scope)
+            .require()
             .map_err(|error| PipeError::Backend(error.into()))?;
         let producer = admission.producer(session)?;
         let digest: [u8; 32] = Sha256::digest(
@@ -617,7 +611,6 @@ mod tests {
             construction_scope: "scope".into(),
             graph_id: "graph".into(),
             component_id: crate::test_fixtures::component_id(1),
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: NonZeroUsize::new(producers).unwrap(),
             receipts_per_producer: NonZeroUsize::new(receipts).unwrap(),
         }

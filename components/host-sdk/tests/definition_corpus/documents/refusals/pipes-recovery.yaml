@@ -7,5 +7,5 @@ transformers:
   totals:
     kind: drasi.query/indexed
     inputs: [orders]
-    recovery: {failureScope: powerLoss, guarantees: [replay, committedProcessing]}
+    recovery: {failureScope: processRestart, guarantees: [replay, committedProcessing]}
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}

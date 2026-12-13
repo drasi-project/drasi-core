@@ -17,5 +17,5 @@ reactions:
     kind: drasi.network/http-delivery
     inputs: [big]
     storage: durable
-    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 64}
+    delivery: {maxStreams: 1, receiptsPerStream: 64}
     config: {url: "https://hooks.example.com/orders"}

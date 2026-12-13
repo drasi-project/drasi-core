@@ -4,7 +4,6 @@
 use drasi_contracts::{
     encode_bounded_messagepack, AdmissionReceipt, ProducerSession, ProducerStatus,
 };
-use drasi_core_types::interface::FailureMode;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -13,7 +12,7 @@ use crate::{
     IngressDrainStatus, Profile, Result,
 };
 
-pub const PROTOCOL_VERSION: u16 = 4;
+pub const PROTOCOL_VERSION: u16 = 5;
 pub const CONTROL_BYTES: usize = 16 * 1024;
 const MAGIC: &[u8; 4] = b"DRBG";
 
@@ -21,16 +20,14 @@ const MAGIC: &[u8; 4] = b"DRBG";
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AcceptanceBoundary {
     VolatileQueue,
-    DurableAdmission { failure_scope: FailureMode },
+    DurableAdmission,
 }
 
 impl AcceptanceBoundary {
     pub(crate) fn for_contract(contract: &LinkContract) -> Self {
         match contract.profile {
             Profile::Volatile => Self::VolatileQueue,
-            Profile::Durable => Self::DurableAdmission {
-                failure_scope: contract.failure_scope,
-            },
+            Profile::Durable => Self::DurableAdmission,
         }
     }
 }

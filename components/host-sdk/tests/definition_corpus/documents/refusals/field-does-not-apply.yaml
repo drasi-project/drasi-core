@@ -14,4 +14,4 @@ reactions:
     kind: drasi.standard/log
     inputs: [relay]
     completion: handled
-    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 8}
+    delivery: {maxStreams: 1, receiptsPerStream: 8}

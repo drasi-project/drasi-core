@@ -7,7 +7,6 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use drasi_core::{
     graph::IndexProvider,
-    interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
@@ -173,7 +172,6 @@ impl Fixture {
                 construction_scope: INSTANCE.into(),
                 graph_id: GRAPH.into(),
                 component_id: id("source"),
-                failure_scope: FailureMode::ProcessRestart,
                 max_producers: size(1),
                 receipts_per_producer: size(128),
             }),

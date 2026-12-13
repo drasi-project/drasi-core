@@ -16,7 +16,7 @@ use drasi_contracts::{
 };
 use drasi_core::{
     graph::{IndexBundle, Transaction},
-    interface::{CheckpointStore, FailureMode, SourceCheckpoint},
+    interface::{CheckpointStore, SourceCheckpoint},
 };
 use drasi_core_types::CheckpointKey;
 use drasi_lib::graph::{
@@ -724,9 +724,7 @@ impl Draft {
         } else {
             if !self.is_non_atomic() {
                 resources.atomic_result_transaction()?;
-                resources
-                    .durability()
-                    .require(FailureMode::ProcessRestart)?;
+                resources.durability().require()?;
             }
             anyhow::ensure!(
                 store.is_persistent(),

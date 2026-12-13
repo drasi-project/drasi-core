@@ -16,7 +16,6 @@
 use anyhow::{Context, Result};
 use drasi_core::{
     graph::IndexProvider,
-    interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationSource};
@@ -92,7 +91,6 @@ async fn journal(directory: &Path, input: &Input) -> Result<Arc<QosChannel>> {
             construction_scope: GRAPH.into(),
             graph_id: GRAPH.into(),
             component_id: ComponentId::try_new(input.source)?,
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: size(2),
             receipts_per_producer: size(8),
         }),

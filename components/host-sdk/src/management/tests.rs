@@ -123,7 +123,7 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     };
     let recipe = entry(
         json!({"kind":"sharedQos","channel":definition.settings(None),
-        "recovery":{"kind":"replay","failureScope":drasi_core::interface::FailureMode::ProcessRestart,"receiptCapacity":8}}),
+        "recovery":{"kind":"replay","receiptCapacity":8}}),
     );
     assert!(resolver
         .resolve("first", "graph", &journal, &recipe)
@@ -212,7 +212,6 @@ fn recovery_recipes_bind_actual_scope_and_reject_identity_overrides() -> Result<
     let source = component_id(77);
     let recipe = json!({
         "kind":"admission", "component":source.as_str(),
-        "failureScope":drasi_core::interface::FailureMode::ProcessRestart,
         "maxProducers":2, "receiptsPerProducer":4
     });
     let config: QosRecoveryConfig = serde_json::from_value(recipe.clone())?;
@@ -277,7 +276,6 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
     let mut recipe = entry(json!({
         "kind":"qos", "channel":definition.settings(None), "provider":"disk",
         "recovery":{"kind":"admission","component":component_id(77).as_str(),
-            "failureScope":drasi_core::interface::FailureMode::ProcessRestart,
             "maxProducers":2,"receiptsPerProducer":4}
     }));
     let event = GraphChangeCodec::encode_change(

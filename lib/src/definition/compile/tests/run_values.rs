@@ -52,7 +52,7 @@ reactions:
     kind: test/delivering
     storage: main
     inputs: [late]
-    delivery: {failureScope: processRestart, maxStreams: "${param:CAP}", receiptsPerStream: 4}
+    delivery: {maxStreams: "${param:CAP}", receiptsPerStream: 4}
 "#;
 
 fn compile_with(

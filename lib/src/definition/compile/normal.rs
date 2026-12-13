@@ -18,9 +18,9 @@ use serde_json::Value;
 
 use super::super::{
     error::Location, Activation, Admission, BootstrapEntry, BootstrapMode, BootstrapProvider,
-    ComponentEntry, Defaults, FailureScope, GapPolicy, GraphDefinition, IdentityProviderEntry,
-    InputEntry, InputMerge, InputSettings, InstanceSettings, LagPolicy, LinkLimits, PipeEntry,
-    PipeKind, PluginConfig, PolicyEntry, ProviderSection, Publication, RecordNamespace, Retention,
+    ComponentEntry, Defaults, GapPolicy, GraphDefinition, IdentityProviderEntry, InputEntry,
+    InputMerge, InputSettings, InstanceSettings, LagPolicy, LinkLimits, PipeEntry, PipeKind,
+    PluginConfig, PolicyEntry, ProviderSection, Publication, RecordNamespace, Retention,
     RoleStorage, Sampling, SamplingName, SecretStoreEntry, Setting, SnapshotDefaults,
     SnapshotsEntry, StateTransfer, StateTransferName, StepEntry, StorageDefault, StoreEntry,
     SubscriptionStart, SubscriptionStartName, TelemetryEntry, TelemetryProfileName,
@@ -671,7 +671,6 @@ fn normal_policy(entry: Option<&PolicyEntry>, requires_running: bool) -> Option<
 fn admission(written: &Admission) -> Admission {
     let mut admission = written.clone();
     clear(&mut admission.capacity, &ADMISSION_CAPACITY);
-    clear(&mut admission.failure_scope, &FailureScope::ProcessRestart);
     clear(&mut admission.max_producers, &ADMISSION_MAX_PRODUCERS);
     clear(&mut admission.receipts_per_producer, &ADMISSION_RECEIPTS);
     clear(

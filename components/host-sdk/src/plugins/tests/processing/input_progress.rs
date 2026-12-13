@@ -379,7 +379,7 @@ async fn indexed_processing_bootstrap_state_uses_its_actual_atomic_owner() -> an
     let state = binding.bootstrap_state();
     assert!(state.read().await.is_err());
     binding.open().await?;
-    state.durability().require(FailureMode::ProcessRestart)?;
+    state.durability().require()?;
     assert!(state.read().await?.is_none());
     state
         .write(b"prepared-real-provider".to_vec().into())

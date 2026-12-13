@@ -1008,16 +1008,13 @@ mod foundation_tests {
 
     #[test]
     fn a_retained_memory_journal_does_not_promise_restart_survival() {
-        use drasi_core::interface::{FailureMode, StorageDurability};
+        use drasi_core::interface::StorageDurability;
         let store = MemoryEnvelopeStore::new(
             const { NonZeroUsize::new(1).expect("capacity") },
             RetentionPolicy::Backpressure,
         );
         assert_eq!(store.durability(), StorageDurability::VOLATILE);
-        assert!(store
-            .durability()
-            .require(FailureMode::ProcessRestart)
-            .is_err());
+        assert!(store.durability().require().is_err());
     }
 
     #[tokio::test]

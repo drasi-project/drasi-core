@@ -179,7 +179,7 @@ impl Default for Configuration {
             mode: "normal".into(),
             count: 3,
             cleanup_delay_ms: 0,
-            durability: StorageDurability::LOCAL_POWER_LOSS,
+            durability: StorageDurability::LOCAL_PROCESS_RESTART,
         }
     }
 }

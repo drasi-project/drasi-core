@@ -199,3 +199,14 @@ fn invalid_links_are_refused() {
         );
     }
 }
+
+/// Persistence has one grade, so a link has no `failureScope`.
+#[test]
+fn failure_scope_is_an_unknown_setting() {
+    let refusal = declared(with(json!({"failureScope": "processRestart"})), &[])
+        .expect_err("failureScope is refused");
+    assert!(
+        refusal.to_string().contains("unknown field `failureScope`"),
+        "{refusal}"
+    );
+}

@@ -5,7 +5,7 @@ use super::*;
 use crate::durable::destinations::{codec, held_indexes, CommitGate};
 use drasi_core::{
     graph::{IndexBundle, Transaction},
-    interface::{FailureMode, IndexError, OutboxPageLimits, StorageDurability},
+    interface::{IndexError, OutboxPageLimits, StorageDurability},
 };
 use std::sync::atomic::Ordering;
 
@@ -135,7 +135,6 @@ async fn branches(
             codec()?,
             "output",
             QosRecoveryOptions::Replay(ReplayOptions {
-                failure_scope: FailureMode::ProcessRestart,
                 receipt_capacity: 4.try_into()?,
             }),
         )

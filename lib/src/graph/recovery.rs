@@ -36,7 +36,7 @@ impl RecoveryScope {
     pub(crate) fn survives(self, durability: StorageDurability) -> FailureSurvival {
         match self {
             Self::MemoryLifetime => FailureSurvival::Guaranteed,
-            Self::Failure(failure) => durability.survival(failure),
+            Self::Failure(FailureMode::ProcessRestart) => durability.process_restart,
         }
     }
 }

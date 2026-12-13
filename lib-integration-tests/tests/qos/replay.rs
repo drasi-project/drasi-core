@@ -12,7 +12,6 @@ const RIGHT_REACTION_ID: &str = "00000000-0000-0000-0000-000000000412";
 
 pub(super) fn options() -> ReplayOptions {
     ReplayOptions {
-        failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
         receipt_capacity: NonZeroUsize::new(2).expect("window"),
     }
 }

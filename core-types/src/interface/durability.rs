@@ -12,17 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/// Failures against which already committed data may be protected.
-/// Power-loss guarantees assume that the filesystem and device honor sync requests.
+/// The failure already committed data may be protected against. Persistence
+/// is one capability: committed data survives a process restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FailureMode {
     /// The process restarts.
     ProcessRestart,
-    /// The machine loses power.
-    PowerLoss,
-    /// Permanent loss of the local machine or storage, not just a process restart.
-    StorageLoss,
 }
 
 /// Unknown is not evidence of either durability or an explicitly volatile store.
@@ -57,39 +53,22 @@ impl FailureSurvival {
 pub struct StorageDurability {
     /// Whether committed data survives a process restart.
     pub process_restart: FailureSurvival,
-    /// Whether committed data survives power loss.
-    pub power_loss: FailureSurvival,
-    /// Whether committed data survives loss of the local storage.
-    pub storage_loss: FailureSurvival,
 }
 
 impl StorageDurability {
-    /// No declaration for any failure.
+    /// No declaration.
     pub const UNKNOWN: Self = Self {
         process_restart: FailureSurvival::Unknown,
-        power_loss: FailureSurvival::Unknown,
-        storage_loss: FailureSurvival::Unknown,
     };
 
     /// Survives no failure.
     pub const VOLATILE: Self = Self {
         process_restart: FailureSurvival::NotGuaranteed,
-        power_loss: FailureSurvival::NotGuaranteed,
-        storage_loss: FailureSurvival::NotGuaranteed,
     };
 
-    /// Survives a process restart only.
+    /// Survives a process restart.
     pub const LOCAL_PROCESS_RESTART: Self = Self {
         process_restart: FailureSurvival::Guaranteed,
-        power_loss: FailureSurvival::NotGuaranteed,
-        storage_loss: FailureSurvival::NotGuaranteed,
-    };
-
-    /// Survives a process restart and power loss, not storage loss.
-    pub const LOCAL_POWER_LOSS: Self = Self {
-        process_restart: FailureSurvival::Guaranteed,
-        power_loss: FailureSurvival::Guaranteed,
-        storage_loss: FailureSurvival::NotGuaranteed,
     };
 
     /// Whether committed data may be lost when the process restarts: its
@@ -101,52 +80,32 @@ impl StorageDurability {
         !matches!(self.process_restart, FailureSurvival::Guaranteed)
     }
 
-    /// Returns the declared survival of `failure`.
-    pub const fn survival(self, failure: FailureMode) -> FailureSurvival {
-        match failure {
-            FailureMode::ProcessRestart => self.process_restart,
-            FailureMode::PowerLoss => self.power_loss,
-            FailureMode::StorageLoss => self.storage_loss,
-        }
-    }
-
     /// Returns the common guarantee when both storage boundaries are required.
-    /// Failure modes are checked separately; replication does not imply sync.
     pub const fn intersection(self, other: Self) -> Self {
         Self {
             process_restart: self.process_restart.intersection(other.process_restart),
-            power_loss: self.power_loss.intersection(other.power_loss),
-            storage_loss: self.storage_loss.intersection(other.storage_loss),
         }
     }
 
-    /// Checks that committed data is guaranteed to survive `failure`.
+    /// Checks that committed data is guaranteed to survive a process restart.
     ///
     /// # Errors
     ///
     /// Returns [`DurabilityRequirementError`] when survival is not
     /// [`Guaranteed`](FailureSurvival::Guaranteed), including when it is unknown.
-    pub fn require(
-        self,
-        failure: FailureMode,
-    ) -> std::result::Result<(), DurabilityRequirementError> {
-        match self.survival(failure) {
+    pub fn require(self) -> std::result::Result<(), DurabilityRequirementError> {
+        match self.process_restart {
             FailureSurvival::Guaranteed => Ok(()),
-            actual => Err(DurabilityRequirementError {
-                required: failure,
-                actual,
-            }),
+            actual => Err(DurabilityRequirementError { actual }),
         }
     }
 }
 
-/// A store does not guarantee the survival a caller requires.
+/// A store does not guarantee that committed data survives a process restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("storage survival for {required:?} is {actual:?}, not guaranteed")]
+#[error("storage survival of a process restart is {actual:?}, not guaranteed")]
 pub struct DurabilityRequirementError {
-    /// The failure the caller requires the data to survive.
-    pub required: FailureMode,
-    /// The store's declared survival of that failure.
+    /// The store's declared survival of a process restart.
     pub actual: FailureSurvival,
 }
 
@@ -155,34 +114,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_declared_failure_mode_requires_affirmative_evidence() {
+    fn persistence_requires_affirmative_evidence() {
         use FailureSurvival::*;
         for process_restart in [Unknown, NotGuaranteed, Guaranteed] {
-            for power_loss in [Unknown, NotGuaranteed, Guaranteed] {
-                for storage_loss in [Unknown, NotGuaranteed, Guaranteed] {
-                    let declaration = StorageDurability {
-                        process_restart,
-                        power_loss,
-                        storage_loss,
-                    };
-                    for (failure, survival) in [
-                        (FailureMode::ProcessRestart, process_restart),
-                        (FailureMode::PowerLoss, power_loss),
-                        (FailureMode::StorageLoss, storage_loss),
-                    ] {
-                        assert_eq!(declaration.survival(failure), survival);
-                        let expected = if survival == Guaranteed {
-                            Ok(())
-                        } else {
-                            Err(DurabilityRequirementError {
-                                required: failure,
-                                actual: survival,
-                            })
-                        };
-                        assert_eq!(declaration.require(failure), expected);
-                    }
-                }
-            }
+            let declaration = StorageDurability { process_restart };
+            let expected = if process_restart == Guaranteed {
+                Ok(())
+            } else {
+                Err(DurabilityRequirementError {
+                    actual: process_restart,
+                })
+            };
+            assert_eq!(declaration.require(), expected);
+            assert_eq!(declaration.is_volatile(), process_restart != Guaranteed);
         }
     }
 
@@ -200,60 +144,34 @@ mod tests {
                 };
                 let left = StorageDurability {
                     process_restart: left,
-                    power_loss: left,
-                    storage_loss: left,
                 };
                 let right = StorageDurability {
                     process_restart: right,
-                    power_loss: right,
-                    storage_loss: right,
                 };
                 let result = left.intersection(right);
                 assert_eq!(result, right.intersection(left));
                 assert_eq!(result.process_restart, expected);
-                assert_eq!(result.power_loss, expected);
-                assert_eq!(result.storage_loss, expected);
             }
         }
     }
 
     #[test]
-    fn built_in_profiles_do_not_claim_survival_of_local_storage_loss() {
-        assert_eq!(StorageDurability::default(), StorageDurability::UNKNOWN);
-        for profile in [
-            StorageDurability::UNKNOWN,
-            StorageDurability::VOLATILE,
-            StorageDurability::LOCAL_PROCESS_RESTART,
-            StorageDurability::LOCAL_POWER_LOSS,
-        ] {
-            assert!(profile.require(FailureMode::StorageLoss).is_err());
-        }
-        assert!(StorageDurability::LOCAL_PROCESS_RESTART
-            .require(FailureMode::PowerLoss)
-            .is_err());
-        assert!(StorageDurability::LOCAL_POWER_LOSS
-            .require(FailureMode::PowerLoss)
-            .is_ok());
-    }
-
-    #[test]
     fn serialized_declarations_preserve_unknown_and_reject_incomplete_or_extra_fields() {
+        assert_eq!(StorageDurability::default(), StorageDurability::UNKNOWN);
         let value = serde_json::to_value(StorageDurability::UNKNOWN).expect("serialize");
-        assert_eq!(
-            value,
-            serde_json::json!({
-                "processRestart": "unknown",
-                "powerLoss": "unknown",
-                "storageLoss": "unknown"
-            })
-        );
+        assert_eq!(value, serde_json::json!({"processRestart": "unknown"}));
         assert_eq!(
             serde_json::from_value::<StorageDurability>(value.clone()).expect("round trip"),
             StorageDurability::UNKNOWN
         );
         assert!(serde_json::from_value::<StorageDurability>(serde_json::json!({})).is_err());
-        let mut unsupported = value;
-        unsupported["exactlyOnce"] = serde_json::json!(true);
-        assert!(serde_json::from_value::<StorageDurability>(unsupported).is_err());
+        for removed in ["powerLoss", "storageLoss"] {
+            let mut unsupported = value.clone();
+            unsupported[removed] = serde_json::json!("guaranteed");
+            assert!(serde_json::from_value::<StorageDurability>(unsupported).is_err());
+        }
+        for removed in ["powerLoss", "storageLoss"] {
+            assert!(serde_json::from_value::<FailureMode>(serde_json::json!(removed)).is_err());
+        }
     }
 }

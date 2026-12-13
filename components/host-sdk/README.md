@@ -207,8 +207,8 @@ See the [delivery-reaction contract](../plugin-sdk/README.md#optional-host-owned
 for lifecycle, storage, retry and handler restrictions.
 
 Managed construction uses a graph-owned `IndexBackend` entry:
-`{"kind":"deliveryReaction","failureScope":"processRestart","maxStreams":16,
-"receiptsPerStream":64}`. Its `resource_dependencies` must name exactly one actual
+`{"kind":"deliveryReaction","maxStreams":16,"receiptsPerStream":64}`; its
+ledger survives a process restart. Its `resource_dependencies` must name exactly one actual
 index-provider resource. The runner makes one attempt per delivery; a failed
 operation keeps the completed prefix and the graph retries the input in place
 under the reaction delivery-failure model. The entry reuses the
@@ -468,20 +468,18 @@ retirement and the difference between durable acceptance and completed effects.
 QoS entries optionally select `recovery` through the shared
 `drasi_contracts::resources::QosRecovery` (re-exported as
 `management::QosRecoveryConfig`). `kind: admission` names the actual source
-`component`, `failureScope`, `maxProducers` and `receiptsPerProducer`;
-`kind: replay` selects `failureScope` and `receiptCapacity` for retained
-producer output. The host supplies the actual instance/graph identity, not
-configuration-provided identity claims. Both modes require a durable,
-backpressured channel and evidence that its storage survives the requested
-failure. They cannot be combined. Omission is explicitly disabled: reopening
+`component`, `maxProducers` and `receiptsPerProducer`; `kind: replay`
+selects `receiptCapacity` for retained producer output. The host supplies the
+actual instance/graph identity, not configuration-provided identity claims.
+Both modes require a durable, backpressured channel and evidence that its
+storage survives a process restart. They cannot be combined. Omission is explicitly disabled: reopening
 a tracked journal without the matching mode fails rather than silently
 disabling or restoring an unrequested service. Plain volatile entries retain
 their ordinary path without receipt machinery.
 
 Shared transactions use `{"kind":"sharedStorage","provider":"disk","component":"query"}`
 for the producer's graph-owned `IndexBackend`, and `{"kind":"sharedQos",
-"channel":{...},"recovery":{"kind":"replay","failureScope":"processRestart",
-"receiptCapacity":64}}` for each graph-owned journal. The latter has exactly one
+"channel":{...},"recovery":{"kind":"replay","receiptCapacity":64}}` for each graph-owned journal. The latter has exactly one
 `IndexBackend` entry in `DesiredTopology.resource_dependencies`. The graph passes
 the actual group handle into its constructor and releases journals before storage.
 Its pipe also names the group in `shared_storage`. Same-named independent providers

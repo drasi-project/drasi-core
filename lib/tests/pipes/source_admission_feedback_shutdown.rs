@@ -9,7 +9,6 @@ use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time:
 use async_trait::async_trait;
 use drasi_core::{
     graph::IndexProvider,
-    interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
@@ -98,7 +97,6 @@ async fn open_channel(path: &Path, capacity: usize) -> Arc<QosChannel> {
             construction_scope: INSTANCE.into(),
             graph_id: GRAPH.into(),
             component_id: id(SOURCE),
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: size(1),
             receipts_per_producer: size(4),
         }),
@@ -670,7 +668,6 @@ async fn full_journal_with_independent_consumer(batched: bool) {
             construction_scope: INSTANCE.into(),
             graph_id: GRAPH.into(),
             component_id: id(OTHER_SOURCE),
-            failure_scope: FailureMode::ProcessRestart,
             max_producers: size(1),
             receipts_per_producer: size(4),
         }),

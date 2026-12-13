@@ -21,7 +21,7 @@ use drasi_contracts::{
     QueryRecoveryPolicy as RecoveryPolicy, SourceProgressKey, SourceTransactionLimits, StreamId,
     BOOTSTRAP_COMPLETE_CHECKPOINT, BOOTSTRAP_STATE_CHECKPOINT,
 };
-use drasi_core_types::interface::{FailureMode, OutboxPageLimits, RowMutation};
+use drasi_core_types::interface::{OutboxPageLimits, RowMutation};
 
 use super::{
     logical_sequence, non_atomic, observations::Observations, output::TransformerOutput, rebuild,
@@ -441,7 +441,7 @@ impl<L: TransformerLogic> Engine<L> {
                     "transformer publication does not match its actual persistent profile"
                 );
                 if !non_atomic {
-                    context.atomic_state_info().await?.durability.require(FailureMode::ProcessRestart)?;
+                    context.atomic_state_info().await?.durability.require()?;
                 }
                 let reset_plan = recovery::reset_if_required(
                     &context,
