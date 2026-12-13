@@ -190,6 +190,9 @@ async fn directives_beside_views(store: Store, name: &str) -> anyhow::Result<()>
             .await
             .map_err(|error| error.context(format!("{directive:?}")))?;
         run.emit_requested("rows", requested).await?;
+        if matches!(directive, Directive::Replace(_)) && run.replace_rebuilds(name) {
+            run.rebuilt(name).await?;
+        }
         run.check()
             .await
             .map_err(|error| error.context(format!("after {directive:?}")))?;
@@ -244,9 +247,9 @@ async fn a_views_total_rebuilt(store: Store) -> anyhow::Result<()> {
         .scale = 3;
     let change = run.apply(Vec::new()).await?;
     crate::cases::ensure_plan(&change, "totals", "Recreate/Rebootstrap")?;
-    run.model.start_total("totals", false);
-    let held = run.model.total_state("totals");
-    run.converge("sums", held).await?;
+    // Its readers are rebuilt with it: the view from the rebuilt contents.
+    crate::cases::ensure_plan(&change, "sums-view", "Recreate/Preserve")?;
+    run.rebuilt("totals").await?;
     run.check_views().await?;
     finish(run).await
 }

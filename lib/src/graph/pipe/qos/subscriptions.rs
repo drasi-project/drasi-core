@@ -35,6 +35,34 @@ impl QosChannel {
         Ok(())
     }
 
+    /// Moves `subscriber`'s read position back to the oldest record the
+    /// channel retains, so a reader rebuilt from its inputs reads the
+    /// retained history again (7.3). Only before the reader reads.
+    pub(crate) async fn rewind(&self, subscriber: &str) -> Result<(), PipeError> {
+        if self.shared.is_some() {
+            return Err(backend("a shared QoS journal cannot rewind one subscriber"));
+        }
+        let mut state = self.state.lock().await;
+        self.check()?;
+        let floor = state
+            .oldest
+            .map_or(state.metadata.head, |oldest| oldest - 1);
+        let mut metadata = state.metadata.clone();
+        let cursor = metadata
+            .cursors
+            .get_mut(subscriber)
+            .filter(|cursor| !cursor.retired)
+            .ok_or_else(|| backend("unknown QoS subscriber"))?;
+        if cursor.position <= floor {
+            return Ok(());
+        }
+        cursor.position = floor;
+        let _wake = WakeOnDrop(&self.changed);
+        self.persist(&metadata, None).await?;
+        state.publish_metadata(metadata);
+        Ok(())
+    }
+
     /// Retires `subscriber` if it has an unretired read position. The graph
     /// calls it after cancelling a removed edge (unless its subscriber was
     /// removed with its data preserved), which releases the history held for

@@ -526,9 +526,13 @@ impl DesiredTopology {
     /// Reconstructing a component discards the history its output published.
     /// Every downstream transformer maintains or projects state derived from
     /// that history, so none may follow the reconstructed output.
+    /// Refuses resetting `component`'s state while a transformer downstream
+    /// of it keeps state built from it, unless that transformer is
+    /// recreated with it (`recreated`, 7.3).
     pub(crate) fn validate_state_reset_consumers(
         &self,
         component: &ComponentId,
+        recreated: &BTreeSet<ComponentId>,
     ) -> anyhow::Result<()> {
         let mut downstream = BTreeSet::from([component.clone()]);
         loop {
@@ -557,6 +561,7 @@ impl DesiredTopology {
                 .iter()
                 .any(|node| node.descriptor.id() != component
                     && downstream.contains(node.descriptor.id())
+                    && !recreated.contains(node.descriptor.id())
                     && node.role == ComponentRole::Transformer),
             "state reconstruction does not support resetting downstream transformer state"
         );

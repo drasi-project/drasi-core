@@ -110,8 +110,22 @@ async fn total_recreated_with_its_state(store: Store) -> anyhow::Result<()> {
     run.model.spec.totals.get_mut("totals").expect("totals").tag = "v2".into();
     let requested = run.during("rows", 10)?;
     let change = run.apply(Vec::new()).await?;
-    ensure_plan(&change, "totals", "Recreate/Preserve")?;
+    // On a memory store the state lives in the object: a recreation
+    // rebuilds it, with its readers (7.2, 7.3).
+    let rebuilds = store == Store::Memory;
+    ensure_plan(
+        &change,
+        "totals",
+        if rebuilds {
+            "Recreate/Rebootstrap"
+        } else {
+            "Recreate/Preserve"
+        },
+    )?;
     run.emit_requested("rows", requested).await?;
+    if rebuilds {
+        run.rebuilt("totals").await?;
+    }
     run.check().await?;
     finish(run).await
 }
@@ -126,11 +140,8 @@ async fn total_rebuilt(store: Store) -> anyhow::Result<()> {
         .scale = 3;
     let change = run.apply(Vec::new()).await?;
     ensure_plan(&change, "totals", "Recreate/Rebootstrap")?;
-    run.model.start_total("totals", false);
-    let held = run.model.total_state("totals");
-    run.converge("sums", held)
-        .await
-        .map_err(|error| error.context("after the rebootstrap"))?;
+    // Its reader, which takes changes only, follows it from the rebuild.
+    run.rebuilt("totals").await?;
     finish(run).await
 }
 
@@ -190,6 +201,9 @@ async fn directives_on(store: Store, name: &str) -> anyhow::Result<()> {
             .await
             .map_err(|error| error.context(format!("{directive:?}")))?;
         run.emit_requested("rows", requested).await?;
+        if matches!(directive, Directive::Replace(_)) && run.replace_rebuilds(name) {
+            run.rebuilt(name).await?;
+        }
         run.check()
             .await
             .map_err(|error| error.context(format!("after {directive:?}")))?;
@@ -433,10 +447,8 @@ async fn input_moves(store: Store) -> anyhow::Result<()> {
     run.model.start_source("more");
     let change = run.apply(Vec::new()).await?;
     ensure_plan(&change, "totals", "Recreate/Rebootstrap")?;
+    run.rebuilt("totals").await?;
     run.emit("more", 15).await?;
-    run.model.start_total("totals", false);
-    let held = run.model.total_state("totals");
-    run.converge("sums", held).await?;
     run.emit("more", 10).await?;
     finish(run).await
 }
@@ -464,8 +476,20 @@ async fn stopped_instance_changes(store: Store) -> anyhow::Result<()> {
         .expect("evens")
         .label = "Stopped".into();
     let change = run.apply(Vec::new()).await?;
-    ensure_plan(&change, "totals", "Recreate/Preserve")?;
+    let rebuilds = store == Store::Memory;
+    ensure_plan(
+        &change,
+        "totals",
+        if rebuilds {
+            "Recreate/Rebootstrap"
+        } else {
+            "Recreate/Preserve"
+        },
+    )?;
     run.lab.start().await?;
+    if rebuilds {
+        run.rebuilt("totals").await?;
+    }
     finish(run).await
 }
 
@@ -524,11 +548,7 @@ async fn stopped_instance_edited_twice(store: Store, rebuild: bool) -> anyhow::R
     )?;
     run.lab.start().await?;
     if rebuild {
-        run.model.start_total("totals", false);
-        let held = run.model.total_state("totals");
-        run.converge("sums", held)
-            .await
-            .map_err(|error| error.context("after the rebootstrap"))?;
+        run.rebuilt("totals").await?;
     }
     finish(run).await
 }

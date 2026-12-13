@@ -60,6 +60,8 @@ pub(super) struct InputProgress {
     identity: Arc<()>,
     claimed: bool,
     owners: BTreeMap<SourceProgressKey, InputOwner>,
+    /// The inputs whose progress started at a starting state's cut.
+    starting: std::collections::BTreeSet<SourceProgressKey>,
 }
 
 impl InputProgress {
@@ -84,6 +86,7 @@ impl InputProgress {
                 identity: Arc::new(()),
                 claimed: false,
                 owners: BTreeMap::new(),
+                starting: Default::default(),
             })
         });
         Ok(())
@@ -114,7 +117,8 @@ impl InputProgress {
                 .checkpoints
                 .insert(key.clone(), SourceCheckpoint::new(cut.sequence(), None));
             self.owners
-                .insert(key, InputOwner::Graph(cut.producer().clone()));
+                .insert(key.clone(), InputOwner::Graph(cut.producer().clone()));
+            self.starting.insert(key);
         }
         self.progress.publish(snapshot);
         Ok(())
@@ -185,15 +189,28 @@ impl InputProgress {
                 })
                 .map(InputOwner::Graph)
         };
-        let saved = snapshot.checkpoints.get(&progress.identity);
+        // A producer rebuilt from its inputs starts a new incarnation (7.3).
+        // A reader that took only its changes follows the new one from its
+        // first change; one that took its starting state is rebuilt with it.
+        let rebuilt = matches!(
+            (owners.get(&progress.identity), &owner),
+            (Some(previous), Some(owner)) if previous != owner
+        ) && !self.starting.contains(&progress.identity);
+        let saved = snapshot
+            .checkpoints
+            .get(&progress.identity)
+            .filter(|_| !rebuilt);
         // A reader that holds no progress of this producer (it took no
         // starting state from it, or it was added, replaced or reopened
         // beside a producer that kept emitting) follows it from the first
         // change its connection delivers; later changes must follow on.
-        let follows = owners.contains_key(&progress.identity);
+        let follows = owners.contains_key(&progress.identity) && !rebuilt;
         match (owners.get(&progress.identity), &owner) {
             (Some(previous), Some(owner)) => {
-                anyhow::ensure!(previous == owner, "handled input producer identity changed");
+                anyhow::ensure!(
+                    previous == owner || rebuilt,
+                    "handled input producer identity changed"
+                );
             }
             (Some(_), None) => anyhow::bail!("input omitted its handled producer identity"),
             (None, Some(_)) => {
@@ -567,6 +584,67 @@ mod tests {
         assert!(
             prepare(&tracker, 24).is_err(),
             "a gap after the first change is refused"
+        );
+        tracker.stopped().expect("stop");
+    }
+
+    #[test]
+    fn a_reader_of_changes_follows_a_rebuilt_producer_and_one_of_its_state_does_not() {
+        let owner = owner();
+        let stream = StreamId::try_new("producer/out").expect("stream");
+        let incarnation = || {
+            GraphProducerIdentity::volatile(
+                "scope".into(),
+                "test".into(),
+                crate::test_fixtures::component_id(7),
+                stream.clone(),
+            )
+            .expect("producer")
+        };
+        let (old, rebuilt) = (incarnation(), incarnation());
+        let change = |producer: &GraphProducerIdentity, sequence| {
+            let mut envelope =
+                GraphChangeCodec::encode_changes(&[], stream.clone(), sequence, None)
+                    .expect("envelope");
+            GraphProducerProgress::annotate(&mut envelope, producer, sequence).expect("progress");
+            envelope
+        };
+        let mut tracker = tracker(&owner);
+        tracker.start().expect("start");
+        tracker.ready();
+        for sequence in 1..=5 {
+            let input = tracker
+                .prepare(
+                    &change(&old, sequence),
+                    crate::graph::ProducerBoundary::Origin,
+                )
+                .expect("the old incarnation");
+            tracker.confirm([*input]);
+        }
+        let first = tracker
+            .prepare(&change(&rebuilt, 1), crate::graph::ProducerBoundary::Origin)
+            .expect("the rebuilt producer's first change");
+        assert!(!first.duplicate);
+        tracker.confirm([*first]);
+        assert!(tracker
+            .prepare(&change(&rebuilt, 3), crate::graph::ProducerBoundary::Origin)
+            .is_err());
+        tracker.stopped().expect("stop");
+
+        let owner = self::owner();
+        let mut tracker = super::tests::tracker(&owner);
+        tracker.start().expect("start");
+        tracker.ready();
+        tracker
+            .start_at(vec![
+                crate::graph::OutputCursor::try_new(old.clone(), 5).expect("cut")
+            ])
+            .expect("starting state");
+        assert!(
+            tracker
+                .prepare(&change(&rebuilt, 1), crate::graph::ProducerBoundary::Origin)
+                .is_err(),
+            "a reader holding the old contents is rebuilt, not switched over"
         );
         tracker.stopped().expect("stop");
     }

@@ -263,8 +263,21 @@ pub(super) fn install_pipe(
         (outgoing.sender, incoming.receiver) = window.endpoints(outgoing.sender, incoming.receiver);
         control = window;
     }
+    // A consumer this change rebuilds, or recreates while it keeps no state
+    // of its own, takes a new starting state, so its producer's rebuild
+    // strands nothing it holds (7.3).
+    let keeps_state = graph
+        .snapshot
+        .specifications
+        .get(&edge.definition.to.component)
+        .and_then(|specification| graph.factories.get(&specification.implementation))
+        .is_some_and(|factory| factory.supports_state_reconstruction());
+    let awaiting = to.pending_update.as_ref().is_some_and(|update| {
+        update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
+            && (update.plan.data != crate::graph::ComponentUpdateData::Preserve || !keeps_state)
+    });
     if let Some(lane) = lane {
-        control = lane.bind(index, &from.bootstrap, &to.bootstrap, control)?;
+        control = lane.bind(index, &from.bootstrap, &to.bootstrap, control, awaiting)?;
     }
     controls.0.insert(index, control);
     #[cfg(feature = "test-support")]
@@ -307,6 +320,7 @@ pub(super) fn install_pipe(
             },
             (outgoing.sender, incoming.receiver),
             None,
+            awaiting,
         );
         return Ok(());
     }

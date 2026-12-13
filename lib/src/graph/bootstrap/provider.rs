@@ -14,8 +14,8 @@ use super::*;
 /// producer's completion state and returns it with the next request to that
 /// producer. A completed bootstrap is reused by a persistent consumer and by
 /// a restarted volatile one that keeps its own input progress and whose
-/// connections stayed on through its stop, and rebuilt by any other volatile
-/// one.
+/// connections kept everything sent while it was stopped, and rebuilt by any
+/// other volatile one.
 pub struct PipeBootstrapProvider {
     pub(super) graph_id: Arc<str>,
     pub(super) component: ComponentId,
@@ -373,8 +373,9 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
         if self.bootstrap_complete() && !persistent {
             // A consumer with its own input progress completed its bootstrap
             // in that progress, which lives with its volatile view: a restart
-            // keeps both, and when its connections stayed on through the
-            // stop they hold what it has not read, so it resumes. Any other
+            // keeps both, and when its connections kept everything sent
+            // while it was stopped they hold what it has not read, so it
+            // resumes. Any other
             // volatile view (a fresh read, or one whose connections skipped
             // changes while it was stopped) is rebuilt whole, including
             // removals that happened while it was stopped.

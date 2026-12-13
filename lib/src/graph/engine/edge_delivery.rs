@@ -109,6 +109,8 @@ pub(super) struct EdgeDelivery {
     routed: AtomicBool,
     /// Whether a relayed start marker is pending, read on the hot path.
     relayed: AtomicBool,
+    /// Whether the edge skipped a change since it was last switched off.
+    skipped_off: AtomicBool,
     switched_off: tokio::sync::Notify,
     state: Mutex<State>,
 }
@@ -129,6 +131,7 @@ impl EdgeDelivery {
             on: AtomicBool::new(true),
             routed: AtomicBool::new(false),
             relayed: AtomicBool::new(false),
+            skipped_off: AtomicBool::new(false),
             switched_off: tokio::sync::Notify::new(),
             state: Mutex::new(State::default()),
         }
@@ -142,10 +145,16 @@ impl EdgeDelivery {
         self.on.load(Ordering::Acquire)
     }
 
+    /// Whether the edge skipped a change since it was last switched off.
+    pub(super) fn skipped_while_off(&self) -> bool {
+        self.skipped_off.load(Ordering::Acquire)
+    }
+
     fn switch(&self, on: bool) {
         let mut state = self.state();
         let was = self.on.swap(on, Ordering::AcqRel);
         if was && !on {
+            self.skipped_off.store(false, Ordering::Release);
             state.awaiting = false;
             state.awaited_positions = None;
             if let Some((_, last)) = state.awaited.take() {
@@ -373,6 +382,7 @@ impl EdgeDelivery {
                     start: false,
                 }
             } else {
+                self.skipped_off.store(true, Ordering::Release);
                 Admission::Skip
             };
         };
@@ -383,6 +393,7 @@ impl EdgeDelivery {
         // change is never recorded as skipped on an edge already back on.
         let on = self.is_on();
         if !on {
+            self.skipped_off.store(true, Ordering::Release);
             Self::record_skip(&mut state, policy, position);
             return Admission::Skip;
         }
@@ -726,6 +737,16 @@ impl Switches {
         self.off.contains(subscriber)
     }
 
+    /// Whether a switched-off subscriber's edges skipped a change while it
+    /// was off.
+    pub(super) fn missed_changes(&self, subscriber: &ComponentId) -> bool {
+        self.is_off(subscriber)
+            && self
+                .edges
+                .values()
+                .any(|(owner, delivery)| owner == subscriber && delivery.skipped_while_off())
+    }
+
     /// Keep `subscriber`'s edges on through its stops until released.
     pub(super) fn hold(&mut self, subscriber: ComponentId) {
         self.held.insert(subscriber);
@@ -789,6 +810,12 @@ impl super::Graph {
         self.edge_switches().is_off(subscriber)
     }
 
+    /// Whether a stopped subscriber's edges skipped a change while it was
+    /// stopped.
+    pub(super) fn subscriber_missed_changes(&self, subscriber: &ComponentId) -> bool {
+        self.edge_switches().missed_changes(subscriber)
+    }
+
     /// Switch a subscriber's incoming volatile edges. Only the graph's start,
     /// stop and failure announcements call this. A switched-off subscriber
     /// stops holding its producers' port views. A stop of a held subscriber
@@ -823,12 +850,16 @@ impl super::Graph {
         subscribers: &BTreeSet<ComponentId>,
         running: impl Fn(&ComponentId) -> bool,
     ) {
+        let stopped: Vec<_> = subscribers
+            .iter()
+            .filter(|subscriber| !running(subscriber))
+            .collect();
         let released: Vec<_> = {
             let mut switches = self.edge_switches();
             subscribers
                 .iter()
                 .filter(|subscriber| switches.release(subscriber))
-                .filter(|subscriber| !running(subscriber))
+                .filter(|subscriber| stopped.contains(subscriber))
                 .cloned()
                 .collect()
         };

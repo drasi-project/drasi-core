@@ -222,6 +222,59 @@ impl Run {
         }
     }
 
+    /// The model of a rebuild of `producer` from its inputs, cascading to
+    /// every reader (7.3): a total starts again from its input's starting
+    /// state (empty with `bootstrap: none`), and a recorder, which takes no
+    /// starting state, follows the rebuilt producer from the rebuild, holding
+    /// what it received before. Waits for the recorders to settle first: what
+    /// they received on the way is what the specification leaves open.
+    pub async fn rebuilt(&mut self, producer: &str) -> anyhow::Result<()> {
+        let mut pending = vec![producer.to_owned()];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            if let Some(total) = self.spec().totals.get(&name) {
+                let empty = total.no_bootstrap;
+                self.model.start_total(&name, empty);
+            }
+            if self.spec().recorders.contains_key(&name) {
+                self.follow_anew(&name).await?;
+            }
+            pending.extend(self.spec().readers_of(&name));
+        }
+        Ok(())
+    }
+
+    /// Whether a `replace` of `name` rebuilds it: a total on a memory store
+    /// (7.2).
+    pub fn replace_rebuilds(&self, name: &str) -> bool {
+        self.spec().store == crate::spec::Store::Memory && self.spec().totals.contains_key(name)
+    }
+
+    /// Waits until recorder `name` receives nothing more for a while, then
+    /// marks it there, holding what it received.
+    async fn follow_anew(&mut self, name: &str) -> anyhow::Result<()> {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        let mut received = self.received(name)?;
+        loop {
+            tokio::time::sleep(QUIET).await;
+            let now = self.received(name)?;
+            if now.len() == received.len() {
+                break;
+            }
+            anyhow::ensure!(
+                tokio::time::Instant::now() < deadline,
+                "recorder `{name}` did not settle"
+            );
+            received = now;
+        }
+        self.marks.insert(name.to_owned(), received.len());
+        self.model.mark(name, fold(&received));
+        Ok(())
+    }
+
     /// Marks recorder `name` where it is now: a new recorder component.
     pub fn restart_mark(&mut self, name: &str) -> anyhow::Result<()> {
         let received = self.lab.recording(name)?.len();

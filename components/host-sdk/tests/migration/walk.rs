@@ -124,17 +124,17 @@ async fn migrate(
             let during = run.during(&source, 3)?;
             run.apply(Vec::new()).await?;
             run.emit_requested(&source, during).await?;
+            // A recreation rebuilds a total on a memory store (7.2).
+            if run.replace_rebuilds(&total) {
+                run.rebuilt(&total).await?;
+            }
             Ok(())
         }
         5 => {
             let total = walk.pick(&totals).to_owned();
             run.model.spec.totals.get_mut(&total).expect("total").scale += 1;
             run.apply(Vec::new()).await?;
-            run.model.start_total(&total, false);
-            let held = run.model.total_state(&total);
-            for reader in run.spec().readers_of(&total) {
-                run.converge(&reader, held.clone()).await?;
-            }
+            run.rebuilt(&total).await?;
             Ok(())
         }
         6 => {
@@ -228,8 +228,12 @@ async fn migrate(
             let all = run.spec().names();
             let name = walk.pick(&all).to_owned();
             let during = run.during(&source, 3)?;
-            run.apply(vec![Directive::Replace(vec![name])]).await?;
+            run.apply(vec![Directive::Replace(vec![name.clone()])])
+                .await?;
             run.emit_requested(&source, during).await?;
+            if run.replace_rebuilds(&name) {
+                run.rebuilt(&name).await?;
+            }
             Ok(())
         }
         15 => {
@@ -239,6 +243,9 @@ async fn migrate(
             }
             run.apply(Vec::new()).await?;
             run.lab.start().await?;
+            if let Some(total) = totals.first().filter(|total| run.replace_rebuilds(total)) {
+                run.rebuilt(total).await?;
+            }
             Ok(())
         }
         _ => anyhow::bail!("no migration {kind}"),

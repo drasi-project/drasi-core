@@ -154,9 +154,11 @@ impl Operations {
         if operation == Operation::Start {
             graph.peers.reset_ready(&slot.id, slot.generation)?;
         }
-        // Whether the connections stayed on through the last stop, read
-        // before the start switches them on.
-        let inputs_kept = operation == Operation::Start && !graph.subscriber_is_off(&slot.id);
+        // Whether the connections kept everything sent through the last
+        // stop (they stayed on, or skipped nothing), read before the start
+        // switches them on.
+        let inputs_kept =
+            operation == Operation::Start && !graph.subscriber_missed_changes(&slot.id);
         if operation == Operation::Start {
             let contract = slot.recovery_contract()?;
             graph.start_subscriber(
@@ -171,6 +173,26 @@ impl Operations {
         } else {
             None
         };
+        // The journals this component reads, by subscriber: a component
+        // rebuilt from its inputs reads their retained history again (7.3).
+        let journals: Vec<(Arc<crate::graph::QosChannel>, String)> =
+            if operation == Operation::Start {
+                graph
+                    .edges
+                    .values()
+                    .filter(|edge| edge.definition.to.component == slot.id)
+                    .filter_map(|edge| match &edge.pipe {
+                        super::super::DesiredPipe::Qos(config) => graph
+                            .resource_handles
+                            .get(&config.resource)
+                            .and_then(|handle| handle.get::<crate::graph::QosChannel>().ok())
+                            .map(|channel| (channel, config.subscriber.clone())),
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let mut lease = slot.take()?;
         if operation == Operation::Start {
             lease.bootstrap.set_inputs_kept(inputs_kept);
@@ -765,6 +787,17 @@ impl Operations {
                     lease.component.bind_bootstrap(bootstrap);
                     super::super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     if !already_activated {
+                        if lease.pending_update.as_ref().is_some_and(|update| {
+                            update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
+                                && update.plan.data == crate::graph::ComponentUpdateData::Rebootstrap
+                                && lease.applied_update.as_ref() != Some(&update.operation_id)
+                        }) {
+                            for (journal, subscriber) in &journals {
+                                journal.rewind(subscriber).await.map_err(|source| {
+                                    component_error(&node, "rewind input journal", source.into())
+                                })?;
+                            }
+                        }
                         lease.bootstrap.take_cuts();
                         lease.bootstrap.arm_windows();
                         lease.bootstrap.check_windows().map_err(|source| component_error(&node, "bootstrap live suffix", source))?;

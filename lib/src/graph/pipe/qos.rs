@@ -532,6 +532,44 @@ mod foundation_tests {
         channel.shutdown().await.expect("shutdown");
     }
 
+    /// A reader rebuilt from its inputs reads the retained history again.
+    #[tokio::test]
+    async fn a_rewound_subscriber_reads_the_retained_history_again() {
+        let channel = QosChannel::volatile(definition()).expect("channel");
+        channel
+            .subscribe("consumer", SubscriptionStart::Earliest)
+            .await
+            .expect("subscribed");
+        let pipe = channel
+            .bind("consumer", ReplayGapPolicy::Strict)
+            .expect("binding");
+        for sequence in 1..=2 {
+            channel
+                .publish(&crate::graph::pipe::test_envelope(sequence))
+                .await
+                .expect("append");
+        }
+        let endpoint = Endpoint {
+            channel: channel.clone(),
+            subscriber: "consumer".into(),
+            binding: channel.bindings.lock().expect("bindings").consumers["consumer"].clone(),
+        };
+        endpoint.complete(1, false).await.expect("handled");
+        endpoint.complete(2, false).await.expect("handled");
+        assert_eq!(
+            channel.progress().await.expect("progress").processed["consumer"],
+            2
+        );
+        channel.rewind("consumer").await.expect("rewound");
+        assert_eq!(
+            channel.progress().await.expect("progress").processed["consumer"],
+            0
+        );
+        assert!(channel.rewind("unknown").await.is_err());
+        drop(pipe);
+        channel.shutdown().await.expect("shutdown");
+    }
+
     #[tokio::test]
     async fn qos_rejects_reused_producer_identity_invalid_progress_and_counter_exhaustion() {
         let channel = QosChannel::volatile(definition()).expect("channel");

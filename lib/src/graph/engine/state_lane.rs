@@ -213,6 +213,7 @@ impl StateLane {
         from: &BootstrapPorts,
         to: &BootstrapPorts,
         live: Arc<dyn PipeControl>,
+        awaiting: bool,
     ) -> GraphResult<Arc<dyn PipeControl>> {
         let error = |source| super::GraphError::Pipe {
             edge: index,
@@ -241,6 +242,7 @@ impl StateLane {
             },
             (lane.pipe.sender(), receiver),
             self.reader,
+            awaiting,
         );
         Ok(Arc::new(ConnectionControl {
             live,

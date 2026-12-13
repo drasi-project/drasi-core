@@ -904,7 +904,7 @@ async fn source_relay_and_upstream_query_snapshot_merge() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_restarted_consumer_bootstraps_again_before_live_changes() {
+async fn a_restarted_consumer_keeps_its_view_and_follows_live_changes() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
@@ -932,13 +932,17 @@ async fn a_restarted_consumer_bootstraps_again_before_live_changes() {
         left.stop().await.unwrap();
         left.start().await.unwrap();
         wait_started(&control, &["left"]).await;
-        // The volatile query reset and bootstrapped from a fresh session.
-        assert_eq!(seeded.sessions.lock().unwrap().len(), 2);
-        assert_eq!(handle.requests().len(), 2);
-        assert_eq!(rows(&control, &left_results).await, names(&["Alice"]));
+        // A restart keeps the volatile query's view (7.2): nothing was
+        // sent while it was stopped, so it resumes without a new session.
+        assert_eq!(seeded.sessions.lock().unwrap().len(), 1);
+        assert_eq!(handle.requests().len(), 1);
+        assert_eq!(
+            rows(&control, &left_results).await,
+            names(&["Alice", "Bob"])
+        );
         handle.live.send(person("c", "Carol", 3)).unwrap();
         eventually!("live change after restart", {
-            rows(&control, &left_results).await == names(&["Alice", "Carol"])
+            rows(&control, &left_results).await == names(&["Alice", "Bob", "Carol"])
         });
         control.cancel();
     });

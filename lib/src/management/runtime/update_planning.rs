@@ -645,7 +645,14 @@ impl Driver {
         // replaces it, planned from what the component was built from (7.3).
         let held = control
             .management_control()
-            .held_updates(self.changed_components(desired))
+            .held_updates(
+                desired
+                    .topology
+                    .components
+                    .iter()
+                    .map(|component| component.descriptor.id().clone())
+                    .collect(),
+            )
             .await?;
         let mut updates = Vec::new();
         for proposed in &desired.topology.components {
@@ -815,7 +822,6 @@ impl Driver {
                 );
             }
             if plan.data != ComponentUpdateData::Preserve {
-                desired.topology.validate_state_reset_consumers(id)?;
                 // Only a plan its factory made seeing the new inputs rebuilds
                 // the state from them.
                 anyhow::ensure!(
@@ -835,8 +841,250 @@ impl Driver {
                 proposed: ComponentUpdateDefinition::Component(proposed.clone()),
             });
         }
+        self.cascade_rebuilds(
+            desired,
+            request,
+            &publication,
+            &replace,
+            &held,
+            drained,
+            &mut updates,
+        )?;
+        let recreated: BTreeSet<ComponentId> = updates
+            .iter()
+            .filter(|update| update.plan.mode == ComponentUpdateMode::Recreate)
+            .map(|update| update.component_id.clone())
+            .collect();
+        for update in &updates {
+            if update.plan.data != ComponentUpdateData::Preserve {
+                desired
+                    .topology
+                    .validate_state_reset_consumers(&update.component_id, &recreated)?;
+            }
+        }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));
         Ok(updates)
+    }
+
+    /// Rebuilds cascade (7.3): a producer rebuilt from its inputs (a plan
+    /// that rebuilds or resets its data, or a recreation or replacement of a
+    /// component that keeps its state on a memory store, 7.2) has every
+    /// reader rebuilt with it, and so on down the graph, each planned in the
+    /// change. A reader that keeps state rebuilds it as it starts afresh
+    /// (from its inputs' starting state, or empty without one); one that
+    /// keeps none but takes a starting state from the producer is recreated
+    /// and takes a new one; one that takes changes only has nothing to
+    /// rebuild and follows the rebuilt producer from the rebuild.
+    #[allow(clippy::too_many_arguments)]
+    fn cascade_rebuilds(
+        &self,
+        desired: &DesiredInstance,
+        request: &str,
+        publication: &GraphRegistrySnapshot,
+        replace: &BTreeSet<ComponentId>,
+        held: &BTreeMap<ComponentId, Arc<ComponentSpecification>>,
+        drained: Option<&RecoveryTransitionRequired>,
+        updates: &mut Vec<AcceptedComponentUpdate>,
+    ) -> Result<()> {
+        let topology = &desired.topology;
+        let specification = |id: &ComponentId| {
+            topology
+                .components
+                .iter()
+                .find(|component| component.descriptor.id() == id)
+                .and_then(|component| match &component.construction {
+                    ComponentConstruction::Factory(specification) => Some(specification),
+                    ComponentConstruction::External { .. } => None,
+                })
+        };
+        let keeps_state = |specification: &ComponentSpecification| {
+            self.factories
+                .get(&specification.implementation)
+                .is_some_and(|factory| factory.supports_state_reconstruction())
+        };
+        // State on a memory store lives in the running object (7.2).
+        let in_memory = |specification: &ComponentSpecification| {
+            !specification
+                .dependencies
+                .values()
+                .flatten()
+                .any(|resource| {
+                    publication.resource(resource).is_ok_and(|handle| {
+                        handle.capabilities().durability
+                            == drasi_contracts::ResourceDurability::Durable
+                    })
+                })
+        };
+        // How a component that keeps state rebuilds it: from its inputs'
+        // starting state, or empty when no input supplies one.
+        let rebuild = |id: &ComponentId| {
+            let starting_state = topology
+                .relationships
+                .iter()
+                .filter(|edge| &edge.definition.to.component == id)
+                .any(|edge| edge.policy.initial_state != Some(false));
+            ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
+                data: if starting_state {
+                    ComponentUpdateData::Rebootstrap
+                } else {
+                    ComponentUpdateData::Reset
+                },
+            }
+        };
+        // A component on a memory store that has not run since it was built
+        // holds no state yet: its first start builds it from its inputs.
+        let holds_state = |id: &ComponentId, specification: &ComponentSpecification| {
+            !in_memory(specification)
+                || publication.observed.components.get(id).is_some_and(|node| {
+                    node.started
+                        || matches!(
+                            node.lifecycle,
+                            ComponentLifecycle::Starting | ComponentLifecycle::Running
+                        )
+                })
+        };
+        let mut rebuilt = BTreeSet::new();
+        for update in updates.iter_mut() {
+            let ComponentUpdateDefinition::Component(current) = &update.current;
+            let ComponentUpdateDefinition::Component(proposed) = &update.proposed;
+            if update.plan.mode == ComponentUpdateMode::Recreate
+                && update.plan.data == ComponentUpdateData::Preserve
+                && keeps_state(proposed)
+                && in_memory(proposed)
+                && holds_state(&update.component_id, proposed)
+            {
+                // The plan says so where the factory can rebuild the state
+                // in place of the old one; the state is rebuilt either way.
+                let plan = rebuild(&update.component_id);
+                if self
+                    .factories
+                    .get(&proposed.implementation)
+                    .is_some_and(|factory| {
+                        factory
+                            .validate_update_plan(current, proposed, plan)
+                            .is_ok()
+                    })
+                {
+                    update.plan = plan;
+                }
+                rebuilt.insert(update.component_id.clone());
+            }
+            if update.plan.data != ComponentUpdateData::Preserve {
+                rebuilt.insert(update.component_id.clone());
+            }
+        }
+        let planned = |updates: &Vec<AcceptedComponentUpdate>, id: &ComponentId| {
+            updates.iter().position(|update| &update.component_id == id)
+        };
+        let created = |id: &ComponentId| {
+            publication
+                .observed
+                .components
+                .get(id)
+                .is_some_and(|node| node.realization == RealizationState::Created)
+        };
+        // A replaced component that keeps its state in memory is rebuilt: the
+        // directive is then part of its plan.
+        for id in replace {
+            let Some(specification) = specification(id) else {
+                continue;
+            };
+            if planned(updates, id).is_some()
+                || !created(id)
+                || !keeps_state(specification)
+                || !in_memory(specification)
+                || !holds_state(id, specification)
+            {
+                continue;
+            }
+            updates.push(AcceptedComponentUpdate {
+                component_id: id.clone(),
+                operation_id: operation_id(request, id),
+                plan: rebuild(id),
+                current: ComponentUpdateDefinition::Component(
+                    held.get(id)
+                        .map_or_else(|| specification.clone(), |held| held.as_ref().clone()),
+                ),
+                proposed: ComponentUpdateDefinition::Component(specification.clone()),
+            });
+            rebuilt.insert(id.clone());
+        }
+        let mut pending: Vec<ComponentId> = rebuilt.iter().cloned().collect();
+        let mut visited = rebuilt;
+        while let Some(producer) = pending.pop() {
+            let mut readers: BTreeMap<ComponentId, bool> = BTreeMap::new();
+            for edge in topology
+                .relationships
+                .iter()
+                .filter(|edge| edge.definition.from.component == producer)
+            {
+                *readers
+                    .entry(edge.definition.to.component.clone())
+                    .or_default() |= edge.policy.initial_state == Some(true);
+            }
+            for (reader, starting_state) in readers {
+                if !visited.insert(reader.clone()) {
+                    continue;
+                }
+                pending.push(reader.clone());
+                let Some(specification) = specification(&reader) else {
+                    continue;
+                };
+                // A component another instance runs, one that was never
+                // built or is being drained is not rebuilt here.
+                if crate::management::isolation::group_of(desired, &reader).is_some()
+                    || drained.is_some_and(|drained| drained.components().contains(&reader))
+                    || !created(&reader)
+                    || !holds_state(&reader, specification)
+                {
+                    continue;
+                }
+                let plan = if keeps_state(specification) {
+                    rebuild(&reader)
+                } else if starting_state {
+                    ComponentUpdatePlan {
+                        mode: ComponentUpdateMode::Recreate,
+                        data: ComponentUpdateData::Preserve,
+                    }
+                } else {
+                    continue;
+                };
+                match planned(updates, &reader) {
+                    Some(index) => {
+                        let update = &mut updates[index];
+                        update.plan.mode = ComponentUpdateMode::Recreate;
+                        if plan.data != ComponentUpdateData::Preserve {
+                            update.plan.data = plan.data;
+                        }
+                    }
+                    None => {
+                        anyhow::ensure!(
+                            held.contains_key(&reader)
+                                || !self
+                                    .current
+                                    .pending_updates
+                                    .iter()
+                                    .any(|pending| pending.component_id == reader),
+                            "component `{reader}` already has an incomplete accepted update, so it cannot be rebuilt with its producer"
+                        );
+                        updates.push(AcceptedComponentUpdate {
+                            component_id: reader.clone(),
+                            operation_id: operation_id(request, &reader),
+                            plan,
+                            current: ComponentUpdateDefinition::Component(
+                                held.get(&reader).map_or_else(
+                                    || specification.clone(),
+                                    |held| held.as_ref().clone(),
+                                ),
+                            ),
+                            proposed: ComponentUpdateDefinition::Component(specification.clone()),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Refuses a change to the isolated component `id` that its factory
@@ -977,9 +1225,10 @@ impl Driver {
 }
 
 /// Whether `update` rebuilds the state of a stopped component whose start
-/// waits for a producer that does not run: the rebuild reads the component's
-/// inputs, so on a stopped instance it happens when the component next starts
-/// (when the instance starts).
+/// waits for a producer that does not run, or whose rebuild reads a starting
+/// state from one: the rebuild reads the component's inputs, so on a stopped
+/// instance it happens when the component next starts (when the instance
+/// starts).
 pub(super) fn rebuild_waits_for_producers(
     topology: &crate::graph::DesiredTopology,
     observed: &crate::graph::ObservedGraph,
@@ -992,7 +1241,9 @@ pub(super) fn rebuild_waits_for_producers(
             .is_some_and(|node| node.lifecycle == ComponentLifecycle::Stopped)
         && topology.relationships.iter().any(|edge| {
             edge.definition.to.component == update.component_id
-                && edge.policy.activation == crate::graph::ActivationCoupling::RequiresRunning
+                && (edge.policy.activation == crate::graph::ActivationCoupling::RequiresRunning
+                    || update.plan.data == ComponentUpdateData::Rebootstrap
+                        && edge.policy.initial_state != Some(false))
                 && observed
                     .components
                     .get(&edge.definition.from.component)

@@ -404,7 +404,10 @@ pub(super) fn handle_command<'a>(
                         let target = crate::management::compose_definition(current.clone(), &previous, &desired, &graph.observation_resources)
                             .map_err(|error| GraphError::topology_cause("cannot compose the desired definition", error))?;
                         let mut changes = Vec::new();
+                        // An accepted update of an unchanged component (a
+                        // rebuild that cascades to it, 7.3) is applied too.
                         if !crate::management::equivalent(&current, &target).map_err(|error| GraphError::internal_cause("cannot compare definitions", error))?
+                            || updates.keys().any(|id| graph.ids.contains_key(id))
                             || !bindings.resource_constructors.is_empty()
                             || bindings.factories.factories.iter().any(|(id, factory)| {
                                 graph.factories.get(id).is_none_or(|current| !Arc::ptr_eq(current, factory))

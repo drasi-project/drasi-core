@@ -1979,9 +1979,10 @@ their output cursor while the live pipe is already bound, and the downstream
 query skips the output that cursor covers. A persistent downstream query
 cannot bootstrap from a volatile upstream.
 
-After a stop and a start, a volatile downstream query loads a fresh snapshot
-of the upstream's answer; a restart that a configuration change makes keeps its
-pipe on and its view, so it resumes from the pipe instead. A persistent downstream query takes no fresh snapshot, and on
+After a restart, a volatile downstream query keeps its view and resumes from
+its pipe when the pipe skipped nothing while it was stopped (a restart that a
+configuration change makes keeps the pipe on); otherwise it loads a fresh
+snapshot of the upstream's answer. A persistent downstream query takes no fresh snapshot, and on
 this path nothing replays the upstream output it had received but not yet
 committed. An abrupt stop can therefore lose that output. The downstream query
 detects the loss when the next upstream output arrives, fails with
@@ -4137,9 +4138,9 @@ to each producer that returned state. The producer restores that handover, such
 as a paired source's live boundary, and completes without records; replay then
 continues after the saved checkpoints. A volatile query instead rebuilds its
 view from a fresh snapshot, including removals made while it was stopped,
-unless its pipes stayed on through the stop (a restart or replacement that a
-configuration change makes): a restarted volatile query that kept its view
-then resumes from them. The
+unless its pipes skipped nothing while it was stopped (a restart that a
+configuration change makes keeps them on): a restarted volatile query that
+kept its view then resumes from them. The
 table in
 [Establish the handover before consuming rows](#establish-the-handover-before-consuming-rows)
 lists every starting state.

@@ -137,6 +137,9 @@ struct BoundOutput {
     reader: Option<crate::graph::CurrentStateOptions>,
     current: watch::Receiver<Option<ReadProgress>>,
     served: Option<crate::graph::BootstrapSessionId>,
+    /// The consumer is rebuilt and takes a new starting state: until it
+    /// reads one, it holds nothing of this output that a reset strands.
+    awaiting: bool,
 }
 
 pub(in crate::graph) enum StateDelivery {
@@ -156,8 +159,8 @@ struct Table {
     /// The output cuts of the state reads this component completed since
     /// they were last taken.
     cuts: Vec<crate::graph::OutputCursor>,
-    /// Whether the component's input connections stayed on through its
-    /// last stop, so they hold everything it has not read.
+    /// Whether the component's input connections kept everything sent
+    /// through its last stop, so they hold everything it has not read.
     inputs_kept: bool,
 }
 
@@ -232,14 +235,14 @@ impl BootstrapPorts {
         std::mem::take(&mut self.table().cuts)
     }
 
-    /// Records, as the component starts, whether its input connections
-    /// stayed on through its last stop.
+    /// Records, as the component starts, whether its input connections kept
+    /// everything sent through its last stop.
     pub(in crate::graph) fn set_inputs_kept(&self, kept: bool) {
         self.table().inputs_kept = kept;
     }
 
-    /// Whether the component's input connections stayed on through its
-    /// last stop.
+    /// Whether the component's input connections kept everything sent
+    /// through its last stop.
     pub(in crate::graph) fn inputs_kept(&self) -> bool {
         self.table().inputs_kept
     }
@@ -259,9 +262,15 @@ impl BootstrapPorts {
     }
 
     /// Dropping an output generation without a correction would strand these
-    /// subscribers. A stopped subscriber can still own a durable baseline.
+    /// subscribers. A stopped subscriber can still own a durable baseline; a
+    /// subscriber rebuilt with this output (7.3) takes a new one.
     pub fn check_output_reset(&self) -> Result<(), crate::graph::OutputBindingError> {
-        if let Some(edge) = self.table().outputs.keys().next() {
+        if let Some((edge, _)) = self
+            .table()
+            .outputs
+            .iter()
+            .find(|(_, bound)| !bound.awaiting)
+        {
             return Err(
                 crate::graph::OutputBindingError::ResetRequiresDownstreamRecovery {
                     output: edge.output_port.clone(),
@@ -278,8 +287,8 @@ impl BootstrapPorts {
         edge: &BootstrapOutputEdge,
         session: crate::graph::BootstrapSessionId,
     ) -> Option<(Arc<dyn EnvelopeSender>, ReadLifetime)> {
-        let table = self.table();
-        let bound = table.outputs.get(edge)?;
+        let mut table = self.table();
+        let bound = table.outputs.get_mut(edge)?;
         if bound
             .current
             .borrow()
@@ -287,6 +296,7 @@ impl BootstrapPorts {
         {
             return None;
         }
+        bound.awaiting = false;
         Some((
             bound.sender.clone(),
             ReadLifetime {
@@ -313,6 +323,7 @@ impl BootstrapPorts {
             return Some(StateDelivery::Duplicate);
         }
         bound.served = Some(session);
+        bound.awaiting = false;
         Some(StateDelivery::Open {
             sender: bound.sender.clone(),
             options,
@@ -424,6 +435,7 @@ impl BootstrapPorts {
         input: BootstrapInputEdge,
         ends: (Arc<dyn EnvelopeSender>, Box<dyn EnvelopeReceiver>),
         reader: Option<crate::graph::CurrentStateOptions>,
+        awaiting: bool,
     ) {
         let (sender, receiver) = ends;
         let (tx, current) = watch::channel(None);
@@ -443,6 +455,7 @@ impl BootstrapPorts {
                 reader,
                 current,
                 served: None,
+                awaiting,
             },
         );
     }

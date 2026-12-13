@@ -953,8 +953,13 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                         "state reconstruction cannot change output streams",
                     ));
                 }
+                let recreated = updates
+                    .iter()
+                    .filter(|(_, update)| update.plan.mode == ComponentUpdateMode::Recreate)
+                    .map(|(id, _)| id.clone())
+                    .collect();
                 desired
-                    .validate_state_reset_consumers(id)
+                    .validate_state_reset_consumers(id, &recreated)
                     .map_err(|source| GraphError::Validation {
                         component: id.clone(),
                         source,

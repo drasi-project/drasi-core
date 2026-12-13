@@ -47,6 +47,7 @@ async fn interrupt_provider(replace: bool) -> anyhow::Result<()> {
         input.clone(),
         (pipe.sender(), pipe.take_receiver()?),
         None,
+        false,
     );
     let mut reader = BootstrapSessionReader::new(ports.clone(), input.clone());
     let request = BootstrapRequest {
@@ -132,6 +133,7 @@ async fn abandoned_session_cannot_consume_a_replacement_bindings_reply() -> anyh
             edge.clone(),
             (pipe.sender(), pipe.take_receiver()?),
             None,
+            false,
         );
         Ok(())
     };
@@ -237,6 +239,7 @@ async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> a
         input.clone(),
         (pipe.sender(), pipe.take_receiver()?),
         None,
+        false,
     );
     server.bind(ports.clone());
     for epoch in [1, 2] {
@@ -338,6 +341,44 @@ async fn a_restarted_volatile_view_with_its_own_progress_resumes() -> anyhow::Re
         fresh.prepare_with_state(&VolatileView).await?,
         BootstrapPreparation::RefreshVolatile,
         "a view without progress of its own is read afresh"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rebuilt_subscriber_does_not_hold_back_its_producers_reset() -> anyhow::Result<()> {
+    let ports = BootstrapPorts::default();
+    let bind = |consumer: u128, awaiting: bool| -> anyhow::Result<()> {
+        let input = BootstrapInputEdge {
+            producer: OutputEndpoint::new(
+                crate::test_fixtures::component_id(1),
+                PortId::try_new("out")?,
+            ),
+            input_port: PortId::try_new("bootstrap")?,
+            local: false,
+        };
+        let mut pipe = BoundedPipe::new(2)?;
+        ports.bind_session_pipe(
+            &ports,
+            usize::try_from(consumer)?,
+            BootstrapOutputEdge {
+                output_port: input.producer.port.clone(),
+                consumer: crate::test_fixtures::component_id(consumer),
+                input_port: input.input_port.clone(),
+            },
+            input,
+            (pipe.sender(), pipe.take_receiver()?),
+            None,
+            awaiting,
+        );
+        Ok(())
+    };
+    bind(2, true)?;
+    ports.check_output_reset()?;
+    bind(3, false)?;
+    assert!(
+        ports.check_output_reset().is_err(),
+        "a subscriber that holds a starting state of the output refuses its reset"
     );
     Ok(())
 }
