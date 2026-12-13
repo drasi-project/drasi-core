@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use drasi_mysql_common::capture::{
     definition, settings::*, MySqlConfig, MySqlOutput, MySqlRetention, MySqlSourceSettings,
 };
-use drasi_plugin_sdk::contracts::ComponentId;
+use drasi_plugin_sdk::contracts::{ComponentId, ConfigurationRefusal};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
 
@@ -139,23 +139,28 @@ impl MySqlSourceConfig {
         drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate_static()?;
         let start = self.settings.start_from;
-        if start == StartFrom::Snapshot {
-            anyhow::ensure!(
-                self.mode.allows_snapshot(),
-                "startFrom snapshot needs a paired coordinated bootstrap provider, which this factory does not support"
-            );
+        if start == StartFrom::Snapshot && !self.mode.allows_snapshot() {
+            return Err(ConfigurationRefusal::at(
+                "startFrom",
+                "startFrom snapshot needs a paired coordinated bootstrap provider, which this factory does not support",
+            )
+            .into());
         }
-        if self.mode.requires_fixed_start() {
-            anyhow::ensure!(
-                matches!(start, StartFrom::Position | StartFrom::Snapshot),
-                "whole-transaction replay requires startFrom position or snapshot"
-            );
+        if self.mode.requires_fixed_start()
+            && !matches!(start, StartFrom::Position | StartFrom::Snapshot)
+        {
+            return Err(ConfigurationRefusal::at(
+                "startFrom",
+                "whole-transaction replay requires startFrom position or snapshot",
+            )
+            .into());
         }
-        if self.mode.positional() {
-            anyhow::ensure!(
-                !self.settings.table_keys.is_empty(),
-                "positional MySQL requires explicit @N tableKeys"
-            );
+        if self.mode.positional() && self.settings.table_keys.is_empty() {
+            return Err(ConfigurationRefusal::at(
+                "tableKeys",
+                "positional MySQL requires explicit @N tableKeys",
+            )
+            .into());
         }
         self.engine_config(&validation_id()?)?.validate()
     }

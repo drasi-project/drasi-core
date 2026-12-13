@@ -103,6 +103,9 @@ impl Factory for PolicyTransformerFactory {
         Some(self)
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        config::PolicyConfig::parse(request.request.configuration.clone()).map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

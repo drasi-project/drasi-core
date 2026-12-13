@@ -340,18 +340,20 @@ impl PolicyConfig {
             "policy modules total {total} bytes, above max_policy_bytes {}",
             config.max_policy_bytes
         );
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             config.query.starts_with("data.") && config.query.len() > 5,
-            "query must be a rule path starting with `data.`"
-        );
+            "query",
+            "query must be a rule path starting with `data.`",
+        )?;
         ensure!(
             !config.output_label.is_empty(),
             "output_label must be nonempty"
         );
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             config.labels.iter().all(|label| !label.is_empty()),
-            "labels must be nonempty"
-        );
+            "labels",
+            "labels must be nonempty",
+        )?;
         for name in config.output_properties.keys() {
             ensure!(!name.is_empty(), "output property names must be nonempty");
             ensure!(

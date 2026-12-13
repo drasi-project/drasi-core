@@ -104,6 +104,14 @@ impl Factory for BridgeSourceFactory {
         .with_record_namespace(drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput)
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        definition::parse(
+            &request.request,
+            ComponentRole::Source,
+            request.bound("admission"),
+        )
+        .map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

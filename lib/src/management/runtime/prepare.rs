@@ -650,7 +650,17 @@ impl Driver {
             return Err(crate::definition::DefinitionError { issues }.into());
         }
         // A partial edit is a merge of its entries (7.1).
-        self.compile_definition(&definition, desired, true, control, ids, None)
+        let merged = self.compile_definition(&definition, desired, true, control, ids, None)?;
+        let issues = crate::definition::plugin_refusals(
+            &self.factories,
+            Some(&desired.topology),
+            &merged,
+            None,
+        );
+        if !issues.is_empty() {
+            return Err(crate::definition::DefinitionError { issues }.into());
+        }
+        Ok(merged)
     }
 
     pub(super) fn normalize_desired(&self, desired: DesiredInstance) -> Result<DesiredInstance> {

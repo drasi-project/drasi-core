@@ -11,7 +11,7 @@
 
 pub mod routing;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
 use drasi_network_common::client_tls::ClientTls;
@@ -19,6 +19,7 @@ use drasi_network_common::config::{
     duration, normalized_headers, timeout_ms, SecretString, RESERVED_HEADERS,
 };
 pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
+use drasi_plugin_sdk::contracts::RefusesSetting;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 pub use routing::{GrpcRoute, GrpcRouting, OutputFormat};
 use serde::{Deserialize, Serialize};
@@ -245,12 +246,13 @@ impl GrpcReactionConfig {
     /// [`Self::validate`] refuses.
     pub fn parse(value: Value) -> Result<Self> {
         drasi_network_common::config::validate_output_templates(&value, &["metadata"])?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             value.get("adaptive").is_none()
                 || (value.get("maxBatchSize").is_none()
                     && value.get("batchFlushTimeoutMs").is_none()),
-            "adaptive cannot be combined with maxBatchSize or batchFlushTimeoutMs"
-        );
+            "adaptive",
+            "adaptive cannot be combined with maxBatchSize or batchFlushTimeoutMs",
+        )?;
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
         Ok(config)
@@ -265,52 +267,68 @@ impl GrpcReactionConfig {
         self.outputs.validate()?;
         let destination = self.destination()?;
         tonic::transport::Endpoint::from_shared(destination.uri.clone())
-            .context("invalid endpoint")?;
+            .context("invalid endpoint")
+            .at_setting("endpoint")?;
         let tls = self.client_tls();
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             destination.tls || (!tls.is_configured() && self.tls_domain_name.is_none()),
-            "TLS settings require an https:// or grpcs:// endpoint"
-        );
+            "endpoint",
+            "TLS settings require an https:// or grpcs:// endpoint",
+        )?;
         tls.validate()?;
         if let Some(domain) = &self.tls_domain_name {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !domain.is_empty()
                     && domain.len() <= 253
                     && domain
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':')),
-                "tlsDomainName must be a DNS name or IP address"
-            );
+                "tlsDomainName",
+                "tlsDomainName must be a DNS name or IP address",
+            )?;
         }
         duration(self.timeout_ms, "timeoutMs")?;
         duration(self.connect_timeout_ms, "connectTimeoutMs")?;
         duration(self.batch_flush_timeout_ms, "batchFlushTimeoutMs")?;
-        ensure!(
-            self.keep_alive_interval_ms <= MAX_KEEPALIVE_MS
-                && (1..=MAX_KEEPALIVE_MS).contains(&self.keep_alive_timeout_ms),
-            "keepalive settings exceed supported bounds"
-        );
-        ensure!(
-            (1..=MAX_BATCH_SIZE).contains(&self.max_batch_size)
-                && self.batch_flush_timeout_ms <= MAX_FLUSH_TIMEOUT_MS,
-            "invalid fixed batching bounds"
-        );
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.keep_alive_interval_ms <= MAX_KEEPALIVE_MS,
+            "keepAliveIntervalMs",
+            "keepalive settings exceed supported bounds",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            (1..=MAX_KEEPALIVE_MS).contains(&self.keep_alive_timeout_ms),
+            "keepAliveTimeoutMs",
+            "keepalive settings exceed supported bounds",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            (1..=MAX_BATCH_SIZE).contains(&self.max_batch_size),
+            "maxBatchSize",
+            "invalid fixed batching bounds",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.batch_flush_timeout_ms <= MAX_FLUSH_TIMEOUT_MS,
+            "batchFlushTimeoutMs",
+            "invalid fixed batching bounds",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_BATCH_BYTES).contains(&self.max_batch_bytes),
-            "invalid maxBatchBytes"
-        );
-        ensure!(
+            "maxBatchBytes",
+            "invalid maxBatchBytes",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_REQUEST_BYTES).contains(&self.max_request_bytes),
-            "invalid maxRequestBytes"
-        );
+            "maxRequestBytes",
+            "invalid maxRequestBytes",
+        )?;
         let metadata = self.normalized_metadata()?;
         let secret = self.secret_headers()?;
         let template_names = self.template_metadata_names()?;
         for name in secret.keys() {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !metadata.contains_key(name) && !template_names.contains(name),
-                "secretMetadata name {name} repeats a metadata or template metadata name"
-            );
+                "secretMetadata",
+                format!("secretMetadata name {name} repeats a metadata or template metadata name"),
+            )?;
         }
         crate::render::Renderer::new(self.output_templates.as_ref())?;
         if let Some(adaptive) = &self.adaptive {
@@ -335,25 +353,33 @@ impl GrpcReactionConfig {
         let (scheme, rest) = self
             .endpoint
             .split_once("://")
-            .context("endpoint must include a scheme")?;
+            .context("endpoint must include a scheme")
+            .at_setting("endpoint")?;
         let tls = match scheme.to_ascii_lowercase().as_str() {
             "grpc" | "http" => false,
             "grpcs" | "https" => true,
             other => {
-                anyhow::bail!("unsupported endpoint scheme {other}; use grpc, http, grpcs or https")
+                return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                    "endpoint",
+                    format!("unsupported endpoint scheme {other}; use grpc, http, grpcs or https"),
+                )
+                .into())
             }
         };
         let uri = format!("{}://{rest}", if tls { "https" } else { "http" });
-        let url = reqwest::Url::parse(&uri).context("invalid endpoint")?;
-        ensure!(
+        let url = reqwest::Url::parse(&uri)
+            .context("invalid endpoint")
+            .at_setting("endpoint")?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             url.host_str().is_some()
                 && url.path() == "/"
                 && url.username().is_empty()
                 && url.password().is_none()
                 && url.query().is_none()
                 && url.fragment().is_none(),
-            "endpoint must name only a host and optional port"
-        );
+            "endpoint",
+            "endpoint must name only a host and optional port",
+        )?;
         Ok(Destination { uri, tls })
     }
 
@@ -369,10 +395,11 @@ impl GrpcReactionConfig {
     /// Returns the configured metadata with lowercase names, validated as gRPC
     /// ASCII metadata and free of reserved names.
     pub fn normalized_metadata(&self) -> Result<BTreeMap<String, String>> {
-        let metadata = normalized_headers(&self.metadata)?;
+        let metadata = normalized_headers(&self.metadata, "metadata")?;
         for (name, value) in &metadata {
             ascii_metadata(name, value)
-                .with_context(|| format!("invalid metadata entry {name}"))?;
+                .with_context(|| format!("invalid metadata entry {name}"))
+                .at_setting("metadata")?;
         }
         Ok(metadata)
     }
@@ -383,18 +410,22 @@ impl GrpcReactionConfig {
         let mut result = BTreeMap::new();
         for (name, value) in &self.secret_metadata {
             let lower = name.to_ascii_lowercase();
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !RESERVED_HEADERS.contains(&lower.as_str()),
-                "{lower} is supplied automatically and may not be configured"
-            );
+                "secretMetadata",
+                format!("{lower} is supplied automatically and may not be configured"),
+            )?;
             // The parse errors name neither the name nor the value.
-            ascii_metadata(&lower, value.expose()).with_context(|| {
-                format!("secretMetadata entry {lower} is not valid ASCII gRPC metadata")
-            })?;
-            ensure!(
+            ascii_metadata(&lower, value.expose())
+                .with_context(|| {
+                    format!("secretMetadata entry {lower} is not valid ASCII gRPC metadata")
+                })
+                .at_setting("secretMetadata")?;
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 result.insert(lower, value.clone()).is_none(),
-                "duplicate secretMetadata name ignoring case"
-            );
+                "secretMetadata",
+                "duplicate secretMetadata name ignoring case",
+            )?;
         }
         Ok(result)
     }
@@ -419,11 +450,13 @@ impl GrpcReactionConfig {
                     let lower = name.to_ascii_lowercase();
                     let _: tonic::metadata::MetadataKey<tonic::metadata::Ascii> = lower
                         .parse()
-                        .with_context(|| format!("invalid template metadata name {name}"))?;
-                    ensure!(
+                        .with_context(|| format!("invalid template metadata name {name}"))
+                        .at_setting("outputTemplates")?;
+                    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                         !RESERVED_HEADERS.contains(&lower.as_str()),
-                        "{lower} is supplied automatically and may not be templated"
-                    );
+                        "outputTemplates",
+                        format!("{lower} is supplied automatically and may not be templated"),
+                    )?;
                     names.insert(lower);
                 }
             }
@@ -457,9 +490,13 @@ impl GrpcDeliveryConfig {
             .iter()
             .find(|field| value.get(**field).is_some())
         {
-            anyhow::bail!(
-                "unknown field `{field}`: drasi.network/grpc-delivery sends one change per request"
-            );
+            return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                *field,
+                format!(
+                    "unknown field `{field}`: drasi.network/grpc-delivery sends one change per request"
+                ),
+            )
+            .into());
         }
         Ok(Self(GrpcReactionConfig::parse(value)?))
     }

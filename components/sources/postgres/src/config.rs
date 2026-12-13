@@ -9,6 +9,7 @@
 //! `persistent`) at the same level.
 
 use anyhow::{Context, Result};
+use drasi_plugin_sdk::contracts::ConfigurationRefusal;
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use drasi_postgres_common::capture::{
     definition, settings::PostgresTransactionConfig, settings::SlotOwnership,
@@ -68,7 +69,11 @@ impl PostgresSourceConfig {
             match object.remove(name) {
                 None => Ok(false),
                 Some(Value::Bool(value)) if allowed => Ok(value),
-                Some(Value::Bool(_)) => anyhow::bail!("{name} is not supported by this factory"),
+                Some(Value::Bool(_)) => Err(ConfigurationRefusal::at(
+                    name,
+                    format!("{name} is not supported by this factory"),
+                )
+                .into()),
                 Some(_) => anyhow::bail!("{name} must be a boolean"),
             }
         };
@@ -96,18 +101,27 @@ impl PostgresSourceConfig {
         drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate_static()?;
         if self.coordinated_snapshot {
-            anyhow::ensure!(
-                self.settings.slot_ownership == SlotOwnership::Managed,
-                "coordinatedSnapshot creates and hands over its own slots; it requires managed slot ownership"
-            );
-            anyhow::ensure!(
-                self.settings.start_lsn.is_none(),
-                "coordinatedSnapshot starts at its snapshot boundary; remove startLsn"
-            );
-            anyhow::ensure!(
-                self.mode != Mode::Changes || self.persistent,
-                "coordinated PostgreSQL row bootstrap requires persistent query storage"
-            );
+            let refused = |field: &str, message: &str| -> Result<()> {
+                Err(ConfigurationRefusal::at(field, message).into())
+            };
+            if self.settings.slot_ownership != SlotOwnership::Managed {
+                refused(
+                    "slotOwnership",
+                    "coordinatedSnapshot creates and hands over its own slots; it requires managed slot ownership",
+                )?;
+            }
+            if self.settings.start_lsn.is_some() {
+                refused(
+                    "startLsn",
+                    "coordinatedSnapshot starts at its snapshot boundary; remove startLsn",
+                )?;
+            }
+            if self.mode == Mode::Changes && !self.persistent {
+                refused(
+                    "persistent",
+                    "coordinated PostgreSQL row bootstrap requires persistent query storage",
+                )?;
+            }
         }
         Ok(())
     }

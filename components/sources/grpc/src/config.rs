@@ -3,7 +3,7 @@
 
 //! Configuration for `drasi.network/grpc-source`.
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use drasi_plugin_sdk::contracts::StreamId;
 use serde::{Deserialize, Serialize};
@@ -96,10 +96,11 @@ impl GrpcSourceConfig {
     pub fn validate(&self) -> Result<()> {
         self.listener.validate()?;
         self.ingress()?.validate()?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_CONCURRENT_STREAMS).contains(&self.max_concurrent_streams),
-            "maxConcurrentStreams must be in 1..=65536"
-        );
+            "maxConcurrentStreams",
+            "maxConcurrentStreams must be in 1..=65536",
+        )?;
         shared::duration(self.stream_idle_timeout_ms, "streamIdleTimeoutMs")?;
         Ok(())
     }

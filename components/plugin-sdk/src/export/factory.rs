@@ -150,7 +150,44 @@ pub(super) static FACTORY_VTABLE: abi::FactoryVtable = abi::FactoryVtable {
     create: Some(create_component),
     assess: Some(update::assess),
     describe: Some(describe_component),
+    validate: Some(validate_component),
 };
+/// The factory's own configuration check: JSON `null` when it accepts the
+/// configuration, else the refusal, naming the setting when the factory does.
+pub(super) unsafe extern "C" fn validate_component(
+    raw: *mut c_void,
+    input: BorrowedBytes,
+) -> Reply {
+    transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
+        let state = unsafe { state_ref::<FactoryState>(raw)? };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
+        let bytes = unsafe { transport::borrowed_bytes(input, abi::MAX_METADATA_BYTES)? };
+        let request: crate::wire::ValidateRequest = serde_json::from_slice(bytes)
+            .map_err(|error| Failure::protocol(format!("invalid validate request: {error}")))?;
+        let metadata = &state.plugin.definition.metadata.factories[state.index];
+        if request.request.implementation != metadata.implementation
+            || request.request.configuration_version != metadata.configuration_version
+        {
+            return Err(Failure::protocol(
+                "implementation/configuration version mismatch",
+            ));
+        }
+        let refusal = state.plugin.definition.factories[state.index]
+            .validate(&request)
+            .err()
+            .map(|error| crate::contracts::ConfigurationRefusal::from_error(&error));
+        let bytes = serde_json::to_vec(&refusal)
+            .map_err(anyhow::Error::from)
+            .map_err(Failure::from)?;
+        if bytes.len() > abi::MAX_METADATA_BYTES {
+            return Err(Failure::protocol("refusal exceeds size limit"));
+        }
+        Ok(bytes)
+    })
+}
 pub(super) unsafe extern "C" fn describe_component(
     raw: *mut c_void,
     input: BorrowedBytes,

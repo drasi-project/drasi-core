@@ -62,6 +62,7 @@ mod generated;
 mod inputs;
 mod isolation;
 mod normal;
+mod plugin_checks;
 mod providers;
 mod recovery;
 mod settings;
@@ -74,6 +75,7 @@ mod values;
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
 pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE};
 pub(super) use normal::{input_entry, secret_reference};
+pub(crate) use plugin_checks::plugin_refusals;
 pub(crate) use values::CONFIGURATION_RESOURCE;
 
 /// The kinds DrasiLib generates itself; a definition never names one.

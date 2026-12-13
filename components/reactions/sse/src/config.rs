@@ -8,6 +8,7 @@ use crate::routing::SseRoute;
 use anyhow::{ensure, Context, Result};
 use axum::http::HeaderValue;
 use drasi_network_common::config::{self as shared, ListenerDescriptions, ListenerSettings};
+use drasi_plugin_sdk::contracts::RefusesSetting;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
@@ -174,31 +175,32 @@ impl SseReactionConfig {
     fn validate(&self) -> Result<()> {
         self.outputs.validate()?;
         self.listener.validate()?;
-        ensure!(
-            valid_path(&self.sse_path),
-            "ssePath must be an absolute HTTP path without query, fragment or control characters and outside /snapshot"
-        );
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(valid_path(&self.sse_path), "ssePath", "ssePath must be an absolute HTTP path without query, fragment or control characters and outside /snapshot")?;
         shared::duration(self.heartbeat_interval_ms, "heartbeatIntervalMs")?;
         shared::duration(self.keep_alive_interval_ms, "keepAliveIntervalMs")?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_BROADCAST_CAPACITY).contains(&self.broadcast_capacity),
-            "broadcastCapacity must be in 1..=1048576"
-        );
-        ensure!(
+            "broadcastCapacity",
+            "broadcastCapacity must be in 1..=1048576",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_PATHS).contains(&self.max_paths),
-            "maxPaths must be in 1..=65536"
-        );
-        ensure!(
+            "maxPaths",
+            "maxPaths must be in 1..=65536",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_SUBSCRIBERS).contains(&self.max_subscribers),
-            "maxSubscribers must be in 1..=65536"
-        );
-        validate_cors(&self.cors_allowed_origins)?;
+            "maxSubscribers",
+            "maxSubscribers must be in 1..=65536",
+        )?;
+        validate_cors(&self.cors_allowed_origins).at_setting("corsAllowedOrigins")?;
         self.listener.validate_exposure(true)?;
         let paths = self.renderer()?.static_paths();
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             paths.len() <= self.max_paths && paths.iter().all(|path| valid_path(path)),
-            "configured SSE paths are invalid or exceed maxPaths"
-        );
+            "routes",
+            "configured SSE paths are invalid or exceed maxPaths",
+        )?;
         Ok(())
     }
 
@@ -237,15 +239,17 @@ pub(crate) fn valid_path(path: &str) -> bool {
 /// Checks the CORS origins: `["*"]` alone, or distinct
 /// `http(s)://host[:port]` origins without a path.
 fn validate_cors(origins: &[String]) -> Result<()> {
-    ensure!(
+    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
         origins.len() <= MAX_CORS_ORIGINS,
-        "corsAllowedOrigins accepts at most {MAX_CORS_ORIGINS} entries"
-    );
+        "corsAllowedOrigins",
+        format!("corsAllowedOrigins accepts at most {MAX_CORS_ORIGINS} entries"),
+    )?;
     if origins.iter().any(|origin| origin == "*") {
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             origins.len() == 1,
-            "corsAllowedOrigins: \"*\" must be the only entry"
-        );
+            "corsAllowedOrigins",
+            "corsAllowedOrigins: \"*\" must be the only entry",
+        )?;
         return Ok(());
     }
     for (index, origin) in origins.iter().enumerate() {

@@ -26,6 +26,13 @@ pub(super) struct ViewLogic {
 }
 
 impl ViewLogic {
+    /// The checks [`Self::create`] makes: the configuration and its mapper.
+    pub(super) fn check(request: &CreateRequest) -> Result<()> {
+        Configuration::parse(&request.configuration)?
+            .mapper()
+            .map(drop)
+    }
+
     pub(super) fn create(request: &CreateRequest) -> Result<(Self, transformer::Settings)> {
         let configuration = Configuration::parse(&request.configuration)?;
         let mapper = configuration.mapper()?;

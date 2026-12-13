@@ -44,27 +44,27 @@ reactions:
             added:
               url: /webhooks/orders/created
               method: POST
-              body: '{"event": "order.created", "orderId": "{{after.OrderId}}", "customer": "{{after.Customer}}", "total": {{after.Total}}}'
+              template: '{"event": "order.created", "orderId": "{{after.OrderId}}", "customer": "{{after.Customer}}", "total": {{after.Total}}}'
               headers:
                 Content-Type: application/json
                 X-Event-Type: order.created
             updated:
               url: /webhooks/orders/updated
               method: POST
-              body: '{"event": "order.updated", "orderId": "{{after.OrderId}}", "before": {"customer": "{{before.Customer}}", "total": {{before.Total}}}, "after": {"customer": "{{after.Customer}}", "total": {{after.Total}}}}'
+              template: '{"event": "order.updated", "orderId": "{{after.OrderId}}", "before": {"customer": "{{before.Customer}}", "total": {{before.Total}}}, "after": {"customer": "{{after.Customer}}", "total": {{after.Total}}}}'
               headers:
                 Content-Type: application/json
             deleted:
               url: /webhooks/orders/cancelled
               method: POST
-              body: '{"event": "order.cancelled", "orderId": "{{before.OrderId}}", "customer": "{{before.Customer}}", "total": {{before.Total}}}'
+              template: '{"event": "order.cancelled", "orderId": "{{before.OrderId}}", "customer": "{{before.Customer}}", "total": {{before.Total}}}'
               headers:
                 Content-Type: application/json
           high-value-orders:
             added:
               url: /webhooks/alerts/high-value
               method: POST
-              body: '{"alert": "high_value_order", "orderId": "{{after.OrderId}}", "total": {{after.Total}}}'
+              template: '{"alert": "high_value_order", "orderId": "{{after.OrderId}}", "total": {{after.Total}}}'
               headers:
                 Content-Type: application/json
                 X-Priority: high

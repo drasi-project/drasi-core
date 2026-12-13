@@ -1,0 +1,21 @@
+# Plugins' own rules (3.10): an HTTP reaction's template takes `template`,
+# not `body`.
+# expect: reactions.notify.config.outputTemplates :: unknown output template field body
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}
+reactions:
+  notify:
+    kind: drasi.network/http-reaction
+    inputs: [big]
+    config:
+      baseUrl: http://localhost:3000
+      outputTemplates:
+        routes:
+          big:
+            added: {url: /orders, method: POST, body: '{"id": "{{after.id}}"}'}

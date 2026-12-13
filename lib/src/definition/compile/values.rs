@@ -478,9 +478,83 @@ fn reference(
 
 /// An environment reference outside a secret setting that resolved now:
 /// the top-level field it is in and the reference as written.
-pub(super) struct ResolvedReference {
-    pub(super) field: String,
-    pub(super) expression: String,
+pub(crate) struct ResolvedReference {
+    pub(crate) field: String,
+    pub(crate) expression: String,
+}
+
+/// A component's configuration as a factory's own check sees it (3.10):
+/// each environment reference outside a secret setting resolved now
+/// ([`with_environment`]), and each secret given as a placeholder (its
+/// text) at a JSON pointer in `unresolved`. `incomplete` is set when a
+/// reference that is not a secret cannot be resolved now (an unset
+/// variable): its value is unknown until the component is built.
+pub(crate) struct CheckedValues {
+    pub(crate) values: BTreeMap<Arc<str>, Value>,
+    pub(crate) unresolved: Vec<String>,
+    pub(crate) resolved: Vec<ResolvedReference>,
+    pub(crate) incomplete: bool,
+}
+
+pub(crate) fn for_check(
+    configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
+    schema: &crate::graph::ConfigurationSchema,
+) -> CheckedValues {
+    struct Found {
+        unresolved: Vec<String>,
+        incomplete: bool,
+    }
+    fn placeholders(value: &ConfigurationValue, pointer: String, found: &mut Found) -> Value {
+        match value {
+            ConfigurationValue::Literal(value) => value.clone(),
+            ConfigurationValue::Object(members) => Value::Object(
+                members
+                    .iter()
+                    .map(|(name, member)| {
+                        let pointer = format!("{pointer}/{}", references::escape(name));
+                        (name.to_string(), placeholders(member, pointer, found))
+                    })
+                    .collect(),
+            ),
+            ConfigurationValue::Array(items) => Value::Array(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| placeholders(item, format!("{pointer}/{index}"), found))
+                    .collect(),
+            ),
+            ConfigurationValue::Reference {
+                key, secret: true, ..
+            } => {
+                found.unresolved.push(pointer);
+                Value::String(format!("${{{key}}}"))
+            }
+            ConfigurationValue::Reference { key, .. }
+            | ConfigurationValue::Fallback { key, .. } => {
+                found.incomplete = true;
+                Value::String(format!("${{{key}}}"))
+            }
+        }
+    }
+    let mut resolved = Vec::new();
+    let mut problems = Vec::new();
+    let mut found = Found {
+        unresolved: Vec::new(),
+        incomplete: false,
+    };
+    let values = with_environment(configuration, schema, &mut resolved, &mut problems)
+        .iter()
+        .map(|(key, value)| {
+            let pointer = format!("/{}", references::escape(key));
+            (key.clone(), placeholders(value, pointer, &mut found))
+        })
+        .collect();
+    CheckedValues {
+        values,
+        unresolved: found.unresolved,
+        resolved,
+        incomplete: found.incomplete || !problems.is_empty(),
+    }
 }
 
 /// `configuration` with each environment reference outside a secret

@@ -198,6 +198,33 @@ pub struct UpdateRequest {
     pub proposed: CreateRequest,
 }
 
+/// The input of a factory's pure configuration check
+/// ([`crate::Factory::validate`]): the creation request it would construct
+/// from, without its scope. Its `inputs` are the graph's declared incoming
+/// edges for a factory that binds its inputs, as at construction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateRequest {
+    /// The creation request to check.
+    pub request: CreateRequest,
+    /// The JSON pointers, within the configuration, of the secret values
+    /// the host does not resolve for a check: each is given as a
+    /// placeholder string, and a refusal of one of them is ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved: Vec<String>,
+    /// The Host services the component is bound to, by dependency name
+    /// (`admission`, `identity`, ...), for a rule that depends on one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bindings: Vec<String>,
+}
+
+impl ValidateRequest {
+    /// Whether the component is bound to the service `dependency`.
+    pub fn bound(&self, dependency: &str) -> bool {
+        self.bindings.iter().any(|name| name == dependency)
+    }
+}
+
 /// The input of a factory's pure describer: the creation request it would
 /// construct from, the component's descriptor and the declared capabilities
 /// of the resources bound to each of its dependencies.

@@ -40,7 +40,7 @@ use drasi_plugin_sdk::types::models::{
 use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner, InstanceBoundary};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
+    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest, ValidateRequest},
     AdmissionErrorKind, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, Capabilities, Component, ComponentStateService,
     ControlSender, CreatedComponent, ElementNamespace, Factory, FactoryMetadata, HostAdmission,
@@ -120,6 +120,16 @@ impl SequenceSourceConfig {
         anyhow::ensure!(config.keys > 0, "keys must be positive");
         anyhow::ensure!(config.groups > 0, "groups must be positive");
         anyhow::ensure!(!config.label.is_empty(), "label must not be empty");
+        if config.groups > config.keys {
+            return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                "groups",
+                format!(
+                    "groups ({}) cannot exceed keys ({}): a group would hold no row",
+                    config.groups, config.keys
+                ),
+            )
+            .into());
+        }
         Ok(config)
     }
 
@@ -595,6 +605,11 @@ impl Factory for SequenceSourceFactory {
 
     fn configuration(&self) -> Schema {
         definition()
+    }
+
+    /// `groups` cannot exceed `keys`, which the schema cannot express.
+    fn validate(&self, request: &ValidateRequest) -> Result<()> {
+        SequenceSourceConfig::parse(&request.request.configuration).map(drop)
     }
 
     fn metadata(&self) -> FactoryMetadata {

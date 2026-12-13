@@ -38,10 +38,26 @@ sources:
         table: inventory
       tables: [orders, order_items, payments, inventory]
       user: ${env:DRASI_PG_ORDERS_DB_USER}
-      coordinatedSnapshot: true
 bootstrapProviders:
   orders-db-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.postgres/snapshot
+    config:
+      database: ${env:DRASI_PG_ORDERS_DB_DATABASE}
+      host: ${env:DRASI_PG_ORDERS_DB_HOST}
+      password: ${env:DRASI_PG_ORDERS_DB_PASSWORD}
+      port: ${env:DRASI_PG_ORDERS_DB_PORT}
+      sslMode: ${env:DRASI_PG_ORDERS_DB_SSL_MODE}
+      tableKeys:
+      - keyColumns: [order_id]
+        table: orders
+      - keyColumns: [item_id]
+        table: order_items
+      - keyColumns: [payment_id]
+        table: payments
+      - keyColumns: [product_id]
+        table: inventory
+      tables: [orders, order_items, payments, inventory]
+      user: ${env:DRASI_PG_ORDERS_DB_USER}
 transformers:
   high-value-orders:
     kind: drasi.query/indexed
@@ -140,7 +156,7 @@ reactions:
     - order-stats
     config:
       heartbeatIntervalMs: 15000
-      host: ${env:SSE_HOST:-0.0.0.0}
+      host: ${env:SSE_HOST:-127.0.0.1}
       port: ${env:SSE_PORT:-8081}
       routes:
         high-value-orders:

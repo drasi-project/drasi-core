@@ -198,6 +198,9 @@ macro_rules! postgres_factory {
             fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
                 describe($mode, request)
             }
+            fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> Result<()> {
+                PostgresSourceConfig::from_value($mode, &request.request.configuration).map(drop)
+            }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)
             }

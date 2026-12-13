@@ -117,6 +117,13 @@ impl Factory for GrpcReactionFactory {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         GrpcReactionConfig::definition()
     }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        use drasi_plugin_sdk::contracts::RefusesSetting;
+        let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
+        ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
+            .at_setting("outputs")
+            .map(drop)
+    }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
@@ -173,6 +180,9 @@ impl Factory for GrpcDeliveryReactionFactory {
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         GrpcDeliveryConfig::definition()
+    }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        GrpcDeliveryConfig::parse(request.request.configuration.clone()).map(drop)
     }
 
     fn metadata(&self) -> FactoryMetadata {

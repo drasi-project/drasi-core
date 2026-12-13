@@ -108,6 +108,12 @@ async fn seeded(
                 }
                 let mut ids = ComponentIds::for_request(seed.allow_external_ids, None);
                 let desired = crate::definition::compile_with_ids(definition, &context, &mut ids)?;
+                // Seeding adds every component: a plugin's own rules (3.10).
+                let issues =
+                    crate::definition::plugin_refusals(seed.factories, None, &desired, None);
+                if !issues.is_empty() {
+                    return Err(crate::definition::DefinitionError { issues }.into());
+                }
                 let desired = super::runtime::normalize_for_store(desired, guarantees)?;
                 let creation = AcceptedComponentCreation {
                     components: super::declarations::identities(&desired)

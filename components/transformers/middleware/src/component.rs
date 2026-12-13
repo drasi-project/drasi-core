@@ -97,6 +97,19 @@ pub(super) struct MiddlewareTransformer {
     failed: Arc<AtomicBool>,
 }
 
+/// The configuration, with its pipeline built as construction builds it.
+pub(crate) fn parse(value: serde_json::Value) -> Result<Configuration> {
+    use drasi_plugin_sdk::contracts::RefusesSetting;
+    let configuration: Configuration = serde_json::from_value(value)?;
+    Pipeline::new(
+        Mode::Events,
+        &configuration.middleware,
+        &configuration.pipeline,
+    )
+    .at_setting("middleware")?;
+    Ok(configuration)
+}
+
 impl MiddlewareTransformer {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,

@@ -1,0 +1,19 @@
+# Plugins' own rules (3.10): a network listener on a non-loopback address
+# needs authToken or allowUnauthenticated: true.
+# expect: sources.hook.config.host :: requires authToken
+# expect: reactions.events.config.host :: requires authToken
+version: 1
+sources:
+  hook:
+    kind: drasi.network/http-source
+    config: {host: 0.0.0.0, port: 9000}
+transformers:
+  all:
+    kind: drasi.query/indexed
+    inputs: [hook]
+    config: {query: "MATCH (n:Item) RETURN n.id AS id"}
+reactions:
+  events:
+    kind: drasi.network/sse-reaction
+    inputs: [all]
+    config: {host: 0.0.0.0, port: 8081}

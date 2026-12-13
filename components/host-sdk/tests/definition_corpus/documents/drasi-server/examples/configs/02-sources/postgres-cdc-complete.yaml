@@ -36,10 +36,24 @@ sources:
         table: products
       tables: [users, orders, products]
       user: ${env:DRASI_PG_APP_DATABASE_USER}
-      coordinatedSnapshot: true
 bootstrapProviders:
   app-database-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.postgres/snapshot
+    config:
+      database: ${env:DRASI_PG_APP_DATABASE_DATABASE}
+      host: ${env:DRASI_PG_APP_DATABASE_HOST}
+      password: ${env:DRASI_PG_APP_DATABASE_PASSWORD}
+      port: ${env:DRASI_PG_APP_DATABASE_PORT}
+      sslMode: ${env:DRASI_PG_APP_DATABASE_SSL_MODE}
+      tableKeys:
+      - keyColumns: [id]
+        table: users
+      - keyColumns: [order_id]
+        table: orders
+      - keyColumns: [sku]
+        table: products
+      tables: [users, orders, products]
+      user: ${env:DRASI_PG_APP_DATABASE_USER}
 transformers:
   user-changes:
     kind: drasi.query/indexed

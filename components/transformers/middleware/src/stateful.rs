@@ -148,6 +148,9 @@ impl Factory for StatefulMiddlewareTransformerFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        Configuration::parse(&request.request.configuration).map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

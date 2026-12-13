@@ -46,7 +46,7 @@ reactions:
             added:
               url: /events/batch
               method: POST
-              body: '{"eventId": "{{after.EventId}}", "type": "{{after.Type}}", "data": "{{after.Data}}"}'
+              template: '{"eventId": "{{after.EventId}}", "type": "{{after.Type}}", "data": "{{after.Data}}"}'
               headers:
                 Content-Type: application/json
       batchEndpoint: /events/batch

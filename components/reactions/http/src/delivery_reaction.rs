@@ -105,25 +105,28 @@ impl HttpDeliveryConfig {
     pub fn parse(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         check_url(&config.url, "url")?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_TIMEOUT.as_millis() as u64).contains(&config.timeout_ms),
-            "timeoutMs must be in 1..=60000"
-        );
+            "timeoutMs",
+            "timeoutMs must be in 1..=60000",
+        )?;
         duration(config.connect_timeout_ms, "connectTimeoutMs")?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_MESSAGE_BYTES).contains(&config.max_message_bytes),
-            "maxMessageBytes must be in 1..={MAX_MESSAGE_BYTES}"
-        );
+            "maxMessageBytes",
+            format!("maxMessageBytes must be in 1..={MAX_MESSAGE_BYTES}"),
+        )?;
         if let Some(token) = &config.token {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !token.expose().is_empty()
                     && reqwest::header::HeaderValue::from_str(&format!(
                         "Bearer {}",
                         token.expose()
                     ))
                     .is_ok(),
-                "token must be a nonempty valid header value"
-            );
+                "token",
+                "token must be a nonempty valid header value",
+            )?;
         }
         config.client_tls().validate()?;
         Ok(config)

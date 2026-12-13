@@ -21,6 +21,7 @@ impl PluginComponentFactory {
             !raw.state.is_null()
                 && table.create.is_some()
                 && table.assess.is_some()
+                && table.validate.is_some()
                 && table.release.is_some(),
             "incomplete factory table"
         );
@@ -370,6 +371,92 @@ impl PluginComponentFactory {
             }),
         }
     }
+    /// The plugin's schema and its own configuration check, run again on the
+    /// values `context` resolved for this build (3.10, 5.4): a refusal names
+    /// the setting and the references in it.
+    pub(super) fn check_resolved(&self, context: &ConstructionContext) -> anyhow::Result<()> {
+        let request = self.context_request(context, None);
+        let refusal = match self.validate_configuration(&request.configuration) {
+            Err(error) => drasi_contracts::ConfigurationRefusal::from_error(&error),
+            Ok(()) => match self.check_request(&request, &[], &context.specification) {
+                Ok(()) => return Ok(()),
+                Err(refusal) => refusal,
+            },
+        };
+        let top = refusal
+            .field
+            .as_deref()
+            .map(|field| field.split(['.', '[']).next().unwrap_or(field));
+        let mut references = Vec::new();
+        for (name, value) in &context.specification.configuration {
+            if top.is_none_or(|top| top == name.as_ref()) {
+                written_references(value, &mut references);
+            }
+        }
+        let setting = refusal
+            .field
+            .as_deref()
+            .map_or_else(String::new, |field| format!(" at `{field}`"));
+        if references.is_empty() {
+            anyhow::bail!("the configuration is refused{setting}: {}", refusal.message);
+        }
+        anyhow::bail!(
+            "the configuration is refused{setting} with {} as resolved for this build: {}",
+            references.join(", "),
+            refusal.message
+        )
+    }
+    /// Ask the plugin's own configuration check whether it accepts the
+    /// configuration of `request`, whose values at the JSON pointers
+    /// `unresolved` are secret placeholders.
+    pub(in crate::plugins) fn check_request(
+        &self,
+        request: &CreateRequest,
+        unresolved: &[String],
+        specification: &ComponentSpecification,
+    ) -> std::result::Result<(), drasi_contracts::ConfigurationRefusal> {
+        use drasi_contracts::ConfigurationRefusal;
+        let ask = || -> anyhow::Result<Option<ConfigurationRefusal>> {
+            let payload = serde_json::to_vec(&drasi_plugin_sdk::wire::ValidateRequest {
+                request: request.clone(),
+                unresolved: unresolved.to_vec(),
+                bindings: specification
+                    .dependencies
+                    .keys()
+                    .map(|name| name.to_string())
+                    .collect(),
+            })?;
+            anyhow::ensure!(
+                payload.len() <= abi::MAX_METADATA_BYTES,
+                "configuration check request exceeds size limit"
+            );
+            // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+            // unaligned pointers and reads only the header until it matches.
+            let table = unsafe { checked_table(self.raw.vtable)? };
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
+            let response = unsafe {
+                drasi_plugin_sdk::__host::transport::take_reply(table
+                    .validate
+                    .context("validated factory configuration check")?(
+                    self.raw.state,
+                    abi::BorrowedBytes::new(&payload),
+                ))?
+            };
+            anyhow::ensure!(
+                response.len() <= abi::MAX_METADATA_BYTES,
+                "configuration refusal exceeds size limit"
+            );
+            Ok(serde_json::from_slice(&response)?)
+        };
+        match ask() {
+            Ok(None) => Ok(()),
+            Ok(Some(refusal)) => Err(refusal),
+            Err(error) => Err(ConfigurationRefusal::new(format!(
+                "the plugin could not check the configuration: {error:#}"
+            ))),
+        }
+    }
     /// Ask the plugin's pure describer for the instance `request` constructs.
     pub(in crate::plugins) fn describe_request(
         &self,
@@ -460,5 +547,25 @@ impl PluginComponentFactory {
     }
     pub(super) fn supports_input_progress(&self) -> bool {
         self.descriptor.dependencies.contains_key("input_progress")
+    }
+}
+
+/// The references written in `value` that are not secrets, as written.
+fn written_references(value: &ConfigurationValue, found: &mut Vec<String>) {
+    match value {
+        ConfigurationValue::Literal(_) | ConfigurationValue::Reference { secret: true, .. } => {}
+        ConfigurationValue::Reference { key, .. } | ConfigurationValue::Fallback { key, .. } => {
+            found.push(format!("`${{{key}}}`"));
+        }
+        ConfigurationValue::Object(members) => {
+            for member in members.values() {
+                written_references(member, found);
+            }
+        }
+        ConfigurationValue::Array(items) => {
+            for item in items {
+                written_references(item, found);
+            }
+        }
     }
 }

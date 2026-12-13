@@ -18,15 +18,22 @@ sources:
       user: ${env:DB_USER}
       password: ${env:DB_PASSWORD}
       publication: ${env:DB_PUBLICATION}
-      coordinatedSnapshot: true
   webhook-receiver:
     kind: drasi.network/http-source
     config:
-      host: ${env:WEBHOOK_HOST:-0.0.0.0}
+      host: ${env:WEBHOOK_HOST:-127.0.0.1}
       port: ${env:WEBHOOK_PORT:-9000}
 bootstrapProviders:
   my-postgres-db-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.postgres/snapshot
+    config:
+      host: ${env:DB_HOST}
+      port: ${env:DB_PORT:-5432}
+      database: ${env:DB_NAME}
+      user: ${env:DB_USER}
+      password: ${env:DB_PASSWORD}
+      # The table the query reads (its label is the table's name).
+      tables: [Order]
 transformers:
   high-value-orders:
     kind: drasi.query/indexed
@@ -51,10 +58,10 @@ reactions:
             added:
               url: /notifications/high-value
               method: POST
-              body: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
+              template: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
   sse-high-value-orders:
     kind: drasi.network/sse-reaction
     inputs: [high-value-orders]
     config:
-      host: ${env:SSE_HOST:-0.0.0.0}
+      host: ${env:SSE_HOST:-127.0.0.1}
       port: ${env:SSE_PORT:-8081}

@@ -100,6 +100,9 @@ impl Factory for ViewTransformerFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        component::ViewLogic::check(&request.request)
+    }
     fn create(
         &self,
         request: &CreateRequest,

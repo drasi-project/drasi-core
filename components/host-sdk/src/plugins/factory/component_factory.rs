@@ -34,7 +34,9 @@ impl ComponentFactory for PluginComponentFactory {
     }
     /// The plugin's own declaration, from its pure describer, for the
     /// resolved configuration and the declared capabilities of the bound
-    /// resources. The Host interprets none of the configuration.
+    /// resources. The Host interprets none of the configuration. A build
+    /// asks for it first, so the plugin's schema and its own configuration
+    /// check run here on the values resolved for the build.
     fn describe(
         &self,
         context: &ConstructionContext,
@@ -42,6 +44,7 @@ impl ComponentFactory for PluginComponentFactory {
         if let Some(query) = self.declared_query(&context.specification) {
             return query.describe(context);
         }
+        self.check_resolved(context)?;
         let request = self.context_request(context, None);
         self.describe_request(
             &request,
@@ -227,6 +230,35 @@ impl ComponentFactory for PluginComponentFactory {
             self.validate_configuration(&configuration)?;
         }
         Ok(())
+    }
+    /// The plugin's own configuration check. A declared query is the query
+    /// plugin's declaration, which the host translates.
+    fn check_configuration(
+        &self,
+        specification: &ComponentSpecification,
+        configuration: &BTreeMap<Arc<str>, serde_json::Value>,
+        unresolved: &[String],
+        inputs: &[drasi_lib::graph::InputBinding],
+    ) -> std::result::Result<(), drasi_contracts::ConfigurationRefusal> {
+        if self.declared_query(specification).is_some() {
+            return Ok(());
+        }
+        let request = self.request(
+            specification.descriptor.id().clone(),
+            serde_json::Value::Object(
+                configuration
+                    .iter()
+                    .map(|(name, value)| (name.to_string(), value.clone()))
+                    .collect(),
+            ),
+            None,
+            if self.metadata.capabilities.binds_inputs {
+                inputs.to_vec()
+            } else {
+                Vec::new()
+            },
+        );
+        self.check_request(&request, unresolved, specification)
     }
     fn validate_scope(
         &self,

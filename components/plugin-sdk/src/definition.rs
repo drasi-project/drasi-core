@@ -45,6 +45,22 @@ pub trait Factory: Send + Sync + 'static {
         &self,
         request: &crate::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_contracts::ComponentDescription>;
+    /// Checks a component's configuration by the factory's own rules that its
+    /// schema cannot express (for example which `startFrom` values this kind
+    /// accepts), without constructing it: the configuration parsing and
+    /// validation [`Factory::create`] runs, minus construction. No I/O or
+    /// external state. The host has already checked the configuration
+    /// against the factory's schema, and calls this before it commits a
+    /// change that adds or updates a component and before it constructs
+    /// one. A refusal names its setting with a
+    /// [`drasi_contracts::ConfigurationRefusal`] in the error's chain;
+    /// otherwise it refuses the configuration as a whole. The values at
+    /// `request.unresolved` are placeholders for secrets. The default
+    /// has no rules of its own.
+    fn validate(&self, request: &crate::wire::ValidateRequest) -> anyhow::Result<()> {
+        let _ = request;
+        Ok(())
+    }
     /// Pure opt-in to implemented evaluator/phase instrumentation, queried only
     /// through the telemetry table; it does not change the factory metadata.
     fn supports_query_instrumentation(&self) -> bool {

@@ -175,6 +175,9 @@ impl Factory for MsSqlChangesFactory {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         config::definition()
     }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> Result<()> {
+        MsSqlSourceConfig::from_value(&request.request.configuration).map(drop)
+    }
 
     fn create(
         &self,

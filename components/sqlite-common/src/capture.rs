@@ -145,12 +145,21 @@ pub struct SqliteConnectionOptions {
 impl SqliteConnectionOptions {
     pub fn validate(&self, config: &SqliteConfig) -> Result<()> {
         if let Some(sql) = &self.init_sql {
-            anyhow::ensure!(!sql.trim().is_empty(), "SQLite initSql must not be empty");
-            anyhow::ensure!(!sql.contains('\0'), "SQLite initSql contains NUL");
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
+                !sql.trim().is_empty(),
+                "initSql",
+                "SQLite initSql must not be empty",
+            )?;
+            drasi_contracts::ConfigurationRefusal::ensure(
+                !sql.contains('\0'),
+                "initSql",
+                "SQLite initSql contains NUL",
+            )?;
+            drasi_contracts::ConfigurationRefusal::ensure(
                 sql.len() <= config.max_sql_bytes.get(),
-                "SQLite initSql exceeds maxSqlBytes"
-            );
+                "initSql",
+                "SQLite initSql exceeds maxSqlBytes",
+            )?;
         }
         anyhow::ensure!(
             !self.wal || (config.path.is_some() && config.replay.is_none()),

@@ -195,18 +195,21 @@ impl MsSqlStoredProcConfig {
             true,
         )?;
         ProgressTable::parse(&self.progress_table)?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_MAX_STREAMS).contains(&self.max_streams),
-            "maxStreams must be in 1..={MAX_MAX_STREAMS}"
-        );
-        ensure!(
+            "maxStreams",
+            format!("maxStreams must be in 1..={MAX_MAX_STREAMS}"),
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_COMMAND_TIMEOUT_MS).contains(&self.command_timeout_ms),
-            "commandTimeoutMs must be in 1..={MAX_COMMAND_TIMEOUT_MS}"
-        );
-        ensure!(
+            "commandTimeoutMs",
+            format!("commandTimeoutMs must be in 1..={MAX_COMMAND_TIMEOUT_MS}"),
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_CONNECT_TIMEOUT_MS).contains(&self.connect_timeout_ms),
-            "connectTimeoutMs must be in 1..={MAX_CONNECT_TIMEOUT_MS}"
-        );
+            "connectTimeoutMs",
+            format!("connectTimeoutMs must be in 1..={MAX_CONNECT_TIMEOUT_MS}"),
+        )?;
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
         self.outputs.validate()?;
         ensure!(

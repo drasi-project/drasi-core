@@ -111,6 +111,15 @@ impl Factory for HttpReactionFactory {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         HttpReactionConfig::definition()
     }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        use drasi_plugin_sdk::contracts::RefusesSetting;
+        let config = HttpReactionConfig::parse(request.request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
+            .at_setting("outputs")?;
+        config
+            .validate_outputs(&outputs)
+            .at_setting("outputTemplates")
+    }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
@@ -169,6 +178,9 @@ impl Factory for HttpDeliveryReactionFactory {
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         HttpDeliveryConfig::definition()
+    }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        HttpDeliveryConfig::parse(request.request.configuration.clone()).map(drop)
     }
 
     fn metadata(&self) -> FactoryMetadata {

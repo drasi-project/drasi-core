@@ -4,6 +4,7 @@
 //! Configuration for `drasi.network/http-source`.
 
 use anyhow::{ensure, Result};
+use drasi_plugin_sdk::contracts::RefusesSetting;
 pub mod webhook;
 use drasi_network_common::batching::{AdaptiveBatchSettings, BatchLimit};
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
@@ -313,25 +314,30 @@ impl HttpSourceConfig {
         self.listener.validate()?;
         self.ingress()?.validate()?;
         self.adaptive_settings()?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_BATCH_SIZE).contains(&self.max_batch_size),
-            "maxBatchSize must be in 1..=1048576"
-        );
+            "maxBatchSize",
+            "maxBatchSize must be in 1..=1048576",
+        )?;
         if let Some(webhooks) = &self.webhooks {
-            webhooks.validate()?;
-            ensure!(
+            webhooks.validate().within("webhooks")?;
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 webhooks
                     .routes
                     .iter()
                     .all(|route| route.mappings.len() <= self.max_batch_size),
-                "webhook mapping count exceeds maxBatchSize"
-            );
-            for route in &webhooks.routes {
-                ensure!(
+                "webhooks",
+                "webhook mapping count exceeds maxBatchSize",
+            )?;
+            for (idx, route) in webhooks.routes.iter().enumerate() {
+                drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                     route.path != "/health" && !route.path.starts_with("/sources/"),
-                    "webhook route {} collides with a built-in route (/health or /sources/...)",
-                    route.path
-                );
+                    format!("webhooks.routes[{idx}].path"),
+                    format!(
+                        "webhook route {} collides with a built-in route (/health or /sources/...)",
+                        route.path
+                    ),
+                )?;
             }
         }
         Ok(())

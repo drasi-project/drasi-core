@@ -46,6 +46,7 @@ pub use bootstrap::session::*;
 pub use bootstrap::snapshot_consumer::SnapshotConsumer;
 pub use bootstrap::*;
 pub use component::configuration_constraint::{ConfigurationConstraint, ConfigurationPosition};
+pub use component::configuration_refusal::{ConfigurationRefusal, RefusesSetting};
 pub use component::configuration_value::ConfigurationValue;
 pub use component::description::*;
 pub use component::failure_kind::{cause_kind, failure_kind, ClassifiedError, FailureKind};

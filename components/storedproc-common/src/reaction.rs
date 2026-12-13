@@ -326,6 +326,14 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
         B::definition()
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        use drasi_plugin_sdk::contracts::RefusesSetting;
+        let config = B::parse(&request.request.configuration, request.bound("identity"))?;
+        let outputs =
+            ReactionOutputs::from_inputs(&request.request.inputs, B::settings(&config).outputs)
+                .at_setting("outputs")?;
+        B::validate_outputs(&config, &outputs)
+    }
     fn create(
         &self,
         request: &CreateRequest,

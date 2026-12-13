@@ -39,6 +39,13 @@ pub(crate) struct GeometryLogic {
 }
 
 impl GeometryLogic {
+    /// The checks [`Self::create`] makes, without building the logic's state.
+    pub(crate) fn check(request: &CreateRequest) -> Result<()> {
+        let config = GeometryConfig::parse(&request.configuration)?;
+        config::identity(&config)?;
+        Engine::new(config, &request.id.to_string()).map(drop)
+    }
+
     pub(crate) fn create(request: &CreateRequest) -> Result<(Self, transformer::Settings)> {
         let config = GeometryConfig::parse(&request.configuration)?;
         let settings = transformer::Settings {

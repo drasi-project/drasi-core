@@ -93,6 +93,9 @@ impl Factory for CounterSourceFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        config::Configuration::parse(request.request.configuration.clone()).map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

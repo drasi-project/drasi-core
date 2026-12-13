@@ -19,12 +19,14 @@
 //!   recorded, is recovered from its redb store.
 //! - Refusals: each invalid document is refused at exactly the document
 //!   locations it names.
+//! - Plugin checks: plugins' own rules refuse a preview and an apply.
 
 mod corpus;
 mod coverage;
 mod diff;
 mod host;
 mod laws;
+mod plugin_checks;
 mod reconcile;
 mod reconcile_crash;
 mod refusals;

@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::config::{default_tls_mode, TlsMode};
+use drasi_contracts::RefusesSetting;
 use drasi_contracts::{SecretString, TableKey};
 use drasi_network_common::client_tls::ClientTls;
 
@@ -52,22 +53,24 @@ pub fn validate_client_tls(
     max_protocol_bytes: usize,
 ) -> Result<()> {
     tls.validate()?;
-    anyhow::ensure!(
+    drasi_contracts::ConfigurationRefusal::ensure(
         !tls.has_identity() || ssl_mode != TlsMode::Disable,
-        "a TLS client certificate requires an sslMode other than disable"
-    );
-    for pem in [
-        tls.ca_pem.as_deref(),
-        tls.certificate_pem.as_deref(),
-        tls.private_key_pem.as_ref().map(|key| key.expose()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        anyhow::ensure!(
-            pem.len() <= max_protocol_bytes,
-            "PostgreSQL TLS PEM values must fit maxProtocolBytes"
-        );
+        "sslMode",
+        "a TLS client certificate requires an sslMode other than disable",
+    )?;
+    for (field, pem) in [
+        ("tlsCaPem", tls.ca_pem.as_deref()),
+        ("tlsClientCertificatePem", tls.certificate_pem.as_deref()),
+        (
+            "tlsClientPrivateKeyPem",
+            tls.private_key_pem.as_ref().map(|key| key.expose()),
+        ),
+    ] {
+        drasi_contracts::ConfigurationRefusal::ensure(
+            pem.is_none_or(|pem| pem.len() <= max_protocol_bytes),
+            field,
+            "PostgreSQL TLS PEM values must fit maxProtocolBytes",
+        )?;
     }
     Ok(())
 }
@@ -384,68 +387,84 @@ impl PostgresTransactionConfig {
             ("user", &self.user),
             ("publication", &self.publication),
         ] {
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !value.is_empty() && !value.contains('\0'),
-                "PostgreSQL {name} must be nonempty and contain no NUL"
-            );
+                name,
+                format!("PostgreSQL {name} must be nonempty and contain no NUL"),
+            )?;
         }
-        anyhow::ensure!(self.port != 0, "PostgreSQL port must be 1..=65535");
-        anyhow::ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
+            self.port != 0,
+            "port",
+            "PostgreSQL port must be 1..=65535",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             !self.password.expose().contains('\0'),
-            "PostgreSQL password cannot contain NUL"
-        );
-        anyhow::ensure!(
+            "password",
+            "PostgreSQL password cannot contain NUL",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.database.len() <= MAX_IDENTIFIER_BYTES
                 && self.publication.len() <= MAX_IDENTIFIER_BYTES,
-            "PostgreSQL database and publication names are at most 63 bytes"
-        );
+            "database",
+            "PostgreSQL database and publication names are at most 63 bytes",
+        )?;
         match self.slot_ownership {
             SlotOwnership::External => {
                 let slot = self
                     .slot_name
                     .as_deref()
-                    .context("external PostgreSQL slot ownership requires slotName")?;
-                validate_slot_name(slot)?;
+                    .context("external PostgreSQL slot ownership requires slotName")
+                    .at_setting("slotName")?;
+                validate_slot_name(slot).at_setting("slotName")?;
             }
-            SlotOwnership::Managed => anyhow::ensure!(
+            SlotOwnership::Managed => drasi_contracts::ConfigurationRefusal::ensure(
                 self.slot_name.is_none(),
-                "managed PostgreSQL slots are named by the source; remove slotName or use external ownership"
-            ),
+                "slotName",
+                "managed PostgreSQL slots are named by the source; remove slotName or use external ownership",
+            )?,
         }
         for table in &self.tables {
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !table.is_empty() && !table.contains('\0'),
-                "PostgreSQL table names must be nonempty and contain no NUL"
-            );
+                "tables",
+                "PostgreSQL table names must be nonempty and contain no NUL",
+            )?;
         }
         let mut keyed = BTreeSet::new();
         for key in &self.table_keys {
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 keyed.insert(table_name(&key.table)),
-                "duplicate PostgreSQL table key configuration for {}",
-                key.table
-            );
-            anyhow::ensure!(
+                "tableKeys",
+                format!(
+                    "duplicate PostgreSQL table key configuration for {}",
+                    key.table
+                ),
+            )?;
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !key.key_columns.is_empty()
                     && key.key_columns.iter().collect::<BTreeSet<_>>().len()
                         == key.key_columns.len(),
-                "PostgreSQL table key columns must be nonempty and unique"
-            );
+                "tableKeys",
+                "PostgreSQL table key columns must be nonempty and unique",
+            )?;
         }
-        anyhow::ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.max_protocol_bytes.get() >= 64,
-            "PostgreSQL protocol byte limit must be at least 64"
-        );
+            "maxProtocolBytes",
+            "PostgreSQL protocol byte limit must be at least 64",
+        )?;
         validate_client_tls(
             &self.client_tls(),
             self.ssl_mode,
             self.max_protocol_bytes.get(),
         )?;
-        anyhow::ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.reconnect_budget_ms <= MAX_RECONNECT_BUDGET_MS,
-            "PostgreSQL reconnectBudgetMs is at most {MAX_RECONNECT_BUDGET_MS}"
-        );
-        self.start_lsn()?;
+            "reconnectBudgetMs",
+            format!("PostgreSQL reconnectBudgetMs is at most {MAX_RECONNECT_BUDGET_MS}"),
+        )?;
+        self.start_lsn().at_setting("startLsn")?;
         Instant::now()
             .checked_add(self.transactions().duration())
             .ok_or(SourceTransactionError::InvalidDeadline)?;

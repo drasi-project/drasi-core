@@ -41,9 +41,8 @@
 #   outside the graph: simple_price_generator.py:102-108 posts prices to /sources/<price-feed UUID>/events and waits
 #   for the query UUIDs, and the app's setup path (run only when a query or sse-stream is missing, stopped or
 #   starting) compares the live graph with the bundle (ensureTradingResources.ts:47-66, :128-140, :248).
-# Note: as the app writes them, price-feed and sse-stream listen on 0.0.0.0 without authToken; the
-#   http-source and sse-reaction refuse a non-loopback listener unless authToken or allowUnauthenticated is set. The
-#   sse-reaction also sends no CORS headers by default (corsAllowedOrigins; the app on :5273 reads :8281) and sends
+# Note: price-feed and sse-stream listen on 127.0.0.1, as the app now writes them: the http-source and sse-reaction
+#   refuse a non-loopback listener unless authToken or allowUnauthenticated is set. The sse-reaction also sends no CORS headers by default (corsAllowedOrigins; the app on :5273 reads :8281) and sends
 #   {output, sequence, publishedAt, changes} frames, not the legacy reaction's {queryId, results, timestamp} that
 #   the app's client parses.
 
@@ -60,7 +59,7 @@ sources:
     bootstrap:
       provider: price-feed-bootstrap
     config:
-      host: ${env:DRASI_HTTP_PRICE_FEED_HOST:-0.0.0.0}
+      host: ${env:DRASI_HTTP_PRICE_FEED_HOST:-127.0.0.1}
       port: ${env:DRASI_HTTP_PRICE_FEED_PORT:-9100}
       timeoutMs: 10000
   postgres-stocks:
@@ -390,7 +389,7 @@ reactions:
     - stale-orders-query
     - expiring-orders-query
     config:
-      host: ${env:VITE_TRADING_SSE_HOST:-0.0.0.0}
+      host: ${env:VITE_TRADING_SSE_HOST:-127.0.0.1}
       port: ${env:VITE_TRADING_SSE_PORT:-8281}
       ssePath: /events
       heartbeatIntervalMs: 15000

@@ -1,0 +1,21 @@
+# Plugins' own rules (3.10): drasi.mysql/changes takes no startFrom:
+# snapshot, and a coordinated PostgreSQL snapshot needs a managed slot.
+# expect: sources.binlog.config.startFrom :: paired coordinated bootstrap provider
+# expect: sources.wal.config.slotOwnership :: managed slot ownership
+version: 1
+sources:
+  binlog:
+    kind: drasi.mysql/changes
+    config: {database: app, user: drasi, startFrom: snapshot}
+  wal:
+    kind: drasi.postgres/transactions
+    bootstrap: {provider: wal-snapshot}
+    config:
+      database: shop
+      user: drasi
+      publication: orders_pub
+      slotOwnership: external
+      slotName: drasi_slot
+      coordinatedSnapshot: true
+bootstrapProviders:
+  wal-snapshot: {kind: drasi.postgres/coordinated-bootstrap}

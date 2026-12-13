@@ -68,7 +68,14 @@ impl Driver {
         if !recreated.is_empty() {
             directives.push(ChangeDirective::Replace(recreated));
         }
-        let issues = self.refused_updates(&proposed, &directives, control);
+        let mut issues = self.refused_updates(&proposed, &directives, control);
+        // A plugin's own rules, for what the change adds or updates (3.10).
+        issues.extend(crate::definition::plugin_refusals(
+            &self.factories,
+            Some(&current.topology),
+            &proposed,
+            matches!(request, DefinitionRequest::Host(_)).then_some("put"),
+        ));
         if !issues.is_empty() {
             return Err(DefinitionError { issues }.into());
         }

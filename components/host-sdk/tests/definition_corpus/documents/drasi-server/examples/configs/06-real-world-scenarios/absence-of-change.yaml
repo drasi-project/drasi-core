@@ -8,7 +8,7 @@ sources:
   activity-source:
     kind: drasi.network/http-source
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 9000
       timeoutMs: 30000
 transformers:
@@ -120,7 +120,7 @@ reactions:
     - missing-events
     - active-alerts
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8081
       ssePath: /absence-alerts
       heartbeatIntervalMs: 10000
@@ -155,7 +155,7 @@ reactions:
             added:
               url: /alerts/health
               method: POST
-              body: '{"alert": "service_health", "severity": "critical", "serviceId": "{{after.ServiceId}}", "serviceName": "{{after.ServiceName}}", "lastHeartbeat": "{{after.LastHeartbeat}}", "expectedInterval": "{{after.ExpectedInterval}}"}'
+              template: '{"alert": "service_health", "severity": "critical", "serviceId": "{{after.ServiceId}}", "serviceName": "{{after.ServiceName}}", "lastHeartbeat": "{{after.LastHeartbeat}}", "expectedInterval": "{{after.ExpectedInterval}}"}'
               headers:
                 Content-Type: application/json
                 X-Alert-Severity: critical
@@ -163,7 +163,7 @@ reactions:
             added:
               url: /alerts/sla
               method: POST
-              body: '{"alert": "sla_breach", "severity": "high", "ticketId": "{{after.TicketId}}", "priority": "{{after.Priority}}", "deadline": "{{after.Deadline}}", "assignedTo": "{{after.AssignedTo}}"}'
+              template: '{"alert": "sla_breach", "severity": "high", "ticketId": "{{after.TicketId}}", "priority": "{{after.Priority}}", "deadline": "{{after.Deadline}}", "assignedTo": "{{after.AssignedTo}}"}'
               headers:
                 Content-Type: application/json
                 X-Alert-Severity: high

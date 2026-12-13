@@ -88,6 +88,11 @@ impl Factory for HttpSourceFactory {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         HttpSourceConfig::definition()
     }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        // A route that admits data is token-protected only with durable admission.
+        HttpSourceConfig::from_value(request.request.configuration.clone())?
+            .validate_exposure(request.bound("admission"))
+    }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_HTTP_SOURCE, &HttpSourceConfig::definition())
             .with_capabilities(ingress::source_capabilities())

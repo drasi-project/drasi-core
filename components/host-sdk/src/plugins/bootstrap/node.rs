@@ -175,6 +175,22 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
         Ok(())
     }
 
+    /// A bootstrap provider's own rules are those of its pure describer,
+    /// which reads only its configuration.
+    fn check_configuration(
+        &self,
+        _specification: &ComponentSpecification,
+        configuration: &BTreeMap<Arc<str>, serde_json::Value>,
+        _unresolved: &[String],
+        _inputs: &[drasi_lib::graph::InputBinding],
+    ) -> Result<(), drasi_contracts::ConfigurationRefusal> {
+        serde_json::to_value(configuration)
+            .map_err(anyhow::Error::from)
+            .and_then(|configuration| self.factory.describe(&configuration))
+            .map(|_| ())
+            .map_err(|error| drasi_contracts::ConfigurationRefusal::from_error(&error))
+    }
+
     async fn create(
         &self,
         context: ConstructionContext,

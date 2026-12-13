@@ -394,10 +394,11 @@ impl OptimizationConfig {
             self.tolerance.is_finite() && self.tolerance >= 0.0,
             "tolerance must be a nonnegative number"
         );
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.status_label.is_empty() && !self.scenario_label.is_empty(),
-            "labels must be nonempty"
-        );
+            "labels",
+            "labels must be nonempty",
+        )?;
         let mut sets = BTreeSet::new();
         for set in &self.sets {
             validate_name("set", &set.name)?;

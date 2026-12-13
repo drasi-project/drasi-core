@@ -21,18 +21,28 @@ pub(super) struct ArithmeticTransformer {
     sequence: u64,
     running: bool,
 }
+/// The configuration, with the rule the schema cannot express: `field` and
+/// `counterProperty` are nonempty and distinct.
+pub(super) fn parse(configuration: serde_json::Value) -> anyhow::Result<Configuration> {
+    use drasi_plugin_sdk::contracts::ConfigurationRefusal;
+    let configuration: Configuration = serde_json::from_value(configuration)?;
+    let message = "arithmetic fields must be nonempty and distinct";
+    ConfigurationRefusal::ensure(!configuration.field.is_empty(), "field", message)?;
+    ConfigurationRefusal::ensure(
+        !configuration.counter_property.is_empty()
+            && configuration.field != configuration.counter_property,
+        "counterProperty",
+        message,
+    )?;
+    Ok(configuration)
+}
+
 impl ArithmeticTransformer {
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
     ) -> anyhow::Result<Self> {
-        let configuration: Configuration = serde_json::from_value(configuration)?;
-        anyhow::ensure!(
-            !configuration.field.is_empty()
-                && !configuration.counter_property.is_empty()
-                && configuration.field != configuration.counter_property,
-            "arithmetic fields must be nonempty and distinct"
-        );
+        let configuration = parse(configuration)?;
         let identity = GraphProducerIdentity::volatile(
             "volatile".into(),
             "volatile".into(),

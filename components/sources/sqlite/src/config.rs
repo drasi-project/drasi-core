@@ -12,6 +12,7 @@
 
 use anyhow::{Context, Result};
 use drasi_network_common::config::{SecretString, SecuritySettings};
+use drasi_plugin_sdk::contracts::RefusesSetting;
 use drasi_plugin_sdk::contracts::{SourceTransactionLimits, StreamId};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use drasi_sqlite_common::{
@@ -308,13 +309,22 @@ impl SqliteSourceConfig {
         let coordinated_snapshot = match object.remove(COORDINATED) {
             None => false,
             Some(Value::Bool(value)) if mode.journal() => value,
-            Some(Value::Bool(_)) => anyhow::bail!(journal_only(COORDINATED)),
+            Some(Value::Bool(_)) => {
+                return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                    COORDINATED,
+                    journal_only(COORDINATED),
+                )
+                .into())
+            }
             Some(_) => anyhow::bail!("{COORDINATED} must be a boolean"),
         };
         let mut bound = |name: &str, default: NonZeroUsize| -> Result<NonZeroUsize> {
             match object.remove(name) {
                 None => Ok(default),
-                Some(_) if !mode.journal() => anyhow::bail!(journal_only(name)),
+                Some(_) if !mode.journal() => Err(
+                    drasi_plugin_sdk::contracts::ConfigurationRefusal::at(name, journal_only(name))
+                        .into(),
+                ),
                 Some(value) => serde_json::from_value(value)
                     .with_context(|| format!("{name} must be a positive integer")),
             }
@@ -324,7 +334,13 @@ impl SqliteSourceConfig {
         let max_journal_bytes = bound(JOURNAL_BYTES, default_max_journal_bytes())?;
         let stopped_history_limit_bytes = match object.remove(STOPPED_HISTORY) {
             None | Some(Value::Null) => None,
-            Some(_) if !mode.journal() => anyhow::bail!(journal_only(STOPPED_HISTORY)),
+            Some(_) if !mode.journal() => {
+                return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                    STOPPED_HISTORY,
+                    journal_only(STOPPED_HISTORY),
+                )
+                .into())
+            }
             Some(value) => Some(
                 serde_json::from_value(value)
                     .with_context(|| format!("{STOPPED_HISTORY} must be a non-negative integer"))?,
@@ -344,13 +360,14 @@ impl SqliteSourceConfig {
         config.validate()?;
         // A loaded plugin has no Rust handle, so an in-memory database is
         // usable only when the source can create its own tables.
-        anyhow::ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             config.settings.path.is_some()
                 || config.settings.init_sql.is_some()
                 || config.settings.sql_api,
+            "initSql",
             "an in-memory SQLite source (no path) needs initSql or sqlApi to create its tables; \
-             set path to use a database file"
-        );
+             set path to use a database file",
+        )?;
         Ok(config)
     }
 
@@ -438,65 +455,77 @@ impl SqliteSourceConfig {
         let sqlite = self.sqlite()?;
         sqlite.validate()?;
         if let Some(path) = &settings.path {
-            anyhow::ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !path.as_os_str().is_empty(),
-                "path must not be empty; omit it for an in-memory database"
-            );
+                "path",
+                "path must not be empty; omit it for an in-memory database",
+            )?;
         } else {
-            anyhow::ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !self.mode.journal(),
-                "the journal (replay) factories require a database file path"
-            );
+                "path",
+                "the journal (replay) factories require a database file path",
+            )?;
         }
-        anyhow::ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             settings.command_capacity.get() >= 2
                 && settings.command_capacity.get() <= MAX_CAPACITY
                 && settings.output_capacity.get() <= MAX_CAPACITY,
-            "commandCapacity must be in 2..=1048576 and outputCapacity in 1..=1048576"
-        );
-        anyhow::ensure!(
+            "commandCapacity",
+            "commandCapacity must be in 2..=1048576 and outputCapacity in 1..=1048576",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !settings.wal_mode || (settings.path.is_some() && !self.mode.journal()),
+            "walMode",
             "walMode requires a database file and a factory without a journal \
-             (journal factories use journal_mode=DELETE with an exclusive lock)"
-        );
+             (journal factories use journal_mode=DELETE with an exclusive lock)",
+        )?;
         self.connection().validate(&sqlite)?;
-        anyhow::ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.coordinated_snapshot || self.mode.journal(),
-            "coordinatedSnapshot requires a journal (replay) factory"
-        );
+            "coordinatedSnapshot",
+            "coordinatedSnapshot requires a journal (replay) factory",
+        )?;
         // The REST fields are validated whether or not the listener is enabled,
         // so enabling it later is a restart, never a surprise rejection.
         let security = self.security()?;
-        let ip: IpAddr = settings
-            .rest_host
-            .parse()
-            .map_err(|_| anyhow::anyhow!("restHost must be a literal IP address"))?;
-        anyhow::ensure!(
-            ip.is_loopback() || !security.auth_tokens.is_empty() || settings.allow_unauthenticated,
-            "restHost {} is not a loopback address: set authToken, or allowUnauthenticated: true behind an authenticating proxy",
-            settings.rest_host
-        );
-        anyhow::ensure!(
+        let ip: IpAddr = settings.rest_host.parse().map_err(|_| {
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                "restHost",
+                "restHost must be a literal IP address",
+            )
+        })?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(ip.is_loopback() || !security.auth_tokens.is_empty() || settings.allow_unauthenticated, "restHost", format!("restHost {} is not a loopback address: set authToken, or allowUnauthenticated: true behind an authenticating proxy", settings.rest_host))?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_REQUEST_BYTES).contains(&settings.max_request_bytes),
-            "maxRequestBytes must be in 1..=67108864"
-        );
-        anyhow::ensure!(
+            "maxRequestBytes",
+            "maxRequestBytes must be in 1..=67108864",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_CONNECTIONS).contains(&settings.max_connections),
-            "maxConnections must be in 1..=65536"
-        );
-        anyhow::ensure!(
+            "maxConnections",
+            "maxConnections must be in 1..=65536",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             settings.page_size <= settings.max_transaction_changes,
-            "pageSize must not exceed maxTransactionChanges (the read row bound)"
-        );
+            "pageSize",
+            "pageSize must not exceed maxTransactionChanges (the read row bound)",
+        )?;
         tokio::time::Instant::now()
             .checked_add(self.request_timeout())
-            .context("requestTimeoutMs is not representable")?;
+            .context("requestTimeoutMs is not representable")
+            .at_setting("requestTimeoutMs")?;
         if settings.sql_api {
-            anyhow::ensure!(settings.rest_api, "sqlApi requires restApi: true");
-            anyhow::ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+                settings.rest_api,
+                "sqlApi",
+                "sqlApi requires restApi: true",
+            )?;
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !security.auth_tokens.is_empty(),
-                "sqlApi requires authToken: /api/sql is never unauthenticated"
-            );
+                "sqlApi",
+                "sqlApi requires authToken: /api/sql is never unauthenticated",
+            )?;
         }
         Ok(())
     }

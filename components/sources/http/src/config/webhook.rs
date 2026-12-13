@@ -4,8 +4,7 @@
 //! The HTTP source's `webhooks` configuration: camelCase keys, and an
 //! unknown key at any level is refused.
 
-use anyhow::Context;
-use drasi_plugin_sdk::contracts::SecretString;
+use drasi_plugin_sdk::contracts::{RefusesSetting, SecretString};
 use serde::{Deserialize, Serialize};
 
 pub use drasi_mapping_common::{
@@ -216,17 +215,16 @@ impl WebhookConfig {
     ///
     /// Returns an error naming the first invalid route or setting.
     pub fn validate(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.routes.is_empty(),
-            "Validation error: webhooks.routes cannot be empty"
-        );
+            "routes",
+            "webhooks.routes cannot be empty",
+        )?;
         for (idx, route) in self.routes.iter().enumerate() {
-            route
-                .validate()
-                .with_context(|| format!("Validation error in route[{idx}]"))?;
+            route.validate().within(&format!("routes[{idx}]"))?;
         }
         if let Some(cors) = self.cors.as_ref().filter(|cors| cors.enabled) {
-            let _ = crate::webhook::cors::build_cors_layer(cors)?;
+            let _ = crate::webhook::cors::build_cors_layer(cors).at_setting("cors")?;
         }
         Ok(())
     }
@@ -239,28 +237,44 @@ impl WebhookRoute {
     ///
     /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.path.is_empty(), "path cannot be empty");
-        anyhow::ensure!(self.path.starts_with('/'), "path must start with '/'");
-        anyhow::ensure!(!self.methods.is_empty(), "methods cannot be empty");
-        anyhow::ensure!(!self.mappings.is_empty(), "mappings cannot be empty");
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            !self.path.is_empty(),
+            "path",
+            "path cannot be empty",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.path.starts_with('/'),
+            "path",
+            "path must start with '/'",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            !self.methods.is_empty(),
+            "methods",
+            "methods cannot be empty",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            !self.mappings.is_empty(),
+            "mappings",
+            "mappings cannot be empty",
+        )?;
         if let Some(auth) = &self.auth {
-            anyhow::ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 auth.signature
                     .as_ref()
                     .is_none_or(|signature| !signature.secret.expose().is_empty()),
-                "auth.signature.secret cannot be empty"
-            );
-            anyhow::ensure!(
+                "auth.signature.secret",
+                "auth.signature.secret cannot be empty",
+            )?;
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 auth.bearer
                     .as_ref()
                     .is_none_or(|bearer| !bearer.token.expose().is_empty()),
-                "auth.bearer.token cannot be empty"
-            );
+                "auth.bearer.token",
+                "auth.bearer.token cannot be empty",
+            )?;
         }
         for (idx, mapping) in self.mappings.iter().enumerate() {
-            mapping
-                .validate()
-                .with_context(|| format!("mappings[{idx}]"))?;
+            mapping.validate().within(&format!("mappings[{idx}]"))?;
         }
         Ok(())
     }

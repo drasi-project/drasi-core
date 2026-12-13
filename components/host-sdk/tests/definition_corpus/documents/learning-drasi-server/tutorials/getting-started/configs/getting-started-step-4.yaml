@@ -1,14 +1,21 @@
 # Seed for learning-drasi-server/tutorials/getting-started/configs/getting-started-step-4.yaml (instance getting-started-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
+# Note: the source's coordinated snapshot needs `persistent: true` and durable progress; the tutorial keeps it in a
+#   RocksDB store at ./data/durable, here a temporary RocksDB store (durable within a run, empty in the next).
 
 version: 1
 instance:
   id: getting-started-server
   allowExternalComponentIds: true
+storage:
+  durable:
+    kind: drasi.rocksdb/indexes
+    temporary: true
 sources:
   my-postgres:
     kind: drasi.postgres/changes
     id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
+    storage: durable
     bootstrap:
       provider: my-postgres-bootstrap
     config:
@@ -24,6 +31,7 @@ sources:
       - table: Message
         keyColumns: [MessageId]
       coordinatedSnapshot: true
+      persistent: true
 bootstrapProviders:
   my-postgres-bootstrap:
     kind: drasi.postgres/coordinated-changes-bootstrap

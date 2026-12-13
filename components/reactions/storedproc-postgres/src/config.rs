@@ -241,28 +241,27 @@ impl PostgresStoredProcConfig {
     ///
     /// Returns an error naming the first invalid setting or template.
     pub fn validate(&self) -> Result<()> {
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             self.port > 0
                 && !self.host.is_empty()
                 && !self.database.is_empty()
                 && !self.user.is_empty(),
-            "PostgreSQL host, port, database and user are required"
-        );
+            "host",
+            "PostgreSQL host, port, database and user are required",
+        )?;
         for (name, value) in [
             ("host", self.host.as_str()),
             ("database", &self.database),
             ("user", &self.user),
             ("password", self.password.expose()),
         ] {
-            ensure!(
-                !value.contains('\0') && value.len() <= MAX_CREDENTIAL_BYTES,
-                "PostgreSQL {name} must not contain NUL and must be at most {MAX_CREDENTIAL_BYTES} bytes"
-            );
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(!value.contains('\0') && value.len() <= MAX_CREDENTIAL_BYTES, name, format!("PostgreSQL {name} must not contain NUL and must be at most {MAX_CREDENTIAL_BYTES} bytes"))?;
         }
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_COMMAND_TIMEOUT_MS).contains(&self.command_timeout_ms),
-            "commandTimeoutMs must be in 1..={MAX_COMMAND_TIMEOUT_MS}"
-        );
+            "commandTimeoutMs",
+            format!("commandTimeoutMs must be in 1..={MAX_COMMAND_TIMEOUT_MS}"),
+        )?;
         settings::validate_duration("connectTimeoutMs", self.connect_timeout_ms)?;
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
         settings::validate_max_streams(self.max_streams)?;

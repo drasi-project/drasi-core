@@ -337,10 +337,11 @@ impl OtelSourceConfig {
     pub fn validate(&self) -> Result<()> {
         self.listener.validate()?;
         self.ingress()?.validate()?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             self.ingress_capacity >= MIN_INGRESS_CAPACITY,
-            "ingressCapacity must be at least {MIN_INGRESS_CAPACITY}"
-        );
+            "ingressCapacity",
+            format!("ingressCapacity must be at least {MIN_INGRESS_CAPACITY}"),
+        )?;
         ensure!(
             !self.protocols.is_empty(),
             "protocols must name at least one transport"
@@ -354,24 +355,27 @@ impl OtelSourceConfig {
             "protocols must not repeat a transport"
         );
         if self.serves(Protocol::Grpc) && self.serves(Protocol::Http) {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 self.grpc_port == 0 || self.grpc_port != self.http_port,
-                "grpcPort and httpPort must differ"
-            );
+                "grpcPort",
+                "grpcPort and httpPort must differ",
+            )?;
         }
         names("metricAllowlist", &self.metric_allowlist)?;
         names("metricIdentityAttributes", &self.metric_identity_attributes)?;
         names("destinationAttributes", &self.destination_attributes)?;
         names("logEventNameAllowlist", &self.log_event_name_allowlist)?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             self.span_kinds.len() <= 6,
-            "spanKinds must not repeat a kind"
-        );
+            "spanKinds",
+            "spanKinds must not repeat a kind",
+        )?;
         for (index, kind) in self.span_kinds.iter().enumerate() {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !self.span_kinds[..index].contains(kind),
-                "spanKinds must not repeat a kind"
-            );
+                "spanKinds",
+                "spanKinds must not repeat a kind",
+            )?;
         }
         for (field, value) in [
             ("heartbeatMetric", &self.heartbeat_metric),
@@ -385,10 +389,11 @@ impl OtelSourceConfig {
             ("logEventTtlMs", self.log_event_ttl_ms),
             ("dependencyTtlMs", self.dependency_ttl_ms),
         ] {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 (MIN_TTL_MS..=MAX_TTL_MS).contains(&value),
-                "{field} must be in {MIN_TTL_MS}..={MAX_TTL_MS}"
-            );
+                field,
+                format!("{field} must be in {MIN_TTL_MS}..={MAX_TTL_MS}"),
+            )?;
         }
         for (field, value) in [
             ("maxServices", self.max_services),
@@ -396,10 +401,11 @@ impl OtelSourceConfig {
             ("maxDependencies", self.max_dependencies),
             ("maxLogEvents", self.max_log_events),
         ] {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 (1..=MAX_CARDINALITY).contains(&value),
-                "{field} must be in 1..={MAX_CARDINALITY}"
-            );
+                field,
+                format!("{field} must be in 1..={MAX_CARDINALITY}"),
+            )?;
         }
         Ok(())
     }
@@ -473,18 +479,20 @@ impl OtelSourceConfig {
 }
 
 fn name(field: &str, value: &str) -> Result<()> {
-    ensure!(
+    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
         !value.is_empty() && value.len() <= MAX_NAME_BYTES,
-        "{field} entries must be 1..={MAX_NAME_BYTES} bytes"
-    );
+        field,
+        format!("{field} entries must be 1..={MAX_NAME_BYTES} bytes"),
+    )?;
     Ok(())
 }
 
 fn names(field: &str, values: &[String]) -> Result<()> {
-    ensure!(
+    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
         values.len() <= MAX_LIST_ENTRIES,
-        "{field} must have at most {MAX_LIST_ENTRIES} entries"
-    );
+        field,
+        format!("{field} must have at most {MAX_LIST_ENTRIES} entries"),
+    )?;
     for value in values {
         name(field, value)?;
     }

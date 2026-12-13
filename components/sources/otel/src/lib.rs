@@ -112,6 +112,9 @@ impl Factory for OtelSourceFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        OtelSourceConfig::from_value(request.request.configuration.clone())?.validate_exposure()
+    }
     fn create(
         &self,
         request: &CreateRequest,

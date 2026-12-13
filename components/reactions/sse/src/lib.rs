@@ -62,6 +62,13 @@ impl Factory for SseReactionFactory {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         SseReactionConfig::definition()
     }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        use drasi_plugin_sdk::contracts::RefusesSetting;
+        let config = SseReactionConfig::parse(request.request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
+            .at_setting("outputs")?;
+        config.validate_outputs(&outputs).at_setting("routes")
+    }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(

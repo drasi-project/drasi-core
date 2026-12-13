@@ -23,10 +23,20 @@ sources:
         table: Message
       tables: [Message]
       user: drasi_user
-      coordinatedSnapshot: true
 bootstrapProviders:
   my-postgres-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.postgres/snapshot
+    config:
+      database: getting_started
+      host: ${env:DB_HOST:-localhost}
+      password: ${env:POSTGRES_PASSWORD}
+      port: 5432
+      sslMode: prefer
+      tableKeys:
+      - keyColumns: [MessageId]
+        table: Message
+      tables: [Message]
+      user: drasi_user
 transformers:
   all-messages:
     kind: drasi.query/indexed

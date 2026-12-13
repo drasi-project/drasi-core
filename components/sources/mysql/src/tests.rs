@@ -441,3 +441,5 @@ fn factory_assessment_classifies_requests() -> Result<()> {
     ));
     Ok(())
 }
+
+mod definition;

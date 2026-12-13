@@ -290,6 +290,9 @@ macro_rules! sqlite_factory {
             ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
                 describe_configuration(&parse($mode, &request.request)?, &request.descriptor)
             }
+            fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> Result<()> {
+                parse($mode, &request.request).map(drop)
+            }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)
             }

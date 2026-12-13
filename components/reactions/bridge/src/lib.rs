@@ -95,6 +95,9 @@ impl Factory for BridgeReactionFactory {
         )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        definition::parse(&request.request, ComponentRole::Reaction, false).map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

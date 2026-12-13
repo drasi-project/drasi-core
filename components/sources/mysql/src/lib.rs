@@ -44,7 +44,7 @@ use drasi_mysql_common::capture::MySqlBinlogCapture;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
-    wire::DescribeRequest, wire::UpdateRequest, ActivationCredentialContext,
+    wire::DescribeRequest, wire::UpdateRequest, wire::ValidateRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
     Factory, FactoryMetadata, HostServices, PluginDefinition, ServiceBindings,
     SourceBootstrapCoordination, UpdatePlanner,
@@ -218,6 +218,9 @@ macro_rules! mysql_factory {
         impl Factory for $factory {
             fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
                 describe($mode, request)
+            }
+            fn validate(&self, request: &ValidateRequest) -> Result<()> {
+                parse($mode, &request.request).map(drop)
             }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)

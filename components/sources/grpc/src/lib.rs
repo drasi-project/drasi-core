@@ -94,6 +94,9 @@ impl Factory for GrpcSourceFactory {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         GrpcSourceConfig::definition()
     }
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        GrpcSourceConfig::from_value(request.request.configuration.clone())?.validate_exposure()
+    }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_GRPC_SOURCE, &GrpcSourceConfig::definition())
             .with_capabilities(ingress::source_capabilities())

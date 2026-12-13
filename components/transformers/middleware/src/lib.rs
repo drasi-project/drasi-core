@@ -95,6 +95,9 @@ impl Factory for MiddlewareTransformerFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        component::parse(request.request.configuration.clone()).map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

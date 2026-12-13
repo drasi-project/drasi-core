@@ -10,8 +10,9 @@
 //!
 //! The location is the problem's place in the document (`<document>` for
 //! the document itself) and the text after `::` a fragment of its message.
-//! The document is loaded and compiled in the test host; the problems
-//! reported must be at exactly the expected locations. By default the
+//! The document is loaded and compiled in the test host, and its components
+//! checked by their plugins' own rules; the problems reported must be at
+//! exactly the expected locations. By default the
 //! program supplies every application component the document declares;
 //! `# applications: a, b` names the ones it supplies instead.
 
@@ -20,10 +21,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use drasi_lib::definition::{DefinitionIssue, GraphDefinition, GraphDefinitionExt};
+use drasi_lib::definition::{
+    check_plugin_rules, DefinitionIssue, GraphDefinition, GraphDefinitionExt,
+};
 
 use crate::corpus::{collect, root, REFUSALS};
-use crate::host::{compile_with_applications, temporary_directory};
+use crate::host::{compile_with_applications, host, temporary_directory};
 
 const DOCUMENT: &str = "<document>";
 
@@ -78,14 +81,17 @@ fn refusals() -> Vec<Refusal> {
 }
 
 /// The problems of a refusal: those of loading it, else those of compiling
-/// it.
+/// it, else those of its plugins' own rules, as seeding checks them (3.10).
 fn problems(refusal: &Refusal, temporary: &Path) -> Vec<DefinitionIssue> {
     let definition = match GraphDefinition::from_path(&refusal.path) {
         Ok(definition) => definition,
         Err(error) => return error.issues,
     };
     match compile_with_applications(&definition, refusal.applications.as_ref(), temporary) {
-        Ok(_) => Vec::new(),
+        Ok(desired) => check_plugin_rules(&host().factories, &desired)
+            .err()
+            .map(|error| error.issues)
+            .unwrap_or_default(),
         Err(error) => error.issues,
     }
 }

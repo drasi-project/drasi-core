@@ -101,6 +101,9 @@ impl Factory for GeometryTransformerFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        component::GeometryLogic::check(&request.request).map(drop)
+    }
     fn create(
         &self,
         request: &CreateRequest,

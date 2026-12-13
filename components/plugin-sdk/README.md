@@ -58,6 +58,19 @@ evaluator or query parsers.
    (`source_description`, `volatile_transformer`, `unkeyed_reaction`, `delivery_reaction`).
    A delivery reaction must declare its keyed inputs; one that offers `atLeastOnce`
    reads its own `deliveryGuarantee` configuration.
+   Rules the schema cannot express (which `startFrom` values a kind accepts,
+   one setting bounding another) go in `validate(&ValidateRequest)`: the
+   configuration parsing `create()` runs, minus construction. DrasiLib asks it
+   (ABI `FactoryVtable::validate`) before committing a change that adds or
+   updates the component and the Host before building it, with values
+   resolved then. Secrets are placeholders at `ValidateRequest::unresolved`;
+   the request carries the graph's inputs for a factory that binds them and
+   the bound Host services (`bound("admission")`). A refusal names its
+   setting with a `ConfigurationRefusal` in the error's chain
+   (`ConfigurationRefusal::ensure`, `RefusesSetting::at_setting`), so a
+   definition is refused at `<section>.<name>.config.<field>`; a rule about a
+   secret setting must name it, since only such a refusal of a placeholder is
+   ignored. The default has no rules.
 3. Register factories and executable schemas in `PluginDefinition::new`. It
    validates each factory's declaration when the plugin is defined: role rules
    and contradictory service combinations, every configuration field

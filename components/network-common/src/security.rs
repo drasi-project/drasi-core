@@ -5,7 +5,8 @@
 //! authentication, per-client rate limiting and TLS server configuration.
 
 use crate::config::{RateLimit, SecretString, TlsMaterial, MAX_PEM_BYTES};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
+use drasi_contracts::{ConfigurationRefusal, RefusesSetting};
 use std::{
     collections::HashMap,
     net::IpAddr,
@@ -282,11 +283,20 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 fn certificates(pem: &str, field: &str) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>> {
-    ensure!(pem.len() <= MAX_PEM_BYTES, "{field} exceeds 256 KiB");
+    ConfigurationRefusal::ensure(
+        pem.len() <= MAX_PEM_BYTES,
+        field,
+        format!("{field} exceeds 256 KiB"),
+    )?;
     let certificates = rustls_pemfile::certs(&mut pem.as_bytes())
         .collect::<std::result::Result<Vec<_>, _>>()
-        .with_context(|| format!("{field} is not valid PEM"))?;
-    ensure!(!certificates.is_empty(), "{field} contains no certificate");
+        .with_context(|| format!("{field} is not valid PEM"))
+        .at_setting(field)?;
+    ConfigurationRefusal::ensure(
+        !certificates.is_empty(),
+        field,
+        format!("{field} contains no certificate"),
+    )?;
     Ok(certificates)
 }
 
@@ -301,13 +311,16 @@ impl TlsMaterial {
     pub fn server_config(&self, alpn: Vec<Vec<u8>>) -> Result<Arc<rustls::ServerConfig>> {
         let chain = certificates(&self.certificate_pem, "tlsCertificatePem")?;
         let key_pem = self.private_key_pem.expose();
-        ensure!(
+        ConfigurationRefusal::ensure(
             key_pem.len() <= MAX_PEM_BYTES,
-            "tlsPrivateKeyPem exceeds 256 KiB"
-        );
+            "tlsPrivateKeyPem",
+            "tlsPrivateKeyPem exceeds 256 KiB",
+        )?;
         let key = rustls_pemfile::private_key(&mut key_pem.as_bytes())
-            .context("tlsPrivateKeyPem is not valid PEM")?
-            .context("tlsPrivateKeyPem contains no private key")?;
+            .context("tlsPrivateKeyPem is not valid PEM")
+            .at_setting("tlsPrivateKeyPem")?
+            .context("tlsPrivateKeyPem contains no private key")
+            .at_setting("tlsPrivateKeyPem")?;
         let builder = rustls::ServerConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .context("TLS provider has no safe protocol versions")?;
@@ -317,21 +330,24 @@ impl TlsMaterial {
                 for certificate in certificates(pem, "tlsClientCaPem")? {
                     roots
                         .add(certificate)
-                        .context("tlsClientCaPem contains an invalid CA certificate")?;
+                        .context("tlsClientCaPem contains an invalid CA certificate")
+                        .at_setting("tlsClientCaPem")?;
                 }
                 let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
                     Arc::new(roots),
                     provider(),
                 )
                 .build()
-                .context("tlsClientCaPem cannot verify client certificates")?;
+                .context("tlsClientCaPem cannot verify client certificates")
+                .at_setting("tlsClientCaPem")?;
                 builder.with_client_cert_verifier(verifier)
             }
             None => builder.with_no_client_auth(),
         };
         let mut config = builder
             .with_single_cert(chain, key)
-            .context("tlsPrivateKeyPem does not match tlsCertificatePem")?;
+            .context("tlsPrivateKeyPem does not match tlsCertificatePem")
+            .at_setting("tlsPrivateKeyPem")?;
         config.alpn_protocols = alpn;
         Ok(Arc::new(config))
     }

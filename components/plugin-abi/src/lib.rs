@@ -578,6 +578,17 @@ pub struct FactoryVtable {
     /// ComponentDescription, each bounded by MAX_METADATA_BYTES. No
     /// construction, I/O or inspection of external state.
     pub describe: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
+    /// Checks a component's configuration by the factory's own rules that
+    /// its schema cannot express, without constructing it; required and
+    /// pure.
+    ///
+    /// Input is a JSON ValidateRequest (the creation request, with the
+    /// secret values the host leaves unresolved as placeholders, and their
+    /// places); success returns JSON: `null` when the configuration is
+    /// accepted, else the ConfigurationRefusal naming the refused setting.
+    /// Each is bounded by MAX_METADATA_BYTES. No construction, I/O or
+    /// inspection of external state.
+    pub validate: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
 }
 
 /// The functions of a constructed component's [`ComponentHandle`].
@@ -868,9 +879,10 @@ mod tests {
         assert_eq!(offset_of!(Metadata, target), 16);
         assert_eq!(size_of::<Metadata>(), 16 + 4 * p);
         assert_eq!(size_of::<PluginVtable>(), 16 + 3 * p);
-        assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * p);
+        assert_eq!(size_of::<FactoryVtable>(), 16 + 5 * p);
         assert_eq!(offset_of!(FactoryVtable, assess), 16 + 2 * p);
         assert_eq!(offset_of!(FactoryVtable, describe), 16 + 3 * p);
+        assert_eq!(offset_of!(FactoryVtable, validate), 16 + 4 * p);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * p);
         assert_eq!(size_of::<OperationVtable>(), 16 + 3 * p);
         assert_eq!(size_of::<Wake>(), 16 + 4 * p);

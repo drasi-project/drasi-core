@@ -3,7 +3,7 @@
 
 //! Protocol-independent settings and validation shared by network components.
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 #[cfg(feature = "ingress")]
 use drasi_contracts::StreamId;
 #[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
@@ -25,10 +25,11 @@ pub const MAX_PEM_BYTES: usize = 256 * 1024;
 
 pub fn duration(value: u64, field: &str) -> Result<Duration> {
     let value = Duration::from_millis(value);
-    ensure!(
+    drasi_contracts::ConfigurationRefusal::ensure(
         !value.is_zero() && std::time::Instant::now().checked_add(value).is_some(),
-        "{field} must be positive and representable"
-    );
+        field,
+        format!("{field} must be positive and representable"),
+    )?;
     Ok(value)
 }
 
@@ -114,46 +115,58 @@ pub struct SecuritySettings<'a> {
 impl SecuritySettings<'_> {
     pub fn build(self) -> Result<IngressSecurity> {
         let mut auth_tokens = Vec::new();
-        for token in [self.auth_token, self.auth_token_secondary]
-            .into_iter()
-            .flatten()
-        {
+        for (field, token) in [
+            ("authToken", self.auth_token),
+            ("authTokenSecondary", self.auth_token_secondary),
+        ] {
+            let Some(token) = token else { continue };
             let value = token.expose();
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 value.len() >= MIN_AUTH_TOKEN_BYTES
                     && value.len() <= 4096
                     && value.bytes().all(|byte| byte.is_ascii_graphic()),
-                "auth tokens must be 16..=4096 visible ASCII characters"
-            );
+                field,
+                "auth tokens must be 16..=4096 visible ASCII characters",
+            )?;
             auth_tokens.push(token.clone());
         }
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.auth_token.is_some() || self.auth_token_secondary.is_none(),
-            "authTokenSecondary requires authToken"
-        );
-        ensure!(
+            "authTokenSecondary",
+            "authTokenSecondary requires authToken",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             auth_tokens.len() < 2 || auth_tokens[0] != auth_tokens[1],
-            "authToken and authTokenSecondary must differ"
-        );
+            "authToken",
+            "authToken and authTokenSecondary must differ",
+        )?;
         let rate_limit = match (self.rate_limit_per_second, self.rate_limit_burst) {
             (None, None) => None,
-            (None, Some(_)) => anyhow::bail!("rateLimitBurst requires rateLimitPerSecond"),
+            (None, Some(_)) => {
+                return Err(drasi_contracts::ConfigurationRefusal::at(
+                    "rateLimitBurst",
+                    "rateLimitBurst requires rateLimitPerSecond",
+                )
+                .into())
+            }
             (Some(per_second), burst) => {
                 let burst = burst.unwrap_or(per_second);
-                ensure!(
+                drasi_contracts::ConfigurationRefusal::ensure(
                     (1..=MAX_RATE_LIMIT).contains(&per_second)
                         && (1..=MAX_RATE_LIMIT).contains(&burst),
-                    "rateLimitPerSecond and rateLimitBurst must be in 1..=1000000"
-                );
+                    "rateLimitPerSecond",
+                    "rateLimitPerSecond and rateLimitBurst must be in 1..=1000000",
+                )?;
                 Some(RateLimit { per_second, burst })
             }
         };
         let tls = match (self.tls_certificate_pem, self.tls_private_key_pem) {
             (None, None) => {
-                ensure!(
+                drasi_contracts::ConfigurationRefusal::ensure(
                     self.tls_client_ca_pem.is_none(),
-                    "tlsClientCaPem requires tlsCertificatePem and tlsPrivateKeyPem"
-                );
+                    "tlsClientCaPem",
+                    "tlsClientCaPem requires tlsCertificatePem and tlsPrivateKeyPem",
+                )?;
                 None
             }
             (Some(certificate), Some(key)) => {
@@ -165,8 +178,19 @@ impl SecuritySettings<'_> {
                 material.validate()?;
                 Some(material)
             }
-            _ => {
-                anyhow::bail!("tlsCertificatePem and tlsPrivateKeyPem must be configured together")
+            (Some(_), None) => {
+                return Err(drasi_contracts::ConfigurationRefusal::at(
+                    "tlsPrivateKeyPem",
+                    "tlsCertificatePem and tlsPrivateKeyPem must be configured together",
+                )
+                .into())
+            }
+            (None, Some(_)) => {
+                return Err(drasi_contracts::ConfigurationRefusal::at(
+                    "tlsCertificatePem",
+                    "tlsCertificatePem and tlsPrivateKeyPem must be configured together",
+                )
+                .into())
             }
         };
         Ok(IngressSecurity {
@@ -255,21 +279,24 @@ impl ListenerSettings {
     /// Checks every field and returns the validated access-control settings.
     pub fn validate(&self) -> Result<IngressSecurity> {
         self.ip()?;
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_CONNECTIONS).contains(&self.max_connections),
-            "maxConnections must be in 1..=65536"
-        );
-        ensure!(
+            "maxConnections",
+            "maxConnections must be in 1..=65536",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_HEADER_READ_TIMEOUT_MS).contains(&self.header_read_timeout_ms),
-            "headerReadTimeoutMs must be in 1..=600000"
-        );
+            "headerReadTimeoutMs",
+            "headerReadTimeoutMs must be in 1..=600000",
+        )?;
         self.security()
     }
 
     pub fn ip(&self) -> Result<std::net::IpAddr> {
-        self.host
-            .parse()
-            .map_err(|_| anyhow::anyhow!("host must be a literal IP address"))
+        self.host.parse().map_err(|_| {
+            drasi_contracts::ConfigurationRefusal::at("host", "host must be a literal IP address")
+                .into()
+        })
     }
 
     pub fn header_read_timeout(&self) -> Duration {
@@ -299,11 +326,14 @@ impl ListenerSettings {
         if self.ip()?.is_loopback() || self.allow_unauthenticated {
             return Ok(());
         }
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             !token_protected || self.auth_token.is_some(),
-            "listening on non-loopback address {} requires authToken, or allowUnauthenticated: true behind an authenticating proxy",
-            self.host
-        );
+            "host",
+            format!(
+                "listening on non-loopback address {} requires authToken, or allowUnauthenticated: true behind an authenticating proxy",
+                self.host
+            ),
+        )?;
         Ok(())
     }
 
@@ -392,18 +422,21 @@ impl IngressConfig {
     pub fn validate(&self) -> Result<()> {
         self.ip()?;
         duration(self.timeout_ms, "timeoutMs")?;
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_INGRESS_CAPACITY).contains(&self.ingress_capacity),
-            "ingressCapacity must be in 1..=1048576"
-        );
-        ensure!(
+            "ingressCapacity",
+            "ingressCapacity must be in 1..=1048576",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_MESSAGE_BYTES).contains(&self.max_message_bytes),
-            "maxMessageBytes must be in 1..=33554432"
-        );
-        ensure!(
+            "maxMessageBytes",
+            "maxMessageBytes must be in 1..=33554432",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_CONNECTIONS).contains(&self.max_connections),
-            "maxConnections must be in 1..=65536"
-        );
+            "maxConnections",
+            "maxConnections must be in 1..=65536",
+        )?;
         if let Some(tls) = &self.security.tls {
             tls.validate()?;
         }
@@ -411,9 +444,10 @@ impl IngressConfig {
     }
 
     pub fn ip(&self) -> Result<std::net::IpAddr> {
-        self.host
-            .parse()
-            .map_err(|_| anyhow::anyhow!("host must be a literal IP address"))
+        self.host.parse().map_err(|_| {
+            drasi_contracts::ConfigurationRefusal::at("host", "host must be a literal IP address")
+                .into()
+        })
     }
 
     pub fn timeout(&self) -> Duration {
@@ -551,6 +585,12 @@ pub fn validate_output_templates(value: &Value, extensions: &[&str]) -> Result<(
     let Some(templates) = value.get("outputTemplates") else {
         return Ok(());
     };
+    use drasi_contracts::RefusesSetting;
+    output_templates(templates, extensions).at_setting("outputTemplates")
+}
+
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
+fn output_templates(templates: &Value, extensions: &[&str]) -> Result<()> {
     fn fields<'a>(
         value: &'a Value,
         allowed: &[&str],
@@ -559,7 +599,7 @@ pub fn validate_output_templates(value: &Value, extensions: &[&str]) -> Result<(
             .as_object()
             .ok_or_else(|| anyhow::anyhow!("output template must be an object"))?;
         for field in object.keys() {
-            ensure!(
+            anyhow::ensure!(
                 allowed.contains(&field.as_str()),
                 "unknown output template field {field}"
             );
@@ -592,19 +632,26 @@ pub fn validate_output_templates(value: &Value, extensions: &[&str]) -> Result<(
 }
 
 #[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
-pub fn normalized_headers(headers: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
+/// `headers` with their names normalized, checked as the setting `field`.
+pub fn normalized_headers(
+    headers: &BTreeMap<String, String>,
+    field: &str,
+) -> Result<BTreeMap<String, String>> {
+    use drasi_contracts::RefusesSetting;
     let mut result = BTreeMap::new();
     for (key, value) in headers {
-        let name: reqwest::header::HeaderName = key.parse()?;
-        let _: reqwest::header::HeaderValue = value.parse()?;
-        ensure!(
+        let name: reqwest::header::HeaderName = key.parse().at_setting(field)?;
+        let _: reqwest::header::HeaderValue = value.parse().at_setting(field)?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             !RESERVED_HEADERS.contains(&name.as_str()),
-            "{name} is supplied automatically and may not be configured"
-        );
-        ensure!(
+            field,
+            format!("{name} is supplied automatically and may not be configured"),
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             result.insert(name.to_string(), value.clone()).is_none(),
-            "duplicate header name ignoring case"
-        );
+            field,
+            "duplicate header name ignoring case",
+        )?;
     }
     Ok(result)
 }

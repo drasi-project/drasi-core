@@ -4,7 +4,8 @@
 //! Configuration of the HTTP reaction (`drasi.network/http-reaction`): fields,
 //! published defaults and every check that does not need the graph's edges.
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
+use drasi_plugin_sdk::contracts::RefusesSetting;
 pub mod routing;
 
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
@@ -203,43 +204,46 @@ impl HttpReactionConfig {
         )?;
         let mut config: Self = serde_json::from_value(value)?;
         config.validate()?;
-        config.headers = normalized_headers(&config.headers)?;
+        config.headers = normalized_headers(&config.headers, "headers")?;
         let secret_names: BTreeMap<String, String> = config
             .secret_headers
             .iter()
             .map(|(name, value)| (name.clone(), value.expose().to_owned()))
             .collect();
-        let normalized = normalized_headers(&secret_names)
-            .context("secretHeaders")?
+        let normalized = normalized_headers(&secret_names, "secretHeaders")?
             .into_iter()
             .map(|(name, value)| (name, SecretString::new(value)))
             .collect::<BTreeMap<_, _>>();
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             normalized.len() == config.secret_headers.len(),
-            "secretHeaders: duplicate header name ignoring case"
-        );
+            "secretHeaders",
+            "secretHeaders: duplicate header name ignoring case",
+        )?;
         config.secret_headers = normalized;
         for name in config.secret_headers.keys() {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !config.headers.contains_key(name),
-                "header {name} is configured in both headers and secretHeaders"
-            );
+                "secretHeaders",
+                format!("header {name} is configured in both headers and secretHeaders"),
+            )?;
         }
         if let Some(token) = &config.token {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !config.headers.contains_key("authorization")
                     && !config.secret_headers.contains_key("authorization"),
-                "token supplies the authorization header; do not also configure it"
-            );
-            ensure!(
+                "token",
+                "token supplies the authorization header; do not also configure it",
+            )?;
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 !token.expose().is_empty()
                     && reqwest::header::HeaderValue::from_str(&format!(
                         "Bearer {}",
                         token.expose()
                     ))
                     .is_ok(),
-                "token must be a nonempty valid header value"
-            );
+                "token",
+                "token must be a nonempty valid header value",
+            )?;
         }
         crate::render::Renderer::new(config.output_templates.as_ref())?;
         Ok(config)
@@ -247,10 +251,11 @@ impl HttpReactionConfig {
 
     fn validate(&self) -> Result<()> {
         self.outputs.validate()?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.url.is_empty() || self.base_url.is_some(),
-            "supply url or baseUrl"
-        );
+            "url",
+            "supply url or baseUrl",
+        )?;
         if let Some(base) = &self.base_url {
             check_url(base, "baseUrl")?;
         }
@@ -260,37 +265,50 @@ impl HttpReactionConfig {
         duration(self.timeout_ms, "timeoutMs")?;
         duration(self.connect_timeout_ms, "connectTimeoutMs")?;
         duration(self.pool_idle_timeout_ms, "poolIdleTimeoutMs")?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             self.pool_max_idle_per_host <= MAX_POOL_IDLE_PER_HOST,
-            "poolMaxIdlePerHost must not exceed {MAX_POOL_IDLE_PER_HOST}"
-        );
-        ensure!(
+            "poolMaxIdlePerHost",
+            format!("poolMaxIdlePerHost must not exceed {MAX_POOL_IDLE_PER_HOST}"),
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_BATCH_BYTES).contains(&self.max_batch_bytes),
-            "maxBatchBytes must be in 1..={MAX_BATCH_BYTES}"
-        );
-        ensure!(
+            "maxBatchBytes",
+            format!("maxBatchBytes must be in 1..={MAX_BATCH_BYTES}"),
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (1..=MAX_REQUEST_BYTES).contains(&self.max_request_bytes),
-            "maxRequestBytes must be in 1..={MAX_REQUEST_BYTES}"
-        );
-        ensure!(
+            "maxRequestBytes",
+            format!("maxRequestBytes must be in 1..={MAX_REQUEST_BYTES}"),
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.success_status_codes.is_empty(),
-            "successStatusCodes must not be empty"
-        );
+            "successStatusCodes",
+            "successStatusCodes must not be empty",
+        )?;
         let mut seen = std::collections::BTreeSet::new();
         for status in &self.success_status_codes {
-            ensure!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 (200..=299).contains(status),
-                "successStatusCodes may contain only 2xx statuses"
-            );
-            ensure!(seen.insert(*status), "duplicate successStatusCodes entry");
+                "successStatusCodes",
+                "successStatusCodes may contain only 2xx statuses",
+            )?;
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+                seen.insert(*status),
+                "successStatusCodes",
+                "duplicate successStatusCodes entry",
+            )?;
         }
         let base_url = self.base_url()?;
-        routing::validate_base_url(&base_url).context("baseUrl")?;
+        routing::validate_base_url(&base_url)
+            .context("baseUrl")
+            .at_setting("baseUrl")?;
         if let Some(templates) = &self.output_templates {
-            templates.validate()?;
+            templates.validate().at_setting("outputTemplates")?;
         }
         if !self.url.is_empty() {
-            routing::resolve_http_url(&base_url, &self.url).context("url")?;
+            routing::resolve_http_url(&base_url, &self.url)
+                .context("url")
+                .at_setting("url")?;
         }
         self.validate_batching()?;
         self.validate_template_destinations(&base_url)?;
@@ -302,12 +320,24 @@ impl HttpReactionConfig {
     /// passes the shared validator with the host's batch bound.
     fn validate_batching(&self) -> Result<()> {
         match (&self.adaptive, &self.batch_endpoint) {
-            (None, Some(_)) => anyhow::bail!("batchEndpoint requires adaptive"),
-            (Some(_), None) => anyhow::bail!("adaptive requires batchEndpoint"),
+            (None, Some(_)) => Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                "batchEndpoint",
+                "batchEndpoint requires adaptive",
+            )
+            .into()),
+            (Some(_), None) => Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                "adaptive",
+                "adaptive requires batchEndpoint",
+            )
+            .into()),
             (None, None) => Ok(()),
             (Some(adaptive), Some(endpoint)) => {
-                routing::validate_batch_endpoint(endpoint).context("batchEndpoint")?;
-                adaptive.validate(drasi_network_common::batching::BatchLimit::REACTION)?;
+                routing::validate_batch_endpoint(endpoint)
+                    .context("batchEndpoint")
+                    .at_setting("batchEndpoint")?;
+                adaptive
+                    .validate(drasi_network_common::batching::BatchLimit::REACTION)
+                    .at_setting("adaptive")?;
                 Ok(())
             }
         }
@@ -330,15 +360,15 @@ impl HttpReactionConfig {
                 .flatten()
             {
                 for name in spec.extension.headers.keys() {
-                    let name: reqwest::header::HeaderName = name.parse()?;
-                    ensure!(
-                        !RESERVED_HEADERS.contains(&name.as_str()),
-                        "template header {name} is supplied by the reaction and may not be templated"
-                    );
+                    let name: reqwest::header::HeaderName =
+                        name.parse().at_setting("outputTemplates")?;
+                    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(!RESERVED_HEADERS.contains(&name.as_str()), "outputTemplates", format!("template header {name} is supplied by the reaction and may not be templated"))?;
                 }
                 let url = &spec.extension.url;
                 if !url.is_empty() && !url.contains("{{") {
-                    routing::resolve_http_url(base_url, url).context("template url")?;
+                    routing::resolve_http_url(base_url, url)
+                        .context("template url")
+                        .at_setting("outputTemplates")?;
                 }
             }
         }
@@ -382,15 +412,18 @@ impl HttpReactionConfig {
 /// Parses `value` as an absolute http(s) URL with a host and no
 /// credentials or fragment; `field` names it in the error.
 pub(crate) fn check_url(value: &str, field: &str) -> Result<reqwest::Url> {
-    let url = reqwest::Url::parse(value).with_context(|| format!("{field} is not a URL"))?;
-    ensure!(
+    let url = reqwest::Url::parse(value)
+        .with_context(|| format!("{field} is not a URL"))
+        .at_setting(field)?;
+    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
         matches!(url.scheme(), "http" | "https")
             && url.host_str().is_some()
             && url.username().is_empty()
             && url.password().is_none()
             && url.fragment().is_none(),
-        "{field} must be an http or https URL with a host and no credentials or fragment"
-    );
+        field,
+        format!("{field} must be an http or https URL with a host and no credentials or fragment"),
+    )?;
     Ok(url)
 }
 

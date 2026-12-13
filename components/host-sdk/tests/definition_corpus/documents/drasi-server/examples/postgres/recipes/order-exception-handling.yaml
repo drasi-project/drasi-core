@@ -144,7 +144,7 @@ reactions:
     - pending-orders
     - order-stats
     config:
-      host: ${env:SSE_HOST:-0.0.0.0}
+      host: ${env:SSE_HOST:-127.0.0.1}
       port: ${env:SSE_PORT:-8081}
       ssePath: /orders
       heartbeatIntervalMs: 15000

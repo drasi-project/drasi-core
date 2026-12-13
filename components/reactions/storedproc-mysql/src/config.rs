@@ -12,6 +12,7 @@ use anyhow::{ensure, Context, Result};
 use drasi_mysql_common::storedproc::session;
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
+use drasi_plugin_sdk::contracts::RefusesSetting;
 use drasi_plugin_sdk::contracts::{
     DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
 };
@@ -172,11 +173,12 @@ fn validate_template_shape(value: &Value) -> Result<()> {
         Ok(())
     };
     if let Some(default) = value.get("defaultTemplate").filter(|v| !v.is_null()) {
-        check(default, "defaultTemplate")?;
+        check(default, "defaultTemplate").at_setting("defaultTemplate")?;
     }
     if let Some(routes) = value.get("routes") {
         for (alias, config) in routes.as_object().context("routes must be an object")? {
-            check(config, &format!("routes.{alias}"))?;
+            let route = format!("routes.{alias}");
+            check(config, &route).at_setting(&route)?;
         }
     }
     Ok(())
@@ -218,16 +220,26 @@ impl MySqlStoredProcConfig {
     ///
     /// Returns an error naming the first invalid setting or template.
     pub fn validate_with_activation_credentials(&self, credentials_bound: bool) -> Result<()> {
-        ensure!(!self.host.trim().is_empty(), "host is required");
-        ensure!(self.port != 0, "port must be in 1..=65535");
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            !self.host.trim().is_empty(),
+            "host",
+            "host is required",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.port != 0,
+            "port",
+            "port must be in 1..=65535",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             drasi_mysql_common::is_valid_identifier(&self.database) && self.database.len() <= 64,
-            "database must be a MySQL identifier of letters, digits and underscores (at most 64)"
-        );
-        ensure!(
+            "database",
+            "database must be a MySQL identifier of letters, digits and underscores (at most 64)",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             credentials_bound || !self.user.is_empty(),
-            "user is required unless activation credentials are bound"
-        );
+            "user",
+            "user is required unless activation credentials are bound",
+        )?;
         ensure!(
             [
                 &self.host,
@@ -239,10 +251,11 @@ impl MySqlStoredProcConfig {
             .all(|value| !value.contains('\0') && value.len() <= 4096),
             "connection settings must not contain NUL and must be at most 4096 bytes"
         );
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             (MIN_PROTOCOL_BYTES..=MAX_PROTOCOL_BYTES).contains(&self.max_protocol_bytes),
-            "maxProtocolBytes must be in {MIN_PROTOCOL_BYTES}..={MAX_PROTOCOL_BYTES}"
-        );
+            "maxProtocolBytes",
+            format!("maxProtocolBytes must be in {MIN_PROTOCOL_BYTES}..={MAX_PROTOCOL_BYTES}"),
+        )?;
         ensure!(self.ssl_mode != TlsMode::Prefer, settings::PREFER_REFUSED);
         let tls = self.client_tls();
         ensure!(

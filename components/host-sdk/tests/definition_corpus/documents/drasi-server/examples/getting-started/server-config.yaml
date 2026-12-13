@@ -32,10 +32,20 @@ sources:
         table: message
       tables: [message]
       user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
-      coordinatedSnapshot: true
 bootstrapProviders:
   postgres-messages-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.postgres/snapshot
+    config:
+      database: ${env:DRASI_PG_POSTGRES_MESSAGES_DATABASE}
+      host: ${env:DRASI_PG_POSTGRES_MESSAGES_HOST}
+      password: ${env:DRASI_PG_POSTGRES_MESSAGES_PASSWORD}
+      port: ${env:DRASI_PG_POSTGRES_MESSAGES_PORT}
+      sslMode: ${env:DRASI_PG_POSTGRES_MESSAGES_SSL_MODE}
+      tableKeys:
+      - keyColumns: [messageid]
+        table: message
+      tables: [message]
+      user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
 transformers:
   hello-world-from:
     kind: drasi.query/indexed
@@ -81,6 +91,6 @@ reactions:
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       heartbeatIntervalMs: 30000
-      host: ${env:SSE_HOST:-0.0.0.0}
+      host: ${env:SSE_HOST:-127.0.0.1}
       port: ${env:SSE_PORT:-8081}
       ssePath: /events

@@ -100,36 +100,46 @@ pub struct ConnectionSettings<'a> {
 impl ConnectionSettings<'_> {
     /// Field checks shared by every configuration.
     pub fn validate(&self) -> anyhow::Result<()> {
-        use anyhow::ensure;
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             !self.host.is_empty() && self.host.len() <= MAX_HOST_BYTES && !self.host.contains('\0'),
-            "host must be a nonempty host name of at most {MAX_HOST_BYTES} bytes"
-        );
-        ensure!(self.port != 0, "port must be in 1..=65535");
-        ensure!(
+            "host",
+            format!("host must be a nonempty host name of at most {MAX_HOST_BYTES} bytes"),
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
+            self.port != 0,
+            "port",
+            "port must be in 1..=65535",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             !self.database.is_empty()
                 && self.database.chars().count() <= MAX_IDENTIFIER_CHARS
                 && !self.database.contains('\0'),
-            "database must be a nonempty name of at most {MAX_IDENTIFIER_CHARS} characters"
-        );
+            "database",
+            format!(
+                "database must be a nonempty name of at most {MAX_IDENTIFIER_CHARS} characters"
+            ),
+        )?;
         self.client_tls().validate()?;
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             !(self.trust_server_certificate && self.tls_ca_pem.is_some()),
-            "trustServerCertificate and tlsCaPem are mutually exclusive"
-        );
+            "trustServerCertificate",
+            "trustServerCertificate and tlsCaPem are mutually exclusive",
+        )?;
         if self.encryption == Encryption::Disabled {
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !self.trust_server_certificate
                     && self.tls_ca_pem.is_none()
                     && self.host_name_in_certificate.is_none(),
-                "certificate settings require encryption"
-            );
+                "encryption",
+                "certificate settings require encryption",
+            )?;
         }
         if let Some(name) = self.host_name_in_certificate {
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !name.is_empty() && name.len() <= MAX_HOST_BYTES && !name.contains('\0'),
-                "hostNameInCertificate must be a nonempty host name"
-            );
+                "hostNameInCertificate",
+                "hostNameInCertificate must be a nonempty host name",
+            )?;
         }
         Ok(())
     }
@@ -212,22 +222,24 @@ pub fn validate_literal_credentials(
     password: Option<&str>,
     identity_bound: bool,
 ) -> anyhow::Result<()> {
-    use anyhow::ensure;
-    ensure!(
+    drasi_contracts::ConfigurationRefusal::ensure(
         user.len() <= MAX_CREDENTIAL_BYTES && !user.contains('\0'),
-        "user must be at most {MAX_CREDENTIAL_BYTES} bytes"
-    );
+        "user",
+        format!("user must be at most {MAX_CREDENTIAL_BYTES} bytes"),
+    )?;
     if let Some(password) = password {
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             password.len() <= MAX_CREDENTIAL_BYTES && !password.contains('\0'),
-            "password must be at most {MAX_CREDENTIAL_BYTES} bytes"
-        );
+            "password",
+            format!("password must be at most {MAX_CREDENTIAL_BYTES} bytes"),
+        )?;
     }
     if !identity_bound {
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             !user.is_empty() && password.is_some_and(|p| !p.is_empty()),
-            "user and password are required unless an activation identity is bound"
-        );
+            "user",
+            "user and password are required unless an activation identity is bound",
+        )?;
     }
     Ok(())
 }

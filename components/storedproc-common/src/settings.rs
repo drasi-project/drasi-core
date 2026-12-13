@@ -17,7 +17,7 @@
 //! There is no in-reaction retry budget: the graph retries transient failures.
 
 use crate::cursor::{DEFAULT_MAX_STREAMS, MAX_STREAMS_LIMIT};
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::json;
 use std::time::Duration;
@@ -46,19 +46,21 @@ pub fn default_connect_timeout_ms() -> u64 {
 
 /// Checks `maxStreams`.
 pub fn validate_max_streams(max_streams: u32) -> Result<()> {
-    ensure!(
+    drasi_contracts::ConfigurationRefusal::ensure(
         (1..=MAX_STREAMS_LIMIT).contains(&max_streams),
-        "maxStreams must be in 1..={MAX_STREAMS_LIMIT}"
-    );
+        "maxStreams",
+        format!("maxStreams must be in 1..={MAX_STREAMS_LIMIT}"),
+    )?;
     Ok(())
 }
 
 /// Checks a millisecond duration setting.
 pub fn validate_duration(name: &str, value: u64) -> Result<Duration> {
-    ensure!(
+    drasi_contracts::ConfigurationRefusal::ensure(
         (1..=MAX_DURATION_MS).contains(&value),
-        "{name} must be in 1..={MAX_DURATION_MS}"
-    );
+        name,
+        format!("{name} must be in 1..={MAX_DURATION_MS}"),
+    )?;
     Ok(Duration::from_millis(value))
 }
 
@@ -95,11 +97,14 @@ pub fn validate_transport(
     allow_remote_plaintext: bool,
     host: &str,
 ) -> Result<()> {
-    ensure!(
+    drasi_contracts::ConfigurationRefusal::ensure(
         requires_tls || allow_remote_plaintext || is_loopback_host(host),
-        "sslMode disable sends credentials and data unencrypted to the non-loopback host \
+        "sslMode",
+        format!(
+            "sslMode disable sends credentials and data unencrypted to the non-loopback host \
          '{host}'; use sslMode require or set allowRemotePlaintext"
-    );
+        ),
+    )?;
     Ok(())
 }
 

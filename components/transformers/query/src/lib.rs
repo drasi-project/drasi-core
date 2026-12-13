@@ -251,6 +251,9 @@ impl Factory for IndexedQueryFactory {
             )
     }
 
+    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+        check_query(&request.request, &self.middleware)
+    }
     fn create(
         &self,
         request: &CreateRequest,
@@ -275,6 +278,12 @@ impl drasi_plugin_sdk::UpdatePlanner for IndexedQueryFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         update::plan(request, &self.middleware, &self.metadata()).map(Assessment::from)
     }
+}
+
+/// The checks construction makes of a query's own configuration.
+fn check_query(request: &CreateRequest, middleware: &MiddlewareTypeRegistry) -> anyhow::Result<()> {
+    query_configuration(request, middleware)?;
+    transformer::Options::parse(&request.configuration).map(drop)
 }
 
 fn query_configuration(

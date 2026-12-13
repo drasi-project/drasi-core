@@ -42,7 +42,7 @@ reactions:
     kind: drasi.network/sse-reaction
     inputs: [sensor-readings, sensor-alerts, sensor-summary]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8081
       ssePath: /events
       heartbeatIntervalMs: 15000

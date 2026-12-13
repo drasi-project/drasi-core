@@ -31,8 +31,25 @@ pub(crate) use settings::{check_stored_settings, resolved_instance};
 pub(crate) use compile::tests as fixtures;
 
 pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
+
+/// Every component of the compiled `desired` checked by its factory's own
+/// rules that its schema cannot express (3.10), as seeding checks them: with
+/// the values resolved now, secrets left as placeholders. A refusal names
+/// the setting the factory names.
+pub fn check_plugin_rules(
+    factories: &crate::graph::FactoryRegistry,
+    desired: &crate::management::DesiredInstance,
+) -> Result<(), DefinitionError> {
+    let issues = compile::plugin_refusals(factories, None, desired, None);
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(DefinitionError { issues })
+    }
+}
 pub(crate) use compile::{
-    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE, CONFIGURATION_RESOURCE,
+    compile_merge, plugin_refusals, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE,
+    CONFIGURATION_RESOURCE,
 };
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};

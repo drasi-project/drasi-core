@@ -12,7 +12,8 @@
 
 use super::identifiers::{column_name, TableName};
 use crate::client::{ConnectionSettings, Encryption};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
+use drasi_contracts::RefusesSetting;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, time::Duration};
 
@@ -213,64 +214,72 @@ impl CdcSettings {
             ("connectTimeoutMs", self.connect_timeout_ms),
             ("commandTimeoutMs", self.command_timeout_ms),
         ] {
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 (1..=MAX_TIMEOUT_MS).contains(&value),
-                "{name} must be in 1..={MAX_TIMEOUT_MS}"
-            );
+                name,
+                format!("{name} must be in 1..={MAX_TIMEOUT_MS}"),
+            )?;
         }
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_POLL_INTERVAL_MS).contains(&self.poll_interval_ms),
-            "pollIntervalMs must be in 1..={MAX_POLL_INTERVAL_MS}"
-        );
-        ensure!(
+            "pollIntervalMs",
+            format!("pollIntervalMs must be in 1..={MAX_POLL_INTERVAL_MS}"),
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             (1..=MAX_MAX_ROWS).contains(&self.max_rows),
-            "maxRows must be in 1..={MAX_MAX_ROWS}"
-        );
-        ensure!(
+            "maxRows",
+            format!("maxRows must be in 1..={MAX_MAX_ROWS}"),
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             (MIN_MAX_BYTES..=MAX_MAX_BYTES).contains(&self.max_bytes),
-            "maxBytes must be in {MIN_MAX_BYTES}..={MAX_MAX_BYTES}"
-        );
-        ensure!(
+            "maxBytes",
+            format!("maxBytes must be in {MIN_MAX_BYTES}..={MAX_MAX_BYTES}"),
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.reconnect_budget_ms <= MAX_RECONNECT_BUDGET_MS,
-            "reconnectBudgetMs must be in 0..={MAX_RECONNECT_BUDGET_MS}"
-        );
+            "reconnectBudgetMs",
+            format!("reconnectBudgetMs must be in 0..={MAX_RECONNECT_BUDGET_MS}"),
+        )?;
         if let Some(zone) = &self.server_time_zone {
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !zone.is_empty() && zone.len() <= 128 && !zone.contains('\0'),
-                "serverTimeZone must be a time zone name of at most 128 bytes"
-            );
+                "serverTimeZone",
+                "serverTimeZone must be a time zone name of at most 128 bytes",
+            )?;
         }
         let tables = self.selected_tables()?;
-        ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             tables.len() <= MAX_TABLES,
-            "at most {MAX_TABLES} tables can be selected"
-        );
+            "tables",
+            format!("at most {MAX_TABLES} tables can be selected"),
+        )?;
         if let Some(barrier) = self.barrier()? {
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !tables.iter().any(|table| table.key() == barrier.key()),
-                "barrierTable cannot also be a selected table"
-            );
+                "barrierTable",
+                "barrierTable cannot also be a selected table",
+            )?;
         }
         let mut keyed = BTreeSet::new();
         for key in &self.table_keys {
             let table = TableName::parse(&key.table)?;
-            ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 keyed.insert(table.key()),
-                "tableKeys names {} twice",
-                key.table
-            );
-            ensure!(
+                "tableKeys",
+                format!("tableKeys names {} twice", key.table),
+            )?;
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !key.key_columns.is_empty(),
-                "tableKeys entry for {} has no keyColumns",
-                key.table
-            );
+                "tableKeys",
+                format!("tableKeys entry for {} has no keyColumns", key.table),
+            )?;
             let mut unique = BTreeSet::new();
             for column in &key.key_columns {
-                ensure!(
+                drasi_contracts::ConfigurationRefusal::ensure(
                     unique.insert(column_name(column)?.to_lowercase()),
-                    "tableKeys entry for {} repeats column {column}",
-                    key.table
-                );
+                    "tableKeys",
+                    format!("tableKeys entry for {} repeats column {column}", key.table),
+                )?;
             }
         }
         Ok(())
@@ -290,8 +299,12 @@ impl CdcSettings {
         let mut seen = BTreeSet::new();
         let mut tables = Vec::new();
         for name in &self.tables {
-            let table = TableName::parse(name)?;
-            ensure!(seen.insert(table.key()), "table {name} is selected twice");
+            let table = TableName::parse(name).at_setting("tables")?;
+            drasi_contracts::ConfigurationRefusal::ensure(
+                seen.insert(table.key()),
+                "tables",
+                format!("table {name} is selected twice"),
+            )?;
             tables.push(table);
         }
         Ok(tables)
@@ -303,6 +316,7 @@ impl CdcSettings {
             .as_deref()
             .map(TableName::parse)
             .transpose()
+            .at_setting("barrierTable")
     }
 
     /// Explicit key columns for `table`, unquoted.

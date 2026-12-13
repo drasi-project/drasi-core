@@ -99,6 +99,16 @@ to assess is an error, never an implicit Replace. Boundaries are stored as
 `capabilities.update_modes` `InPlace`, `Restart` and `Recreate`; empty means no
 update support.
 
+`FactoryVtable::validate` is the required, pure configuration check, with the
+same signature. Its input is JSON `ValidateRequest { request: CreateRequest,
+unresolved }`, where `unresolved` lists the JSON pointers of secret values the
+host leaves unresolved and gives as placeholders. It applies the factory's own
+rules that its schema cannot express, without construction or I/O, and returns
+JSON `null` when the configuration is accepted, else a `ConfigurationRefusal
+{ field?, message }` naming the refused setting. A host calls it before
+committing a change that adds or updates a component, and before constructing
+one.
+
 `drasi_plugin_management` is the management table
 (`PluginManagement`), used exactly when `capabilities.management` is set,
 which is required when `update_modes` names Pause or Stop. Its synchronous,

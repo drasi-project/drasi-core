@@ -1071,6 +1071,23 @@ pub trait ComponentFactory: Send + Sync {
     ) -> anyhow::Result<drasi_contracts::ComponentDescription>;
     /// Additional pure definition validation, after generic schema/dependency checks.
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()>;
+    /// The factory's own rules for a component's configuration that its
+    /// schema cannot express, checked without constructing the component.
+    /// `configuration` holds `specification`'s values as resolved now,
+    /// except the secrets at the JSON pointers `unresolved`, which are given
+    /// as placeholders; a refusal of one of them is not a refusal of the
+    /// configuration. `inputs` are the component's declared incoming
+    /// bindings. Pure: no construction or I/O. The default has no rules of
+    /// its own.
+    fn check_configuration(
+        &self,
+        _specification: &ComponentSpecification,
+        _configuration: &BTreeMap<Arc<str>, serde_json::Value>,
+        _unresolved: &[String],
+        _inputs: &[InputBinding],
+    ) -> Result<(), drasi_contracts::ConfigurationRefusal> {
+        Ok(())
+    }
     fn validate_resources(
         &self,
         specification: &ComponentSpecification,

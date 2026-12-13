@@ -17,6 +17,7 @@ use super::{
     ServerVerification, TlsMode,
 };
 use anyhow::{Context, Result};
+use drasi_contracts::RefusesSetting;
 use drasi_contracts::{ComponentId, SecretString, SourceTransactionLimits};
 use drasi_network_common::client_tls::ClientTls;
 use serde::{Deserialize, Serialize};
@@ -245,10 +246,11 @@ impl MySqlSourceSettings {
     /// The engine start position described by the `start*` fields.
     pub fn start_position(&self) -> Result<MySqlStartPosition> {
         let extra = |name: &str, present: bool| -> Result<()> {
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !present,
-                "{name} is only valid with the matching startFrom value"
-            );
+                name.split('/').next().unwrap_or(name),
+                format!("{name} is only valid with the matching startFrom value"),
+            )?;
             Ok(())
         };
         let gtid = self.start_gtid_set.is_some();
@@ -271,7 +273,8 @@ impl MySqlSourceSettings {
                     set: self
                         .start_gtid_set
                         .clone()
-                        .context("startFrom gtid requires startGtidSet")?,
+                        .context("startFrom gtid requires startGtidSet")
+                        .at_setting("startGtidSet")?,
                 }
             }
             StartFrom::Position => {
@@ -280,10 +283,12 @@ impl MySqlSourceSettings {
                     file: self
                         .start_binlog_file
                         .clone()
-                        .context("startFrom position requires startBinlogFile")?,
+                        .context("startFrom position requires startBinlogFile")
+                        .at_setting("startBinlogFile")?,
                     position: self
                         .start_binlog_position
-                        .context("startFrom position requires startBinlogPosition")?,
+                        .context("startFrom position requires startBinlogPosition")
+                        .at_setting("startBinlogPosition")?,
                 }
             }
         })
@@ -303,23 +308,30 @@ impl MySqlSourceSettings {
     /// Validation that needs no owner identity and no I/O.
     pub fn validate_static(&self) -> Result<()> {
         for (name, value) in [("host", &self.host), ("user", &self.user)] {
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 !value.trim().is_empty() && !value.contains('\0'),
-                "MySQL {name} must be nonempty and contain no NUL"
-            );
+                name,
+                format!("MySQL {name} must be nonempty and contain no NUL"),
+            )?;
         }
-        validate_identifier("database", &self.database)?;
-        anyhow::ensure!(self.port != 0, "MySQL port must be 1..=65535");
-        anyhow::ensure!(
+        validate_identifier("database", &self.database).at_setting("database")?;
+        drasi_contracts::ConfigurationRefusal::ensure(
+            self.port != 0,
+            "port",
+            "MySQL port must be 1..=65535",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             !self.password.expose().contains('\0'),
-            "MySQL password cannot contain NUL"
-        );
+            "password",
+            "MySQL password cannot contain NUL",
+        )?;
         let tls = self.client_tls();
         tls.validate()?;
-        anyhow::ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             !tls.has_identity() || self.ssl_mode.uses_tls(),
-            "a TLS client certificate requires an sslMode other than disable"
-        );
+            "sslMode",
+            "a TLS client certificate requires an sslMode other than disable",
+        )?;
         for (name, pem) in [
             ("tlsCaPem", self.tls_ca_pem.as_deref()),
             (
@@ -333,22 +345,25 @@ impl MySqlSourceSettings {
                     .map(SecretString::expose),
             ),
         ] {
-            anyhow::ensure!(
+            drasi_contracts::ConfigurationRefusal::ensure(
                 pem.is_none_or(|pem| pem.len() <= self.max_protocol_bytes.get()),
-                "MySQL {name} must fit maxProtocolBytes"
-            );
+                name,
+                format!("MySQL {name} must fit maxProtocolBytes"),
+            )?;
         }
         for table in &self.tables {
-            validate_identifier("table", table)?;
+            validate_identifier("table", table).at_setting("tables")?;
         }
-        anyhow::ensure!(
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.tables.iter().collect::<BTreeSet<_>>().len() == self.tables.len(),
-            "MySQL tables must be distinct"
-        );
-        anyhow::ensure!(
+            "tables",
+            "MySQL tables must be distinct",
+        )?;
+        drasi_contracts::ConfigurationRefusal::ensure(
             self.reconnect_budget_ms <= MAX_RECONNECT_BUDGET_MS,
-            "MySQL reconnectBudgetMs is at most {MAX_RECONNECT_BUDGET_MS}"
-        );
+            "reconnectBudgetMs",
+            format!("MySQL reconnectBudgetMs is at most {MAX_RECONNECT_BUDGET_MS}"),
+        )?;
         self.start_position()?;
         Ok(())
     }

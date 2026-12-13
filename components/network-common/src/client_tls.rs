@@ -28,7 +28,8 @@
 
 use crate::config::SecretString;
 use crate::config::MAX_PEM_BYTES;
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
+use drasi_contracts::{ConfigurationRefusal, RefusesSetting};
 use drasi_plugin_sdk::{config::Field, config::ValueType};
 use rustls::{
     client::{
@@ -205,9 +206,11 @@ impl ClientTls {
         }
         self.ca_certificates()?;
         if let Some(identity) = self.identity()? {
-            client_config(ServerVerification::Skip, Vec::new(), Some(identity)).with_context(
-                || format!("{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} do not match"),
-            )?;
+            client_config(ServerVerification::Skip, Vec::new(), Some(identity))
+                .with_context(|| {
+                    format!("{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} do not match")
+                })
+                .at_setting(CLIENT_PRIVATE_KEY_PEM)?;
         }
         Ok(())
     }
@@ -226,7 +229,8 @@ impl ClientTls {
     pub fn ca_certificates(&self) -> Result<Vec<CertificateDer<'static>>> {
         match &self.ca_pem {
             Some(pem) => certificates(document(CA_PEM, pem)?)
-                .with_context(|| format!("{CA_PEM} holds no valid PEM certificate")),
+                .with_context(|| format!("{CA_PEM} holds no valid PEM certificate"))
+                .at_setting(CA_PEM),
             None => Ok(Vec::new()),
         }
     }
@@ -239,16 +243,25 @@ impl ClientTls {
                 let chain = certificates(document(CLIENT_CERTIFICATE_PEM, certificate)?)
                     .with_context(|| {
                         format!("{CLIENT_CERTIFICATE_PEM} holds no valid PEM certificate")
-                    })?;
+                    })
+                    .at_setting(CLIENT_CERTIFICATE_PEM)?;
                 let key = PrivateKeyDer::from_pem_slice(
                     document(CLIENT_PRIVATE_KEY_PEM, key.expose())?.as_bytes(),
                 )
-                .with_context(|| format!("{CLIENT_PRIVATE_KEY_PEM} holds no valid PEM key"))?;
+                .with_context(|| format!("{CLIENT_PRIVATE_KEY_PEM} holds no valid PEM key"))
+                .at_setting(CLIENT_PRIVATE_KEY_PEM)?;
                 Ok(Some(ClientIdentity { chain, key }))
             }
-            _ => anyhow::bail!(
-                "{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} must be configured together"
-            ),
+            (Some(_), None) => Err(ConfigurationRefusal::at(
+                CLIENT_PRIVATE_KEY_PEM,
+                format!("{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} must be configured together"),
+            )
+            .into()),
+            (None, Some(_)) => Err(ConfigurationRefusal::at(
+                CLIENT_CERTIFICATE_PEM,
+                format!("{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} must be configured together"),
+            )
+            .into()),
         }
     }
 
@@ -334,12 +347,17 @@ impl ClientTls {
 
 /// One checked PEM value, without a terminal NUL.
 fn document<'a>(field: &str, value: &'a str) -> Result<&'a str> {
-    ensure!(
+    ConfigurationRefusal::ensure(
         !value.is_empty() && value.len() <= MAX_PEM_BYTES,
-        "{field} must be 1..={MAX_PEM_BYTES} bytes"
-    );
+        field,
+        format!("{field} must be 1..={MAX_PEM_BYTES} bytes"),
+    )?;
     let value = value.strip_suffix('\0').unwrap_or(value);
-    ensure!(!value.contains('\0'), "{field} must not contain NUL");
+    ConfigurationRefusal::ensure(
+        !value.contains('\0'),
+        field,
+        format!("{field} must not contain NUL"),
+    )?;
     Ok(value)
 }
 

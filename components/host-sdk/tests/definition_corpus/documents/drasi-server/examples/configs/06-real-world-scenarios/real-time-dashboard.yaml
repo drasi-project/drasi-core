@@ -120,7 +120,7 @@ reactions:
     kind: drasi.network/sse-reaction
     inputs: [kpi-total-sales, kpi-active-users, kpi-system-health, sales-by-category]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8081
       ssePath: /kpis
       heartbeatIntervalMs: 5000
@@ -149,7 +149,7 @@ reactions:
     kind: drasi.network/sse-reaction
     inputs: [recent-sales, user-events]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8082
       ssePath: /activity
       heartbeatIntervalMs: 10000
@@ -164,7 +164,7 @@ reactions:
     kind: drasi.network/sse-reaction
     inputs: [high-value-sales, system-warnings]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8083
       ssePath: /alerts
       heartbeatIntervalMs: 10000

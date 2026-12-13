@@ -303,7 +303,11 @@ impl GeometryConfig {
 
 impl SetConfig {
     fn validate(&self) -> Result<()> {
-        ensure!(!self.label.is_empty(), "label must not be empty");
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            !self.label.is_empty(),
+            "label",
+            "label must not be empty",
+        )?;
         ensure!(
             self.filter.keys().all(|name| !name.is_empty()),
             "where property names must not be empty"
@@ -345,11 +349,16 @@ impl RelationConfig {
             "unknown right set '{}'",
             self.right
         );
-        ensure!(!self.label.is_empty(), "label must not be empty");
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            !self.label.is_empty(),
+            "label",
+            "label must not be empty",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             config.invalid_geometry != InvalidGeometry::Report || self.label != config.error_label,
-            "label must differ from errorLabel"
-        );
+            "label",
+            "label must differ from errorLabel",
+        )?;
         match (&self.predicate, &self.threshold) {
             (Predicate::WithinDistance, Some(threshold)) => {
                 ensure!(
