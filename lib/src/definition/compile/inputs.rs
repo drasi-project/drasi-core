@@ -234,20 +234,21 @@ impl Compiler<'_, '_> {
         let Some(input) = declared.relations.starting_state_relay(port) else {
             return Ok(());
         };
-        // A relay the change keeps had its inputs matched when it was
-        // configured.
-        if member.kept {
-            return Ok(());
-        }
         if !seen.insert((producer, port.clone())) {
             return Err(Some(format!("its input `{input}` reads its own output")));
         }
-        let read: Vec<(usize, g::PortId)> = member
-            .facts
-            .iter()
-            .filter(|fact| &fact.to_port == input)
-            .map(|fact| (fact.producer, fact.from_port.clone()))
-            .collect();
+        // A relay the change keeps is read through its entry, so that a
+        // change of what it reads is matched as well.
+        let read: Vec<(usize, g::PortId)> = if member.kept {
+            self.kept_reads(producer, input)
+        } else {
+            member
+                .facts
+                .iter()
+                .filter(|fact| &fact.to_port == input)
+                .map(|fact| (fact.producer, fact.from_port.clone()))
+                .collect()
+        };
         if read.is_empty() {
             return Err(Some(format!("its input `{input}` reads nothing")));
         }
@@ -260,6 +261,24 @@ impl Compiler<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// The producers, with their output ports, that the member `consumer`,
+    /// which the change keeps, reads into its input `input` in the current
+    /// state: by their names, so a producer the change rewrites is read as
+    /// rewritten.
+    fn kept_reads(&self, consumer: usize, input: &g::PortId) -> Vec<(usize, g::PortId)> {
+        let name = self.members[consumer].name;
+        let Some(kept) = self.kept.iter().find(|kept| kept.name == name) else {
+            return Vec::new();
+        };
+        kept.reads
+            .iter()
+            .filter(|(_, edge)| &edge.to.port == input)
+            .filter_map(|(producer, edge)| {
+                Some((*self.by_name.get(producer)?, edge.from.port.clone()))
+            })
+            .collect()
     }
 
     /// Whether `producer` starts only after its readers have started: a

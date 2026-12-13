@@ -122,25 +122,212 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
             source,
         });
     }
+    let broken = broken_relay(graph, &edge.definition.from, &mut BTreeSet::new());
     drasi_contracts::check_edge(
-        &producer_declaration.claims(),
+        &relayed_claims(
+            &producer_declaration,
+            &edge.definition.from,
+            broken.is_some(),
+        ),
         &edge.definition.from.port,
         &edge.capabilities,
-        &consumer_declaration.claims(),
+        &with_requested_state(&consumer_declaration, &producer_declaration, edge),
         &edge.definition.to.port,
     )
     .map_err(|source| GraphError::Incompatible {
         component: edge.definition.to.component.clone(),
         phase: FailurePhase::Binding,
         context: format!(
-            "input '{}:{}' cannot be connected to output '{}:{}'",
+            "input '{}:{}' cannot be connected to output '{}:{}'{}",
             edge.definition.to.component,
             edge.definition.to.port,
             edge.definition.from.component,
             edge.definition.from.port,
+            broken
+                .map(|why| format!(", which relays its input's starting state, but {why}"))
+                .unwrap_or_default(),
         ),
         source,
-    })
+    })?;
+    check_relay_readers(graph, edge, &mut BTreeSet::new())
+}
+
+/// The constructed declaration of `id`; `None` before construction.
+fn declared(graph: &Graph, id: &ComponentId) -> Option<drasi_contracts::InstanceDeclaration> {
+    let index = *graph.ids.get(id)?;
+    graph.components[index].declaration().ok().flatten()
+}
+
+/// The producer's claims as the readers of `output` see them: without
+/// `startingState` on that output when its relay is `broken`.
+fn relayed_claims(
+    producer: &drasi_contracts::InstanceDeclaration,
+    output: &super::super::Endpoint,
+    broken: bool,
+) -> drasi_contracts::InstanceClaims {
+    use drasi_contracts::{Capability, Site};
+    let mut claims = producer.claims();
+    if broken {
+        claims.provides.retain(|claim| {
+            claim.capability != Capability::StartingState
+                || !(claim.site == Site::Output(output.port.clone())
+                    || claim.site == Site::AnyOutput)
+        });
+    }
+    claims
+}
+
+/// The consumer's claims, with `startingState` required on its input when
+/// the edge asks for starting state of an output that relays its input's:
+/// the requirement configuration matched (M1.d), which only a relay can
+/// break after it was configured.
+fn with_requested_state(
+    consumer: &drasi_contracts::InstanceDeclaration,
+    producer: &drasi_contracts::InstanceDeclaration,
+    edge: &EdgeSnapshot,
+) -> drasi_contracts::InstanceClaims {
+    let claims = consumer.claims();
+    if edge.policy.initial_state == Some(true)
+        && producer
+            .relations
+            .starting_state_relay(&edge.definition.from.port)
+            .is_some()
+    {
+        claims.requiring(drasi_contracts::Claim::input(
+            drasi_contracts::Capability::StartingState,
+            edge.definition.to.port.clone(),
+        ))
+    } else {
+        claims
+    }
+}
+
+/// Why `output`, whose producer relays its input's starting state there,
+/// gives none: its input reads nothing, or a producer it reads gives none
+/// (the matcher's rule, 5.5). `None` when it gives it, relays nothing, or a
+/// producer along the relay is not constructed yet: binding that
+/// producer's edge checks the relay's readers ([`check_relay_readers`]).
+fn broken_relay(
+    graph: &Graph,
+    output: &super::super::Endpoint,
+    visited: &mut BTreeSet<(ComponentId, PortId)>,
+) -> Option<String> {
+    use drasi_contracts::{Capability, Site};
+    let relay = declared(graph, &output.component)?;
+    let input = relay.relations.starting_state_relay(&output.port)?.clone();
+    if !visited.insert((output.component.clone(), output.port.clone())) {
+        return Some(format!("its input '{input}' reads its own output"));
+    }
+    let read: Vec<super::super::Endpoint> = graph
+        .edges
+        .values()
+        .filter(|edge| {
+            edge.definition.to.component == output.component
+                && edge.definition.to.port == input
+                && !is_bootstrap_port(graph, &edge.definition.from)
+        })
+        .map(|edge| edge.definition.from.clone())
+        .collect();
+    if read.is_empty() {
+        return Some(format!("its input '{input}' reads nothing"));
+    }
+    for upstream in read {
+        let declaration = declared(graph, &upstream.component)?;
+        let site = Site::Output(upstream.port.clone());
+        let claims = declaration.claims();
+        // A producer that claims no starting state anywhere gives it on an
+        // output with a state lane, as the matcher reads it.
+        let mentions = claims
+            .provides
+            .iter()
+            .any(|claim| claim.capability == Capability::StartingState);
+        let lane = graph.ids.get(&upstream.component).is_some_and(|index| {
+            graph.nodes[*index]
+                .descriptor
+                .state_port_for(&upstream.port)
+                .is_some()
+        });
+        let gives = if mentions {
+            claims.provides(Capability::StartingState, &site)
+                && broken_relay(graph, &upstream, visited).is_none()
+        } else {
+            lane
+        };
+        if !gives {
+            return Some(format!(
+                "its input '{input}' reads '{}', which gives none",
+                upstream.component
+            ));
+        }
+    }
+    None
+}
+
+/// When `edge` reaches an input whose starting state its consumer relays,
+/// the readers along that relay that require starting state are matched
+/// again: an edge into a relay may bind after its readers' edges did, and
+/// the relay then gives starting state only when this producer does.
+fn check_relay_readers(
+    graph: &Graph,
+    edge: &EdgeSnapshot,
+    visited: &mut BTreeSet<ComponentId>,
+) -> GraphResult<()> {
+    let relay_id = &edge.definition.to.component;
+    let Some(relay) = declared(graph, relay_id) else {
+        return Ok(());
+    };
+    if !visited.insert(relay_id.clone()) {
+        return Ok(());
+    }
+    let outputs: Vec<PortId> = relay
+        .relations
+        .relayed_starting_state
+        .iter()
+        .filter(|(_, input)| **input == edge.definition.to.port)
+        .map(|(output, _)| output.clone())
+        .collect();
+    for downstream in graph.edges.values() {
+        if &downstream.definition.from.component != relay_id
+            || !outputs.contains(&downstream.definition.from.port)
+            || graph
+                .observed()
+                .relationships
+                .get(&downstream.definition)
+                .is_none_or(|relationship| relationship.binding != BindingState::Bound)
+        {
+            continue;
+        }
+        let Some(reader) = declared(graph, &downstream.definition.to.component) else {
+            continue;
+        };
+        let required = with_requested_state(&reader, &relay, downstream).requires(
+            drasi_contracts::Capability::StartingState,
+            &drasi_contracts::Site::Input(downstream.definition.to.port.clone()),
+        );
+        if required {
+            if let Some(why) =
+                broken_relay(graph, &downstream.definition.from, &mut BTreeSet::new())
+            {
+                return Err(GraphError::Incompatible {
+                    component: relay_id.clone(),
+                    phase: FailurePhase::Binding,
+                    context: format!(
+                        "'{relay_id}' relays the starting state of input '{}' to '{}:{}', which \
+                         requires it, but {why}",
+                        edge.definition.to.port,
+                        downstream.definition.to.component,
+                        downstream.definition.to.port,
+                    ),
+                    source: drasi_contracts::Incompatibility::ProducerOutput {
+                        required: drasi_contracts::Capability::StartingState,
+                        provided: why,
+                    },
+                });
+            }
+        }
+        check_relay_readers(graph, downstream, visited)?;
+    }
+    Ok(())
 }
 
 pub(super) fn is_bootstrap_port(graph: &Graph, endpoint: &super::super::Endpoint) -> bool {

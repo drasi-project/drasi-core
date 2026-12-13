@@ -296,6 +296,9 @@ pub(crate) struct Kept {
     entry: ComponentEntry,
     pub(super) component: g::DesiredComponent,
     journal: Option<inputs::Journal>,
+    /// The connections into it in the current state, each with its
+    /// producer's name.
+    pub(super) reads: Vec<(String, g::EdgeDefinition)>,
 }
 
 /// Compiles the entries of `definition` merged into the current state of
@@ -494,6 +497,15 @@ fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
                 },
                 component: component.clone(),
                 journal,
+                reads: topology
+                    .relationships
+                    .iter()
+                    .filter(|relationship| relationship.definition.to.component == *id)
+                    .filter_map(|relationship| {
+                        let producer = names.get(&relationship.definition.from.component)?;
+                        Some((producer.name.to_string(), relationship.definition.clone()))
+                    })
+                    .collect(),
             }
         })
         .collect()

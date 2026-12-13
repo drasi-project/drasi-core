@@ -230,6 +230,97 @@ fn a_relay_gives_starting_state_only_when_its_input_does() {
     assert_eq!(error.issues.len(), 1, "{error}");
 }
 
+/// The state of `relay` relays `last` and `r1` with a reader `t` that asks
+/// `last` for starting state, `r1` reading `feed`, which gives it; `other`
+/// gives none.
+fn relayed_state(relay: &str) -> DesiredInstance {
+    accepted(
+        &format!(
+            "version: 1\nsources:\n  feed: {{kind: test/source}}\n  other: {{kind: test/feed}}\ntransformers:\n  r1: {{kind: {relay}, inputs: [feed]}}\n  last: {{kind: {relay}, inputs: [r1]}}\n  t: {{kind: test/transformer, inputs: [{{from: last, initialState: true}}]}}\n"
+        ),
+        &host(),
+    )
+}
+
+/// Merges `text` into `current` and matches the whole resulting state.
+fn merged(current: &DesiredInstance, text: &str) -> Result<DesiredInstance, DefinitionError> {
+    let host = host();
+    let (factories, providers) = (factories(), providers());
+    let definition = GraphDefinition::from_yaml(text).unwrap_or_else(|error| panic!("{error}"));
+    let context = CompileContext::new(&factories, INSTANCE)
+        .with_provider_registry(&providers)
+        .with_host_facts(&host)
+        .with_current(current);
+    let mut ids = g::ComponentIds::for_request(false, None);
+    let compiled = crate::definition::compile_merge(&definition, &context, &mut ids)?;
+    let desired = crate::management::apply::overlay(current, compiled)
+        .normalized()
+        .unwrap();
+    check_configuration(
+        &desired,
+        &CheckContext::new(&factories, &providers, &host).with_current(current),
+    )?;
+    Ok(desired)
+}
+
+/// M1.d through a relay a merge keeps: the merge rewrites the reader and
+/// the relay's own producer `r1`, which now reads a producer that gives no
+/// starting state; `last`, which the merge keeps, is followed to it.
+#[test]
+fn a_relay_a_merge_keeps_is_followed_to_its_changed_producer() {
+    let current = relayed_state("test/relay");
+    let reader = "  t: {kind: test/transformer, inputs: [{from: last, initialState: true}]}\n";
+    merged(
+        &current,
+        &format!("version: 1\ntransformers:\n  r1: {{kind: test/relay, inputs: [feed]}}\n{reader}"),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let error = merged(
+        &current,
+        &format!(
+            "version: 1\ntransformers:\n  r1: {{kind: test/relay, inputs: [other]}}\n{reader}"
+        ),
+    )
+    .expect_err("the kept relay gives no starting state");
+    assert_eq!(error.issues.len(), 1, "{error}");
+    let issue = error
+        .at("transformers.t.inputs[0].initialState")
+        .unwrap_or_else(|| panic!("{error}"));
+    assert!(
+        issue
+            .message
+            .contains("relays its input's starting state, but its input `in` reads `r1`"),
+        "{}",
+        issue.message
+    );
+}
+
+/// M1.d through a relay and a reader a merge both keeps, on a state lane:
+/// the merge changes only the relay's producer, and the whole resulting
+/// state is matched, so the kept reader is refused.
+#[test]
+fn a_merge_that_breaks_a_kept_relay_refuses_its_kept_reader() {
+    let current = relayed_state("test/lane-relay");
+    merged(
+        &current,
+        "version: 1\ntransformers:\n  r1: {kind: test/lane-relay, inputs: [feed]}\n",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let error = merged(
+        &current,
+        "version: 1\ntransformers:\n  r1: {kind: test/lane-relay, inputs: [other]}\n",
+    )
+    .expect_err("the kept reader is refused");
+    let issue = error
+        .at("transformers.t.inputs[0].initialState")
+        .unwrap_or_else(|| panic!("{error}"));
+    assert!(
+        issue.message.contains("[M1.d]") && issue.message.contains("reads `r1`"),
+        "{}",
+        issue.message
+    );
+}
+
 /// M1.e: under `committedProcessing`, a stateful producer on the recovery
 /// path publishes in its commit.
 #[test]

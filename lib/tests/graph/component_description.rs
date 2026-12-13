@@ -853,3 +853,137 @@ async fn queries_declare_through_their_index_provider() {
         .await;
     }
 }
+
+fn relay_descriptor(id: u128) -> ComponentDescriptor {
+    let data = |name, direction| {
+        PortDescriptor::new(
+            port(name),
+            direction,
+            GraphChangeCodec::schema().descriptor().clone(),
+            PipeRequirements::default(),
+        )
+    };
+    ComponentDescriptor::try_new(
+        component(id),
+        vec![data("in", PortDirection::Input), data("out", PortDirection::Output)],
+    )
+    .expect("relay descriptor")
+}
+
+/// A stateless transformer whose output gives its input's starting state,
+/// read through it.
+struct Relay {
+    descriptor: ComponentDescriptor,
+}
+
+#[async_trait]
+impl Component for Relay {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared().with_relayed_starting_state(port("out"), port("in"))
+    }
+    fn claims(&self) -> InstanceClaims {
+        InstanceClaims::new().providing(Claim::output(Capability::StartingState, port("out")))
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl Transformer for Relay {
+    async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+        Ok(Vec::new())
+    }
+}
+
+/// Check point 3 follows a relay as configuration and a start do (M1.d): a
+/// reader that requires starting state of a relay gets it only when every
+/// producer along the relay gives it, over any number of relays.
+async fn binding_follows_the_relay_of_starting_state() {
+    for (gives, relays) in [(true, 1), (true, 2), (false, 1), (false, 2)] {
+        let producer = Producer {
+            descriptor: ComponentDescriptor::try_new(
+                component(1),
+                vec![PortDescriptor::new(
+                    port("out"),
+                    PortDirection::Output,
+                    GraphChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )
+            .expect("producer descriptor"),
+            description: if gives {
+                InstanceDeclaration::undeclared()
+                    .providing(Claim::output(Capability::StartingState, port("out")))
+            } else {
+                producer_description(&consumer_descriptor(1), "volatile")
+            },
+        };
+        let reader = 100;
+        let mut builder = Graph::builder("relays")
+            .source(name("producer"), Box::new(producer))
+            .bind_stream(
+                Endpoint::new(component(1), port("out")),
+                StreamId::try_new("producer/out").expect("stream"),
+            );
+        for relay in 2..2 + relays {
+            builder = builder
+                .transformer(
+                    name(&format!("relay-{relay}")),
+                    Box::new(Relay {
+                        descriptor: relay_descriptor(relay),
+                    }),
+                )
+                .bind_stream(
+                    Endpoint::new(component(relay), port("out")),
+                    StreamId::try_new(format!("relay-{relay}/out")).expect("stream"),
+                );
+            builder = connect(builder, relay - 1, relay);
+        }
+        let last = 1 + relays;
+        let consumer = consumer_descriptor(reader);
+        builder = builder.reaction(
+            name("reader"),
+            Box::new(Consumer {
+                description: InstanceDeclaration::undeclared()
+                    .requiring_on_inputs(&consumer, Capability::StartingState),
+                descriptor: consumer,
+            }),
+        );
+        builder = connect(builder, last, reader);
+        let graph = builder.build().expect("the graph is built");
+        deployed(graph, |control| async move {
+            let observed = control.observed();
+            for hop in 2..=last {
+                assert_bound(&observed, hop - 1, hop);
+            }
+            if gives {
+                assert_bound(&observed, last, reader);
+            } else {
+                assert_incompatible_edge(&observed, last, reader);
+                let failure = observed.components[&component(reader)]
+                    .failure
+                    .as_ref()
+                    .expect("binding failure");
+                let cause = failure.cause.to_string();
+                assert!(
+                    cause.contains("relays its input's starting state")
+                        && cause.contains(&format!("reads '{}'", component(last - 1))),
+                    "{relays} relays: {cause}"
+                );
+            }
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn binding_follows_the_relay_of_starting_state_current_thread() {
+    binding_follows_the_relay_of_starting_state().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binding_follows_the_relay_of_starting_state_multi_thread() {
+    binding_follows_the_relay_of_starting_state().await;
+}
