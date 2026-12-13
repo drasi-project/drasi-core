@@ -518,9 +518,11 @@ pub(super) fn handle_command<'a>(
                                 continue;
                             }
                             // A state rebuild of a stopped component waits for
-                            // a producer that does not run: the component keeps
-                            // the rebuild and applies it when it next starts.
-                            if deferred_rebuild(graph, &expected.component_id, &lease)
+                            // a producer that does not run, and a recreation of
+                            // a built component waits for the dependencies that
+                            // block it: the component keeps the update and
+                            // applies it when it next starts.
+                            if deferred_update(graph, &expected.component_id, &lease)
                                 && !operations.active.contains_key(&index)
                                 && lease.pending_update.as_ref().is_some_and(|update|
                                     update.operation_id.as_ref() == expected.operation_id)
@@ -552,7 +554,7 @@ pub(super) fn handle_command<'a>(
                         for completed in completed {
                             let Some(&index) = graph.ids.get(&completed.component_id) else { continue };
                             let mut lease = graph.components[index].take()?;
-                            let deferred = deferred_rebuild(graph, &completed.component_id, &lease);
+                            let deferred = deferred_update(graph, &completed.component_id, &lease);
                             if let Some(update) = lease.pending_update.as_mut().filter(|update|
                                 deferred && update.operation_id.as_ref() == completed.operation_id)
                             {
@@ -939,29 +941,44 @@ pub(super) fn handle_command<'a>(
     .boxed()
 }
 
-/// Whether the built component `id` holds a state rebuild it has not applied
-/// and cannot apply yet: it is stopped and its start waits for a producer
-/// that does not run. It applies the rebuild when it next starts.
-fn deferred_rebuild(graph: &Graph, id: &ComponentId, lease: &super::instance::Instance) -> bool {
+/// Whether the built component `id` holds a recreation it has not applied and
+/// cannot apply yet, because it is stopped and its start waits: either it is
+/// blocked, without a failure, on the dependencies it waits for (a producer
+/// not yet declared or bound), or it holds a state rebuild and a
+/// `RequiresRunning` producer does not run. It applies the update when it
+/// next starts.
+fn deferred_update(graph: &Graph, id: &ComponentId, lease: &super::instance::Instance) -> bool {
     let observed = graph.observed();
-    lease.component.is_constructed()
-        && !lease.disposed
-        && lease.pending_update.as_ref().is_some_and(|update| {
-            update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
-                && update.plan.data != crate::graph::ComponentUpdateData::Preserve
-                && lease.applied_update.as_ref() != Some(&update.operation_id)
-        })
-        && observed.components.get(id).is_some_and(|node| {
-            node.realization == RealizationState::Created
-                && node.lifecycle == ComponentLifecycle::Stopped
-                && node.failure.is_none()
-        })
-        && graph.snapshot.edges.iter().any(|edge| {
-            &edge.definition.to.component == id
-                && edge.policy.activation == crate::graph::ActivationCoupling::RequiresRunning
-                && observed
-                    .components
-                    .get(&edge.definition.from.component)
-                    .is_none_or(|node| node.lifecycle != ComponentLifecycle::Running)
-        })
+    let Some(update) = lease.pending_update.as_ref().filter(|update| {
+        update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
+            && lease.applied_update.as_ref() != Some(&update.operation_id)
+    }) else {
+        return false;
+    };
+    let Some(node) = observed
+        .components
+        .get(id)
+        .filter(|node| node.lifecycle == ComponentLifecycle::Stopped && node.failure.is_none())
+    else {
+        return false;
+    };
+    if !lease.component.is_constructed() || lease.disposed {
+        return false;
+    }
+    match node.realization {
+        RealizationState::Blocked => true,
+        RealizationState::Created => {
+            update.plan.data != crate::graph::ComponentUpdateData::Preserve
+                && graph.snapshot.edges.iter().any(|edge| {
+                    &edge.definition.to.component == id
+                        && edge.policy.activation
+                            == crate::graph::ActivationCoupling::RequiresRunning
+                        && observed
+                            .components
+                            .get(&edge.definition.from.component)
+                            .is_none_or(|node| node.lifecycle != ComponentLifecycle::Running)
+                })
+        }
+        _ => false,
+    }
 }

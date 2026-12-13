@@ -159,10 +159,19 @@ impl Driver {
             return Ok(());
         }
         let public_control = self.graph.get().await?.control();
+        // On a running instance a producer that does not run yet is starting
+        // (or is started by the rebuild); only a stopped instance leaves it
+        // stopped until the instance starts.
+        let running = *self.running.read().await;
         for update in &self.current.pending_updates {
             let observed = public_control.observed();
             if update.plan.data != ComponentUpdateData::Preserve
-                && !rebuild_waits_for_producers(&self.current.desired.topology, &observed, update)
+                && (running
+                    || !rebuild_waits_for_producers(
+                        &self.current.desired.topology,
+                        &observed,
+                        update,
+                    ))
                 && observed
                     .components
                     .get(&update.component_id)
@@ -582,6 +591,16 @@ impl Driver {
             } else if restart.contains(id) && plan.mode == ComponentUpdateMode::InPlace {
                 plan.mode = ComponentUpdateMode::Restart;
             }
+            // A state rebuild keeps the live inputs. A component that does not
+            // run has none: it binds its new inputs when it is built again,
+            // keeping its data, as `replace` recreates one.
+            if blocked
+                && plan.data != ComponentUpdateData::Preserve
+                && input_descriptions(&self.current.desired.topology, id)
+                    != input_descriptions(&desired.topology, id)
+            {
+                plan.data = ComponentUpdateData::Preserve;
+            }
             validate_plan(plan)?;
             factory.validate_update_plan(current, proposed, plan)?;
             if resource_users.contains(id) {
@@ -691,8 +710,8 @@ impl Driver {
 
 /// Whether `update` rebuilds the state of a stopped component whose start
 /// waits for a producer that does not run: the rebuild reads the component's
-/// inputs, so it happens when the component next starts (on a stopped
-/// instance, when the instance starts).
+/// inputs, so on a stopped instance it happens when the component next starts
+/// (when the instance starts).
 pub(super) fn rebuild_waits_for_producers(
     topology: &crate::graph::DesiredTopology,
     observed: &crate::graph::ObservedGraph,
