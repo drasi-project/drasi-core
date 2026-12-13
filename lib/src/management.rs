@@ -30,6 +30,8 @@ pub use store::{
 };
 mod authoring;
 mod change;
+#[cfg(feature = "test-support")]
+pub mod intents;
 pub use change::{apply_change, configuration_records, diff, diff_in_run};
 pub mod journal;
 pub use journal::{configuration_change, StoredConfiguration};

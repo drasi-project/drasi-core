@@ -1,0 +1,960 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! From a configuration change to the ordered changes of the running graph
+//! (7.7): a catalogue of transitions covering every row of 7.3, every plan
+//! mode and every directive, each applied to a running and to a stopped
+//! instance and back again, and merges. For each apply the controller's
+//! recorded steps must correspond to the change's mutations
+//! ([`drasi_lib::management::intents`]), keep the ordering rules of 7.7
+//! apart from the reported deviations ([`ENGINE_DEVIATIONS`]), and leave the
+//! instance converged on the new configuration; the change's mutations are
+//! also checked against the catalogue's own expectation, named by component.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
+use async_trait::async_trait;
+use drasi_contracts::configuration_change::{DataTarget, Directive};
+use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+use drasi_lib::graph::*;
+use drasi_lib::management::intents::{expected_mutations, MutationIntent};
+use drasi_lib::management::{ApplyMode, ApplyOptions, DesiredInstance};
+use drasi_lib::test_support::reconciliation::checks::{
+    committed, ordering, Rule, Transition, ENGINE_DEVIATIONS,
+};
+use drasi_lib::test_support::reconciliation::{
+    harness, record, ComponentOperation, Recording, Step,
+};
+use drasi_lib::DrasiLib;
+
+use crate::support::definition;
+
+/// The base of the catalogue: two application sources, two queries, an
+/// application reaction, a durable store and two probe services.
+const BASE: &str = r#"
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application}
+  returns: {kind: application}
+transformers:
+  late:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
+  totals:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
+reactions:
+  alerts: {kind: application, completion: accepted, inputs: [late]}
+services:
+  probe:
+    kind: test/probe
+    config: {plan: recreate, data: preserve, value: 1}
+  keeper:
+    kind: test/probe
+    storage: main
+    config: {plan: recreate, data: preserve, value: 1}
+"#;
+
+/// One transition of the catalogue: from [`BASE`] to `to`, then back.
+struct Case {
+    name: &'static str,
+    /// The definition applied, as edits of [`BASE`].
+    to: String,
+    mode: ApplyMode,
+    directives: Vec<Directive>,
+    /// The directives of the way back.
+    back: Vec<Directive>,
+    /// The mutations the change asks for, named ([`named`]).
+    expect: &'static [&'static str],
+    /// The mutations of the way back, when they are not the inverse.
+    expect_back: Option<&'static [&'static str]>,
+    /// Only on a running instance (an in-place plan needs an activated
+    /// component; a restart of a stopped one does nothing).
+    running_only: bool,
+    /// The definition whose normal form the export must be.
+    export: Option<String>,
+    /// The definition of the way back, when it is not [`BASE`].
+    back_to: Option<String>,
+}
+
+impl Case {
+    fn new(name: &'static str, to: impl Into<String>, expect: &'static [&'static str]) -> Self {
+        Self {
+            name,
+            to: to.into(),
+            mode: ApplyMode::Replace,
+            directives: Vec::new(),
+            back: Vec::new(),
+            expect,
+            expect_back: None,
+            running_only: false,
+            export: None,
+            back_to: None,
+        }
+    }
+
+    fn directives(mut self, directives: Vec<Directive>) -> Self {
+        self.directives = directives;
+        self
+    }
+
+    fn back(mut self, back: Vec<Directive>, expect: &'static [&'static str]) -> Self {
+        self.back = back;
+        self.expect_back = Some(expect);
+        self
+    }
+
+    fn back_to(mut self, yaml: String) -> Self {
+        self.back_to = Some(yaml);
+        self
+    }
+
+    fn running_only(mut self) -> Self {
+        self.running_only = true;
+        self
+    }
+
+    fn merge(mut self, export: String) -> Self {
+        self.mode = ApplyMode::Merge;
+        self.export = Some(export);
+        self
+    }
+}
+
+fn edit(from: &str, to: &str) -> String {
+    assert!(BASE.contains(from), "the base has no `{from}`");
+    BASE.replacen(from, to, 1)
+}
+
+const PROBE: &str =
+    "  probe:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 1}\n";
+const KEEPER: &str = "  keeper:\n    kind: test/probe\n    storage: main\n    config: {plan: recreate, data: preserve, value: 1}\n";
+const TOTALS: &str = "  totals:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
+
+fn probe(plan: &str, data: &str) -> String {
+    edit(
+        PROBE,
+        &format!("  probe:\n    kind: test/probe\n    config: {{plan: {plan}, data: {data}, value: 2}}\n"),
+    )
+}
+
+fn replace(names: &[&str]) -> Directive {
+    Directive::Replace(names.iter().map(|name| (*name).to_owned()).collect())
+}
+
+fn catalogue() -> Vec<Case> {
+    let late_edit = |line: &str| {
+        edit(
+            "    inputs: [orders]\n    config: {query: \"MATCH (o:Order) WHERE o.late",
+            &format!("{line}    config: {{query: \"MATCH (o:Order) WHERE o.late"),
+        )
+    };
+    vec![
+        // The `instance` and `graph` records.
+        Case::new(
+            "an instance setting",
+            format!("{BASE}instance: {{shutdownTimeoutMs: 4321}}\n"),
+            &[],
+        ),
+        Case::new(
+            "defaults.pipeCapacity",
+            format!("{BASE}defaults: {{pipeCapacity: 13}}\n"),
+            &["bind late->alerts", "bind orders->late", "bind orders->totals"],
+        ),
+        // Components added, deleted, renamed and updated.
+        Case::new(
+            "add a component",
+            edit("reactions:\n", "  big:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [returns]\n    config: {query: \"MATCH (r) RETURN count(r) AS n\"}\nreactions:\n"),
+            &["bind returns->big", "put big", "putResource processing/big"],
+        )
+        .back(Vec::new(), &["remove big", "removeResource processing/big", "unbind returns->big"]),
+        Case::new("remove a component", edit(TOTALS, ""), &[
+            "remove totals",
+            "removeResource processing/totals",
+            "unbind orders->totals",
+        ]),
+        Case::new(
+            "rename with id",
+            edit("  totals:\n", "  sum:\n    id: {totals}\n"),
+            &["rename sum"],
+        )
+        .back(Vec::new(), &["rename totals"])
+        .back_to(edit("  totals:\n", "  totals:\n    id: {sum}\n")),
+        Case::new(
+            "rename without id",
+            edit("  totals:\n", "  sum:\n"),
+            &[
+                "bind orders->sum",
+                "put sum",
+                "putResource processing/sum",
+                "remove totals",
+                "removeResource processing/totals",
+                "unbind orders->totals",
+            ],
+        )
+        .back(
+            Vec::new(),
+            &[
+                "bind orders->totals",
+                "put totals",
+                "putResource processing/totals",
+                "remove sum",
+                "removeResource processing/sum",
+                "unbind orders->sum",
+            ],
+        ),
+        Case::new(
+            "a configuration value with a plan",
+            edit("WHERE o.late RETURN", "WHERE o.late = true RETURN"),
+            &["replace late"],
+        ),
+        Case::new(
+            "autoStart",
+            edit(TOTALS, &format!("{TOTALS}    autoStart: false\n")),
+            &["rename totals"],
+        ),
+        Case::new(
+            "a description",
+            edit(TOTALS, &format!("{TOTALS}    description: How many orders there are.\n")),
+            &[],
+        ),
+        Case::new(
+            "waitForReaders",
+            edit("  orders: {kind: application}", "  orders: {kind: application, waitForReaders: true}"),
+            &["rename orders"],
+        ),
+        // Connections.
+        Case::new(
+            "add an input, with replace",
+            edit("inputs: [late]", "inputs: [late, totals]"),
+            &["bind totals->alerts", "replace alerts"],
+        )
+        .directives(vec![replace(&["alerts"])])
+        .back(vec![replace(&["alerts"])], &["replace alerts", "unbind totals->alerts"]),
+        Case::new(
+            "a pipe capacity",
+            late_edit("    inputs: [{from: orders, pipe: {capacity: 13}}]\n"),
+            &["bind orders->late"],
+        ),
+        Case::new(
+            "a pipe kind",
+            late_edit("    inputs: [{from: orders, pipe: {kind: broadcast}}]\n"),
+            &["bind orders->late"],
+        ),
+        Case::new(
+            "a policy key",
+            late_edit("    inputs: [{from: orders, policy: {propagateFailure: true}}]\n"),
+            &["bind orders->late"],
+        ),
+        // Resources.
+        Case::new(
+            "a declared store nothing uses",
+            edit("storage:\n", "storage:\n  spare: {kind: memory}\n"),
+            &[],
+        ),
+        Case::new(
+            "a component's store",
+            edit(KEEPER, &KEEPER.replace("storage: main", "storage: scratch"))
+                .replacen("storage:\n", "storage:\n  scratch: {kind: memory}\n", 1),
+            &["putResource storage/scratch", "removeResource storage/main", "replace keeper"],
+        ),
+        // Plans.
+        Case::new("in place, preserve", probe("inPlace", "preserve"), &["update probe"])
+            .back(Vec::new(), &["replace probe"])
+            .running_only(),
+        Case::new("restart, preserve", probe("restart", "preserve"), &["restart probe", "update probe"])
+            .back(Vec::new(), &["replace probe"]),
+        Case::new("recreate, preserve", probe("recreate", "preserve"), &["replace probe"]),
+        Case::new("recreate, rebootstrap", probe("recreate", "rebootstrap"), &["replace probe"]),
+        Case::new("recreate, reset", probe("recreate", "reset"), &["replace probe"]),
+        // Directives.
+        Case::new("replace", BASE, &["replace alerts", "replace probe"])
+            .directives(vec![replace(&["probe", "alerts"])])
+            .back(Vec::new(), &[]),
+        Case::new("restart", BASE, &["restart late", "restart probe"])
+            .directives(vec![Directive::Restart(vec!["probe".into(), "late".into()])])
+            .back(Vec::new(), &[]),
+        Case::new("eraseData", edit(KEEPER, ""), &["remove keeper erasing", "removeResource storage/main"])
+            .directives(vec![Directive::EraseData(vec![DataTarget::Component("keeper".into())])]),
+        Case::new("keepData", edit(KEEPER, ""), &["remove keeper", "removeResource storage/main"])
+            .directives(vec![Directive::KeepData(vec![DataTarget::Component("keeper".into())])]),
+        // Merges.
+        Case::new(
+            "a merge that adds",
+            "version: 1\nservices:\n  extra:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 1}\n",
+            &["put extra"],
+        )
+        .merge(format!("{BASE}  extra:\n    kind: test/probe\n    config: {{plan: recreate, data: preserve, value: 1}}\n")),
+        Case::new(
+            "a merge that updates",
+            "version: 1\nservices:\n  probe:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 5}\n",
+            &["replace probe"],
+        )
+        .merge(BASE.replace("data: preserve, value: 1}\n  keeper", "data: preserve, value: 5}\n  keeper")),
+    ]
+}
+
+/// A service whose update plan its proposed configuration names (`plan`:
+/// inPlace, restart or recreate; `data`: preserve, rebootstrap or reset),
+/// with an optional store (`storage`).
+struct ProbeFactory {
+    descriptor: FactoryDescriptor,
+}
+
+fn probe_factory() -> Arc<ProbeFactory> {
+    let field = |value_type| ConfigurationField {
+        value_type,
+        required: false,
+        secret: false,
+        constraint: None,
+    };
+    Arc::new(ProbeFactory {
+        descriptor: FactoryDescriptor {
+            implementation: ImplementationIdentity::try_new("test/probe", "1").expect("probe"),
+            role: ComponentRole::Service,
+            configuration_version: 1,
+            configuration: ConfigurationSchema {
+                fields: BTreeMap::from([
+                    (Arc::from("plan"), field(ConfigurationType::String)),
+                    (Arc::from("data"), field(ConfigurationType::String)),
+                    (Arc::from("value"), field(ConfigurationType::Integer)),
+                ]),
+                allow_additional: false,
+            },
+            dependencies: BTreeMap::from([(
+                Arc::from("state"),
+                ResourceRequirement {
+                    role: ResourceRole::IndexBackend,
+                    minimum: 0,
+                    maximum: Some(1),
+                    concrete_type: None,
+                },
+            )]),
+        },
+    })
+}
+
+fn setting(specification: &ComponentSpecification, key: &str) -> Option<String> {
+    match specification.configuration.get(key) {
+        Some(ConfigurationValue::Literal(serde_json::Value::String(text))) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+#[async_trait]
+impl ComponentFactory for ProbeFactory {
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+    fn describe(&self, _context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
+        Ok(ComponentDescription::undeclared())
+    }
+    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let configuration = match configuration {
+            ConfigurationValue::Object(members) => members,
+            ConfigurationValue::Literal(serde_json::Value::Object(members)) => members
+                .into_iter()
+                .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+                .collect(),
+            other => anyhow::bail!("a probe's configuration is an object, not {other:?}"),
+        };
+        Ok(ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(id, vec![])?,
+            role: ComponentRole::Service,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: 1,
+            configuration,
+            dependencies: BTreeMap::new(),
+        })
+    }
+    fn plan_update(
+        &self,
+        _current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<ComponentUpdatePlan> {
+        let mode = match setting(proposed, "plan").as_deref() {
+            Some("inPlace") => ComponentUpdateMode::InPlace,
+            Some("restart") => ComponentUpdateMode::Restart,
+            _ => ComponentUpdateMode::Recreate,
+        };
+        let data = match setting(proposed, "data").as_deref() {
+            Some("rebootstrap") => ComponentUpdateData::Rebootstrap,
+            Some("reset") => ComponentUpdateData::Reset,
+            _ => ComponentUpdateData::Preserve,
+        };
+        Ok(ComponentUpdatePlan { mode, data })
+    }
+    fn supports_state_reconstruction(&self) -> bool {
+        true
+    }
+    async fn create(
+        &self,
+        context: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        Ok(ConstructedComponent::service(Box::new(Probe {
+            descriptor: context.specification.descriptor.clone(),
+        })))
+    }
+}
+
+struct Probe {
+    descriptor: ComponentDescriptor,
+}
+
+#[async_trait]
+impl Component for Probe {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    fn management(&self) -> Option<&dyn ComponentManagement> {
+        Some(self)
+    }
+    fn management_mut(&mut self) -> Option<&mut dyn ComponentManagement> {
+        Some(self)
+    }
+    async fn start(&mut self, _context: &StartContext) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn stop(&mut self, _context: &StopContext) -> anyhow::Result<()> {
+        Ok(())
+    }
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    async fn dispose(&mut self, _context: &DisposeContext) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ComponentManagement for Probe {
+    async fn apply(
+        &mut self,
+        _apply: &ApplyContext,
+        _context: ComponentUpdateContext,
+    ) -> std::result::Result<(), ApplyError> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Service for Probe {
+    async fn run(&mut self) -> anyhow::Result<()> {
+        std::future::pending().await
+    }
+}
+
+/// The host's resolver without its protection of recovery domains, so that
+/// a removal reaches the directives' own rules.
+struct Unprotected(drasi_host_sdk::management::HostManagementResources);
+
+#[async_trait]
+impl drasi_lib::management::ManagementResourceResolver for Unprotected {
+    fn application_stores(&self) -> BTreeSet<String> {
+        self.0.application_stores()
+    }
+    async fn resolve(
+        &self,
+        instance_id: &str,
+        graph_id: &str,
+        specification: &ResourceSpecification,
+        entry: &ResourceEntry,
+    ) -> anyhow::Result<ResourceHandle> {
+        self.0
+            .resolve(instance_id, graph_id, specification, entry)
+            .await
+    }
+    async fn resolve_with_dependencies(
+        &self,
+        instance_id: &str,
+        graph_id: &str,
+        specification: &ResourceSpecification,
+        entry: &ResourceEntry,
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> anyhow::Result<ResourceHandle> {
+        self.0
+            .resolve_with_dependencies(instance_id, graph_id, specification, entry, dependencies)
+            .await
+    }
+}
+
+struct Instance {
+    core: DrasiLib,
+    endpoints: Endpoints,
+    recording: Recording,
+    _store: tempfile::TempDir,
+}
+
+/// The application sources and the reaction of the catalogue, rebuilt with
+/// each construction.
+#[derive(Clone, Default)]
+struct Endpoints {
+    orders: Arc<std::sync::Mutex<Option<drasi_lib::application::ApplicationSourceHandle>>>,
+    alerts: Arc<std::sync::Mutex<Option<tokio::sync::mpsc::Receiver<InputEnvelope>>>>,
+}
+
+impl Endpoints {
+    fn supply(
+        &self,
+        builder: drasi_lib::DrasiLibBuilder,
+        declared: &BTreeSet<String>,
+    ) -> drasi_lib::DrasiLibBuilder {
+        use drasi_lib::application::{ApplicationContext, ApplicationReaction, ApplicationSource};
+        let capacity = std::num::NonZeroUsize::new(64).expect("capacity");
+        let mut builder = builder;
+        for name in ["orders", "returns"]
+            .into_iter()
+            .filter(|name| declared.contains(*name))
+        {
+            let orders = self.orders.clone();
+            builder =
+                builder.with_application_component(name, move |context: ApplicationContext| {
+                    let (source, handle) = ApplicationSource::channel_for(&context, capacity)?;
+                    if context.name.as_str() == "orders" {
+                        *orders.lock().expect("orders") = Some(handle);
+                    }
+                    Ok(ConstructedComponent::source(Box::new(source)))
+                });
+        }
+        if !declared.contains("alerts") {
+            return builder;
+        }
+        let alerts = self.alerts.clone();
+        builder.with_application_component("alerts", move |context: ApplicationContext| {
+            let (reaction, receiver) = ApplicationReaction::channel_for(&context, capacity)?;
+            *alerts.lock().expect("alerts") = Some(receiver);
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        })
+    }
+}
+
+async fn instance(id: &str, yaml: &str, running: bool) -> anyhow::Result<Instance> {
+    instance_with(id, yaml, running, true).await
+}
+
+/// An instance of `yaml`; `unprotected` leaves out the host resolver's
+/// protection of recovery domains.
+async fn instance_with(
+    id: &str,
+    yaml: &str,
+    running: bool,
+    unprotected: bool,
+) -> anyhow::Result<Instance> {
+    let mut factories = crate::support::query::registry();
+    factories.register(probe_factory())?;
+    let store = tempfile::tempdir()?;
+    let endpoints = Endpoints::default();
+    let builder = DrasiLib::builder()
+        .with_id(id)
+        .with_component_factories(factories)
+        .with_management_resources(if unprotected {
+            Arc::new(Unprotected(definition::host_resources()))
+                as Arc<dyn drasi_lib::management::ManagementResourceResolver>
+        } else {
+            Arc::new(definition::host_resources())
+        })
+        .with_index_provider(
+            "main",
+            Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
+        )
+        .with_definition_yaml(yaml);
+    let declared = GraphDefinition::from_yaml(yaml)?
+        .components()
+        .filter(|(_, _, entry)| entry.kind == "application")
+        .map(|(_, name, _)| name.clone())
+        .collect();
+    let core = endpoints.supply(builder, &declared).build().await?;
+    let recording = record(id);
+    if running {
+        core.start().await?;
+    }
+    harness::settle(&core).await?;
+    Ok(Instance {
+        core,
+        endpoints,
+        recording,
+        _store: store,
+    })
+}
+
+/// `text` with every component ID of `states` replaced by its name.
+fn named(text: String, states: &[&DesiredInstance]) -> String {
+    let mut text = text;
+    for state in states {
+        for node in &state.topology.components {
+            text = text.replace(node.descriptor.id().as_str(), node.name.as_str());
+        }
+    }
+    text
+}
+
+/// A mutation, with the components it names by name.
+fn render(intent: &MutationIntent, states: &[&DesiredInstance]) -> String {
+    let edge = |edge: &EdgeDefinition| format!("{}->{}", edge.from.component, edge.to.component);
+    let text = match intent {
+        MutationIntent::PutComponent(id) => format!("put {id}"),
+        MutationIntent::RenameComponent(id) => format!("rename {id}"),
+        MutationIntent::UpdateComponent(id) => format!("update {id}"),
+        MutationIntent::ReplaceComponent(id) => format!("replace {id}"),
+        MutationIntent::RemoveComponents { component, erase } => {
+            format!("remove {component}{}", if *erase { " erasing" } else { "" })
+        }
+        MutationIntent::Restart(id) => format!("restart {id}"),
+        MutationIntent::Bind(bound) => format!("bind {}", edge(bound)),
+        MutationIntent::Unbind(bound) => format!("unbind {}", edge(bound)),
+        MutationIntent::PutResource(id) => format!("putResource {id}"),
+        MutationIntent::RebindResource(id) => format!("rebindResource {id}"),
+        MutationIntent::RemoveResource(id) => format!("removeResource {id}"),
+    };
+    named(text, states)
+}
+
+/// The definition `yaml` with `{name}` replaced by the ID of the component
+/// `name` of `core`.
+fn resolve(yaml: &str, core: &DrasiLib) -> anyhow::Result<GraphDefinition> {
+    let mut text = yaml.to_owned();
+    for node in &core.desired_configuration()?.desired.topology.components {
+        text = text.replace(&format!("{{{}}}", node.name), node.descriptor.id().as_str());
+    }
+    Ok(GraphDefinition::from_yaml(&text)?)
+}
+
+/// The tallies of a run of the catalogue.
+#[derive(Default, Debug)]
+struct Tally {
+    applies: usize,
+    internal: BTreeMap<String, usize>,
+    deviations: BTreeMap<Rule, usize>,
+    idle_directives: usize,
+}
+
+/// Applies `definition` and checks it: the change's mutations are
+/// `expect`, the steps correspond and keep the rules apart from the
+/// reported deviations, and the instance converged.
+async fn step(
+    instance: &Instance,
+    definition: &GraphDefinition,
+    options: ApplyOptions,
+    export: Option<&GraphDefinition>,
+    expect: &[&str],
+    tally: &mut Tally,
+) -> anyhow::Result<()> {
+    let before = instance.core.desired_configuration()?.desired;
+    let checked = harness::apply(
+        &instance.core,
+        &instance.recording,
+        definition,
+        options,
+        export,
+    )
+    .await?;
+    let after = instance.core.desired_configuration()?.desired;
+    let mut asked: Vec<String> = expected_mutations(&checked.change)
+        .iter()
+        .map(|intent| render(intent, &[&after, &before]))
+        .collect();
+    asked.sort();
+    asked.dedup();
+    let mut wanted: Vec<String> = expect.iter().map(|text| (*text).to_owned()).collect();
+    wanted.sort();
+    anyhow::ensure!(
+        asked == wanted,
+        "the change asks for {asked:?}, the catalogue for {wanted:?}"
+    );
+    let broken: Vec<_> = checked
+        .violations
+        .iter()
+        .filter(|violation| !ENGINE_DEVIATIONS.contains(&violation.rule))
+        .collect();
+    anyhow::ensure!(
+        broken.is_empty(),
+        "ordering rules broken: {broken:#?}\nsteps: {:#?}",
+        checked.steps
+    );
+    tally.applies += 1;
+    for violation in &checked.violations {
+        *tally.deviations.entry(violation.rule).or_default() += 1;
+    }
+    for (intent, reason) in &checked.correspondence.internal {
+        *tally
+            .internal
+            .entry(format!(
+                "{reason:?}: {}",
+                render(intent, &[&before, &after])
+                    .split(' ')
+                    .next()
+                    .unwrap_or_default()
+            ))
+            .or_default() += 1;
+    }
+    tally.idle_directives += checked.correspondence.idle_directives.len();
+    Ok(())
+}
+
+/// Sends a late order and waits until the reaction receives it.
+async fn flows(instance: &Instance) -> anyhow::Result<()> {
+    let mut alerts = instance
+        .endpoints
+        .alerts
+        .lock()
+        .expect("alerts")
+        .take()
+        .context("the reaction was not built")?;
+    let source = instance
+        .endpoints
+        .orders
+        .lock()
+        .expect("orders")
+        .clone()
+        .context("the source was not built")?;
+    let id = format!("order-{}", uuid::Uuid::new_v4());
+    source
+        .send_node_insert(
+            id.clone(),
+            vec!["Order"],
+            drasi_lib::application::PropertyMapBuilder::new()
+                .with_string("id", id.clone())
+                .with_bool("late", true)
+                .build(),
+        )
+        .await?;
+    let received = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let received = alerts.recv().await.context("the reaction closed")?;
+            if format!("{:?}", received.envelope).contains(&id) {
+                return anyhow::Ok(());
+            }
+        }
+    })
+    .await
+    .context("no alert arrived");
+    let mut slot = instance.endpoints.alerts.lock().expect("alerts");
+    if slot.is_none() {
+        *slot = Some(alerts);
+    }
+    received?
+}
+
+async fn run_catalogue(running: bool) -> anyhow::Result<Tally> {
+    let id = if running {
+        "catalogue-running"
+    } else {
+        "catalogue-stopped"
+    };
+    let instance = instance(id, BASE, running).await?;
+    let base = GraphDefinition::from_yaml(BASE)?;
+    let mut tally = Tally::default();
+    let mut failures = Vec::new();
+    for case in catalogue() {
+        if case.running_only && !running {
+            // An in-place plan needs an activated component.
+            let refused = instance
+                .core
+                .apply_definition(&resolve(&case.to, &instance.core)?, ApplyOptions::default())
+                .await;
+            if refused.is_ok() {
+                failures.push(format!(
+                    "{} ({id}): accepted on a stopped instance",
+                    case.name
+                ));
+            }
+            continue;
+        }
+        let outcome = async {
+            let to = resolve(&case.to, &instance.core)?;
+            let export = match &case.export {
+                Some(export) => Some(GraphDefinition::from_yaml(export)?),
+                None if case.mode == ApplyMode::Replace => Some(to.clone()),
+                None => None,
+            };
+            step(
+                &instance,
+                &to,
+                ApplyOptions {
+                    mode: case.mode,
+                    directives: case.directives.clone(),
+                    ..ApplyOptions::default()
+                },
+                export.as_ref(),
+                case.expect,
+                &mut tally,
+            )
+            .await
+            .context("forward")?;
+            if running {
+                flows(&instance).await.context("data after the change")?;
+            }
+            let back = inverse(case.expect);
+            let expect_back: Vec<&str> = match case.expect_back {
+                Some(expect) => expect.to_vec(),
+                None => back.iter().map(String::as_str).collect(),
+            };
+            let back_to = match &case.back_to {
+                Some(yaml) => resolve(yaml, &instance.core)?,
+                None => base.clone(),
+            };
+            step(
+                &instance,
+                &back_to,
+                ApplyOptions {
+                    directives: case.back.clone(),
+                    ..ApplyOptions::default()
+                },
+                Some(&back_to),
+                &expect_back,
+                &mut tally,
+            )
+            .await
+            .context("back")?;
+            if running {
+                flows(&instance).await.context("data after the way back")?;
+            }
+            anyhow::Ok(())
+        }
+        .await;
+        if let Err(error) = outcome {
+            failures.push(format!("{} ({id}): {error:#}", case.name));
+        }
+    }
+    if let Err(error) = instance.core.shutdown().await {
+        failures.push(format!("shutdown ({id}): {error:#}"));
+    }
+    anyhow::ensure!(
+        failures.is_empty(),
+        "{} cases fail:\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
+    Ok(tally)
+}
+
+/// The mutations that undo `expect`.
+fn inverse(expect: &[&str]) -> Vec<String> {
+    expect
+        .iter()
+        .map(|line| {
+            let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let kind = match kind {
+                "put" => "remove",
+                "remove" => "put",
+                "bind" if !rest.contains("->") => "bind",
+                "unbind" => "bind",
+                "putResource" => "removeResource",
+                "removeResource" => "putResource",
+                other => other,
+            };
+            format!("{kind} {}", rest.trim_end_matches(" erasing"))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_catalogue_on_a_running_instance() -> anyhow::Result<()> {
+    let tally = run_catalogue(true).await?;
+    eprintln!("running: {tally:#?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_catalogue_on_a_stopped_instance() -> anyhow::Result<()> {
+    let tally = run_catalogue(false).await?;
+    eprintln!("stopped: {tally:#?}");
+    Ok(())
+}
+
+/// The minimal reproduction of [`ENGINE_DEVIATIONS`], reported to the
+/// lead: adding a query reading a source and a second query reading the
+/// first creates them in ID order (the second first) and binds the
+/// downstream connection first, and removing them retires the producer
+/// first, before the commit unbinds their connections.
+#[tokio::test]
+async fn the_controller_breaks_these_ordering_rules_of_7_7() -> anyhow::Result<()> {
+    // Fixed IDs, each consumer's below its producer's, make the order
+    // deterministic.
+    const CHAIN: &str = r#"
+version: 1
+instance: {allowExternalComponentIds: true}
+sources:
+  orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}
+transformers:
+  late:
+    id: 20000000-0000-4000-8000-000000000000
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
+  later:
+    id: 10000000-0000-4000-8000-000000000000
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [late]
+    config: {query: "MATCH (o) RETURN o.id AS id"}
+"#;
+    const EMPTY: &str = "version: 1\ninstance: {allowExternalComponentIds: true}\nsources:\n  orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}\n";
+    let instance = instance("deviations", EMPTY, true).await?;
+    let mut seen = BTreeSet::new();
+    for yaml in [CHAIN, EMPTY] {
+        let before = instance.core.desired_configuration()?;
+        let observed = instance.core.graph_control()?.observed();
+        instance.recording.take();
+        let outcome = instance
+            .core
+            .apply_definition(&GraphDefinition::from_yaml(yaml)?, ApplyOptions::default())
+            .await?;
+        harness::settle(&instance.core).await?;
+        let after = instance.core.desired_configuration()?;
+        let steps = instance.recording.take();
+        let settled = instance.core.graph_control()?.observed();
+        let transition = Transition {
+            before: &before.desired,
+            after: &after.desired,
+            change: Some(&outcome.change),
+            observed: &observed,
+            settled: &settled,
+            steps: &steps,
+        };
+        assert!(!committed(&steps).is_empty());
+        let launches: Vec<String> = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Launched {
+                    component,
+                    operation: ComponentOperation::Create | ComponentOperation::Dispose(_),
+                } => Some(named(
+                    component.to_string(),
+                    &[&before.desired, &after.desired],
+                )),
+                _ => None,
+            })
+            .collect();
+        eprintln!("{launches:?}");
+        seen.extend(
+            ordering(&transition)
+                .into_iter()
+                .map(|violation| violation.rule),
+        );
+    }
+    instance.core.shutdown().await?;
+    assert_eq!(seen, BTreeSet::from(ENGINE_DEVIATIONS));
+    Ok(())
+}

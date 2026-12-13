@@ -124,6 +124,19 @@ impl Operations {
         retirement: Option<Retirement>,
         start_guard: Option<crate::graph::instance::StartupCancellation>,
     ) -> GraphResult<()> {
+        #[cfg(feature = "test-support")]
+        let recorded = {
+            use crate::test_support::reconciliation::ComponentOperation;
+            let retired = retirement.map(|retirement| (retirement.reason, retirement.intent));
+            match operation {
+                Operation::Create => Some(ComponentOperation::Create),
+                Operation::Reconfigure => Some(ComponentOperation::Reconfigure),
+                Operation::Start => Some(ComponentOperation::Start),
+                Operation::Stop => Some(ComponentOperation::Stop(retired)),
+                Operation::Dispose => Some(ComponentOperation::Dispose(retired)),
+                Operation::Process => None,
+            }
+        };
         if operation == Operation::Create {
             self.attach_control(graph, index)?;
         }
@@ -1117,6 +1130,15 @@ impl Operations {
                     result: Ok(result),
                 }
             })?;
+        #[cfg(feature = "test-support")]
+        if let Some(operation) = recorded {
+            crate::test_support::reconciliation::note(&graph.execution_scope, || {
+                crate::test_support::reconciliation::Step::Launched {
+                    component: graph.nodes[index].descriptor.id().clone(),
+                    operation,
+                }
+            });
+        }
         self.futures.push(
             async move {
                 joined.await.unwrap_or_else(|error| Completion {

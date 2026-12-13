@@ -23,6 +23,10 @@ pub(super) fn commit_desired(
     plan: &ReconciliationPreview,
     prepared: &mut Prepared,
 ) -> GraphResult<Vec<ComponentFailure>> {
+    #[cfg(feature = "test-support")]
+    let recorded = crate::test_support::reconciliation::recorded(&graph.execution_scope)
+        .then(|| graph.snapshot.select(GraphSelection::All))
+        .transpose()?;
     let next_generation = graph
         .next_generation
         .checked_add(
@@ -55,6 +59,12 @@ pub(super) fn commit_desired(
             plan.rebind.contains(&edge.definition) || plan.unbind.contains(&edge.definition)
         })
         .map(|(index, _)| *index)
+        .collect();
+    #[cfg(feature = "test-support")]
+    let unbound: Vec<_> = old_edges
+        .iter()
+        .filter(|index| controls.0.contains_key(index))
+        .map(|index| graph.edges[index].definition.clone())
         .collect();
     let mut required = BTreeSet::new();
     for index in &old_edges {
@@ -706,6 +716,31 @@ pub(super) fn commit_desired(
             operations.retiring.clear();
             failures.push(failure(error, FailurePhase::Removal));
         }
+    }
+    #[cfg(feature = "test-support")]
+    if let Some(old) = recorded {
+        use crate::test_support::reconciliation::{note, CommittedPlan, Step};
+        let mut committed = CommittedPlan {
+            revision: plan.desired.revision.0,
+            create: plan.create.clone(),
+            replace: plan.replace.clone(),
+            update: plan.update.clone(),
+            remove: plan.remove.clone(),
+            erase: plan.delete_owned_resources.clone(),
+            restart: plan.restart.clone(),
+            rebind: plan.rebind.clone(),
+            unbind: plan.unbind.clone(),
+            resources: plan.resources.clone(),
+            remove_resources: plan.remove_resources.clone(),
+            ..CommittedPlan::default()
+        };
+        committed.compare(&old, &plan.desired);
+        for edge in unbound {
+            note(&graph.execution_scope, || Step::Unbound(edge));
+        }
+        note(&graph.execution_scope, || {
+            Step::Committed(Box::new(committed))
+        });
     }
     Ok(failures)
 }

@@ -267,6 +267,10 @@ pub(super) fn install_pipe(
         control = lane.bind(index, &from.bootstrap, &to.bootstrap, control)?;
     }
     controls.0.insert(index, control);
+    #[cfg(feature = "test-support")]
+    crate::test_support::reconciliation::note(&graph.execution_scope, || {
+        crate::test_support::reconciliation::Step::Bound(edge.definition.clone())
+    });
     if let Some(delivery) = &outgoing.delivery {
         let contract = to.slot.recovery_contract()?;
         delivery.bind_subscriber(

@@ -362,6 +362,10 @@ pub(super) fn construct(
             telemetry.config().generation,
         )
         .with_plugin_telemetry(Some(telemetry));
+    #[cfg(feature = "test-support")]
+    crate::test_support::reconciliation::note(&graph.execution_scope, || {
+        crate::test_support::reconciliation::Step::Constructed(id.clone())
+    });
     Ok(graph.tasks.resources.start(
         identity,
         ResourceOperation::Construct,
@@ -466,6 +470,10 @@ pub(super) fn shutdown(graph: &mut Graph, id: &ResourceId) -> GraphResult<Arc<Re
         .or_else(|| graph.pending_resource_cleanup.remove(id))
         .ok_or_else(|| topology(format!("resource {id} has no cleanup owner")))?;
     let timeout = graph.cleanup_timeout;
+    #[cfg(feature = "test-support")]
+    crate::test_support::reconciliation::note(&graph.execution_scope, || {
+        crate::test_support::reconciliation::Step::Released(id.clone())
+    });
     Ok(graph
         .tasks
         .resources

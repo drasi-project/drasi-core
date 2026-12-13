@@ -16,4 +16,5 @@ mod definition_compile;
 mod instance;
 mod managed_identity;
 mod public_component_selectors;
+mod reconciliation_order;
 mod reconstruction_definitions;

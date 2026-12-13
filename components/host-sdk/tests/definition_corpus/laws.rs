@@ -445,7 +445,7 @@ async fn seeded_instance(
 /// registration or a distributed trace adapter, which this process does not
 /// have, so no instance of them is built here; their export and diff are
 /// checked by the other laws and by `diff`.
-const UNRUNNABLE_TELEMETRY: &[&str] = &[
+pub(crate) const UNRUNNABLE_TELEMETRY: &[&str] = &[
     "coverage/instance.yaml",
     "drasi-core/examples/lib/observability.follow.yaml",
     "drasi-core/examples/lib/observability.latency.yaml",

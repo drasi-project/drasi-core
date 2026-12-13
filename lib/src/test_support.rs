@@ -31,6 +31,7 @@ use crate::{
 };
 
 pub mod lifecycle_contexts;
+pub mod reconciliation;
 
 /// Actual query output frontier after currently eligible scheduled work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

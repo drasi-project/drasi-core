@@ -11,6 +11,12 @@
 //! - Diff: the configuration change (7.3) of every pair of tier 2 states,
 //!   of single-edit variants of each document, and of each document's
 //!   export compiled against its state.
+//! - Reconcile: every variant of each tier 2 document applied to a built
+//!   instance and back, and a random walk of variants; the controller's
+//!   executed mutations correspond to the change, in the order of 7.7, and
+//!   the instance converges (7.7); a process that crashes between a commit
+//!   and its reconciliation, or before a directive's completion is
+//!   recorded, is recovered from its redb store.
 //! - Refusals: each invalid document is refused at exactly the document
 //!   locations it names.
 
@@ -19,6 +25,8 @@ mod coverage;
 mod diff;
 mod host;
 mod laws;
+mod reconcile;
+mod reconcile_crash;
 mod refusals;
 mod run;
 mod stand_ins;

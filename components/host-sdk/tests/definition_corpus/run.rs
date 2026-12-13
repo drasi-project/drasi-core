@@ -35,7 +35,7 @@ use crate::host::{host, parameters, temporary_directory};
 
 /// What the application components the program supplied were given.
 #[derive(Default)]
-struct Program {
+pub(crate) struct Program {
     sources: Mutex<Vec<(String, ApplicationSourceHandle)>>,
     /// The journal and stream of each durable source (`admission`).
     admissions: Mutex<Vec<(String, Arc<SourceAdmission>, StreamId)>>,
@@ -88,9 +88,9 @@ impl Program {
 }
 
 /// A corpus document and the program it runs with.
-struct Run {
+pub(crate) struct Run {
     path: PathBuf,
-    definition: GraphDefinition,
+    pub(crate) definition: GraphDefinition,
     directory: tempfile::TempDir,
     program: Arc<Program>,
     /// The values of the program's own secret stores.
@@ -98,7 +98,7 @@ struct Run {
 }
 
 impl Run {
-    fn new(document: &str) -> Self {
+    pub(crate) fn new(document: &str) -> Self {
         let path = root().join(document);
         let definition =
             GraphDefinition::from_path(&path).unwrap_or_else(|error| panic!("{document}: {error}"));
@@ -127,7 +127,7 @@ impl Run {
     /// The instance's builder: the test host's factories and provider
     /// factories, the Host SDK's resolver with the program's stores and
     /// secret stores, and the program's application components.
-    fn builder(&self) -> anyhow::Result<DrasiLibBuilder> {
+    pub(crate) fn builder(&self) -> anyhow::Result<DrasiLibBuilder> {
         let host = host();
         let mut resources =
             HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?
@@ -249,7 +249,7 @@ impl Run {
         }
     }
 
-    async fn build(&self) -> anyhow::Result<DrasiLib> {
+    pub(crate) async fn build(&self) -> anyhow::Result<DrasiLib> {
         Ok(self.builder()?.build().await?)
     }
 

@@ -224,10 +224,10 @@ type Check = Box<
     dyn Fn(&DesiredInstance, &DesiredInstance, &[ConfigurationOperation]) -> Result<(), String>,
 >;
 
-struct Variant {
-    operator: &'static str,
-    target: String,
-    definition: GraphDefinition,
+pub(crate) struct Variant {
+    pub(crate) operator: &'static str,
+    pub(crate) target: String,
+    pub(crate) definition: GraphDefinition,
     check: Check,
 }
 
@@ -392,7 +392,7 @@ fn rename_references(definition: &GraphDefinition, old: &str, new: &str) -> Grap
     edited
 }
 
-fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -> Vec<Variant> {
+pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -> Vec<Variant> {
     let mut variants = Vec::new();
     let components = named(definition);
 
