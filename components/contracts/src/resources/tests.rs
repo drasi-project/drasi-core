@@ -127,6 +127,7 @@ fn custom_kinds_must_be_qualified() {
 #[test]
 fn only_drasi_lib_objects_are_resolved_by_drasi_lib() {
     assert!(ResourceEntry::Inspection {}.resolved_by_drasi_lib());
+    assert!(ResourceEntry::ConfigurationJournal {}.resolved_by_drasi_lib());
     assert!(ResourceEntry::Scheduling {
         component: component()
     }

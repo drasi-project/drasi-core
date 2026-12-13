@@ -1277,6 +1277,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 )
             }
             ResourceEntry::Inspection {}
+            | ResourceEntry::ConfigurationJournal {}
             | ResourceEntry::QueryRecovery { .. }
             | ResourceEntry::Scheduling { .. }
             | ResourceEntry::ChildSupervisor {}

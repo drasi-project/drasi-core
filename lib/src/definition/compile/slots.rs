@@ -63,6 +63,9 @@ enum Binding {
     Scheduling,
     /// The graph's `inspection` entry, which DrasiLib resolves itself.
     Inspection,
+    /// The graph's `configurationJournal` entry, which DrasiLib resolves
+    /// itself.
+    Journal,
     /// A `sourceTimeMergeStorage` entry on the component's store, when it
     /// is durable.
     TimeMergeStorage,
@@ -93,6 +96,7 @@ impl Binding {
             ("catalog", R::QueryCatalog) => Self::Catalog,
             ("scheduling", R::FutureQueue) => Self::Scheduling,
             ("inspection", R::Inspection) => Self::Inspection,
+            ("journal", R::Inspection) => Self::Journal,
             ("storage", R::IndexBackend) => Self::TimeMergeStorage,
             ("results", R::LiveResults) => Self::QueryRecovery,
             ("progress", R::IndexBackend) => Self::ReaderProgress,
@@ -711,6 +715,11 @@ impl Compiler<'_, '_> {
                 "inspection",
                 g::ResourceRole::Inspection,
                 g::ResourceEntry::Inspection {},
+            )?),
+            Binding::Journal => Some(self.graph_resource(
+                "configuration-journal",
+                g::ResourceRole::Inspection,
+                g::ResourceEntry::ConfigurationJournal {},
             )?),
             Binding::TimeMergeStorage => {
                 if volatile {

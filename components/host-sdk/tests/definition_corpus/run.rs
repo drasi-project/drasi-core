@@ -611,6 +611,25 @@ async fn a_topology_source_publishes_the_graph_it_runs_in() -> anyhow::Result<()
     .await
 }
 
+/// The query starts from the configuration the source publishes: the one
+/// reaction it lists is the one the document declares.
+#[tokio::test]
+async fn a_configuration_changes_source_publishes_the_configuration() -> anyhow::Result<()> {
+    within("the configuration-changes source", async {
+        let run = Run::new("built-ins/configuration-changes.yaml");
+        let core = run.build().await?;
+        started(&core, &run.definition).await?;
+        let rows = results(&core, "reactions-in-use", 1).await?;
+        assert_eq!(
+            rows,
+            vec![serde_json::json!({"name": "audit", "kind": "drasi.lib/application-reaction"})]
+        );
+        core.shutdown().await?;
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 async fn a_time_merge_orders_its_inputs() -> anyhow::Result<()> {
     within("the time merge", async {

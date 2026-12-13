@@ -359,3 +359,177 @@ fn a_change_validates_against_the_generated_schema() {
     wrong["operations"][2]["after"]["autoStart"] = json!("yes");
     assert!(!schema.is_valid(&wrong));
 }
+
+fn published(operation: &crate::ChangeOperation) -> (&'static str, Element) {
+    match operation {
+        crate::ChangeOperation::Added { after, .. } => (
+            "added",
+            Element::try_from(crate::GraphChangeCodec::decode_element(after).unwrap()).unwrap(),
+        ),
+        crate::ChangeOperation::Updated { before, after, .. } => {
+            assert!(before.is_some(), "an update carries its before image");
+            (
+                "updated",
+                Element::try_from(crate::GraphChangeCodec::decode_element(after).unwrap()).unwrap(),
+            )
+        }
+        crate::ChangeOperation::Deleted { before, .. } => (
+            "deleted",
+            Element::try_from(
+                crate::GraphChangeCodec::decode_element(before.as_ref().unwrap()).unwrap(),
+            )
+            .unwrap(),
+        ),
+    }
+}
+
+fn properties(element: &Element) -> serde_json::Map<String, serde_json::Value> {
+    element.properties().into()
+}
+
+use drasi_core_types::models::Element;
+
+#[test]
+fn a_change_is_published_as_one_change_set_of_its_records() {
+    let source = id("00000000-0000-4000-8000-0000000000ff");
+    let publication = publication::Publication {
+        instance_id: "instance-a",
+        graph_id: "instance",
+        source: &source,
+    };
+    let stream = crate::StreamId::try_new("changes/out").unwrap();
+    let mut change = example();
+    let mut added = component("orders", true);
+    if let ChangeRecord::Component(record) = &mut added {
+        record.id = id(ORDERS);
+        record.dependencies = BTreeMap::from([(
+            "state".to_owned(),
+            vec![ResourceId::try_new("storage/main").unwrap()],
+        )]);
+    }
+    change
+        .operations
+        .insert(2, ConfigurationOperation::Added { record: added });
+    let changes = change.to_change_set(&publication, &stream).unwrap();
+    assert_eq!(changes.id().value().as_ref(), 4u64.to_be_bytes());
+    let keys: Vec<_> = changes
+        .operations()
+        .iter()
+        .map(|operation| {
+            let (op, element) = published(operation);
+            let metadata = element.metadata().clone();
+            assert_eq!(metadata.reference.namespace.as_ref(), source.as_str());
+            (
+                op,
+                metadata.labels[0].to_string(),
+                metadata.reference.element_id.to_string(),
+            )
+        })
+        .collect();
+    let hex = |text: &str| -> String { text.bytes().map(|byte| format!("{byte:02x}")).collect() };
+    assert_eq!(
+        keys,
+        vec![
+            ("added", "ConfigurationChange".into(), "change:4".into()),
+            (
+                "updated",
+                "Graph".into(),
+                format!("graph:{}", hex("instance"))
+            ),
+            (
+                "added",
+                "BundleResource".into(),
+                format!("resource:{}", hex("storage/main"))
+            ),
+            ("added", "Component".into(), ORDERS.into()),
+            (
+                "added",
+                "HAS_COMPONENT".into(),
+                format!("has-component:{ORDERS}")
+            ),
+            (
+                "added",
+                "USES_RESOURCE".into(),
+                format!("uses-resource:{ORDERS}:{}", hex("storage/main"))
+            ),
+            // Only the node of an updated component changes.
+            ("updated", "Component".into(), LATE.into()),
+            (
+                "deleted",
+                "FLOWS_TO".into(),
+                format!("flows-to:{ORDERS}:{}:{LATE}:{}", hex("out"), hex("in"))
+            ),
+        ]
+    );
+
+    let change_node = properties(&published(&changes.operations()[0]).1);
+    assert_eq!(change_node["revision"], json!(4));
+    assert_eq!(change_node["fromRevision"], json!(3));
+    assert_eq!(change_node["requestId"], json!("request-1"));
+    assert_eq!(change_node["directives"][0], json!({"replace": [LATE]}));
+    assert_eq!(
+        change_node["plans"][LATE],
+        json!({"operationId": "update-1", "mode": "restart", "data": "preserve"})
+    );
+    let resource = properties(&published(&changes.operations()[2]).1);
+    assert_eq!(resource["role"], json!("IndexBackend"));
+    assert_eq!(resource["binding"], json!("main"));
+    let Element::Relation {
+        in_node, out_node, ..
+    } = published(&changes.operations()[4]).1
+    else {
+        panic!("HAS_COMPONENT is a relation");
+    };
+    assert_eq!(
+        in_node.element_id.as_ref(),
+        format!("graph:{}", hex("instance"))
+    );
+    assert_eq!(out_node.element_id.as_ref(), ORDERS);
+    let Element::Relation {
+        in_node,
+        out_node,
+        properties: flow,
+        ..
+    } = published(&changes.operations()[7]).1
+    else {
+        panic!("FLOWS_TO is a relation");
+    };
+    assert_eq!(in_node.element_id.as_ref(), ORDERS);
+    assert_eq!(out_node.element_id.as_ref(), LATE);
+    let flow: serde_json::Map<_, _> = (&flow).into();
+    assert_eq!(flow["outputPort"], json!("out"));
+    assert_eq!(flow["pipe"], json!({"Bounded": {"capacity": 64}}));
+}
+
+/// The node of a component holds its whole record: the record read back
+/// from the node's properties is the record published.
+#[test]
+fn a_component_node_loses_nothing_of_its_record() {
+    let source = id("00000000-0000-4000-8000-0000000000ff");
+    let publication = publication::Publication {
+        instance_id: "instance-a",
+        graph_id: "instance",
+        source: &source,
+    };
+    let record = component("late", false);
+    let ChangeRecord::Component(expected) = &record else {
+        unreachable!()
+    };
+    let elements = publication::configuration_elements([&record], &publication).unwrap();
+    let mut node = properties(&elements[0]);
+    assert_eq!(node["role"], json!("transformer"));
+    assert_eq!(node["storage"], json!("main"));
+    assert_eq!(node["identity"], json!("none"));
+    assert_eq!(
+        node["config"]["query"],
+        json!({"Literal": "MATCH (o) RETURN o"})
+    );
+    node.insert("role".into(), json!("Transformer"));
+    let mut bindings = serde_json::Map::new();
+    for name in ["storage", "identity"] {
+        bindings.insert(name.into(), node.remove(name).unwrap());
+    }
+    node.insert("bindings".into(), bindings.into());
+    let read: ComponentRecord = serde_json::from_value(node.into()).unwrap();
+    assert_eq!(&read, expected);
+}

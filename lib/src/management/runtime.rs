@@ -256,14 +256,16 @@ pub(super) struct ManagedResource {
 pub(crate) type ApplicationStores =
     Arc<BTreeMap<String, Arc<dyn drasi_core::graph::IndexProvider>>>;
 
-/// The objects of the running graph that DrasiLib builds its own entries
+/// The objects of the running instance that DrasiLib builds its own entries
 /// from: `inspection` from the inspector, `queryRecovery` from the
-/// published output readers. Neither holds a component or the graph's
-/// controller.
+/// published output readers, `configurationJournal` from the configuration
+/// store and the committed revisions. None holds a component or the
+/// graph's controller.
 #[derive(Clone)]
 pub(super) struct GraphObjects {
     pub(super) inspector: crate::graph::GraphInspector,
     pub(super) outputs: crate::graph::OutputCatalogue,
+    pub(super) journal: super::ConfigurationJournal,
 }
 
 impl ManagedResource {
@@ -306,6 +308,11 @@ impl ManagedResource {
                     )),
                 )
             }),
+            ResourceEntry::ConfigurationJournal {} => {
+                expect(ResourceRole::Inspection).map(|graph| {
+                    ResourceHandle::new(ResourceRole::Inspection, Arc::new(graph.journal.clone()))
+                })
+            }
             ResourceEntry::QueryRecovery { component, port } => expect(ResourceRole::LiveResults)
                 .map(|graph| {
                     ResourceHandle::new(

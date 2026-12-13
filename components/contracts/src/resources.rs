@@ -150,6 +150,9 @@ pub enum ResourceEntry {
     },
     /// The graph's own inspector. DrasiLib resolves this kind itself.
     Inspection {},
+    /// The instance's journal of configuration changes. DrasiLib resolves
+    /// this kind itself.
+    ConfigurationJournal {},
     /// The current results and kept output of a port with query reads.
     /// DrasiLib resolves this kind itself.
     QueryRecovery {
@@ -267,6 +270,7 @@ impl ResourceEntry {
             Self::SourceTimeMergeStorage(_) => "sourceTimeMergeStorage",
             Self::RetainedHistory { .. } => "retainedHistory",
             Self::Inspection {} => "inspection",
+            Self::ConfigurationJournal {} => "configurationJournal",
             Self::QueryRecovery { .. } => "queryRecovery",
             Self::DeliveryProgress { .. } => "deliveryProgress",
             Self::Scheduling { .. } => "scheduling",
@@ -282,7 +286,10 @@ impl ResourceEntry {
     pub fn resolved_by_drasi_lib(&self) -> bool {
         matches!(
             self,
-            Self::Inspection {} | Self::QueryRecovery { .. } | Self::Scheduling { .. }
+            Self::Inspection {}
+                | Self::ConfigurationJournal {}
+                | Self::QueryRecovery { .. }
+                | Self::Scheduling { .. }
         )
     }
 }

@@ -35,6 +35,7 @@ impl FactoryRegistry {
                     Arc::new(QueryReplayFactory::default()),
                     Arc::new(QueryResultsOutletFactory::default()),
                     Arc::new(TopologySourceFactory::default()),
+                    Arc::new(crate::management::ConfigurationChangesSourceFactory::default()),
                     Arc::new(crate::graph::QueryScheduledSourceFactory::default()),
                 ];
                 let mut registry = Self::default();

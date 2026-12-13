@@ -2530,6 +2530,20 @@
         },
         {
           "additionalProperties": false,
+          "description": "The instance's journal of configuration changes. DrasiLib resolves\nthis kind itself.",
+          "properties": {
+            "kind": {
+              "const": "configurationJournal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The current results and kept output of a port with query reads.\nDrasiLib resolves this kind itself.",
           "properties": {
             "component": {

@@ -21,7 +21,8 @@
 //!
 //! These are plain serializable types; DrasiLib computes and applies them.
 //! With the `schema` feature they also describe themselves as JSON Schema
-//! ([`configuration_change_schema`]).
+//! ([`configuration_change_schema`]). [`ConfigurationChange::to_change_set`]
+//! publishes a change as graph data ([`publication`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,6 +40,7 @@ use crate::{
     ComponentUpdatePlan, ConfigurationValue, PipeCapability, PluginIdentity, ReactionCompletion,
 };
 
+pub mod publication;
 #[cfg(test)]
 mod tests;
 

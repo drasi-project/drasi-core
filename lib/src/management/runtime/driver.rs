@@ -613,6 +613,11 @@ impl Driver {
                         graph: Some(super::GraphObjects {
                             inspector: control.inspector(),
                             outputs: control.output_catalogue(),
+                            journal: super::super::ConfigurationJournal::new(
+                                self.store.clone(),
+                                self.desired.subscribe(),
+                                self.guarantees.durable,
+                            ),
                         }),
                         application_stores: Some(self.application_stores.clone()),
                     }),

@@ -100,7 +100,7 @@ DrasiLib stores each resource's settings as a typed
 resolves the shared kinds and refuses any other kind by name with
 `drasi_lib::management::UnsupportedResourceEntry`: a `custom` kind it does not
 know, `childSupervisor`, and the kinds DrasiLib resolves itself (`inspection`,
-`queryRecovery`, `scheduling`).
+`configurationJournal`, `queryRecovery`, `scheduling`).
 
 Three provider entries name their provider as a host instance or as a factory
 the graph constructs:

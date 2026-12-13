@@ -30,6 +30,11 @@ pub use store::{
 };
 mod authoring;
 mod change;
+mod change_source;
+pub(crate) use change_source::ConfigurationJournal;
+pub use change_source::{
+    ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES,
+};
 #[cfg(feature = "test-support")]
 pub mod intents;
 pub use change::{apply_change, configuration_records, diff, diff_in_run};

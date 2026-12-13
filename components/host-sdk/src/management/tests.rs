@@ -513,6 +513,7 @@ async fn kinds_the_host_does_not_resolve_are_refused_by_name() -> Result<()> {
     for entry in [
         ResourceEntry::custom("acme.storage/vault", json!({}))?,
         ResourceEntry::Inspection {},
+        ResourceEntry::ConfigurationJournal {},
         ResourceEntry::Scheduling {
             component: component_id(1),
         },

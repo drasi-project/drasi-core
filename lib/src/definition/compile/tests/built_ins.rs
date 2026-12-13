@@ -128,6 +128,7 @@ fn setting(desired: &DesiredInstance, name: &str, key: &str) -> Value {
 fn every_built_in_kind_publishes_a_described_schema() {
     let standard = FactoryRegistry::standard();
     for kind in [
+        "drasi.lib/configuration-changes",
         "drasi.lib/topology",
         "drasi.lib/source-time-merge",
         "drasi.lib/middleware-transformer",
@@ -164,6 +165,10 @@ fn every_built_in_kind_publishes_a_described_schema() {
     };
     assert_eq!(derived("drasi.lib/topology", "stream"), json!("stream"));
     assert_eq!(
+        derived("drasi.lib/configuration-changes", "stream"),
+        json!("stream")
+    );
+    assert_eq!(
         derived("drasi.lib/source-time-merge", "inputStreams"),
         json!("inputStreams")
     );
@@ -172,6 +177,32 @@ fn every_built_in_kind_publishes_a_described_schema() {
         derived("drasi.lib/transaction-transformer", "componentId"),
         json!("componentId")
     );
+}
+
+#[test]
+fn configuration_changes_read_drasi_libs_own_journal() {
+    let desired = compile_built_ins(
+        "
+version: 1
+sources:
+  configuration:
+    kind: drasi.lib/configuration-changes
+reactions:
+  audit: {kind: test/plain-reaction, inputs: [configuration]}
+",
+        None,
+    )
+    .unwrap();
+    let source = id(&desired, "configuration");
+    assert_eq!(
+        setting(&desired, "configuration", "stream"),
+        json!(format!("{source}/out"))
+    );
+    assert_eq!(
+        bound(&desired, "configuration", "journal"),
+        &ResourceEntry::ConfigurationJournal {}
+    );
+    assert!(bound(&desired, "configuration", "journal").resolved_by_drasi_lib());
 }
 
 #[test]
