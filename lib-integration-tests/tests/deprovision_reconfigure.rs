@@ -228,27 +228,17 @@ impl ComponentFactory for ProbeFactory {
         })
     }
 
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor && current.role == proposed.role,
-            "lifecycle fixture updates may only change the configuration"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
-    }
-
     fn declare(
         &self,
 
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<InstanceDeclaration> {
-        Ok(InstanceDeclaration::undeclared())
+        Ok(
+            InstanceDeclaration::undeclared().with_fingerprints(Fingerprints::runtime_only(
+                1,
+                &serde_json::to_value(context.configuration)?,
+            )),
+        )
     }
 
     fn validate(&self, _specification: &ComponentSpecification) -> anyhow::Result<()> {

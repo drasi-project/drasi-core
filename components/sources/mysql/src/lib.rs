@@ -43,11 +43,10 @@ use config::{Mode, MySqlSourceConfig};
 use drasi_mysql_common::capture::MySqlBinlogCapture;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
-    contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
-    wire::DeclareRequest, wire::UpdateRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
-    Factory, FactoryMetadata, HostServices, PluginDefinition, ServiceBindings,
-    SourceBootstrapCoordination, UpdatePlanner,
+    contracts::InstanceDeclaration, wire::CreateRequest, wire::DeclareRequest,
+    ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
+    ServiceBindings, SourceBootstrapCoordination,
 };
 use std::sync::Arc;
 
@@ -194,11 +193,6 @@ fn create_untracked(mode: Mode, request: &CreateRequest) -> Result<CreatedCompon
 
 macro_rules! mysql_factory {
     ($factory:ty, $mode:expr) => {
-        impl UpdatePlanner for $factory {
-            fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-                management::assess($mode, request)
-            }
-        }
         impl ActivationCredentialEndpoint for $factory {
             fn activation_credential_context(
                 &self,
@@ -229,9 +223,6 @@ macro_rules! mysql_factory {
             }
             fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
                 config::definition($mode)
-            }
-            fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-                Some(self)
             }
             fn activation_credentials(&self) -> Option<&dyn ActivationCredentialEndpoint> {
                 Some(self)

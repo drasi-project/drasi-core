@@ -120,9 +120,14 @@ Receivers that must not apply a change twice deduplicate on
 Every request carries `x-drasi-delivery-id`, built by the shared
 `delivery_id(first, last)` from the changes the request carries:
 
-- one change: `{component}/{port}/{sequence}.{ordinal}`;
-- a batch request: `{component}/{port}/{first sequence}.{ordinal}-{last sequence}.{ordinal}`
+- one change: `{component}/{port}/{incarnation}/{sequence}.{ordinal}`;
+- a batch request: `{component}/{port}/{incarnation}/{first sequence}.{ordinal}-{last sequence}.{ordinal}`
   for the run it carries (a run of one change uses the single form).
+
+The incarnation is the producer's output epoch: a producer removed and added
+again with the same ID starts a new one, so its restarted sequences never
+repeat an earlier identity. `{incarnation}/` is left out when the data carries
+no producer progress marker.
 
 The producer's logical sequence and the change ordinal are replayed unchanged,
 so the graph's retries and replays carry the same identity. It contains no

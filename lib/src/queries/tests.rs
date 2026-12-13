@@ -504,7 +504,7 @@ mod query_api_tests {
     }
 
     #[tokio::test]
-    async fn test_update_query_requires_factory_assessment() {
+    async fn test_update_query_rebuilds_it_when_its_query_changes() {
         let (core, graph) = create_test_core().await;
 
         let mut config = create_test_query_config(
@@ -518,30 +518,24 @@ mod query_api_tests {
                     .expect("fixture component name"),
             )
             .unwrap();
-        let before = core.desired_configuration().unwrap();
 
-        // Update config
+        // A new query text is a state change: the query keeps its ID and is
+        // built again, its results reset (7.3).
         config.query = "MATCH (n:Updated) RETURN n".to_string();
-
-        let error = core
-            .update_query_by_name(&config.name, config.clone())
+        core.update_query_by_name(&config.name, config.clone())
             .await
-            .unwrap_err();
-        assert!(format!("{error:#}").contains("does not support"));
+            .unwrap();
 
-        // Verify update
         let retrieved = core.get_query_config_by_id(handle.id()).await.unwrap();
-        assert_ne!(retrieved.query, config.query);
-        assert_eq!(core.desired_configuration().unwrap(), before);
-        assert_eq!(
-            core.component_by_name(
+        assert_eq!(retrieved.query, config.query);
+        let current = core
+            .component_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
-                    .expect("fixture component name")
+                    .expect("fixture component name"),
             )
-            .unwrap()
-            .generation(),
-            handle.generation()
-        );
+            .unwrap();
+        assert_eq!(current.id(), handle.id());
+        assert_ne!(current.generation(), handle.generation());
         core.shutdown().await.unwrap();
     }
 

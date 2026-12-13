@@ -2013,31 +2013,17 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
     );
     replacement.storage_backend =
         Some(crate::indexes::StorageBackendRef::Named("secondary".into()));
-    let error = core
-        .update_query_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            replacement.clone(),
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        format!("{error:#}").contains("does not support configuration updates"),
-        "{error:#}"
-    );
-    assert_eq!(
-        control.desired_snapshot().specifications[query.id()].dependencies["backend"],
-        vec![primary_id.clone()]
-    );
-    core.graph_runtime
-        .remove_owned(query.id(), "query")
-        .await
-        .unwrap();
-    let replacement = core.add_query_with_handle(replacement).await.unwrap();
-    replacement.wait_created().await.unwrap();
-    assert_ne!(replacement.id(), query.id());
+    // Moving the query to another index store is a state change: the query
+    // is built again over the new store, with its data reset (7.3).
+    core.update_query_by_name(
+        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+        replacement,
+    )
+    .await
+    .unwrap();
     let desired = control.desired_snapshot();
     assert_eq!(
-        desired.specifications[replacement.id()].dependencies["backend"],
+        desired.specifications[query.id()].dependencies["backend"],
         vec![secondary_id]
     );
     control

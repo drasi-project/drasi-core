@@ -61,11 +61,7 @@ pub fn source_capabilities() -> Capabilities {
     use drasi_contracts::ComponentUpdateMode;
     Capabilities {
         management: true,
-        update_modes: vec![
-            ComponentUpdateMode::InPlace,
-            ComponentUpdateMode::Restart,
-            ComponentUpdateMode::Recreate,
-        ],
+        update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
         erases_owned_state: true,
         services: drasi_plugin_sdk::HostServices {
             source_admission: true,

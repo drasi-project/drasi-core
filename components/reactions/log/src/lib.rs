@@ -37,8 +37,8 @@ use drasi_plugin_sdk::contracts::{
     ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs,
 };
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -99,7 +99,7 @@ impl Factory for LogReactionFactory {
         .with_capabilities(Capabilities {
             binds_inputs: true,
             management: true,
-            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+            update_modes: vec![ComponentUpdateMode::InPlace],
             erases_owned_state: true,
             ..Capabilities::default()
         })
@@ -118,15 +118,6 @@ impl Factory for LogReactionFactory {
             outputs,
         )?))
         .into())
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for LogReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::assess(request)
     }
 }
 

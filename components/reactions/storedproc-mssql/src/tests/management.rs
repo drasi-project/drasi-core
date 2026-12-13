@@ -29,10 +29,7 @@ fn assess(
     );
     request.current.inputs = inputs();
     request.proposed.inputs = proposed_inputs;
-    MsSqlStoredProcFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&request)
+    drasi_storedproc_common::update::assess::<crate::MsSql>(&request)
 }
 
 fn boundary(assessment: Assessment) -> Option<UpdateBoundary> {
@@ -64,10 +61,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
         });
     }
     assert!(matches!(
-        MsSqlStoredProcFactory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&moved)?,
+        drasi_storedproc_common::update::assess::<crate::MsSql>(&moved)?,
         Assessment::Unsupported { reason } if reason.contains("graph identity")
     ));
     // The assessment validates the proposed outputs (it used to skip them):

@@ -37,8 +37,8 @@ mod durable_grpc;
 use drasi_network_common::{durable, ingress, wire};
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Component, ControlSender,
-    CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
+    PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -122,15 +122,6 @@ impl Factory for GrpcSourceFactory {
             admission,
         )?))
         .into())
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for GrpcSourceFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::assess(request)
     }
 }
 

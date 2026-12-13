@@ -362,9 +362,9 @@ pub use bootstrap::composite::{
 pub use component::contract::{
     BootstrapProvider, Component, ComponentManagement, ComponentUpdateData,
     ComponentUpdateDirective, ComponentUpdateMode, ComponentUpdatePlan, EnvelopeMessage,
-    EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, ObserverDelivery,
-    OutputEnvelope, ReactionBatching, ReactionCompletion, Service, SnapshotConsumer,
-    SourceSchemaReader, Transformer, WakeupSource, WorkerFailures,
+    EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, LiveAnswer, LiveAssessor,
+    ObserverDelivery, OutputEnvelope, ReactionBatching, ReactionCompletion, Service,
+    SnapshotConsumer, SourceSchemaReader, Transformer, WakeupSource, WorkerFailures,
 };
 pub use component::hooks::{
     failure_kind, unsupported, ApplyContext, ApplyError, Assessment, CancellationToken,
@@ -426,9 +426,15 @@ pub use drasi_contracts::wire::query_codec::{
     DecodedQueryRow, QueryChangeCodec, QueryCodecError, QueryInputOrigin, QueryOutputMetadata,
     QueryRowKind, QUERY_PROJECTION,
 };
+pub use drasi_contracts::FingerprintChange;
 pub use drasi_contracts::{ElementImage, ElementPatch};
+pub(crate) use engine::comparable_inputs;
 pub(crate) use engine::CreationCheck;
 pub(crate) use engine::RejectedResources;
+pub use engine::{
+    change_class, plan_for_change, specification_fallback, specification_fingerprints,
+    state_rebuild, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
+};
 pub(crate) use engine::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,
     refused_at_placeholder, ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,

@@ -427,11 +427,12 @@ Call `GraphControl::preview(revision, mutations)`, then
 revision and affected instances before changing them.
 
 Supported changes include add/replace/update/remove, connect/disconnect, resource
-replacement, subscription changes, restart and retry. Preview asks an idle live
-object's optional `ComponentManagement::assess` first and falls back to the
-registered factory's `plan_update`. The resulting `UpdateBoundary` (Pause, Stop
-or Replace) determines the boundary the graph establishes before `apply` or
-replacement; `apply` re-assesses and refuses an update that now requires a
+replacement, subscription changes, restart and retry. Preview plans each update
+from the component's fingerprints, and the live object (asked through
+`ComponentManagement::assess`, or its `live_assessor` while it runs) may only
+lower the boundary within the change's class. The resulting `UpdateBoundary`
+(Pause, Stop or Replace) determines the boundary the graph establishes before
+`apply` or replacement; `apply` re-assesses and refuses an update that now requires a
 stronger boundary. Retained-object updates cannot
 silently change an interface, resource binding or implementation. Construction
 support alone does not authorize reconstruction; unsupported changes are rejected.

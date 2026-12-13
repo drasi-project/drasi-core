@@ -14,16 +14,48 @@ pub struct DefinitionIssue {
     pub location: String,
     /// What is wrong.
     pub message: String,
+    /// The compatibility rule the problem breaks (5.5), for example `M1.a`
+    /// or `R1`, when it is a refusal of one; the message names it too, in
+    /// brackets.
+    pub rule: Option<String>,
 }
 
 impl DefinitionIssue {
-    /// A problem at `location`.
+    /// A problem at `location`. A message that names a compatibility rule
+    /// in brackets (`[M1.i]`) records that rule.
     pub fn new(location: impl Into<String>, message: impl Into<String>) -> Self {
+        let message = message.into();
         Self {
             location: location.into(),
-            message: message.into(),
+            rule: rule_of(&message),
+            message,
         }
     }
+}
+
+/// The first compatibility rule a message names in brackets: `M<n>` with an
+/// optional site letter (`M1.i`), or `R<n>`.
+fn rule_of(message: &str) -> Option<String> {
+    message.split('[').skip(1).find_map(|rest| {
+        let rule = rest.split(']').next()?;
+        let mut parts = rule.splitn(2, '.');
+        let head = parts.next()?;
+        let site = parts.next();
+        let numbered = |prefix: char| {
+            head.strip_prefix(prefix).is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+            })
+        };
+        let valid = match site {
+            None => numbered('M') || numbered('R'),
+            Some(site) => {
+                numbered('M')
+                    && !site.is_empty()
+                    && site.bytes().all(|byte| byte.is_ascii_lowercase())
+            }
+        };
+        valid.then(|| rule.to_owned())
+    })
 }
 
 impl fmt::Display for DefinitionIssue {
@@ -137,5 +169,30 @@ impl Location {
 impl fmt::Display for Location {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_issue_records_the_rule_its_message_names() {
+        for (message, rule) in [
+            (
+                "`late` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; the configuration store is in memory",
+                Some("M1.i"),
+            ),
+            ("an activation cycle [R1]: a waits for b", Some("R1")),
+            ("`a` requires `restartableOutput` of `b` [M1.a]; see [R4]", Some("M1.a")),
+            ("no rule here", None),
+            ("a list index [0] and a name [orders]", None),
+            ("not a rule [M1.I] nor [Mx] nor [R] nor [M1.]", None),
+        ] {
+            let issue = DefinitionIssue::new("sources.orders", message);
+            assert_eq!(issue.rule.as_deref(), rule, "{message}");
+            assert_eq!(issue.message, message, "the message keeps its shape");
+            assert_eq!(issue.to_string(), format!("sources.orders: {message}"));
+        }
     }
 }

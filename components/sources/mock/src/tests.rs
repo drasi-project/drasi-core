@@ -524,8 +524,7 @@ fn interval_update(current: Value, interval: u64) -> anyhow::Result<ApplyUpdateR
     let mut proposed = current.clone();
     proposed["intervalMs"] = json!(interval);
     let request = update_request(&MockSourceFactory, &id(4), current, proposed);
-    let plan = MockSourceFactory
-        .assess(&request)?
+    let plan = crate::config::assess(&request)?
         .plan()
         .context("supported")?;
     Ok(ApplyUpdateRequest {
@@ -619,21 +618,24 @@ async fn conformance(suffix: u8) -> anyhow::Result<()> {
         json!({"stream": "mock", "dataType": {"type": "counter"}, "intervalMs": 1}),
         json!({"stream": "mock", "dataType": {"type": "sensorReading", "sensorCount": 3, "mesh": true}}),
     ])?;
-    suite.assess_matrix(
+    suite.change_matrix(
         &configuration,
         &[
             (
                 json!({"stream": "mock", "intervalMs": 5}),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 json!({"stream": "mock", "intervalMs": 60_000}),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
-            (json!({"stream": "other", "intervalMs": 60_000}), None),
+            (
+                json!({"stream": "other", "intervalMs": 60_000}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             (
                 json!({"stream": "mock", "intervalMs": 60_000, "dataType": {"type": "counter"}}),
-                None,
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::State),
             ),
             (json!({"stream": "mock", "intervalMs": 0}), None),
         ],

@@ -36,12 +36,10 @@ mod tests;
 use anyhow::Context;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment,
     transformer::{self, StatefulTransformer},
     wire::CreateRequest,
-    wire::UpdateRequest,
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
-    PluginDefinition, ServiceBindings, UpdatePlanner,
+    PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -94,14 +92,10 @@ impl Factory for GeometryTransformerFactory {
         config::definition()
     }
 
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(STANDARD_GEOMETRY, &config::definition())
             .with_capabilities(Capabilities {
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                update_modes: vec![ComponentUpdateMode::InPlace],
                 ..transformer::capabilities(true)
             })
             .with_record_namespace(
@@ -127,13 +121,5 @@ impl Factory for GeometryTransformerFactory {
             settings,
         )?))
         .into())
-    }
-}
-
-/// Configuration-only planning; a running transformer also checks that an
-/// in-place change fits what it retains.
-impl UpdatePlanner for GeometryTransformerFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        Ok(component::plan(None, request)?.into())
     }
 }

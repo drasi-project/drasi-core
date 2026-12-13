@@ -54,6 +54,11 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         input_order: Vec::new(),
         references: Vec::new(),
         authored_ids: BTreeSet::from([id(LATE)]),
+        fingerprints: Some(crate::Fingerprints::of(
+            1,
+            &serde_json::json!({"query": "late"}),
+            &serde_json::json!({"query": "late", "pool": 2}),
+        )),
     })
 }
 

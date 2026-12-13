@@ -33,8 +33,8 @@ use drasi_plugin_sdk::contracts::{
     ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs,
 };
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -78,11 +78,7 @@ impl Factory for SseReactionFactory {
         .with_capabilities(Capabilities {
             binds_inputs: true,
             management: true,
-            update_modes: vec![
-                ComponentUpdateMode::InPlace,
-                ComponentUpdateMode::Restart,
-                ComponentUpdateMode::Recreate,
-            ],
+            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
             erases_owned_state: true,
             services: drasi_plugin_sdk::HostServices {
                 output_snapshot_reads: true,
@@ -108,15 +104,6 @@ impl Factory for SseReactionFactory {
             snapshots,
         )?))
         .into())
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for SseReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        config::assess(request)
     }
 }
 

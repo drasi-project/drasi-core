@@ -46,7 +46,6 @@ use drasi_plugin_sdk::{
     ControlSender, CreatedComponent, ElementNamespace, Factory, FactoryMetadata, HostAdmission,
     HostServices, HostSourceProgress, PluginBootstrapProvider, PluginComponent, PluginManagement,
     PluginSource, QuiescentBootstrapProvider, ServedSource, ServiceBindings, StateMutation,
-    UpdatePlanner,
 };
 use serde::{Deserialize, Serialize};
 
@@ -622,11 +621,7 @@ impl Factory for SequenceSourceFactory {
             .with_capabilities(Capabilities {
                 management: true,
                 // Recreate: a `replace` directive builds the source again.
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
+                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
                 erases_owned_state: true,
                 services: HostServices {
                     source_admission: true,
@@ -653,16 +648,6 @@ impl Factory for SequenceSourceFactory {
             services,
         )?))
         .into())
-    }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for SequenceSourceFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        assess(request)
     }
 }
 

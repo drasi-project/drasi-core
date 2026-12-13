@@ -324,17 +324,28 @@ pub(super) fn prepare(
                     let current = graph.snapshot.specifications.get(id).ok_or_else(|| {
                         topology("managed updates require a registered current factory recipe")
                     })?;
-                    let assessment = factory.plan_update(current, spec).map_err(|source| {
-                        GraphError::Validation {
-                            component: id.clone(),
-                            source,
-                        }
-                    })?;
-                    if assessment.mode == ComponentUpdateMode::Recreate
-                        || assessment.data != ComponentUpdateData::Preserve
-                    {
+                    // A retained update keeps the component's data: its
+                    // fingerprints may not say the state changed (7.3).
+                    let before =
+                        crate::graph::specification_fingerprints(factory.as_ref(), current, &[]);
+                    let after =
+                        crate::graph::specification_fingerprints(factory.as_ref(), spec, &[]);
+                    let change = crate::graph::change_class(
+                        factory.as_ref(),
+                        crate::graph::UpdateSide {
+                            specification: current,
+                            fingerprints: &before,
+                            inputs: &[],
+                        },
+                        crate::graph::UpdateSide {
+                            specification: spec,
+                            fingerprints: &after,
+                            inputs: &[],
+                        },
+                    );
+                    if change == crate::graph::FingerprintChange::State {
                         return Err(topology(
-                            "in-place mutation does not match the factory update plan",
+                            "in-place mutation changes the component's state fingerprint",
                         ));
                     }
                 }

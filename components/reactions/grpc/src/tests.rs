@@ -320,7 +320,6 @@ fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let metadata = GrpcReactionFactory.metadata();
     assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
-    assert!(GrpcReactionFactory.update_planner().is_some());
     let fields = &metadata.configuration.fields;
     assert!(fields["tlsClientPrivateKeyPem"].secret);
     assert!(fields["secretMetadata"]
@@ -392,12 +391,13 @@ fn configuration_round_trips() -> Result<()> {
 }
 
 #[test]
-fn assessment_matrix() -> Result<()> {
+fn change_matrix() -> Result<()> {
+    // Each configuration's change class; `None` where it is refused.
     let current = base("grpc://127.0.0.1:50052");
-    let pause = Some(UpdateBoundary::Pause);
-    let stop = Some(UpdateBoundary::Stop);
+    let pause = Some(drasi_plugin_sdk::contracts::FingerprintChange::None);
+    let stop = Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime);
     let case = |extra: Value, boundary| (with(current.clone(), extra), boundary);
-    conformance().assess_matrix(
+    conformance().change_matrix(
         &current,
         &[
             (current.clone(), pause),
@@ -408,7 +408,7 @@ fn assessment_matrix() -> Result<()> {
             case(json!({"retryBudgetMs": 10}), None),
             case(
                 json!({"onPermanentFailure": "skip"}),
-                Some(UpdateBoundary::Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             case(json!({"requireConnectedAtStart": true}), pause),
             case(json!({"maxBatchSize": 10}), pause),
@@ -425,10 +425,9 @@ fn assessment_matrix() -> Result<()> {
             case(json!({"keepAliveTimeoutMs": 10}), stop),
             case(json!({"compression": "gzip"}), stop),
             case(json!({"maxRequestBytes": 1024}), stop),
-            case(
-                json!({"outputs": {"other": {"component": Q}}}),
-                Some(UpdateBoundary::Replace),
-            ),
+            // The live reaction takes an output's new alias as it is; the
+            // assessment of its live object decides the boundary.
+            case(json!({"outputs": {"other": {"component": Q}}}), pause),
             case(json!({"maxBatchSize": 0}), None),
             case(json!({"metadata": {"x-drasi-port": "x"}}), None),
             case(
@@ -437,33 +436,6 @@ fn assessment_matrix() -> Result<()> {
             ),
         ],
     )
-}
-
-#[test]
-fn changed_inputs_replace_the_reaction() -> Result<()> {
-    let id = ComponentId::try_new(ID)?;
-    let configuration = json!({});
-    let mut request = update_request(
-        &GrpcReactionFactory,
-        &id,
-        configuration.clone(),
-        configuration,
-    );
-    request.current.inputs = inputs();
-    let mut moved = inputs();
-    moved[0].stream = StreamId::try_new("q/other")?;
-    request.proposed.inputs = moved;
-    let assessment = GrpcReactionFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&request)?;
-    assert_eq!(
-        assessment
-            .plan()
-            .map(|plan| UpdateBoundary::from(plan.mode)),
-        Some(UpdateBoundary::Replace)
-    );
-    Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]

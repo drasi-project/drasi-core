@@ -44,7 +44,6 @@ use drasi_plugin_sdk::{
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginComponent, PluginInputBindings, PluginManagement, PluginReaction, ServiceBindings,
-    UpdatePlanner,
 };
 use serde::{Deserialize, Serialize};
 
@@ -504,7 +503,7 @@ impl Factory for ResultsViewReactionFactory {
         )
         .with_capabilities(Capabilities {
             management: true,
-            update_modes: vec![InPlace, Restart, Recreate],
+            update_modes: vec![InPlace, Restart],
             erases_owned_state: true,
             snapshot_inputs: vec![PortId::input()],
             input_binding_updates: true,
@@ -523,15 +522,5 @@ impl Factory for ResultsViewReactionFactory {
             ResultsViewConfig::parse(&request.configuration)?,
         )?))
         .into())
-    }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for ResultsViewReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        assess(request)
     }
 }

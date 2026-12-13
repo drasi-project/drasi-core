@@ -179,8 +179,14 @@ impl ComponentFactory for ConsumerFactory {
         &self,
         context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<InstanceDeclaration> {
-        Ok(describe_consumer(context.specification))
+        Ok(
+            describe_consumer(context.specification).with_fingerprints(Fingerprints::runtime_only(
+                1,
+                &serde_json::to_value(context.configuration)?,
+            )),
+        )
     }
+
     fn kind_capabilities(&self) -> KindCapabilities {
         KindCapabilities::new()
             .with_provides(Claim::component(Capability::Persistence))
@@ -195,16 +201,6 @@ impl ComponentFactory for ConsumerFactory {
     }
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-    fn plan_update(
-        &self,
-        _: &ComponentSpecification,
-        _: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     async fn create(
         &self,

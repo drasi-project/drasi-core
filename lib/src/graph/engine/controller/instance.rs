@@ -40,6 +40,8 @@ pub(in crate::graph::engine) struct InstanceSlot {
     pub(super) requires_readiness: std::sync::atomic::AtomicBool,
     pub(in crate::graph::engine) processing_ready: std::sync::atomic::AtomicBool,
     pub(super) delivery: Arc<super::super::reaction_delivery::ReactionDeliveryStatus>,
+    /// The live object's assessor, taken when the slot last got it back.
+    pub(super) assessor: Mutex<Option<Arc<dyn crate::graph::LiveAssessor>>>,
 }
 
 pub(super) struct Instance {
@@ -70,19 +72,22 @@ impl InstanceSlot {
         &self.delivery
     }
 
-    /// Ask an idle live object to assess a change. `None` means the object is
-    /// busy, unconstructed or defers to its factory planner.
+    /// Ask the live object to assess a change: an idle one directly, a
+    /// running one through its assessor (7.3).
     pub(in crate::graph::engine) fn assess_update(
         &self,
         current: &crate::graph::ComponentSpecification,
         proposed: &crate::graph::ComponentSpecification,
-    ) -> anyhow::Result<Option<crate::graph::Assessment>> {
-        let Ok(value) = self.value.try_lock() else {
-            return Ok(None);
-        };
-        match value.as_ref() {
-            Some(instance) => instance.component.assess_update(current, proposed),
-            None => Ok(None),
+    ) -> anyhow::Result<crate::graph::LiveAnswer> {
+        if let Ok(value) = self.value.try_lock() {
+            if let Some(instance) = value.as_ref() {
+                return instance.component.assess_update(current, proposed);
+            }
+        }
+        let assessor = self.assessor.lock_recover().clone();
+        match assessor {
+            Some(assessor) => assessor.assess(current, proposed),
+            None => Ok(crate::graph::LiveAnswer::Unavailable),
         }
     }
 
@@ -120,6 +125,7 @@ impl InstanceSlot {
         metadata_changes: super::super::registry::MetadataChanges,
     ) -> Arc<Self> {
         let slot = Arc::new(Self {
+            assessor: Mutex::new(component.live_assessor()),
             delivery: Arc::new(
                 super::super::reaction_delivery::ReactionDeliveryStatus::new(
                     id.clone(),
@@ -494,6 +500,10 @@ impl Drop for InstanceLease {
             }
             *self.slot.output_readers.lock_recover() = crate::graph::OutputReaders::default();
         }
+        *self.slot.assessor.lock_recover() = self
+            .value
+            .as_ref()
+            .and_then(|instance| instance.component.live_assessor());
         let mut slot = self.slot.value.lock_recover();
         *slot = self.value.take();
     }

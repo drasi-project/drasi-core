@@ -135,11 +135,15 @@ earlier requests delivered.
 Every request carries `x-drasi-delivery-id`, both as gRPC metadata (a header)
 and in the request's `metadata` map:
 
-- `{component}/{port}/{sequence}.{ordinal}` for a single change;
-- `{component}/{port}/{s1}.{o1}-{s2}.{o2}` for a contiguous run.
+- `{component}/{port}/{incarnation}/{sequence}.{ordinal}` for a single change;
+- `{component}/{port}/{incarnation}/{s1}.{o1}-{s2}.{o2}` for a contiguous run.
 
-`component`/`port` name the real producing output, `sequence` is the
-producer's logical sequence and `ordinal` the change's position within it.
+`component`/`port` name the real producing output, `incarnation` the
+producer's output epoch, `sequence` the producer's logical sequence and
+`ordinal` the change's position within it. A producer removed and added again
+with the same ID starts a new incarnation, so its restarted sequences never
+repeat an earlier identity; `{incarnation}/` is left out when the data carries
+no producer progress marker.
 The identity is built by `network-common::config::delivery_id`; it contains no
 transport, retry or configuration identity, so the graph's in-place retries
 and replays of the same changes carry the same value. A receiver deduplicates

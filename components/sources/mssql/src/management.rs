@@ -109,12 +109,6 @@ pub(crate) fn plan(current: &MsSqlSourceConfig, proposed: &MsSqlSourceConfig) ->
     planner.assessment()
 }
 
-/// Assesses an update at factory level, from the request alone.
-pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
-    let (current, proposed) = configurations(request)?;
-    Ok(plan(&current, &proposed))
-}
-
 #[cfg(test)]
 pub(crate) use tests::cases as tests_cases;
 

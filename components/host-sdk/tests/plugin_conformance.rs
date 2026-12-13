@@ -14,7 +14,7 @@ use drasi_core::models::{
 };
 use drasi_host_sdk::plugins::conformance::LoadedTarget;
 use drasi_lib::graph::{GraphChangeCodec, StreamId};
-use drasi_plugin_sdk::lifecycle::UpdateBoundary;
+use drasi_plugin_sdk::contracts::FingerprintChange;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::testing::{
     Offer, ReactionConformance, ReactionProbe, SourceConformance, SourceProbe, STEP_TIMEOUT,
@@ -230,12 +230,12 @@ fn loaded_http_source_configuration_and_assessment() -> Result<()> {
     // The shared ingress settings restart the listener in every network source.
     let mut timeout = current.clone();
     timeout["timeoutMs"] = json!(5000);
-    suite.assess_matrix(
+    suite.change_matrix(
         &current,
         &[
-            (current.clone(), Some(UpdateBoundary::Pause)),
-            (batch, Some(UpdateBoundary::Pause)),
-            (timeout, Some(UpdateBoundary::Stop)),
+            (current.clone(), Some(FingerprintChange::None)),
+            (batch, Some(FingerprintChange::None)),
+            (timeout, Some(FingerprintChange::Runtime)),
         ],
     )
 }

@@ -406,6 +406,26 @@ pub struct ComponentRecord {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeSet<String>"))]
     pub authored_ids: BTreeSet<ComponentId>,
+    /// The fingerprints its declaration returned when it was configured,
+    /// with their version: a change is planned from them (7.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<StoredFingerprints>"))]
+    pub fingerprints: Option<crate::Fingerprints>,
+}
+
+/// The schema of stored [`crate::Fingerprints`]: the kind's fingerprint
+/// version and the state and runtime fingerprints, each 64 lowercase hex
+/// digits.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
+struct StoredFingerprints {
+    version: u32,
+    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
+    state: String,
+    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
+    runtime: String,
 }
 
 fn is_false(value: &bool) -> bool {

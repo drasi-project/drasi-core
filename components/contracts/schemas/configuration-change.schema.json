@@ -409,6 +409,16 @@
             "descriptor": {
               "description": "Its ports and declared facts."
             },
+            "fingerprints": {
+              "description": "The fingerprints its declaration returned when it was configured,\nwith their version: a change is planned from them (7.3).",
+              "else": {
+                "$ref": "#/definitions/StoredFingerprints"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
             "hostPlugin": {
               "description": "The plugin package the host reported for it.",
               "else": {
@@ -2844,6 +2854,31 @@
         "minLength": 1,
         "type": "string"
       }
+    },
+    "StoredFingerprints": {
+      "additionalProperties": false,
+      "description": "The schema of stored [`crate::Fingerprints`]: the kind's fingerprint\nversion and the state and runtime fingerprints, each 64 lowercase hex\ndigits.",
+      "properties": {
+        "runtime": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "state": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "state",
+        "runtime"
+      ],
+      "type": "object"
     },
     "TelemetryEntry": {
       "additionalProperties": false,

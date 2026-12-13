@@ -235,24 +235,43 @@ impl NodeObject {
         self.constructed()?.stop(context).await
     }
 
-    /// Assess a proposed change against this live object, if it manages updates.
+    /// Assess a proposed change against this live object, if it manages
+    /// updates; an object that is not built cannot be asked.
     pub(super) fn assess_update(
         &self,
         current: &super::super::ComponentSpecification,
         proposed: &super::super::ComponentSpecification,
-    ) -> anyhow::Result<Option<super::super::Assessment>> {
+    ) -> anyhow::Result<super::super::LiveAnswer> {
         let component: &dyn super::super::Component = match self {
             Self::Source(component) => component.as_ref(),
             Self::Transformer(component) => component.as_ref(),
             Self::Reaction(component) => component.as_ref(),
             Self::Service(component) => component.as_ref(),
             Self::BootstrapProvider(component) => component.as_ref(),
-            Self::Deferred { .. } | Self::Unresolved(_) => return Ok(None),
+            Self::Deferred { .. } | Self::Unresolved(_) => {
+                return Ok(super::super::LiveAnswer::Unavailable)
+            }
         };
-        match component.management() {
-            Some(management) => management.assess(current, proposed),
-            None => Ok(None),
-        }
+        Ok(super::super::LiveAnswer::Assessed(
+            match component.management() {
+                Some(management) => management.assess(current, proposed)?,
+                None => None,
+            },
+        ))
+    }
+
+    /// The handle that assesses changes while this object runs, if it has
+    /// one.
+    pub(super) fn live_assessor(&self) -> Option<Arc<dyn super::super::LiveAssessor>> {
+        let component: &dyn super::super::Component = match self {
+            Self::Source(component) => component.as_ref(),
+            Self::Transformer(component) => component.as_ref(),
+            Self::Reaction(component) => component.as_ref(),
+            Self::Service(component) => component.as_ref(),
+            Self::BootstrapProvider(component) => component.as_ref(),
+            Self::Deferred { .. } | Self::Unresolved(_) => return None,
+        };
+        component.management()?.live_assessor()
     }
 
     pub(super) async fn apply_update(

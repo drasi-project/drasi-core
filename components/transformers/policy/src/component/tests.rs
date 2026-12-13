@@ -8,7 +8,6 @@ use drasi_plugin_sdk::contracts::{
     ComponentId, ComponentUpdateData, OutputReadError, SnapshotProvider, StreamId,
 };
 use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap, ElementValue};
-use drasi_plugin_sdk::UpdatePlanner;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     lifecycle::{DisposeReason, StateIntent, StopMode},
@@ -236,7 +235,6 @@ fn plugin_exports_and_constructs_through_the_factory() -> Result<()> {
     assert_eq!(&*metadata.implementation.name, "drasi.standard/policy");
     drasi_plugin_sdk::config::ensure_camel_case(&metadata.configuration)?;
     assert!(metadata.capabilities.management && metadata.capabilities.continuations);
-    assert!(PolicyTransformerFactory.update_planner().is_some());
     let request = drasi_plugin_sdk::testing::create_request(
         &PolicyTransformerFactory,
         &ComponentId::try_new(ID)?,
@@ -632,7 +630,7 @@ async fn lifecycle_gates_input_and_erase_retires_state() -> Result<()> {
 fn assessment_classifies_changes() -> Result<()> {
     let id = ComponentId::try_new(ID)?;
     let assess = |proposed: Value| {
-        PolicyTransformerFactory.assess(&update_request(
+        super::assess(&update_request(
             &PolicyTransformerFactory,
             &id,
             base(json!({})),
@@ -681,7 +679,7 @@ fn assessment_classifies_changes() -> Result<()> {
         base(json!({})),
     );
     other.proposed.id = ComponentId::try_new("0a6f6a51-2b3e-4f26-8c4f-0e8b7c0e7d11")?;
-    assert!(PolicyTransformerFactory.assess(&other).is_err());
+    assert!(super::assess(&other).is_err());
     Ok(())
 }
 

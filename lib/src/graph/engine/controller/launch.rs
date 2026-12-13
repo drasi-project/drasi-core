@@ -41,15 +41,16 @@ pub(super) async fn apply_component_update(
         .component
         .assess_update(&update.current, &update.proposed);
     let result = match reassessed {
-        Ok(Some(crate::graph::Assessment::Unsupported { reason })) => {
-            Err(crate::graph::ApplyError::Refused {
-                now_requires: None,
-                reason,
-            })
-        }
-        Ok(Some(crate::graph::Assessment::Supported { boundary, .. }))
-            if boundary > crate::graph::UpdateBoundary::from(update.plan.mode) =>
-        {
+        Ok(crate::graph::LiveAnswer::Assessed(Some(crate::graph::Assessment::Unsupported {
+            reason,
+        }))) => Err(crate::graph::ApplyError::Refused {
+            now_requires: None,
+            reason,
+        }),
+        Ok(crate::graph::LiveAnswer::Assessed(Some(crate::graph::Assessment::Supported {
+            boundary,
+            ..
+        }))) if boundary > crate::graph::UpdateBoundary::from(update.plan.mode) => {
             Err(crate::graph::ApplyError::Refused {
                 now_requires: Some(boundary),
                 reason: "the accepted assessment is stale".into(),
@@ -521,8 +522,12 @@ impl Operations {
                                     node.descriptor.id(),
                                 ),
                                 replacement: lease.replacement,
+                                // A reset of a factory that does not rebuild
+                                // state builds the component as a new one is.
                                 update: lease.pending_update.as_ref()
                                     .filter(|update| update.plan.mode == crate::graph::ComponentUpdateMode::Recreate)
+                                    .filter(|update| update.plan.data != crate::graph::ComponentUpdateData::Reset
+                                        || factory.supports_state_reconstruction())
                                     .map(|update| crate::graph::ComponentUpdateDirective {
                                         operation_id: update.operation_id.clone(),
                                         plan: update.plan,
@@ -659,7 +664,12 @@ impl Operations {
                         if let Some(update) = lease.pending_update.clone() {
                             match update.plan.mode {
                                 crate::graph::ComponentUpdateMode::Recreate => {
-                                    if update.plan.data == crate::graph::ComponentUpdateData::Preserve {
+                                    // A reset built as a new component has
+                                    // no state to rebuild once it runs.
+                                    if update.plan.data == crate::graph::ComponentUpdateData::Preserve
+                                        || (update.plan.data == crate::graph::ComponentUpdateData::Reset
+                                            && resolved_factory.as_ref().is_some_and(|factory|
+                                                !factory.supports_state_reconstruction())) {
                                         lease.applied_update = Some(update.operation_id.clone());
                                         if !update.require_confirmation {
                                             lease.pending_update = None;
@@ -807,9 +817,18 @@ impl Operations {
                     lease.component.bind_bootstrap(bootstrap);
                     super::super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     if !already_activated {
+                        // A rebuilt component, or a reset one whose factory
+                        // rebuilds its state (and so its output), reads its
+                        // input journals from their retained start again, as
+                        // a new reader does. One built as a new component
+                        // without such support keeps its output sequence and
+                        // reads on.
                         if lease.pending_update.as_ref().is_some_and(|update| {
                             update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
-                                && update.plan.data == crate::graph::ComponentUpdateData::Rebootstrap
+                                && (update.plan.data == crate::graph::ComponentUpdateData::Rebootstrap
+                                    || update.plan.data == crate::graph::ComponentUpdateData::Reset
+                                        && resolved_factory.as_ref().is_some_and(|factory|
+                                            factory.supports_state_reconstruction()))
                                 && lease.applied_update.as_ref() != Some(&update.operation_id)
                         }) {
                             for (journal, subscriber) in &journals {

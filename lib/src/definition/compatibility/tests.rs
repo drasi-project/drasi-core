@@ -421,6 +421,31 @@ fn persistent_data_needs_stable_component_ids() {
     );
 }
 
+/// M1.i asks the effective store: a store a component takes from
+/// `defaults.storage` (for every section, or for its role) keeps its data as
+/// one it names does, and the refusal is at the default it took.
+#[test]
+fn persistent_data_through_defaults_needs_stable_component_ids() {
+    let memory = HostFacts::new();
+    for (defaults, location) in [
+        ("defaults:\n  storage: main\n", "defaults.storage"),
+        (
+            "defaults:\n  storage:\n    transformers: main\n",
+            "defaults.storage.transformers",
+        ),
+    ] {
+        let text = format!(
+            "version: 1\n{defaults}{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  q: {{kind: test/durable-reader, inputs: [feed]}}\n"
+        );
+        let message = refused(&text, &memory, location, "M1.i");
+        assert!(message.contains("`q` keeps data in `main`"), "{message}");
+        accepted(&text, &host());
+        let mut predictable = memory.clone();
+        predictable.predictable_component_ids = true;
+        accepted(&text, &predictable);
+    }
+}
+
 /// M1.i: a kind that always requires `configurationPersistence` is refused
 /// at its `kind` before its configuration is matched.
 #[test]

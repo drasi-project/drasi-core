@@ -34,9 +34,9 @@ pub struct HostFacts {
     /// `childInstanceIsolation`.
     pub child_instances: bool,
     /// Whether a new component without an authored `id` gets an ID derived
-    /// from its state fingerprint, which provides `stableComponentIds` to
-    /// every component. The builder option that sets it arrives with
-    /// predictable component IDs; until then it is always off.
+    /// from its state fingerprint and graph facts
+    /// ([`crate::DrasiLibBuilder::with_predictable_component_ids`]), which
+    /// provides `stableComponentIds` to every component.
     pub predictable_component_ids: bool,
     /// The names under which the program supplies application components.
     pub application_components: BTreeSet<String>,
@@ -70,6 +70,12 @@ impl HostFacts {
     /// Whether the host runs isolated components in child instances.
     pub fn with_child_instances(mut self, available: bool) -> Self {
         self.child_instances = available;
+        self
+    }
+
+    /// Whether new components get predictable IDs.
+    pub fn with_predictable_component_ids(mut self, predictable: bool) -> Self {
+        self.predictable_component_ids = predictable;
         self
     }
 

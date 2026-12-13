@@ -161,13 +161,6 @@ pub(crate) fn plan(
     }
 }
 
-/// Factory-level planning, without live facts: a tracked start change is
-/// refused because the factory cannot see whether a cursor was committed.
-pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> {
-    let (current, proposed) = configurations(mode, request)?;
-    Ok(plan(&current, &proposed, false))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

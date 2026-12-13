@@ -1001,45 +1001,41 @@ pub trait ComponentFactory: Send + Sync {
     fn record_schemas(&self) -> Vec<Arc<crate::graph::Schema>> {
         Vec::new()
     }
-    /// Pure per-change assessment by the component author. Creation capability
-    /// alone never authorizes retaining, restarting or reconstructing an object.
-    /// References remain explicit; this must not perform I/O or mutate resources.
-    fn plan_update(
-        &self,
-        _current: &ComponentSpecification,
-        _proposed: &ComponentSpecification,
-    ) -> anyhow::Result<crate::graph::ComponentUpdatePlan> {
-        anyhow::bail!(
-            "factory '{}' does not support managed updates",
-            self.descriptor().implementation.name
-        )
-    }
-    /// Plans the update of a component whose data input bindings change from
-    /// `current_inputs` to `proposed_inputs`, with its configuration
-    /// changing from `current` to `proposed` or staying as it is. Asked only
-    /// of a factory that does not bind its own inputs ([`Self::binds_inputs`]).
-    /// `None`, the default, means the component keeps nothing built from its
-    /// inputs: it reads the new ones as it read the old ones, and only a
-    /// configuration change is planned ([`Self::plan_update`]). A component
-    /// that keeps state built from its inputs plans its rebuild from the new
-    /// ones. Pure, like [`Self::plan_update`].
-    fn plan_input_update(
-        &self,
-        _current: &ComponentSpecification,
-        _proposed: &ComponentSpecification,
-        _current_inputs: &[InputBinding],
-        _proposed_inputs: &[InputBinding],
-    ) -> anyhow::Result<Option<crate::graph::ComponentUpdatePlan>> {
-        Ok(None)
-    }
     /// Whether this registered factory rebuilds its components' own state
-    /// during controlled startup, without processing live inputs. Any stateful
-    /// component may; defaults to rejecting data resets.
+    /// during controlled startup, from a starting state with a consistent
+    /// handover, without processing live inputs. A state change of such a
+    /// component is planned as a rebootstrap (7.3); any other factory's is a
+    /// reset, which needs no support.
     fn supports_state_reconstruction(&self) -> bool {
         false
     }
-    /// Validate the bounded data contract after author assessment and on recovery.
-    /// This does not authorize resource replacement or downstream state deletion.
+    /// Whether a component built from `specification` takes a starting
+    /// state, as the factory decides it; `None` leaves it to its derived
+    /// `bootstrap` setting, else to whether an input gives one. A state
+    /// change of a factory that rebuilds state is a rebootstrap exactly when
+    /// it does (7.3), and the component checks that the plan matches.
+    fn starting_state(&self, _specification: &ComponentSpecification) -> Option<bool> {
+        None
+    }
+    /// The retained-object boundaries (InPlace, Restart) a live component
+    /// built from `specification` takes changes at, as the kind declares
+    /// them. A change planned while the live object cannot be asked (it is
+    /// not built, or busy: [`crate::graph::LiveAnswer::Unavailable`]) takes
+    /// the cheapest of these its class allows (7.3); the live object checks
+    /// that boundary when the update is applied, and a refusal raises it.
+    /// The default declares none.
+    fn live_update_modes(
+        &self,
+        _specification: &ComponentSpecification,
+    ) -> Vec<crate::graph::ComponentUpdateMode> {
+        Vec::new()
+    }
+    /// Validates the data contract of a plan derived from the fingerprints
+    /// ([`crate::graph::plan_for_change`]), and on recovery. Every factory
+    /// takes a reset with Recreate: the state is erased and the component is
+    /// built as a new one is. A rebootstrap needs a factory that rebuilds its
+    /// state and stable bindings. This does not authorize resource
+    /// replacement or downstream state deletion.
     fn validate_update_plan(
         &self,
         current: &ComponentSpecification,
@@ -1047,8 +1043,14 @@ pub trait ComponentFactory: Send + Sync {
         plan: crate::graph::ComponentUpdatePlan,
     ) -> anyhow::Result<()> {
         use crate::graph::{ComponentUpdateData, ComponentUpdateMode};
-        if plan.data != ComponentUpdateData::Preserve {
-            anyhow::ensure!(
+        match plan.data {
+            ComponentUpdateData::Preserve => {}
+            ComponentUpdateData::Reset => anyhow::ensure!(
+                plan.mode == ComponentUpdateMode::Recreate
+                    && current.implementation == proposed.implementation,
+                "a reset requires Recreate of the same implementation"
+            ),
+            ComponentUpdateData::Rebootstrap => anyhow::ensure!(
                 self.supports_state_reconstruction()
                     && plan.mode == ComponentUpdateMode::Recreate
                     && current.implementation == proposed.implementation
@@ -1056,8 +1058,8 @@ pub trait ComponentFactory: Send + Sync {
                     && current.role == proposed.role
                     && current.completion == proposed.completion
                     && current.dependencies == proposed.dependencies,
-                "data reconstruction requires a factory that rebuilds component state, Recreate and stable bindings"
-            );
+                "a rebootstrap requires a factory that rebuilds component state, Recreate and stable bindings"
+            ),
         }
         Ok(())
     }

@@ -496,7 +496,9 @@ impl ComponentFactory for ContinuousQueryFactory {
             "the query's source_progress resource provides `persistence` but its index \
              provider does not; the query stores its checkpoints in that provider",
         );
-        Ok(query_declaration(request.specification, request.bound))
+        let mut declaration = query_declaration(request.specification, request.bound);
+        declaration.fingerprints = self.constructor.fingerprints(request);
+        Ok(declaration)
     }
     fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
         indexed_kind_capabilities()
@@ -504,18 +506,14 @@ impl ComponentFactory for ContinuousQueryFactory {
     fn supports_state_reconstruction(&self) -> bool {
         self.constructor.supports_state_reconstruction()
     }
+    fn starting_state(&self, specification: &ComponentSpecification) -> Option<bool> {
+        self.constructor.starting_state(specification)
+    }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
     fn query_authoring(&self) -> Option<&dyn super::QueryAuthoring> {
         Some(self)
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<super::ComponentUpdatePlan> {
-        self.constructor.plan_update(current, proposed)
     }
     fn specification_from_config(
         &self,

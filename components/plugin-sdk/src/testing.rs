@@ -7,13 +7,13 @@
 //! scenarios every production source must pass: start/stop/restart,
 //! real Pause gating (or an explicit `unsupported`), Drain and Abort stops,
 //! cancelled starts, idempotent erasing disposal, configuration round-trips
-//! and the factory's update-planning matrix. A plugin supplies only a
+//! and the change classes the factory's fingerprints give. A plugin supplies only a
 //! [`SourceProbe`] that can offer one event to its source from outside.
 //!
 //! [`ReactionConformance`] does the same for reactions: start/stop/restart, Pause
 //! (host-driven, gated or `unsupported`), Drain and Abort, retrying a failed
 //! input without a restart, idempotent erasure, configuration round-trips,
-//! the update matrix and live updates. A plugin supplies a [`ReactionProbe`] that
+//! the change classes and live updates. A plugin supplies a [`ReactionProbe`] that
 //! builds inputs and observes its destination.
 //!
 //! Both suites run against a [`ConformanceTarget`]. [`SourceConformance::new`]
@@ -27,7 +27,7 @@
 use crate::{
     config::PublishedDetails,
     lifecycle::{
-        ApplyContext, Assessment, CancellationToken, DisposeContext, DisposeReason, FailureKind,
+        ApplyContext, CancellationToken, DisposeContext, DisposeReason, FailureKind,
         InitializeContext, LifecycleResult, OperationScope, PauseContext, ResumeContext,
         StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
@@ -118,11 +118,14 @@ pub trait ConformanceTarget: Send + Sync {
     fn metadata(&self) -> FactoryMetadata;
     /// Returns the factory's published configuration description, if any.
     fn configuration_details(&self) -> Option<PublishedDetails>;
-    /// Returns whether the factory plans updates without an instance.
-    fn supports_update_planning(&self) -> bool;
-    /// Returns the factory's boundary for `request`, or `None` when the change is
-    /// unsupported or rejected.
-    fn assess(&self, request: &UpdateRequest) -> Option<UpdateBoundary>;
+    /// Returns the fingerprints the factory declares for `request` (the SDK
+    /// computes those the factory leaves out), from which the Host plans a
+    /// change.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the factory refuses the configuration.
+    fn fingerprints(&self, request: &CreateRequest) -> Result<drasi_contracts::Fingerprints>;
     /// Constructs a source with a configuration.
     ///
     /// # Errors
@@ -192,14 +195,8 @@ impl ConformanceTarget for LinkedTarget<'_> {
     fn configuration_details(&self) -> Option<PublishedDetails> {
         Some(self.0.configuration().details())
     }
-    fn supports_update_planning(&self) -> bool {
-        self.0.update_planner().is_some()
-    }
-    fn assess(&self, request: &UpdateRequest) -> Option<UpdateBoundary> {
-        match self.0.update_planner()?.assess(request) {
-            Ok(Assessment::Supported { boundary, .. }) => Some(boundary),
-            Ok(Assessment::Unsupported { .. }) | Err(_) => None,
-        }
+    fn fingerprints(&self, request: &CreateRequest) -> Result<drasi_contracts::Fingerprints> {
+        declared_fingerprints(self.0, request)
     }
     fn create_source(
         &self,
@@ -374,6 +371,78 @@ pub fn create_request(
         activation_credentials_bound: false,
         update_directive: None,
     }
+}
+
+/// The fingerprints `factory` declares for `request`, with the SDK's
+/// computed ones where the factory leaves them out
+/// ([`crate::checked_declaration`]).
+///
+/// # Errors
+///
+/// Returns an error when the factory refuses the configuration or declares a
+/// defect.
+pub fn declared_fingerprints(
+    factory: &dyn Factory,
+    request: &CreateRequest,
+) -> Result<drasi_contracts::Fingerprints> {
+    let metadata = factory.metadata();
+    let descriptor = metadata
+        .for_configuration(&request.configuration)?
+        .descriptor(request.id.clone())?;
+    match crate::checked_declaration(
+        factory,
+        &metadata,
+        &crate::wire::DeclareRequest {
+            request: request.clone(),
+            descriptor,
+            bound: Default::default(),
+            unresolved: Vec::new(),
+        },
+    )? {
+        crate::wire::DeclareResponse::Declared(declaration) => declaration
+            .fingerprints
+            .context("the SDK fills a declaration's fingerprints"),
+        crate::wire::DeclareResponse::Refused(refusal) => {
+            anyhow::bail!("the configuration is refused: {refusal}")
+        }
+    }
+}
+
+/// The class of the change from `current` to `proposed` by the fingerprints
+/// `factory` declares for each: what the Host plans the change from.
+///
+/// # Errors
+///
+/// Returns an error when the factory refuses either configuration.
+pub fn change_class(
+    factory: &dyn Factory,
+    current: Value,
+    proposed: Value,
+) -> Result<drasi_contracts::FingerprintChange> {
+    let id = ComponentId::generate();
+    let before = declared_fingerprints(factory, &create_request(factory, &id, current))?;
+    let after = declared_fingerprints(factory, &create_request(factory, &id, proposed))?;
+    Ok(after.change_from(&before))
+}
+
+fn change_matrix(
+    current: &Value,
+    cases: &[(Value, Option<drasi_contracts::FingerprintChange>)],
+    fingerprints: impl Fn(Value) -> Result<drasi_contracts::Fingerprints>,
+) -> Result<()> {
+    let before = fingerprints(current.clone())?;
+    let mismatches: Vec<String> = cases
+        .iter()
+        .filter_map(|(proposed, expected)| {
+            let actual = fingerprints(proposed.clone())
+                .ok()
+                .map(|after| after.change_from(&before));
+            (actual != *expected)
+                .then(|| format!("the change to {proposed} is {actual:?}, expected {expected:?}"))
+        })
+        .collect();
+    ensure!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    Ok(())
 }
 
 /// Returns an update request between two configurations of the same component.
@@ -718,26 +787,19 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         Ok(())
     }
 
-    /// Checks the factory's assessment for each proposed change. `None`
-    /// expects the change to be unsupported or rejected.
-    pub fn assess_matrix(
+    /// Checks the class of each proposed change by the fingerprints the
+    /// factory declares: what the Host plans it from (a state change rebuilds
+    /// or resets the state, a runtime change rebuilds the component, any
+    /// other change keeps both). `None` expects the factory to refuse the
+    /// proposed configuration. Every mismatch is reported.
+    pub fn change_matrix(
         &self,
         current: &Value,
-        cases: &[(Value, Option<UpdateBoundary>)],
+        cases: &[(Value, Option<drasi_contracts::FingerprintChange>)],
     ) -> Result<()> {
-        ensure!(
-            self.target.supports_update_planning(),
-            "factory does not plan updates"
-        );
-        for (proposed, expected) in cases {
-            let request = self.update_request(current.clone(), proposed.clone());
-            let actual = self.target.assess(&request);
-            ensure!(
-                actual == *expected,
-                "assessment of {proposed} was {actual:?}, expected {expected:?}"
-            );
-        }
-        Ok(())
+        change_matrix(current, cases, |configuration| {
+            self.target.fingerprints(&self.request(configuration))
+        })
     }
 
     /// Applies a retained-object update at its assessed boundary on a running
@@ -1150,26 +1212,19 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         Ok(())
     }
 
-    /// Checks the factory's assessment for each proposed change. `None`
-    /// expects the change to be unsupported or rejected.
-    pub fn assess_matrix(
+    /// Checks the class of each proposed change by the fingerprints the
+    /// factory declares: what the Host plans it from (a state change rebuilds
+    /// or resets the state, a runtime change rebuilds the component, any
+    /// other change keeps both). `None` expects the factory to refuse the
+    /// proposed configuration. Every mismatch is reported.
+    pub fn change_matrix(
         &self,
         current: &Value,
-        cases: &[(Value, Option<UpdateBoundary>)],
+        cases: &[(Value, Option<drasi_contracts::FingerprintChange>)],
     ) -> Result<()> {
-        ensure!(
-            self.target.supports_update_planning(),
-            "factory does not plan updates"
-        );
-        for (proposed, expected) in cases {
-            let request = self.update_request(current.clone(), proposed.clone());
-            let actual = self.target.assess(&request);
-            ensure!(
-                actual == *expected,
-                "assessment of {proposed} was {actual:?}, expected {expected:?}"
-            );
-        }
-        Ok(())
+        change_matrix(current, cases, |configuration| {
+            self.target.fingerprints(&self.request(configuration))
+        })
     }
 
     /// Applies a retained-object update at its assessed boundary on a running

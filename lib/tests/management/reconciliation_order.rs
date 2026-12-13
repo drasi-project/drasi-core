@@ -53,11 +53,11 @@ reactions:
 services:
   probe:
     kind: test/probe
-    config: {plan: recreate, data: preserve, value: 1}
+    config: {live: 1, runtime: 1, state: 1}
   keeper:
     kind: test/probe
     storage: main
-    config: {plan: recreate, data: preserve, value: 1}
+    config: {live: 1, runtime: 1, state: 1}
 "#;
 
 /// One transition of the catalogue: from [`BASE`] to `to`, then back.
@@ -122,15 +122,24 @@ fn edit(from: &str, to: &str) -> String {
     BASE.replacen(from, to, 1)
 }
 
-const PROBE: &str =
-    "  probe:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 1}\n";
-const KEEPER: &str = "  keeper:\n    kind: test/probe\n    storage: main\n    config: {plan: recreate, data: preserve, value: 1}\n";
+const PROBE: &str = "  probe:\n    kind: test/probe\n    config: {live: 1, runtime: 1, state: 1}\n";
+const KEEPER: &str = "  keeper:\n    kind: test/probe\n    storage: main\n    config: {live: 1, runtime: 1, state: 1}\n";
 const TOTALS: &str = "  totals:\n    kind: drasi.query/indexed\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
 
+/// The probe changed so that its fingerprints and its live object give the
+/// plan named `plan` (inPlace, restart or recreate) with the data policy
+/// `data` (preserve, or a state change otherwise) (7.3).
 fn probe(plan: &str, data: &str) -> String {
+    let config = match (plan, data) {
+        ("inPlace", "preserve") => "{boundary: inPlace, live: 2, runtime: 1, state: 1}",
+        ("restart", "preserve") => "{boundary: restart, live: 1, runtime: 2, state: 1}",
+        ("recreate", "preserve") => "{live: 1, runtime: 2, state: 1}",
+        (_, "rebootstrap") => "{live: 1, runtime: 1, state: 2}",
+        _ => "{live: 1, runtime: 1, state: 3}",
+    };
     edit(
         PROBE,
-        &format!("  probe:\n    kind: test/probe\n    config: {{plan: {plan}, data: {data}, value: 2}}\n"),
+        &format!("  probe:\n    kind: test/probe\n    config: {config}\n"),
     )
 }
 
@@ -274,22 +283,23 @@ fn catalogue() -> Vec<Case> {
         // Merges.
         Case::new(
             "a merge that adds",
-            "version: 1\nservices:\n  extra:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 1}\n",
+            "version: 1\nservices:\n  extra:\n    kind: test/probe\n    config: {live: 1, runtime: 1, state: 1}\n",
             &["put extra"],
         )
-        .merge(format!("{BASE}  extra:\n    kind: test/probe\n    config: {{plan: recreate, data: preserve, value: 1}}\n")),
+        .merge(format!("{BASE}  extra:\n    kind: test/probe\n    config: {{live: 1, runtime: 1, state: 1}}\n")),
         Case::new(
             "a merge that updates",
-            "version: 1\nservices:\n  probe:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 5}\n",
+            "version: 1\nservices:\n  probe:\n    kind: test/probe\n    config: {live: 1, runtime: 5, state: 1}\n",
             &["replace probe"],
         )
-        .merge(BASE.replace("data: preserve, value: 1}\n  keeper", "data: preserve, value: 5}\n  keeper")),
+        .merge(BASE.replace("runtime: 1, state: 1}\n  keeper", "runtime: 5, state: 1}\n  keeper")),
     ]
 }
 
-/// A service whose update plan its proposed configuration names (`plan`:
-/// inPlace, restart or recreate; `data`: preserve, rebootstrap or reset),
-/// with an optional store (`storage`).
+/// A service whose settings are each of one change class (`state`,
+/// `runtime`, `live`), whose live object takes a change at the boundary its
+/// proposed `boundary` names (inPlace or restart), with an optional store
+/// (`storage`).
 struct ProbeFactory {
     descriptor: FactoryDescriptor,
 }
@@ -308,9 +318,10 @@ fn probe_factory() -> Arc<ProbeFactory> {
             configuration_version: 1,
             configuration: ConfigurationSchema {
                 fields: BTreeMap::from([
-                    (Arc::from("plan"), field(ConfigurationType::String)),
-                    (Arc::from("data"), field(ConfigurationType::String)),
-                    (Arc::from("value"), field(ConfigurationType::Integer)),
+                    (Arc::from("boundary"), field(ConfigurationType::String)),
+                    (Arc::from("live"), field(ConfigurationType::Integer)),
+                    (Arc::from("runtime"), field(ConfigurationType::Integer)),
+                    (Arc::from("state"), field(ConfigurationType::Integer)),
                 ]),
                 allow_additional: false,
             },
@@ -341,9 +352,16 @@ impl ComponentFactory for ProbeFactory {
     }
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<InstanceDeclaration> {
-        Ok(InstanceDeclaration::undeclared())
+        let value = |key: &str| context.configuration.get(key).cloned();
+        Ok(
+            InstanceDeclaration::undeclared().with_fingerprints(Fingerprints::of(
+                1,
+                &serde_json::json!({"state": value("state")}),
+                &serde_json::json!({"state": value("state"), "runtime": value("runtime")}),
+            )),
+        )
     }
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
@@ -370,23 +388,6 @@ impl ComponentFactory for ProbeFactory {
             configuration,
             dependencies: BTreeMap::new(),
         })
-    }
-    fn plan_update(
-        &self,
-        _current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        let mode = match setting(proposed, "plan").as_deref() {
-            Some("inPlace") => ComponentUpdateMode::InPlace,
-            Some("restart") => ComponentUpdateMode::Restart,
-            _ => ComponentUpdateMode::Recreate,
-        };
-        let data = match setting(proposed, "data").as_deref() {
-            Some("rebootstrap") => ComponentUpdateData::Rebootstrap,
-            Some("reset") => ComponentUpdateData::Reset,
-            _ => ComponentUpdateData::Preserve,
-        };
-        Ok(ComponentUpdatePlan { mode, data })
     }
     fn supports_state_reconstruction(&self) -> bool {
         true
@@ -435,12 +436,55 @@ impl Component for Probe {
 
 #[async_trait]
 impl ComponentManagement for Probe {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<Assessment>> {
+        Boundary.answer(current, proposed)
+    }
+    fn live_assessor(&self) -> Option<Arc<dyn LiveAssessor>> {
+        Some(Arc::new(Boundary))
+    }
     async fn apply(
         &mut self,
         _apply: &ApplyContext,
         _context: ComponentUpdateContext,
     ) -> std::result::Result<(), ApplyError> {
         Ok(())
+    }
+}
+
+/// The probe takes a change at the boundary its proposed `boundary` names.
+struct Boundary;
+
+impl Boundary {
+    fn answer(
+        &self,
+        _current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<Assessment>> {
+        Ok(match setting(proposed, "boundary").as_deref() {
+            Some("inPlace") => Some(Assessment::supported(
+                UpdateBoundary::Pause,
+                ComponentUpdateData::Preserve,
+            )),
+            Some("restart") => Some(Assessment::supported(
+                UpdateBoundary::Stop,
+                ComponentUpdateData::Preserve,
+            )),
+            _ => None,
+        })
+    }
+}
+
+impl LiveAssessor for Boundary {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<LiveAnswer> {
+        Ok(LiveAnswer::Assessed(self.answer(current, proposed)?))
     }
 }
 

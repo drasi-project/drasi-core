@@ -98,9 +98,14 @@ impl ProbeFactory {
 impl ComponentFactory for ProbeFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<InstanceDeclaration> {
-        Ok(InstanceDeclaration::undeclared())
+        Ok(
+            InstanceDeclaration::undeclared().with_fingerprints(Fingerprints::runtime_only(
+                1,
+                &serde_json::to_value(context.configuration)?,
+            )),
+        )
     }
 
     fn descriptor(&self) -> &FactoryDescriptor {
@@ -114,23 +119,6 @@ impl ComponentFactory for ProbeFactory {
             "probe requires a portless service"
         );
         Ok(())
-    }
-
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        self.validate(proposed)?;
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.dependencies == proposed.dependencies,
-            "probe replacement must retain its identity and bindings"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(

@@ -177,9 +177,12 @@ impl ComponentFactory for AlertFactory {
             dependencies: Default::default(),
         })
     }
-    fn declare(&self, _context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
-        Ok(alert_declaration())
+    fn declare(&self, context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+        Ok(alert_declaration().with_fingerprints(
+            Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+        ))
     }
+
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         ensure!(
             spec.descriptor == alert_descriptor(spec.descriptor.id().clone())?
@@ -189,26 +192,6 @@ impl ComponentFactory for AlertFactory {
         Ok(())
     }
     // ANCHOR: plan-alert-update
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        self.validate(proposed)?;
-        let without_label = |specification: &ComponentSpecification| {
-            let mut specification = specification.clone();
-            specification.configuration.remove("label");
-            specification
-        };
-        ensure!(
-            without_label(current) == without_label(proposed),
-            "an alert update can change only its label"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::InPlace,
-            data: ComponentUpdateData::Preserve,
-        })
-    }
     // ANCHOR_END: plan-alert-update
     async fn create(
         &self,

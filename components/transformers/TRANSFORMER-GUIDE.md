@@ -259,10 +259,11 @@ consumers.
 
 ## Management
 
-- A transformer whose configuration can change without reconstruction
-  returns an `UpdatePlanner` from `Factory::update_planner` (its `assess` is
-  pure: configuration only), implements `PluginManagement`, and declares
-  `management: true` with every supported `update_modes` entry.
+- The fingerprints plan every change (spec 7.3): a state change recreates the
+  transformer with its state rebuilt or reset. A transformer whose objects
+  take some changes live implements `PluginManagement` and declares
+  `management: true` with the live boundaries in `update_modes` (`InPlace`,
+  `Restart`); its `assess` may only lower the boundary within the class.
 - Classify each field by the weakest safe boundary: per-envelope values can
   change in place (Pause); values bound at start need a restart (Stop);
   anything that changes output identity, streams, ports or retained state needs

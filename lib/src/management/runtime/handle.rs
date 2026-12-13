@@ -109,6 +109,7 @@ impl Management {
             application_stores: options.application_stores,
             applications: options.applications,
             isolation: options.isolation,
+            predictable_component_ids: options.predictable_component_ids,
             isolated_applied: None,
             host_owners: options.host_owners,
         };

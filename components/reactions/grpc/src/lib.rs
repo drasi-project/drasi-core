@@ -45,9 +45,8 @@ use drasi_plugin_sdk::contracts::{
     ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs,
 };
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, DeliveryReactionMode, Factory, FactoryMetadata,
-    PluginDefinition,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent,
+    DeliveryReactionMode, Factory, FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -95,11 +94,7 @@ fn managed() -> Capabilities {
     Capabilities {
         binds_inputs: true,
         management: true,
-        update_modes: vec![
-            ComponentUpdateMode::InPlace,
-            ComponentUpdateMode::Restart,
-            ComponentUpdateMode::Recreate,
-        ],
+        update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
         erases_owned_state: true,
         ..Capabilities::default()
     }
@@ -162,15 +157,6 @@ impl Factory for GrpcReactionFactory {
         )?))
         .into())
     }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for GrpcReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::assess(request)
-    }
 }
 
 /// The lists of [`NETWORK_GRPC_DELIVERY`]: its input always requires
@@ -230,15 +216,6 @@ impl Factory for GrpcDeliveryReactionFactory {
             )?))
             .into(),
         )
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for GrpcDeliveryReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        delivery::assess(request)
     }
 }
 

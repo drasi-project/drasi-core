@@ -3,6 +3,7 @@
 
 use super::*;
 use drasi_contracts::sync::MutexExt;
+use drasi_lib::graph::LiveAnswer;
 use drasi_plugin_sdk::{wire::ApplyUpdateRequest, wire::CreateRequest, wire::UpdateRequest};
 
 pub(super) struct UpdateState {
@@ -69,18 +70,44 @@ macro_rules! unchanged {
 }
 
 impl PluginComponentProxy {
-    fn update_configuration(
-        &self,
-        specification: &ComponentSpecification,
-    ) -> anyhow::Result<Option<serde_json::Value>> {
-        Ok(match &self.query_construction {
-            Some(binding) => Some(super::super::factory::query::configuration_for_update(
-                specification,
-                Some(binding.construction.provider.durability().is_volatile()),
-                Some(binding.construction.edge_bootstrap),
-            )?),
-            None => None,
+    /// The settings a declared query's update configuration takes from its
+    /// construction: whether its store is volatile, and whether its edges
+    /// bootstrap.
+    fn query_update(&self) -> Option<(bool, bool)> {
+        self.query_construction.as_ref().map(|binding| {
+            (
+                binding.construction.provider.durability().is_volatile(),
+                binding.construction.edge_bootstrap,
+            )
         })
+    }
+
+    fn update_facts(&self) -> UpdateFacts<'_> {
+        UpdateFacts {
+            descriptor: &self.descriptor,
+            metadata: &self.metadata,
+            query: self.query_update(),
+        }
+    }
+
+    /// The handle that assesses changes while the object runs (7.3).
+    pub(super) fn managed_assessor(&self) -> Option<Arc<dyn drasi_lib::graph::LiveAssessor>> {
+        let management = self.management?;
+        let base = match self.update.try_lock() {
+            Ok(update) => match update.as_ref() {
+                Some(update) if !update.succeeded() => return None,
+                _ => self.creation_request.clone(),
+            },
+            Err(_) => return None,
+        };
+        Some(Arc::new(ProxyAssessor {
+            inner: Arc::downgrade(&self.inner),
+            management,
+            descriptor: self.descriptor.clone(),
+            metadata: self.metadata.clone(),
+            query: self.query_update(),
+            base,
+        }))
     }
 
     /// The structural checks and native description shared by assessment and
@@ -93,48 +120,13 @@ impl PluginComponentProxy {
         proposed_configuration: serde_json::Value,
         inputs: Option<&[InputBinding]>,
     ) -> anyhow::Result<UpdateRequest> {
-        anyhow::ensure!(
-            current.descriptor == self.descriptor
-                && proposed.descriptor == self.descriptor
-                && current.dependencies == proposed.dependencies,
-            "retained-object update cannot change identity, ports or resource bindings"
-        );
-        let implementation = &self.metadata.implementation;
-        anyhow::ensure!(
-            &current.implementation == implementation
-                && &proposed.implementation == implementation
-                && current.configuration_version == proposed.configuration_version
-                && (self.query_construction.is_some()
-                    || current.configuration_version == self.metadata.configuration_version),
-            "retained-object update cannot change its factory or configuration version"
-        );
-        // The base holds resolved values where the stored recipe holds references.
-        let current_matches = match self.update_configuration(current)? {
-            Some(configuration) => configuration == base.configuration,
-            None => super::super::factory::assessment::matches_resolved(
-                &current.configuration,
-                &base.configuration,
-            ),
-        };
-        anyhow::ensure!(current_matches, "update's previous configuration is stale");
-        let mut next = base.clone();
-        next.configuration = match self.update_configuration(proposed)? {
-            Some(configuration) => configuration,
-            None => proposed_configuration,
-        };
-        next.update_directive = None;
-        if let Some(inputs) = inputs.filter(|_| self.metadata.capabilities.binds_inputs) {
-            next.inputs = inputs.to_vec();
-        }
-        self.metadata.configuration.validate(&next.configuration)?;
-        Ok(UpdateRequest {
-            current: base.clone(),
-            proposed: next,
-        })
+        self.update_facts()
+            .update_request(base, current, proposed, proposed_configuration, inputs)
     }
 
     /// Ask the live object to assess a change. Unsupported, busy and
-    /// unresolved-reference changes defer to the factory planner.
+    /// unresolved-reference changes leave the plan the fingerprints give
+    /// (7.3).
     pub(super) fn assess_managed_update(
         &self,
         current: &ComponentSpecification,
@@ -163,6 +155,11 @@ impl PluginComponentProxy {
             },
             Err(_) => return Ok(None),
         };
+        // An object whose configuration the graph changed without it (an
+        // input rebound in the graph alone) has no view of the change.
+        if !self.update_facts().current_matches(&base, current)? {
+            return Ok(None);
+        }
         let request = self.update_request(&base, current, proposed, configuration, None)?;
         let Some(assessment) = self.assess_request(management, &request)? else {
             return Ok(None);
@@ -176,42 +173,7 @@ impl PluginComponentProxy {
         management: &abi::management::PluginManagement,
         request: &UpdateRequest,
     ) -> anyhow::Result<Option<Assessment>> {
-        let payload = serde_json::to_vec(request)?;
-        anyhow::ensure!(
-            payload.len() <= abi::MAX_METADATA_BYTES,
-            "update request exceeds size limit"
-        );
-        // SAFETY: the callback table was validated when it was bound and its context stays
-        // retained until release; the call follows the callback's ABI contract.
-        let response = unsafe {
-            take_reply(management.assess.context(
-                "plugin management table lacks an entry it was validated to have",
-            )?(
-                self.inner.raw.state, abi::BorrowedBytes::new(&payload)
-            ))
-        };
-        let response = match response {
-            Ok(response) => response,
-            Err(failure)
-                if failure.code == abi::status::UNSUPPORTED
-                    || failure.code == abi::status::BUSY =>
-            {
-                return Ok(None);
-            }
-            Err(failure) => return Err(operation_failure(failure)),
-        };
-        anyhow::ensure!(
-            response.len() <= abi::MAX_METADATA_BYTES,
-            "assessment exceeds size limit"
-        );
-        let assessment: Assessment = serde_json::from_slice(&response)?;
-        if let Some(plan) = assessment.plan() {
-            anyhow::ensure!(
-                self.metadata.capabilities.update_modes.contains(&plan.mode),
-                "instance returned an undeclared update boundary"
-            );
-        }
-        Ok(Some(assessment))
+        assess_request(&self.inner, &self.metadata, management, request)
     }
 
     /// The fingerprint of the live assessment this exact update was accepted
@@ -464,6 +426,9 @@ impl ComponentManagement for PluginComponentProxy {
     ) -> anyhow::Result<Option<Assessment>> {
         self.assess_managed_update(current, proposed)
     }
+    fn live_assessor(&self) -> Option<Arc<dyn drasi_lib::graph::LiveAssessor>> {
+        self.managed_assessor()
+    }
 
     async fn apply(
         &mut self,
@@ -473,3 +438,207 @@ impl ComponentManagement for PluginComponentProxy {
         self.apply_managed_update(context, update).await
     }
 }
+
+/// What an update request is checked against and built from.
+struct UpdateFacts<'a> {
+    descriptor: &'a ComponentDescriptor,
+    metadata: &'a FactoryMetadata,
+    /// A declared query's construction settings ([`PluginComponentProxy::query_update`]).
+    query: Option<(bool, bool)>,
+}
+
+impl UpdateFacts<'_> {
+    /// Whether `base`, the request the object was built or last updated
+    /// from, is `current`'s; it holds resolved values where the stored
+    /// recipe holds references.
+    fn current_matches(
+        &self,
+        base: &CreateRequest,
+        current: &ComponentSpecification,
+    ) -> anyhow::Result<bool> {
+        Ok(match self.update_configuration(current)? {
+            Some(configuration) => configuration == base.configuration,
+            None => super::super::factory::assessment::matches_resolved(
+                &current.configuration,
+                &base.configuration,
+            ),
+        })
+    }
+
+    fn update_configuration(
+        &self,
+        specification: &ComponentSpecification,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        self.query
+            .map(|(volatile, edge_bootstrap)| {
+                super::super::factory::query::configuration_for_update(
+                    specification,
+                    Some(volatile),
+                    Some(edge_bootstrap),
+                )
+            })
+            .transpose()
+    }
+
+    fn update_request(
+        &self,
+        base: &CreateRequest,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+        proposed_configuration: serde_json::Value,
+        inputs: Option<&[InputBinding]>,
+    ) -> anyhow::Result<UpdateRequest> {
+        anyhow::ensure!(
+            current.descriptor == *self.descriptor
+                && proposed.descriptor == *self.descriptor
+                && current.dependencies == proposed.dependencies,
+            "retained-object update cannot change identity, ports or resource bindings"
+        );
+        let implementation = &self.metadata.implementation;
+        anyhow::ensure!(
+            &current.implementation == implementation
+                && &proposed.implementation == implementation
+                && current.configuration_version == proposed.configuration_version
+                && (self.query.is_some()
+                    || current.configuration_version == self.metadata.configuration_version),
+            "retained-object update cannot change its factory or configuration version"
+        );
+        anyhow::ensure!(
+            self.current_matches(base, current)?,
+            "update's previous configuration is stale"
+        );
+        let mut next = base.clone();
+        next.configuration = match self.update_configuration(proposed)? {
+            Some(configuration) => configuration,
+            None => proposed_configuration,
+        };
+        next.update_directive = None;
+        if let Some(inputs) = inputs.filter(|_| self.metadata.capabilities.binds_inputs) {
+            next.inputs = inputs.to_vec();
+        }
+        self.metadata.configuration.validate(&next.configuration)?;
+        Ok(UpdateRequest {
+            current: base.clone(),
+            proposed: next,
+        })
+    }
+}
+
+/// Asks the plugin instance to assess `request`; unsupported and busy
+/// answers are `None`.
+fn assess_request(
+    inner: &RemoteComponent,
+    metadata: &FactoryMetadata,
+    management: &abi::management::PluginManagement,
+    request: &UpdateRequest,
+) -> anyhow::Result<Option<Assessment>> {
+    Ok(assess_busy(inner, metadata, management, request)?.flatten())
+}
+
+/// Asks the plugin instance to assess `request`: `None` when it is busy,
+/// `Some(None)` when it does not assess the change.
+fn assess_busy(
+    inner: &RemoteComponent,
+    metadata: &FactoryMetadata,
+    management: &abi::management::PluginManagement,
+    request: &UpdateRequest,
+) -> anyhow::Result<Option<Option<Assessment>>> {
+    let payload = serde_json::to_vec(request)?;
+    anyhow::ensure!(
+        payload.len() <= abi::MAX_METADATA_BYTES,
+        "update request exceeds size limit"
+    );
+    // SAFETY: the callback table was validated when it was bound and its context stays
+    // retained until release; the call follows the callback's ABI contract.
+    let response = unsafe {
+        take_reply(management.assess.context(
+            "plugin management table lacks an entry it was validated to have",
+        )?(
+            inner.raw.state, abi::BorrowedBytes::new(&payload)
+        ))
+    };
+    let response = match response {
+        Ok(response) => response,
+        Err(failure) if failure.code == abi::status::BUSY => return Ok(None),
+        Err(failure) if failure.code == abi::status::UNSUPPORTED => return Ok(Some(None)),
+        Err(failure) => return Err(operation_failure(failure)),
+    };
+    anyhow::ensure!(
+        response.len() <= abi::MAX_METADATA_BYTES,
+        "assessment exceeds size limit"
+    );
+    let assessment: Assessment = serde_json::from_slice(&response)?;
+    if let Some(plan) = assessment.plan() {
+        anyhow::ensure!(
+            plan.mode == ComponentUpdateMode::Recreate
+                || metadata.capabilities.update_modes.contains(&plan.mode),
+            "instance returned an undeclared update boundary"
+        );
+    }
+    Ok(Some(Some(assessment)))
+}
+
+/// A running plugin object's assessor: the plugin instance, asked with the
+/// request the object was last configured from (7.3). A busy instance is
+/// asked again for a short while; one that stays busy (a source waiting in
+/// its data call) cannot be asked, and the plan takes its kind's declared
+/// boundary, which the instance checks again when the update is applied.
+struct ProxyAssessor {
+    inner: std::sync::Weak<RemoteComponent>,
+    management: abi::management::PluginManagement,
+    descriptor: ComponentDescriptor,
+    metadata: FactoryMetadata,
+    query: Option<(bool, bool)>,
+    base: CreateRequest,
+}
+
+// SAFETY: the management table holds only callbacks, which the ABI requires
+// to be thread-safe.
+unsafe impl Send for ProxyAssessor {}
+// SAFETY: as for `Send` above.
+unsafe impl Sync for ProxyAssessor {}
+
+impl drasi_lib::graph::LiveAssessor for ProxyAssessor {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<LiveAnswer> {
+        let Some(inner) = self.inner.upgrade() else {
+            return Ok(LiveAnswer::Unavailable);
+        };
+        let configuration = if self.query.is_some() {
+            serde_json::Value::Null
+        } else {
+            match super::super::factory::literal_configuration(proposed) {
+                Ok(configuration) => configuration,
+                Err(_) => return Ok(LiveAnswer::Assessed(None)),
+            }
+        };
+        let facts = UpdateFacts {
+            descriptor: &self.descriptor,
+            metadata: &self.metadata,
+            query: self.query,
+        };
+        // The assessor describes the object as the graph last had it; an
+        // object since rebuilt or updated, or whose configuration the graph
+        // changed without it, cannot be asked through it.
+        if !facts.current_matches(&self.base, current)? {
+            return Ok(LiveAnswer::Unavailable);
+        }
+        let request = facts.update_request(&self.base, current, proposed, configuration, None)?;
+        for _ in 0..ASSESS_ATTEMPTS {
+            if inner.retiring.load(Ordering::Acquire) || inner.stopping.load(Ordering::Acquire) {
+                return Ok(LiveAnswer::Unavailable);
+            }
+            match assess_busy(&inner, &self.metadata, &self.management, &request)? {
+                Some(answer) => return Ok(LiveAnswer::Assessed(answer)),
+                None => std::thread::sleep(std::time::Duration::from_millis(1)),
+            }
+        }
+        Ok(LiveAnswer::Unavailable)
+    }
+}
+
+/// How often a running object's assessor asks a busy instance.
+const ASSESS_ATTEMPTS: usize = 50;

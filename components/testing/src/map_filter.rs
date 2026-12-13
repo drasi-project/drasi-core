@@ -30,7 +30,7 @@ use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
-    PluginComponent, PluginManagement, PluginTransformer, ServiceBindings, UpdatePlanner,
+    PluginComponent, PluginManagement, PluginTransformer, ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -326,11 +326,7 @@ impl Factory for MapFilterTransformerFactory {
         FactoryMetadata::transformer(TEST_MAP_FILTER, &definition())
             .with_capabilities(Capabilities {
                 management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
+                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
                 ..Capabilities::default()
             })
             .with_record_namespace(RecordNamespace::FromInput)
@@ -351,15 +347,5 @@ impl Factory for MapFilterTransformerFactory {
             paused: false,
         }))
         .into())
-    }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for MapFilterTransformerFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        assess(request)
     }
 }

@@ -45,10 +45,9 @@ use anyhow::{Context, Result};
 use config::{Mode, SqliteSourceConfig};
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
-    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
-    SourceBootstrapProgress, UpdatePlanner,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, HostServices, PluginDefinition, PluginSourceBootstrapCoordinator,
+    ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress,
 };
 use std::sync::Arc;
 
@@ -332,11 +331,6 @@ async fn erase_journal(
 
 macro_rules! sqlite_factory {
     ($factory:ty, $mode:expr) => {
-        impl UpdatePlanner for $factory {
-            fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-                management::assess($mode, request)
-            }
-        }
         impl SourceBootstrapCoordination for $factory {
             fn create_bootstrap_coordinator(
                 &self,
@@ -375,9 +369,6 @@ macro_rules! sqlite_factory {
             }
             fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
                 config::definition($mode)
-            }
-            fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-                Some(self)
             }
             fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
                 $mode

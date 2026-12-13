@@ -51,27 +51,6 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
     Ok(())
 }
 
-/// Factory planner assessment, validated against the declared boundaries.
-pub(super) fn assess_factory(
-    state: &FactoryState,
-    request: &UpdateRequest,
-) -> anyhow::Result<Assessment> {
-    validate_request(state, request)?;
-    let factory = &state.plugin.definition.factories[state.index];
-    let metadata = &state.plugin.definition.metadata.factories[state.index];
-    let planner = factory
-        .update_planner()
-        .filter(|_| !metadata.capabilities.update_modes.is_empty())
-        .ok_or_else(|| {
-            Failure::new(abi::status::UNSUPPORTED, "factory does not support updates")
-        })?;
-    // Planning has the same description-only view over JSON and during apply
-    // validation. Creation annotations cannot change a previously returned plan.
-    let assessment = planner.assess(&description(request))?;
-    validate_assessment(state, request, &assessment)?;
-    Ok(assessment)
-}
-
 fn description(request: &UpdateRequest) -> UpdateRequest {
     let mut description = request.clone();
     description.current.activation_credentials_bound = false;
@@ -97,7 +76,7 @@ fn validate_mode(
 ) -> anyhow::Result<()> {
     let metadata = &state.plugin.definition.metadata.factories[state.index];
     anyhow::ensure!(
-        metadata.capabilities.update_modes.contains(&mode),
+        mode == ComponentUpdateMode::Recreate || metadata.capabilities.update_modes.contains(&mode),
         "assessment returned an undeclared update boundary"
     );
     if mode != ComponentUpdateMode::Recreate {
@@ -178,16 +157,6 @@ pub(super) fn recheck_apply(
     Err(ApplyError::Refused {
         now_requires: assessment.plan().map(|plan| plan.mode.into()),
         reason: "the live assessment no longer matches the accepted update".into(),
-    })
-}
-
-pub(super) unsafe extern "C" fn assess(raw: *mut c_void, input: BorrowedBytes) -> Reply {
-    transport::reply_boundary(|| {
-        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
-        // it alive until the release callback, and null is refused.
-        let state = unsafe { state_ref::<FactoryState>(raw)? };
-        let request = decode_update_request(input)?;
-        encode_assessment(&assess_factory(state, &request).map_err(Failure::from)?)
     })
 }
 

@@ -70,8 +70,46 @@ impl Component for Configured {
     drasi_lib::passive_component_lifecycle!();
 }
 
+/// The configured service takes every change in place.
+struct InPlace;
+
+impl InPlace {
+    fn answer(
+        &self,
+        _current: &ComponentSpecification,
+        _proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<drasi_lib::graph::Assessment>> {
+        Ok(Some(drasi_lib::graph::Assessment::supported(
+            drasi_lib::graph::UpdateBoundary::Pause,
+            ComponentUpdateData::Preserve,
+        )))
+    }
+}
+
+impl drasi_lib::graph::LiveAssessor for InPlace {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<drasi_lib::graph::LiveAnswer> {
+        Ok(drasi_lib::graph::LiveAnswer::Assessed(
+            self.answer(current, proposed)?,
+        ))
+    }
+}
+
 #[async_trait]
 impl drasi_lib::graph::ComponentManagement for Configured {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<drasi_lib::graph::Assessment>> {
+        InPlace.answer(current, proposed)
+    }
+    fn live_assessor(&self) -> Option<Arc<dyn drasi_lib::graph::LiveAssessor>> {
+        Some(Arc::new(InPlace))
+    }
     async fn apply(
         &mut self,
         _apply: &drasi_lib::graph::ApplyContext,
@@ -302,7 +340,10 @@ impl ComponentFactory for Factory {
         &self,
         _context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        // The live object applies its setting: no change is a state or
+        // runtime change.
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared()
+            .with_fingerprints(Fingerprints::runtime_only(1, &serde_json::Value::Null)))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -321,27 +362,6 @@ impl ComponentFactory for Factory {
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing setting"))?,
         ))
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation
-                && current.dependencies == proposed.dependencies,
-            "fixture update changed its immutable interface or resources"
-        );
-        anyhow::ensure!(
-            matches!(proposed.configuration.get("setting"),
-            Some(ConfigurationValue::Literal(value)) if value.is_string()),
-            "invalid setting"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::InPlace,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())

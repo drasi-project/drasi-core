@@ -124,13 +124,24 @@ impl Compiler<'_, '_> {
             {
                 Some(id) => id,
                 // A new step gets a fresh ID, as a new component does, so a
-                // step removed and added again does not get its old data back.
+                // step removed and added again does not get its old data back;
+                // with predictable IDs, one derived from its component's ID,
+                // which changes with the component's state fingerprint (7.2).
                 // Both descriptions of the component use the same one.
                 None => self
                     .new_step_ids
                     .borrow_mut()
                     .entry((index, entry.name.clone()))
-                    .or_insert_with(g::ComponentId::generate)
+                    .or_insert_with(|| {
+                        if self.predictable() {
+                            g::ComponentId::predictable([
+                                ("owner", owner.as_str()),
+                                ("step", entry.name.as_str()),
+                            ])
+                        } else {
+                            g::ComponentId::generate()
+                        }
+                    })
                     .clone(),
             };
             self.step_ids

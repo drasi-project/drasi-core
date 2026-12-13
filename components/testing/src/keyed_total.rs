@@ -36,7 +36,6 @@ use drasi_plugin_sdk::contracts::{
     ChangeClass, ChangeEnvelope, ComponentId, ComponentUpdateData, ComponentUpdateMode,
     ComponentUpdatePlan, ConfigurationRefusal, GraphChangeCodec, InstanceDeclaration, StreamId,
 };
-use drasi_plugin_sdk::lifecycle::Assessment;
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -49,7 +48,7 @@ use drasi_plugin_sdk::{
     update_planning::{self, inputs_changed},
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
-    HostProcessingContext, ServiceBindings, UpdatePlanner,
+    HostProcessingContext, ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
 
@@ -343,7 +342,7 @@ impl Factory for KeyedTotalTransformerFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(TEST_KEYED_TOTAL, &definition())
             .with_capabilities(Capabilities {
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                update_modes: vec![ComponentUpdateMode::InPlace],
                 ..transformer::capabilities(true)
             })
             .with_record_namespace(RecordNamespace::ComponentId)
@@ -388,15 +387,5 @@ impl Factory for KeyedTotalTransformerFactory {
             settings,
         )?))
         .into())
-    }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for KeyedTotalTransformerFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        Ok(plan(request)?.into())
     }
 }

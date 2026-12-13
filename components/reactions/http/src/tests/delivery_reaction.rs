@@ -316,18 +316,15 @@ fn assessment_matrix() -> Result<()> {
     let id = ComponentId::try_new(DELIVERY_REACTION_ID)?;
     let current = json!({"url": "http://127.0.0.1:9/d"});
     let boundary = |proposed: Value| {
-        HttpDeliveryReactionFactory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&update_request(
-                &HttpDeliveryReactionFactory,
-                &id,
-                current.clone(),
-                proposed,
-            ))
-            .ok()
-            .and_then(|assessment| assessment.plan())
-            .map(|plan| UpdateBoundary::from(plan.mode))
+        crate::delivery_reaction::assess(&update_request(
+            &HttpDeliveryReactionFactory,
+            &id,
+            current.clone(),
+            proposed,
+        ))
+        .ok()
+        .and_then(|assessment| assessment.plan())
+        .map(|plan| UpdateBoundary::from(plan.mode))
     };
     assert_eq!(boundary(current.clone()), Some(UpdateBoundary::Pause));
     assert_eq!(

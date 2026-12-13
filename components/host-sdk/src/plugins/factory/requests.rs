@@ -20,7 +20,6 @@ impl PluginComponentFactory {
         anyhow::ensure!(
             !raw.state.is_null()
                 && table.create.is_some()
-                && table.assess.is_some()
                 && table.declare.is_some()
                 && table.release.is_some(),
             "incomplete factory table"
@@ -203,61 +202,6 @@ impl PluginComponentFactory {
             })
     }
 
-    /// Ask the actual plugin factory to assess a change without constructing or
-    /// mutating an instance. A plan does not authorize discarding retained work.
-    pub fn plan_update_request(
-        &self,
-        request: &drasi_plugin_sdk::wire::UpdateRequest,
-    ) -> anyhow::Result<drasi_contracts::ComponentUpdatePlan> {
-        anyhow::ensure!(
-            !self.metadata.capabilities.update_modes.is_empty(),
-            "factory does not support managed updates"
-        );
-        anyhow::ensure!(
-            request.current.id == request.proposed.id,
-            "an update cannot change the component UUID"
-        );
-        anyhow::ensure!(
-            request.proposed.implementation == self.metadata.implementation
-                && request.proposed.configuration_version == self.metadata.configuration_version,
-            "update targets a different factory or configuration version"
-        );
-        self.validate_configuration(&request.proposed.configuration)?;
-        let payload = serde_json::to_vec(request)?;
-        anyhow::ensure!(
-            payload.len() <= abi::MAX_MESSAGE_BYTES,
-            "update request exceeds size limit"
-        );
-        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
-        // unaligned pointers and reads only the header until it matches.
-        let table = unsafe { checked_table(self.raw.vtable)? };
-        // SAFETY: the callback table was validated when it was bound and its context stays
-        // retained until release; the call follows the callback's ABI contract.
-        let response = unsafe {
-            drasi_plugin_sdk::__host::transport::take_reply(table
-                .assess
-                .context("validated factory assessment")?(
-                self.raw.state,
-                abi::BorrowedBytes::new(&payload),
-            ))?
-        };
-        anyhow::ensure!(
-            response.len() <= abi::MAX_MESSAGE_BYTES,
-            "update plan exceeds size limit"
-        );
-        let assessment: Assessment = serde_json::from_slice(&response)?;
-        let plan = match assessment {
-            Assessment::Unsupported { reason } => {
-                anyhow::bail!("factory reports the update as unsupported: {reason}")
-            }
-            supported => supported.plan().context("supported assessment")?,
-        };
-        anyhow::ensure!(
-            self.metadata.capabilities.update_modes.contains(&plan.mode),
-            "factory returned an undeclared update mode"
-        );
-        Ok(plan)
-    }
     pub fn supports_activation_credentials(&self) -> bool {
         self.extensions.activation_credentials.is_some()
     }

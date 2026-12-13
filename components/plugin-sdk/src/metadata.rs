@@ -151,12 +151,15 @@ pub struct Capabilities {
     pub owned_state_inventory: bool,
     /// The component exports instance management (`PluginComponent::management`)
     /// for live assessment and Pause/Stop boundary updates. Required exactly
-    /// when `update_modes` names a retained-object boundary.
+    /// when `update_modes` names a boundary.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub management: bool,
-    /// Update boundaries the component supports, stored with their persisted
-    /// names: InPlace is Pause, Restart is Stop and Recreate is Replace. Empty
-    /// means unsupported. These declarations are not storage/data proofs.
+    /// The retained-object boundaries the live component can apply a change
+    /// at: InPlace (Pause) and Restart (Stop). The Host plans every change
+    /// from the fingerprints and may build the component again (Recreate)
+    /// whatever this lists; the live component's assessment may only lower
+    /// that boundary to one listed here. These declarations are not
+    /// storage/data proofs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub update_modes: Vec<ComponentUpdateMode>,
     /// The transformer requires the host-owned indexed processing service.
@@ -1041,10 +1044,12 @@ impl FactoryMetadata {
             anyhow::ensure!(update_modes.insert(mode), "duplicate update mode {mode:?}");
         }
         anyhow::ensure!(
-            c.management
-                == c.update_modes
-                    .iter()
-                    .any(|mode| *mode != ComponentUpdateMode::Recreate),
+            !c.update_modes.contains(&ComponentUpdateMode::Recreate),
+            "update modes list the live boundaries (InPlace, Restart); Recreate is always \
+             possible and is not listed"
+        );
+        anyhow::ensure!(
+            c.management != c.update_modes.is_empty(),
             "management must be declared exactly with a Pause or Stop update boundary"
         );
         anyhow::ensure!(

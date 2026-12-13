@@ -31,9 +31,8 @@ mod worker;
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
-    UpdatePlanner,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -100,10 +99,6 @@ impl Factory for OptimizationTransformerFactory {
         OptimizationConfig::definition()
     }
 
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(STANDARD_OPTIMIZATION, &OptimizationConfig::definition())
             .with_capabilities(Capabilities {
@@ -112,7 +107,7 @@ impl Factory for OptimizationTransformerFactory {
                 output_progress: Some(OutputProgress::Origin),
                 erases_owned_state: true,
                 management: true,
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                update_modes: vec![ComponentUpdateMode::InPlace],
                 ..Capabilities::default()
             })
             .with_kind_capabilities(
@@ -135,11 +130,5 @@ impl Factory for OptimizationTransformerFactory {
             )?))
             .into(),
         )
-    }
-}
-
-impl UpdatePlanner for OptimizationTransformerFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::assess(request)
     }
 }

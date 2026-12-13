@@ -24,10 +24,10 @@ use serde_json::Value;
 
 use crate::graph::{
     ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentId, ComponentName,
-    ComponentRole, ComponentSpecification, ComponentUpdateData, ComponentUpdateMode,
-    ComponentUpdatePlan, ConfigurationField, ConfigurationSchema, ConfigurationType,
-    ConstructedComponent, ConstructionContext, FactoryDescriptor, ImplementationIdentity, PortId,
-    QosChannel, ResourceHandle, ResourceRequirement, ResourceRole, SourceAdmission, StreamId,
+    ComponentRole, ComponentSpecification, ConfigurationField, ConfigurationSchema,
+    ConfigurationType, ConstructedComponent, ConstructionContext, FactoryDescriptor,
+    ImplementationIdentity, PortId, QosChannel, ResourceHandle, ResourceRequirement, ResourceRole,
+    SourceAdmission, StreamId,
 };
 
 /// The factory kinds of application components, by role.
@@ -338,23 +338,6 @@ impl ComponentFactory for ApplicationFactory {
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-
-    /// The program builds the component again; nothing else about it can
-    /// change in place (3.12).
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current == proposed,
-            "an application component cannot change in place; only its name can change"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(

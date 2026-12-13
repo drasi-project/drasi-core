@@ -164,13 +164,18 @@ fn store_use(operation: &ConfigurationOperation) -> bool {
         }
 }
 
+/// Whether every leaf `operation` changes is under one of `prefixes`. A
+/// component's recorded fingerprints (7.3) follow what they are computed
+/// from, so they may change with any of it.
 fn all_under(operation: &ConfigurationOperation, prefixes: &[&str]) -> bool {
     let changed = changed(operation);
-    !changed.is_empty()
+    let under =
+        |path: &str, prefix: &str| path == prefix || path.starts_with(&format!("{prefix}/"));
+    changed
+        .iter()
+        .any(|(path, ..)| !under(path, "/fingerprints"))
         && changed.iter().all(|(path, ..)| {
-            prefixes
-                .iter()
-                .any(|prefix| path == prefix || path.starts_with(&format!("{prefix}/")))
+            under(path, "/fingerprints") || prefixes.iter().any(|prefix| under(path, prefix))
         })
 }
 

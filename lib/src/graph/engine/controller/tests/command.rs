@@ -15,11 +15,10 @@
 use super::super::*;
 use crate::graph::{
     Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentRecovery,
-    ComponentRole, ComponentSpecification, ComponentUpdateData, ComponentUpdateMode,
-    ComponentUpdatePlan, ConfigurationSchema, ConstructedComponent, ConstructionContext,
-    EnvelopeSource, FactoryDescriptor, GraphChangeCodec, ImplementationIdentity, OutputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, RecoveryGuarantee, RecoveryRequirement,
-    RecoveryScope, Service, TopologyBindings,
+    ComponentRole, ComponentSpecification, ConfigurationSchema, ConstructedComponent,
+    ConstructionContext, EnvelopeSource, FactoryDescriptor, GraphChangeCodec,
+    ImplementationIdentity, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
+    RecoveryGuarantee, RecoveryRequirement, RecoveryScope, Service, TopologyBindings,
 };
 
 #[tokio::test]
@@ -318,27 +317,24 @@ struct ProtectionFactory {
 impl ComponentFactory for ProtectionFactory {
     fn declare(
         &self,
-        _context: &crate::graph::DeclareContext<'_>,
+        context: &crate::graph::DeclareContext<'_>,
     ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(crate::graph::InstanceDeclaration::undeclared())
+        Ok(
+            crate::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                drasi_contracts::Fingerprints::runtime_only(
+                    1,
+                    &serde_json::to_value(context.configuration)?,
+                ),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-
-    fn plan_update(
-        &self,
-        _: &ComponentSpecification,
-        _: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(

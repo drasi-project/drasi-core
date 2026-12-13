@@ -48,7 +48,7 @@ mod tests {
         );
         assert_eq!(
             size_of::<crate::FactoryVtable>(),
-            16 + 4 * size_of::<usize>()
+            16 + 3 * size_of::<usize>()
         );
     }
 }

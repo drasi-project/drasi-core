@@ -88,19 +88,14 @@ For a factory bound to activation credentials, an `erase` DISPOSE also carries
 `credentials`, resolved anew for that attempt, because erasing may need the
 external system even when the object never started in this process.
 
-`FactoryVtable::assess` is the pure factory planner:
-`unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply`. Its input is JSON
-`UpdateRequest { current: CreateRequest, proposed: CreateRequest }`; success
-returns a JSON `Assessment`, either `{"outcome": "unsupported", "reason"}` or
-`{"outcome": "supported", "boundary": "pause" | "stop" | "replace", "data",
-"liveFacts"?}`. Both are bounded by `MAX_METADATA_BYTES` (1 MiB). Planning
-inspects configuration only, without construction, I/O or activation; a failure
-to assess is an error, never an implicit Replace. Boundaries are stored as
-`capabilities.update_modes` `InPlace`, `Restart` and `Recreate`; empty means no
-update support.
+There is no factory planner: the host plans every update from the state and
+runtime fingerprints `declare` returns (spec 7.3), and the live instance may
+only lower its boundary. `capabilities.update_modes` lists the live boundaries
+the kind's objects take, `InPlace` and `Restart`; `Recreate` is always possible
+and is not listed, and empty means no live update.
 
-`FactoryVtable::declare` is the required, pure instance declaration, with the
-same signature; it replaces the describer and the configuration check of ABI
+`FactoryVtable::declare` is the required, pure instance declaration:
+`unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply`; it replaces the describer and the configuration check of ABI
 0.1. Its input is JSON `DeclareRequest { request: CreateRequest, descriptor,
 bound, unresolved }`: `bound` maps each bound slot to what its resource provides
 (claims at the resource), and `unresolved` lists the JSON pointers of secret
@@ -115,10 +110,16 @@ that adds or updates a component, and before constructing one.
 
 `drasi_plugin_management` is the management table
 (`PluginManagement`), used exactly when `capabilities.management` is set,
-which is required when `update_modes` names Pause or Stop. Its synchronous,
-side-effect-free `assess` uses the same JSON request/response with live instance
-facts and fails `BUSY` while another operation is active, or `UNSUPPORTED` so the
-host uses the factory planner. Its `apply` begins an APPLY operation whose
+which is required when `update_modes` is not empty. Its synchronous,
+side-effect-free `assess` takes JSON `UpdateRequest { current: CreateRequest,
+proposed: CreateRequest }` and returns a JSON `Assessment`, either
+`{"outcome": "unsupported", "reason"}` or `{"outcome": "supported", "boundary":
+"pause" | "stop" | "replace", "data", "liveFacts"?}`, both bounded by
+`MAX_METADATA_BYTES` (1 MiB), using live instance facts. A Host may call it
+while the object runs; it takes the component, never the operation slot, so a
+data or lifecycle call is never refused because of it. It fails `BUSY` while an
+operation holds the component, which the Host may ask again, or `UNSUPPORTED`
+when the instance has no opinion; either keeps the plan the fingerprints give. Its `apply` begins an APPLY operation whose
 `LifecycleRequest.update` is `ApplyUpdateRequest { operation_id, request, plan,
 fingerprint? }`. Replace is never applied to an instance: the host disposes the
 old object and constructs anew. A failed apply reports `{"apply": "refused" |

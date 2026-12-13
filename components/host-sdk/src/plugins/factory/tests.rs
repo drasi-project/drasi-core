@@ -954,8 +954,9 @@ fn recovery_rejects_malformed_extension_before_plugin_entry() {
     }
 }
 
-/// A plugin is asked to plan an update of a configuration that holds a secret
-/// reference, and sees the reference unchanged (Source X-04).
+/// The class of a change of a configuration that holds a secret reference
+/// comes from the plugin's fingerprints, which see the reference as a
+/// placeholder instead of refusing it (Source X-04, 7.3).
 #[test]
 fn update_planning_compares_secret_references_instead_of_refusing_them() -> Result<()> {
     let plugin = super::super::PluginLibrary::from_definition(drasi_reaction_http::plugin()?)?;
@@ -987,32 +988,41 @@ fn update_planning_compares_secret_references_instead_of_refusing_them() -> Resu
     current
         .configuration
         .insert("token".into(), secret("TOKEN"));
-    let plan = |proposed: &ComponentSpecification| {
-        ComponentFactory::plan_update(factory.as_ref(), &current, proposed)
+    let class = |proposed: &ComponentSpecification| {
+        let before = drasi_lib::graph::specification_fingerprints(factory.as_ref(), &current, &[]);
+        let after = drasi_lib::graph::specification_fingerprints(factory.as_ref(), proposed, &[]);
+        drasi_lib::graph::change_class(
+            factory.as_ref(),
+            drasi_lib::graph::UpdateSide {
+                specification: &current,
+                fingerprints: &before,
+                inputs: &[],
+            },
+            drasi_lib::graph::UpdateSide {
+                specification: proposed,
+                fingerprints: &after,
+                inputs: &[],
+            },
+        )
     };
+    assert_eq!(class(&current), drasi_lib::graph::FingerprintChange::None);
 
     let mut timeout = current.clone();
     timeout
         .configuration
         .insert("timeoutMs".into(), ConfigurationValue::Literal(2000.into()));
-    assert_eq!(
-        plan(&timeout)?,
-        ComponentUpdatePlan {
-            mode: ComponentUpdateMode::InPlace,
-            data: ComponentUpdateData::Preserve,
-        }
-    );
+    assert_eq!(class(&timeout), drasi_lib::graph::FingerprintChange::None);
 
     let mut url = current.clone();
     url.configuration.insert(
         "url".into(),
         ConfigurationValue::Literal("https://other.example/drasi".into()),
     );
-    assert_eq!(plan(&url)?.mode, ComponentUpdateMode::Restart);
+    assert_eq!(class(&url), drasi_lib::graph::FingerprintChange::Runtime);
 
-    // A different secret is a token change, which the plugin applies in place.
+    // A different secret never moves a fingerprint (P9).
     let mut token = current.clone();
     token.configuration.insert("token".into(), secret("OTHER"));
-    assert_eq!(plan(&token)?.mode, ComponentUpdateMode::InPlace);
+    assert_eq!(class(&token), drasi_lib::graph::FingerprintChange::None);
     Ok(())
 }

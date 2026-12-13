@@ -618,6 +618,28 @@ pub(crate) fn factories() -> FactoryRegistry {
             "test/lane-relay",
             vec![data("in", Input), data("out", Output), state("snapshot", Output)],
         ),
+        // A transformer whose fingerprints see its `state` setting as state
+        // and its `runtime` setting as runtime; its `live` setting is in
+        // neither (7.3).
+        Fixture::new(
+            "test/fingerprinted",
+            "1",
+            Transformer,
+            vec![data("in", Input), data("out", Output)],
+        )
+        .primaries(Some("in"), Some("out"))
+        .field("state", field(T::Integer, None))
+        .field("runtime", field(T::Integer, None))
+        .field("live", field(T::Integer, None))
+        .slot("processing", R::StateStore, 0)
+        .declaring(KindCapabilities::new(), |request| {
+            let value = |key: &str| request.configuration.get(key).cloned();
+            InstanceDeclaration::undeclared().with_fingerprints(drasi_contracts::Fingerprints::of(
+                1,
+                &json!({"state": value("state")}),
+                &json!({"state": value("state"), "runtime": value("runtime")}),
+            ))
+        }),
         // A kind that runs only where the configuration persists.
         Fixture::new("test/config-bound", "1", Source, vec![data("out", Output)])
             .field("stream", derived("stream"))

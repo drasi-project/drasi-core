@@ -170,10 +170,16 @@ then applied at the boundary the graph establishes. Assessment is pure and
 returns `Assessment::Supported { boundary, data, .. }` or
 `Assessment::Unsupported`. `UpdateBoundary::Pause`, `Stop` and `Replace` are
 stored as `ComponentUpdateMode::InPlace`, `Restart` and `Recreate`, with explicit
-`Preserve`, `Rebootstrap` or `Reset` data semantics. A live idle object may
-assess through its optional `ComponentManagement` (`management()`); returning
-`None` defers to the registered factory's pure `plan_update`, which is also used
-for replacement and for unconstructed components. The default is unsupported.
+`Preserve`, `Rebootstrap` or `Reset` data semantics. The plan follows from the component's fingerprints (spec 7.3): a state change is
+`Recreate` with `Rebootstrap` (a factory that rebuilds state, given a starting
+state) or `Reset` (the component starts as a new one does); a runtime change is
+`Recreate`/`Preserve`, which the live object may lower to `Restart`; a change of
+neither is `Recreate`/`Preserve`, which the live object may lower to any
+boundary. The live object is asked through its optional `ComponentManagement`
+(`management()`) when idle, and through `ComponentManagement::live_assessor`
+while it runs; one that cannot be asked takes the cheapest boundary its kind
+declares (`ComponentFactory::live_update_modes`), checked again at apply. There
+is no factory planner.
 
 Retained objects execute `ComponentManagement::apply(&ApplyContext,
 ComponentUpdateContext)` at the accepted Pause or Stop boundary. Before applying,
@@ -220,13 +226,12 @@ Other factories reject data reconstruction by default. Downstream query state
 resynchronization remains unsupported and is rejected before reset. Initial
 bootstrap capability alone does not authorize a general graph-wide reset.
 Core never synthesizes `reset_configuration` to bypass this boundary.
-A factory that does not bind its own inputs plans a change of them through
-`ComponentFactory::plan_input_update`, which receives the input bindings before
-and after; one that keeps no state built from its inputs plans nothing. Live
-changes to the inputs of a factory that binds them, or to resource recipes,
-require an assessment that represents those bindings. The specification-only
-planner cannot establish that contract, so such changes are rejected rather
-than silently reconstructing a live component from creation support alone.
+A change of a component's inputs is a state change of a factory that rebuilds
+its state from them, a runtime change of one that binds them, and no change of
+any other; its `declare` sees the bindings before and after. Live changes to
+resource recipes require an assessment that represents those bindings, and are
+rejected otherwise, except a component's own resources moved to another store,
+which come and go with the component (a state change).
 
 ## Declare before dependencies are available
 

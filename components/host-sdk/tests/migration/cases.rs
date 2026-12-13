@@ -746,3 +746,79 @@ async fn a_store_change_on_a_stopped_durable_graph() -> anyhow::Result<()> {
     run.lab.core.shutdown().await?;
     Ok(())
 }
+
+/// A total with `bootstrap: none` whose scale changes: a state change of a
+/// component that takes no starting state is a reset (7.3, P12). It is built
+/// as a new one is, its data erased: it starts empty, and reads a durable
+/// source's journal from its start as a new reader does; its reader follows
+/// it from there.
+async fn total_reset(store: Store) -> anyhow::Result<()> {
+    let mut spec = base(store);
+    spec.totals.get_mut("totals").expect("totals").no_bootstrap = true;
+    let mut run = Run::seed(&spec, Configuration::for_spec(&spec)).await?;
+    run.emit("rows", 20).await?;
+    run.check().await?;
+    run.model
+        .spec
+        .totals
+        .get_mut("totals")
+        .expect("totals")
+        .scale = 3;
+    let change = run.apply(Vec::new()).await?;
+    ensure_plan(&change, "totals", "Recreate/Reset")?;
+    if run.model.journaled("rows") {
+        // As a new reader of a durable source does, it reads the source's
+        // journal from its start, and its reader receives what it makes.
+        run.model.attach_total("totals");
+    } else {
+        run.rebuilt("totals").await?;
+    }
+    finish(run).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_total_without_a_starting_state_is_reset() -> anyhow::Result<()> {
+    both("a_total_without_a_starting_state_is_reset", total_reset).await
+}
+
+/// On a running durable instance, the total moves to a memory store and
+/// back. A component's store is part of its state fingerprint, so each move
+/// is a state change (7.3): the total is built again over the new store and
+/// rebuilds its state from its input, its reader following it, without
+/// `retire`. (`retire` is still needed to remove a recovery domain that has
+/// pending work, which no store change here does.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_total_moves_between_stores() -> anyhow::Result<()> {
+    judge(
+        "a_running_total_moves_between_stores",
+        Some(Store::Durable),
+        running_store_changes().await,
+    )
+}
+
+async fn running_store_changes() -> anyhow::Result<()> {
+    let mut run = seeded(Store::Durable).await?;
+    for store in ["scratch", "main"] {
+        let mut json = run.model.spec.to_json();
+        json["storage"]["scratch"] = serde_json::json!({"kind": "memory"});
+        json["transformers"]["totals"]["storage"] = serde_json::json!(store);
+        let definition: drasi_lib::definition::GraphDefinition = serde_json::from_value(json)?;
+        let change = run
+            .lab
+            .apply(&definition, ApplyMode::Replace, Vec::new())
+            .await
+            .map_err(|error| error.context(format!("moving the total to `{store}`")))?;
+        let planned = plan(&change, "totals");
+        anyhow::ensure!(
+            matches!(
+                planned.as_deref(),
+                Some("Recreate/Rebootstrap" | "Recreate/Reset")
+            ),
+            "moving the total to `{store}` was planned {planned:?}"
+        );
+        run.rebuilt("totals").await?;
+        run.emit("rows", 10).await?;
+        run.check().await?;
+    }
+    finish(run).await
+}

@@ -5,18 +5,15 @@ use super::*;
 use drasi_plugin_sdk::contracts::{ComponentId, ComponentUpdateData};
 use serde_json::json;
 
-/// The planner view of the factory assessment: unsupported is an error.
+/// The live query's planning rules, which may lower the plan the
+/// fingerprints give (7.3): unsupported is an error.
 trait PlanUpdate {
     fn plan_update(&self, request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan>;
 }
 
-impl<F: Factory> PlanUpdate for F {
+impl PlanUpdate for IndexedQueryFactory {
     fn plan_update(&self, request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan> {
-        self.update_planner()
-            .ok_or_else(|| anyhow::anyhow!("factory does not plan updates"))?
-            .assess(request)?
-            .plan()
-            .ok_or_else(|| anyhow::anyhow!("update unsupported"))
+        super::plan(request, &self.middleware, &self.metadata())
     }
 }
 

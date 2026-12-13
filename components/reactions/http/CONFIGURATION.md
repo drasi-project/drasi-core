@@ -47,7 +47,7 @@ Reserved headers, set by the reaction on every request and rejected in `headers`
 |---|---|
 | `x-drasi-component` | Producing component ID |
 | `x-drasi-port` | Producing output port |
-| `x-drasi-delivery-id` | `{component}/{port}/{sequence}.{ordinal}`, or `…/{seq}.{ord}-{seq}.{ord}` for a batch run ([idempotency](DESIGN.md#idempotency-key)) |
+| `x-drasi-delivery-id` | `{component}/{port}/{incarnation}/{sequence}.{ordinal}`, or `…/{seq}.{ord}-{seq}.{ord}` for a batch run; `{incarnation}/` is absent without a producer progress marker ([idempotency](DESIGN.md#idempotency-key)) |
 
 ## HTTP delivery reaction fields
 

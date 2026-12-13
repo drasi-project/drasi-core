@@ -31,7 +31,6 @@ struct Shape {
     role: Option<ComponentRole>,
     services: crate::HostServices,
     capabilities: crate::Capabilities,
-    planner: bool,
     credentials: bool,
     coordination: bool,
     inventory: bool,
@@ -52,15 +51,6 @@ struct Seen {
 struct ShapedFactory {
     shape: Shape,
     seen: Arc<Seen>,
-}
-
-impl crate::UpdatePlanner for ShapedFactory {
-    fn assess(
-        &self,
-        _: &crate::wire::UpdateRequest,
-    ) -> anyhow::Result<crate::lifecycle::Assessment> {
-        anyhow::bail!("not assessed in these tests")
-    }
 }
 
 impl crate::ActivationCredentialEndpoint for ShapedFactory {
@@ -152,11 +142,6 @@ impl Factory for ShapedFactory {
         _: &crate::wire::DeclareRequest,
     ) -> anyhow::Result<crate::contracts::InstanceDeclaration> {
         Ok(crate::contracts::InstanceDeclaration::undeclared())
-    }
-    fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {
-        self.shape
-            .planner
-            .then_some(self as &dyn crate::UpdatePlanner)
     }
     fn activation_credentials(&self) -> Option<&dyn crate::ActivationCredentialEndpoint> {
         self.shape
@@ -311,6 +296,8 @@ fn a_claimed_factory_implementation_that_is_missing_is_refused_when_defined() {
         error.contains("activation credentials is declared"),
         "{error}"
     );
+    // The Host plans every change from the fingerprints; the update modes
+    // list only the live boundaries, and Recreate is not one.
     let error = refusal(Shape {
         capabilities: crate::Capabilities {
             update_modes: vec![crate::contracts::ComponentUpdateMode::Recreate],
@@ -318,12 +305,7 @@ fn a_claimed_factory_implementation_that_is_missing_is_refused_when_defined() {
         },
         ..described()
     });
-    assert!(error.contains("update planning"), "{error}");
-    let error = refusal(Shape {
-        planner: true,
-        ..described()
-    });
-    assert!(error.contains("update planning"), "{error}");
+    assert!(error.contains("Recreate is always possible"), "{error}");
 }
 
 #[test]

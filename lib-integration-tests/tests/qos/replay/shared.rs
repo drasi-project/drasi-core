@@ -678,7 +678,13 @@ impl ComponentFactory for IdenticalProducerFactory {
         &self,
         context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        self.inner.declare(context)
+        Ok(self
+            .inner
+            .declare(context)?
+            .with_fingerprints(Fingerprints::runtime_only(
+                1,
+                &serde_json::to_value(context.configuration)?,
+            )))
     }
     fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
         self.inner.kind_capabilities()
@@ -722,22 +728,6 @@ impl ComponentFactory for IdenticalProducerFactory {
     ) -> Result<()> {
         self.inner
             .validate_scope(graph_id, specification, declarations, resources)
-    }
-
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current == &self.initial && proposed == &self.initial,
-            "QoS fixture only supports reconstruction of its exact initial recipe"
-        );
-        self.inner.validate(current)?;
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(

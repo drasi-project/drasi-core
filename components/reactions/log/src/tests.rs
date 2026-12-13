@@ -237,10 +237,7 @@ fn metadata_is_valid() -> Result<()> {
     assert!(
         capabilities.binds_inputs && capabilities.management && capabilities.erases_owned_state
     );
-    assert_eq!(
-        capabilities.update_modes,
-        [ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate]
-    );
+    assert_eq!(capabilities.update_modes, [ComponentUpdateMode::InPlace]);
     Ok(())
 }
 
@@ -379,46 +376,58 @@ fn configuration_round_trips() -> Result<()> {
 fn assessment_matrix() -> Result<()> {
     let current = aliased("items", json!({}));
     let with = |extra: Value| aliased("items", extra);
-    conformance(inputs()).assess_matrix(
+    conformance(inputs()).change_matrix(
         &current,
         &[
-            (current.clone(), Some(UpdateBoundary::Pause)),
+            (
+                current.clone(),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             (
                 with(json!({"routes": {"items": {"added": {"template": "x"}}}})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(json!({"defaultTemplate": {"added": {"template": "{{json after}}"}}})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
-            (with(json!({"level": "debug"})), Some(UpdateBoundary::Pause)),
+            (
+                with(json!({"level": "debug"})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             (
                 with(json!({"target": "other"})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(json!({"output": "stdout"})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(json!({"format": "compact"})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(json!({"includeHeader": true})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(json!({"renderFailurePolicy": "strict"})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             // The policy is part of the description captured at construction.
             (
                 with(json!({"onPermanentFailure": "skip"})),
-                Some(UpdateBoundary::Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
-            (aliased("renamed", json!({})), Some(UpdateBoundary::Replace)),
-            (json!({}), Some(UpdateBoundary::Replace)),
+            (
+                aliased("renamed", json!({})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                json!({}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             // Rejected: an unknown helper, a route matching nothing, an
             // unknown field and an unsupported value.
             (
@@ -446,12 +455,10 @@ fn changed_input_bindings_require_replacement() -> Result<()> {
     );
     request.current.inputs = inputs();
     request.proposed.inputs = two_inputs();
-    match LogReactionFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&request)?
-    {
-        Assessment::Supported { boundary, .. } => assert_eq!(boundary, UpdateBoundary::Replace),
+    match crate::component::assess(&request)? {
+        drasi_plugin_sdk::lifecycle::Assessment::Supported { boundary, .. } => {
+            assert_eq!(boundary, UpdateBoundary::Replace)
+        }
         other => anyhow::bail!("unexpected {other:?}"),
     }
     Ok(())

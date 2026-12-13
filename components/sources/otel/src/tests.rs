@@ -280,54 +280,138 @@ fn configuration_round_trips() -> Result<()> {
 }
 
 #[test]
-fn assessment_matrix() -> Result<()> {
+fn change_matrix() -> Result<()> {
     let current = with(grpc_config(4317), json!({"authToken": TOKEN}));
-    let case =
-        |extra: Value, boundary: Option<UpdateBoundary>| (with(current.clone(), extra), boundary);
-    use UpdateBoundary::*;
-    conformance().assess_matrix(
+    let case = |extra: Value, class: Option<drasi_plugin_sdk::contracts::FingerprintChange>| {
+        (with(current.clone(), extra), class)
+    };
+    conformance().change_matrix(
         &current,
         &[
-            case(json!({}), Some(Pause)),
-            case(json!({"stream": "other"}), Some(Replace)),
+            case(
+                json!({}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"stream": "other"}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             case(
                 json!({"metricIdentityAttributes": ["region"]}),
-                Some(Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::State),
             ),
-            case(json!({"host": "127.0.0.2"}), Some(Stop)),
-            case(json!({"protocols": ["grpc", "http"]}), Some(Stop)),
-            case(json!({"grpcPort": 5317}), Some(Stop)),
-            case(json!({"httpPort": 5318}), Some(Stop)),
-            case(json!({"timeoutMs": 1000}), Some(Stop)),
-            case(json!({"ingressCapacity": 16}), Some(Stop)),
-            case(json!({"maxMessageBytes": 1024}), Some(Stop)),
-            case(json!({"maxConnections": 8}), Some(Stop)),
-            case(json!({"headerReadTimeoutMs": 500}), Some(Stop)),
-            case(json!({"authToken": "fedcba9876543210-token"}), Some(Pause)),
+            case(
+                json!({"host": "127.0.0.2"}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"protocols": ["grpc", "http"]}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"grpcPort": 5317}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"httpPort": 5318}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"timeoutMs": 1000}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"ingressCapacity": 16}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"maxMessageBytes": 1024}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"maxConnections": 8}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"headerReadTimeoutMs": 500}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            case(
+                json!({"authToken": "fedcba9876543210-token"}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             case(
                 json!({"authTokenSecondary": "fedcba9876543210-token"}),
-                Some(Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
-            case(json!({"rateLimitPerSecond": 5}), Some(Pause)),
-            case(json!({"allowUnauthenticated": true}), Some(Pause)),
-            case(json!({"metricAllowlist": ["*"]}), Some(Pause)),
-            case(json!({"destinationAttributes": []}), Some(Pause)),
-            case(json!({"spanKinds": ["SERVER"]}), Some(Pause)),
-            case(json!({"heartbeatMetric": "hb"}), Some(Pause)),
-            case(json!({"heartbeatEventName": "hb"}), Some(Pause)),
-            case(json!({"logMinSeverity": "INFO"}), Some(Pause)),
-            case(json!({"logEventNameAllowlist": ["x"]}), Some(Pause)),
-            case(json!({"logEventTtlMs": 5000}), Some(Pause)),
-            case(json!({"dependencyTtlMs": 5000}), Some(Pause)),
-            case(json!({"maxServices": 5}), Some(Pause)),
-            case(json!({"maxMetrics": 5}), Some(Pause)),
-            case(json!({"maxDependencies": 5}), Some(Pause)),
-            case(json!({"maxLogEvents": 5}), Some(Pause)),
-            case(json!({"rejectDerived": false}), Some(Pause)),
+            case(
+                json!({"rateLimitPerSecond": 5}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"allowUnauthenticated": true}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"metricAllowlist": ["*"]}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"destinationAttributes": []}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"spanKinds": ["SERVER"]}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"heartbeatMetric": "hb"}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"heartbeatEventName": "hb"}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"logMinSeverity": "INFO"}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"logEventNameAllowlist": ["x"]}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"logEventTtlMs": 5000}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"dependencyTtlMs": 5000}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"maxServices": 5}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"maxMetrics": 5}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"maxDependencies": 5}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"maxLogEvents": 5}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            case(
+                json!({"rejectDerived": false}),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             // The strongest boundary among the changed fields wins.
             case(
                 json!({"grpcPort": 5317, "metricAllowlist": ["*"]}),
-                Some(Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             // Invalid or exposed proposals are refused.
             case(json!({"maxServices": 0}), None),
@@ -335,7 +419,7 @@ fn assessment_matrix() -> Result<()> {
         ],
     )?;
     // An unauthenticated non-loopback proposal is refused.
-    conformance().assess_matrix(
+    conformance().change_matrix(
         &grpc_config(4317),
         &[(with(grpc_config(4317), json!({"host": "0.0.0.0"})), None)],
     )

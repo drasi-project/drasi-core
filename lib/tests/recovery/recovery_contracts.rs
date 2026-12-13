@@ -1083,31 +1083,20 @@ async fn assertions_survive_instance_batches_multi_thread() {
 impl ComponentFactory for SourceFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation
-                && current.dependencies == proposed.dependencies,
-            "the stateless recovery probe cannot change identity, implementation or resources"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     async fn create(
         &self,

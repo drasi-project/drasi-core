@@ -3,18 +3,18 @@
 
 //! Test support for a reaction kind's declaration, shared by the reaction
 //! crates (each includes this file with `#[path]`): the kind's published
-//! lists, an instance's claims, its refusals and its fingerprints, and the
-//! agreement of every field's change class with the kind's update planner.
+//! lists, an instance's claims, its refusals and its fingerprints, from
+//! which the Host plans every change.
 // Each crate uses what its kinds need.
 #![allow(dead_code)]
 
 use drasi_plugin_sdk::config::ValueType;
+use drasi_plugin_sdk::contracts::ComponentUpdateMode;
 use drasi_plugin_sdk::contracts::{
     ChangeClass, ComponentId, ConfigurationRefusal, FingerprintChange, Fingerprints, InputBinding,
     InstanceClaims, InstanceDeclaration, KindCapabilities,
 };
-use drasi_plugin_sdk::lifecycle::{Assessment, UpdateBoundary};
-use drasi_plugin_sdk::wire::{CreateRequest, DeclareRequest, DeclareResponse, UpdateRequest};
+use drasi_plugin_sdk::wire::{CreateRequest, DeclareRequest, DeclareResponse};
 use drasi_plugin_sdk::{checked_declaration, Factory, FactoryMetadata, PluginDefinition};
 use serde_json::Value;
 
@@ -146,9 +146,10 @@ impl<'a> Kind<'a> {
     /// Asserts, for every top-level field the kind publishes (derived ones
     /// aside), that `changes` changes it from `base`, that its change class
     /// is marked explicitly, that the fingerprints move as its class says
-    /// (a secret's value never moves them), and that the kind's update
-    /// planner applies exactly the `live` changes in place. A kind without
-    /// a planner takes no change in place, so it has no `live` field.
+    /// (a secret's value never moves them), and that only a kind whose live
+    /// component applies changes in place (update mode InPlace) has a
+    /// `live` field: the Host applies a change neither fingerprint sees in
+    /// place only where the live component takes it.
     ///
     /// A change is the field's new value; an object given for a field that
     /// is not an object is a patch of several fields of the same class (one
@@ -190,28 +191,14 @@ impl<'a> Kind<'a> {
                 expected,
                 "fingerprints of a change of {name} ({class:?})"
             );
-            let in_place = match self.factory.update_planner() {
-                Some(planner) => {
-                    let assessment = planner
-                        .assess(&UpdateRequest {
-                            current: self.create(base.clone()),
-                            proposed: self.create(proposed),
-                        })
-                        .unwrap_or_else(|error| panic!("assess {name}: {error:#}"));
-                    matches!(
-                        assessment,
-                        Assessment::Supported {
-                            boundary: UpdateBoundary::Pause,
-                            ..
-                        }
-                    )
-                }
-                None => false,
-            };
-            assert_eq!(
-                class == ChangeClass::Live,
-                in_place,
-                "{name} is {class:?}, but the planner applies it in place: {in_place}"
+            assert!(
+                class != ChangeClass::Live
+                    || self
+                        .metadata
+                        .capabilities
+                        .update_modes
+                        .contains(&ComponentUpdateMode::InPlace),
+                "{name} is live, but the kind's live component takes no change in place"
             );
         }
     }

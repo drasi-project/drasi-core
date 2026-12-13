@@ -179,7 +179,6 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
             "{name}"
         );
         assert_eq!(factory.bootstrap_coordination().is_some(), tracked);
-        assert!(factory.update_planner().is_some());
         assert!(factory.activation_credentials().is_some());
         let details = factory.configuration().details();
         details.validate_schema(&metadata.configuration)?;
@@ -392,34 +391,33 @@ async fn lifecycle_without_a_server_multi_thread() -> Result<()> {
     lifecycle_without_a_server().await
 }
 
+/// The Host plans a change from the factory's fingerprints: a rotated
+/// password (a secret) moves neither, and another database is a state
+/// change.
 #[test]
-fn factory_assessment_classifies_requests() -> Result<()> {
+fn the_fingerprints_classify_changes() -> Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange;
     let factory = MySqlChangesFactory;
     let current = request(&factory, unreachable(json!({})))?;
     let mut proposed = current.clone();
     proposed.configuration["password"] = json!("rotated");
-    let assessment = factory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&UpdateRequest {
-            current: current.clone(),
-            proposed: proposed.clone(),
-        })?;
-    assert!(matches!(
-        assessment,
-        Assessment::Supported {
-            boundary: drasi_plugin_sdk::lifecycle::UpdateBoundary::Stop,
-            ..
-        }
-    ));
+    assert_eq!(
+        drasi_plugin_sdk::testing::change_class(
+            &factory,
+            current.configuration.clone(),
+            proposed.configuration.clone(),
+        )?,
+        FingerprintChange::None
+    );
     proposed.configuration["database"] = json!("other");
-    assert!(matches!(
-        factory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&UpdateRequest { current, proposed })?,
-        Assessment::Unsupported { .. }
-    ));
+    assert_eq!(
+        drasi_plugin_sdk::testing::change_class(
+            &factory,
+            current.configuration,
+            proposed.configuration,
+        )?,
+        FingerprintChange::State
+    );
     Ok(())
 }
 

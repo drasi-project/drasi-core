@@ -67,8 +67,12 @@ struct Event {
 
 struct Factory {
     descriptor: FactoryDescriptor,
-    plan: ComponentUpdatePlan,
-    supported: bool,
+    /// The class of every change of its configuration, by the fingerprints
+    /// it declares.
+    change: FingerprintChange,
+    /// The boundary its live object assesses a change at; `None` has no
+    /// opinion.
+    live: Option<UpdateBoundary>,
     events: Mutex<Vec<Event>>,
     input: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<i64>>>,
     output: mpsc::UnboundedSender<i64>,
@@ -81,8 +85,8 @@ struct Factory {
 
 impl Factory {
     fn new(
-        plan: ComponentUpdatePlan,
-        supported: bool,
+        change: FingerprintChange,
+        live: Option<UpdateBoundary>,
         data: Arc<DataFile>,
     ) -> (
         Arc<Self>,
@@ -104,8 +108,8 @@ impl Factory {
                     },
                     dependencies: BTreeMap::new(),
                 },
-                plan,
-                supported,
+                change,
+                live,
                 events: Mutex::new(Vec::new()),
                 input: Arc::new(tokio::sync::Mutex::new(receiver)),
                 output,
@@ -175,11 +179,19 @@ struct RegisteredFactory(Arc<Factory>);
 
 #[async_trait]
 impl ComponentFactory for RegisteredFactory {
+    /// The fixture's fingerprints say what a change of its `factor` is.
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        let factor = serde_json::to_value(context.configuration)?;
+        let (state, runtime) = match self.0.change {
+            FingerprintChange::None => (serde_json::Value::Null, serde_json::Value::Null),
+            FingerprintChange::Runtime => (serde_json::Value::Null, factor),
+            FingerprintChange::State => (factor.clone(), factor),
+        };
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared()
+            .with_fingerprints(Fingerprints::of(1, &state, &runtime)))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0.descriptor
@@ -214,21 +226,6 @@ impl ComponentFactory for RegisteredFactory {
             "factor must be a positive integer"
         );
         Ok(())
-    }
-
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(self.0.supported, "fixture author does not support updates");
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation,
-            "immutable interface changed"
-        );
-        self.validate(proposed)?;
-        Ok(self.0.plan)
     }
 
     async fn create(
@@ -326,8 +323,44 @@ impl Component for Counter {
     }
 }
 
+/// The running counter's assessment: every change at the fixture's
+/// boundary.
+struct LiveBoundary(Option<UpdateBoundary>);
+
+impl LiveBoundary {
+    fn answer(
+        &self,
+        _current: &ComponentSpecification,
+        _proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<Assessment>> {
+        Ok(self
+            .0
+            .map(|boundary| Assessment::supported(boundary, ComponentUpdateData::Preserve)))
+    }
+}
+
+impl LiveAssessor for LiveBoundary {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<LiveAnswer> {
+        Ok(LiveAnswer::Assessed(self.answer(current, proposed)?))
+    }
+}
+
 #[async_trait]
 impl drasi_lib::graph::ComponentManagement for Counter {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<Assessment>> {
+        LiveBoundary(self.factory.live).answer(current, proposed)
+    }
+    fn live_assessor(&self) -> Option<Arc<dyn LiveAssessor>> {
+        Some(Arc::new(LiveBoundary(self.factory.live)))
+    }
     async fn apply(
         &mut self,
         _apply: &drasi_lib::graph::ApplyContext,
@@ -410,7 +443,11 @@ async fn add_counter(core: &DrasiLib, factory: &Factory) -> anyhow::Result<Compo
     Ok(handle)
 }
 
-async fn change(core: &DrasiLib, request: &str, factor: i64) -> anyhow::Result<AcceptanceReceipt> {
+async fn change_factor(
+    core: &DrasiLib,
+    request: &str,
+    factor: i64,
+) -> anyhow::Result<AcceptanceReceipt> {
     let saved = core.desired_configuration()?;
     let mut desired = saved.desired;
     let ComponentConstruction::Factory(specification) =
@@ -459,31 +496,46 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
                 .enable_all()
                 .build()?
         };
-        for mode in [
-            ComponentUpdateMode::InPlace,
-            ComponentUpdateMode::Restart,
-            ComponentUpdateMode::Recreate,
+        // A change neither fingerprint sees is applied where the live object
+        // takes it; a runtime change at most at Restart; without the live
+        // object's assessment, by Recreate. Each keeps the state (7.3).
+        for (mode, change, live) in [
+            (
+                ComponentUpdateMode::InPlace,
+                FingerprintChange::None,
+                Some(UpdateBoundary::Pause),
+            ),
+            (
+                ComponentUpdateMode::Restart,
+                FingerprintChange::Runtime,
+                Some(UpdateBoundary::Pause),
+            ),
+            (
+                ComponentUpdateMode::Recreate,
+                FingerprintChange::Runtime,
+                None,
+            ),
         ] {
             runtime.block_on(async {
                 let file = OwnedFile::new()?;
                 let data = DataFile::new(file.0.with_extension("counter"))?;
-                let (factory, input, mut output) = Factory::new(
-                    ComponentUpdatePlan {
-                        mode,
-                        data: ComponentUpdateData::Preserve,
-                    },
-                    true,
-                    data.clone(),
-                );
+                let (factory, input, mut output) = Factory::new(change, live, data.clone());
                 let core = instance(factory.clone(), None).await?;
                 assert!(!core.allow_external_component_ids());
                 let original = add_counter(&core, &factory).await?;
                 input.send(1)?;
                 assert_eq!(received(&mut output).await?, 1);
                 factory.gate.store(true, Ordering::Release);
-                let receipt = change(&core, "update", 2).await?;
+                let receipt = change_factor(&core, "update", 2).await?;
                 assert_eq!(receipt.updates()?.len(), 1);
                 assert_eq!(receipt.updates()?[0].component_id, *original.id());
+                assert_eq!(
+                    receipt.updates()?[0].plan,
+                    ComponentUpdatePlan {
+                        mode,
+                        data: ComponentUpdateData::Preserve,
+                    }
+                );
                 tokio::time::timeout(Duration::from_secs(5), factory.entered.notified()).await?;
                 let waiter = {
                     let core = core.clone();
@@ -552,42 +604,60 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
     Ok(())
 }
 
+/// A change of the state fingerprint erases the state of a component whose
+/// factory does not rebuild state, and builds it as a new one is (P12): the
+/// live object cannot lower it, and the new object gets no reconstruction
+/// directive.
 #[tokio::test]
-async fn unsupported_and_rebootstrap_plans_leave_configuration_and_processing_untouched(
-) -> anyhow::Result<()> {
-    for (supported, data_policy) in
-        [(false, ComponentUpdateData::Preserve), (true, ComponentUpdateData::Rebootstrap)]
-    {
-        let file = OwnedFile::new()?;
-        let data = DataFile::new(file.0.with_extension("counter"))?;
-        let (factory, input, mut output) = Factory::new(
-            ComponentUpdatePlan {
-                mode: ComponentUpdateMode::Recreate,
-                data: data_policy,
-            },
-            supported,
-            data.clone(),
-        );
-        let core = instance(factory.clone(), None).await?;
-        add_counter(&core, &factory).await?;
-        input.send(4)?;
-        assert_eq!(received(&mut output).await?, 4);
-        let before = core.desired_configuration()?;
-        let hooks = factory.hooks();
-        let error = change(&core, "unsupported", 2).await.unwrap_err();
-        if supported {
-            assert!(
-                format!("{error:#}").contains("rebuilds component state"),
-                "{error:#}"
-            );
+async fn a_state_change_resets_the_component_whatever_its_live_object_says() -> anyhow::Result<()> {
+    let file = OwnedFile::new()?;
+    let data = DataFile::new(file.0.with_extension("counter"))?;
+    let (factory, input, mut output) = Factory::new(
+        FingerprintChange::State,
+        Some(UpdateBoundary::Pause),
+        data.clone(),
+    );
+    let core = instance(factory.clone(), None).await?;
+    let original = add_counter(&core, &factory).await?;
+    input.send(4)?;
+    assert_eq!(received(&mut output).await?, 4);
+    let receipt = change_factor(&core, "state", 2).await?;
+    assert_eq!(
+        receipt.updates()?[0].plan,
+        ComponentUpdatePlan {
+            mode: ComponentUpdateMode::Recreate,
+            data: ComponentUpdateData::Reset,
         }
-        assert_eq!(core.desired_configuration()?, before);
-        assert_eq!(factory.hooks(), hooks);
-        input.send(3)?;
-        assert_eq!(received(&mut output).await?, 7);
-        assert_eq!(data.value()?, 7);
-        core.shutdown().await?;
-    }
+    );
+    completed(&core).await?;
+    let current = core.component_by_id(original.id())?;
+    current.wait_started().await?;
+    assert_ne!(original.generation(), current.generation());
+    let events = factory
+        .events
+        .lock()
+        .expect("managed update fixture")
+        .clone();
+    assert_eq!(
+        events.iter().map(|event| event.hook).collect::<Vec<_>>(),
+        [
+            "create",
+            "initialize",
+            "start",
+            "stop",
+            "dispose",
+            "create",
+            "initialize",
+            "start"
+        ]
+    );
+    assert!(
+        events.iter().all(|event| event.operation.is_none()),
+        "a reset builds the component as a new one is: {events:?}"
+    );
+    input.send(3)?;
+    assert_eq!(received(&mut output).await?, 10);
+    core.shutdown().await?;
     Ok(())
 }
 
@@ -597,18 +667,12 @@ async fn uncertain_update_completion_is_confirmed_before_processing_resumes() ->
     let file = OwnedFile::new()?;
     let store = Arc::new(FileStore::new(file.0.clone()));
     let data = DataFile::new(file.0.with_extension("counter"))?;
-    let (factory, input, mut output) = Factory::new(
-        ComponentUpdatePlan {
-            mode: ComponentUpdateMode::InPlace,
-            data: ComponentUpdateData::Preserve,
-        },
-        true,
-        data,
-    );
+    let (factory, input, mut output) =
+        Factory::new(FingerprintChange::None, Some(UpdateBoundary::Pause), data);
     let core = instance(factory.clone(), Some(store.clone())).await?;
     add_counter(&core, &factory).await?;
     store.lose_complete_reply.store(true, Ordering::Release);
-    let receipt = change(&core, "uncertain", 2).await?;
+    let receipt = change_factor(&core, "uncertain", 2).await?;
     completed(&core).await?;
     input.send(5)?;
     assert_eq!(received(&mut output).await?, 10);
@@ -629,25 +693,34 @@ async fn uncertain_update_completion_is_confirmed_before_processing_resumes() ->
 #[tokio::test]
 async fn restart_recovery_retains_original_update_identity_and_compatible_state(
 ) -> anyhow::Result<()> {
-    for mode in [
-        ComponentUpdateMode::Restart,
-        ComponentUpdateMode::Recreate,
-        ComponentUpdateMode::InPlace,
+    for (mode, change, live) in [
+        (
+            ComponentUpdateMode::Restart,
+            FingerprintChange::Runtime,
+            Some(UpdateBoundary::Stop),
+        ),
+        (
+            ComponentUpdateMode::Recreate,
+            FingerprintChange::Runtime,
+            None,
+        ),
+        (
+            ComponentUpdateMode::InPlace,
+            FingerprintChange::None,
+            Some(UpdateBoundary::Pause),
+        ),
     ] {
         let file = OwnedFile::new()?;
         let store = Arc::new(FileStore::new(file.0.clone()));
         let data = DataFile::new(file.0.with_extension("counter"))?;
-        let plan = ComponentUpdatePlan {
-            mode,
-            data: ComponentUpdateData::Preserve,
-        };
-        let (factory, input, mut output) = Factory::new(plan, true, data.clone());
+        let (factory, input, mut output) = Factory::new(change, live, data.clone());
         let core = instance(factory.clone(), Some(store.clone())).await?;
         let original = add_counter(&core, &factory).await?;
         input.send(4)?;
         assert_eq!(received(&mut output).await?, 4);
         store.reject_complete.store(true, Ordering::Release);
-        let receipt = change(&core, "recover", 2).await?;
+        let receipt = change_factor(&core, "recover", 2).await?;
+        assert_eq!(receipt.updates()?[0].plan.mode, mode);
         let operation = receipt.updates()?[0].operation_id.clone();
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
@@ -682,7 +755,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
 
         store.reject_complete.store(false, Ordering::Release);
         let (restored_factory, restored_input, mut restored_output) =
-            Factory::new(plan, true, data.clone());
+            Factory::new(change, live, data.clone());
         let restored = instance(restored_factory.clone(), Some(store)).await?;
         restored.start().await?;
         completed(&restored).await?;

@@ -100,6 +100,47 @@ struct Plans<'a> {
     given: &'a BTreeMap<ComponentId, AcceptedPlan>,
 }
 
+/// The class of a change (7.3): that of the stored specifications'
+/// fingerprints, raised by that of the fingerprints recorded when each side
+/// was configured, when both sides have them.
+fn fingerprint_change(
+    factory: &dyn crate::graph::ComponentFactory,
+    (current, current_inputs): (&ComponentSpecification, &[crate::graph::InputBinding]),
+    (proposed, proposed_inputs): (&ComponentSpecification, &[crate::graph::InputBinding]),
+    recorded: Option<(drasi_contracts::Fingerprints, drasi_contracts::Fingerprints)>,
+) -> crate::graph::FingerprintChange {
+    let class = |before: &drasi_contracts::Fingerprints, after: &drasi_contracts::Fingerprints| {
+        crate::graph::change_class(
+            factory,
+            crate::graph::UpdateSide {
+                specification: current,
+                fingerprints: before,
+                inputs: current_inputs,
+            },
+            crate::graph::UpdateSide {
+                specification: proposed,
+                fingerprints: after,
+                inputs: proposed_inputs,
+            },
+        )
+    };
+    let stored = class(
+        &crate::graph::specification_fingerprints(factory, current, current_inputs),
+        &crate::graph::specification_fingerprints(factory, proposed, proposed_inputs),
+    );
+    match recorded {
+        Some((before, after)) => stored.max(class(&before, &after)),
+        None => stored,
+    }
+}
+
+/// Whether an input of `component` gives it a starting state.
+fn starting_state(desired: &DesiredInstance, component: &ComponentId) -> bool {
+    desired.topology.relationships.iter().any(|edge| {
+        &edge.definition.to.component == component && edge.policy.initial_state != Some(false)
+    })
+}
+
 fn operation_id(request: &str, component: &ComponentId) -> String {
     let mut digest = Sha256::new();
     digest.update(b"drasi/component-update/1\0");
@@ -149,6 +190,58 @@ fn changed_resource_recipes(
                     != proposed.resource_dependencies.get(&current.id))
             .then(|| current.id.clone())
         })
+        .collect()
+}
+
+/// The components a change moves to other stores: those whose own
+/// resources (their dependency slots' resources) it rebuilds over a
+/// changed recipe. The store a component keeps its state in is part of
+/// that state, so such a move is a state change of the component (7.3):
+/// its resources come and go with it, and it is built again over the new
+/// store with its state reset or rebuilt.
+fn moved_components(
+    previous: &DesiredInstance,
+    desired: &DesiredInstance,
+) -> BTreeSet<ComponentId> {
+    let changed = changed_resource_recipes(&previous.topology, &desired.topology);
+    let kept = |id: &ComponentId| {
+        [&previous.topology, &desired.topology]
+            .iter()
+            .all(|topology| {
+                topology
+                    .components
+                    .iter()
+                    .any(|node| node.descriptor.id() == id)
+            })
+    };
+    [&previous.configuration, &desired.configuration]
+        .into_iter()
+        .flat_map(|configuration| &configuration.resource_origins)
+        .filter(|(resource, _)| changed.contains(*resource))
+        .filter_map(|(_, origin)| match origin {
+            crate::management::ResourceOrigin::Slot { component, .. } if kept(component) => {
+                Some(component.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The resources of the components in `components` (their dependency
+/// slots' resources), in either configuration.
+fn own_resources(
+    previous: &DesiredInstance,
+    desired: &DesiredInstance,
+    components: &BTreeSet<ComponentId>,
+) -> BTreeSet<ResourceId> {
+    [&previous.configuration, &desired.configuration]
+        .into_iter()
+        .flat_map(|configuration| &configuration.resource_origins)
+        .filter(|(_, origin)| {
+            matches!(origin, crate::management::ResourceOrigin::Slot { component, .. }
+                if components.contains(component))
+        })
+        .map(|(resource, _)| resource.clone())
         .collect()
 }
 
@@ -629,6 +722,14 @@ impl Driver {
         if let Some(drained) = drained {
             changed_resources.retain(|resource| !drained.resources().contains(resource));
         }
+        // A moved component's own resources come and go with it (it is
+        // planned as a state change), so they are not live updates.
+        let moved = own_resources(
+            &self.current.desired,
+            desired,
+            &moved_components(&self.current.desired, desired),
+        );
+        changed_resources.retain(|resource| !moved.contains(resource));
         if changed_resources.is_empty() {
             return Ok(BTreeSet::new());
         }
@@ -774,6 +875,7 @@ impl Driver {
         let publication = control.registry_snapshot();
         let resource_users =
             self.assess_resource_updates(desired, &control, &publication, drained)?;
+        let moved = moved_components(&self.current.desired, desired);
         let created = |id: &ComponentId| {
             publication
                 .observed
@@ -848,39 +950,44 @@ impl Driver {
                 && current.descriptor == proposed.descriptor
                 && current.role == proposed.role
                 && current.streams == proposed.streams;
-            // A change of the inputs of a component whose factory does not
-            // bind them is the factory's to plan: one that keeps state built
-            // from its inputs rebuilds it from the new ones.
-            let input_plan = match (&current.construction, &proposed.construction) {
-                (ComponentConstruction::Factory(before), ComponentConstruction::Factory(after)) => {
-                    match (
-                        self.factories
-                            .get(&before.implementation)
-                            .filter(|factory| !factory.binds_inputs()),
-                        self.current.desired.topology.input_bindings(id),
-                        desired.topology.input_bindings(id),
-                    ) {
-                        // A retained object whose configuration stays has
-                        // nothing to apply in place.
-                        (Some(factory), Ok(old), Ok(new)) if old != new => factory
-                            .plan_input_update(before, after, &old, &new)
-                            .map(|plan| {
-                                plan.filter(|plan| {
-                                    !unchanged
-                                        || *plan
-                                            != ComponentUpdatePlan {
-                                                mode: ComponentUpdateMode::InPlace,
-                                                data: ComponentUpdateData::Preserve,
-                                            }
-                                })
-                            }),
-                        _ => Ok(None),
-                    }
-                }
-                _ => Ok(None),
+            let (current_inputs, proposed_inputs) = crate::graph::comparable_inputs(
+                &self.current.desired.topology,
+                &desired.topology,
+                id,
+            );
+            let recorded = |state: &DesiredInstance| {
+                state
+                    .configuration
+                    .components
+                    .get(id)
+                    .and_then(|record| record.fingerprints.clone())
             };
+            let recorded = (recorded(&self.current.desired), recorded(desired));
+            let refingerprinted =
+                matches!(&recorded, (Some(before), Some(after)) if before != after);
+            // A change of the inputs alone is planned only where it changes
+            // the class (7.3): the graph rebinds the inputs of a component
+            // that keeps nothing built from them.
+            let inputs_matter = current_inputs != proposed_inputs
+                && match (&current.construction, &proposed.construction) {
+                    (
+                        ComponentConstruction::Factory(before),
+                        ComponentConstruction::Factory(after),
+                    ) => self
+                        .factories
+                        .get(&before.implementation)
+                        .is_some_and(|factory| {
+                            fingerprint_change(
+                                factory.as_ref(),
+                                (before, &current_inputs),
+                                (after, &proposed_inputs),
+                                None,
+                            ) != crate::graph::FingerprintChange::None
+                        }),
+                    _ => false,
+                };
             // A directive for an unchanged component runs after the commit.
-            if unchanged && matches!(input_plan, Ok(None)) {
+            if unchanged && !refingerprinted && !inputs_matter && !moved.contains(id) {
                 continue;
             }
             let realization = publication
@@ -922,30 +1029,65 @@ impl Driver {
                 .get(&current.implementation)
                 .ok_or_else(|| anyhow::anyhow!("update factory is not registered"))?;
             let built = held.get(id).map_or(current, |held| held.as_ref());
-            let inputs_planned = matches!(input_plan, Ok(Some(_)));
+            // The plan follows from the fingerprints (7.3) of the stored
+            // specifications, and of those recorded when each side was
+            // configured (which see a changed reference value or plugin
+            // version), whichever says more. The live object may only lower
+            // its boundary.
+            let mut change = fingerprint_change(
+                factory.as_ref(),
+                (built, &current_inputs),
+                (proposed, &proposed_inputs),
+                match recorded {
+                    (Some(before), Some(after)) if !held.contains_key(id) => Some((before, after)),
+                    _ => None,
+                },
+            );
+            if moved.contains(id) {
+                change = crate::graph::FingerprintChange::State;
+            }
+            let rebuild = crate::graph::state_rebuild(
+                factory.as_ref(),
+                proposed,
+                starting_state(desired, id),
+            );
             let mut plan = {
-                match control.assess_component_update(id, || match input_plan {
-                    Ok(Some(plan)) => Ok(plan),
-                    Ok(None) => factory.plan_update(built, proposed),
-                    Err(error) => Err(error),
+                match control.assess_component_update(id, || {
+                    // An application component is the program's object: the
+                    // program builds it again, and nothing else about it
+                    // changes (3.12).
+                    anyhow::ensure!(
+                        !crate::application::kinds::is_application(&current.implementation)
+                            || built == proposed,
+                        "an application component cannot change in place; only its name can change"
+                    );
+                    // The factory refuses a configuration it cannot take
+                    // before the change is accepted.
+                    if built != proposed {
+                        factory.validate(proposed)?;
+                    }
+                    let live = if change == crate::graph::FingerprintChange::State {
+                        crate::graph::LiveAnswer::Assessed(None)
+                    } else {
+                        publication.assess_live(id, built, proposed)?
+                    };
+                    Ok(crate::graph::plan_for_change(
+                        change,
+                        rebuild,
+                        &live,
+                        &factory.live_update_modes(proposed),
+                    ))
                 }) {
                     Ok(plan) => plan,
-                    // `replace` recreates a component whose factory cannot
-                    // plan the change in place, such as new inputs of one
-                    // that binds its own inputs (7.3), keeping its data.
-                    Err(_) if replace.contains(id) => ComponentUpdatePlan {
-                        mode: ComponentUpdateMode::Recreate,
-                        data: ComponentUpdateData::Preserve,
-                    },
-                    // A component that does not run is built again from a
-                    // valid configuration, whatever an update in place of it
-                    // would allow.
-                    Err(_) if blocked && factory.validate(proposed).is_ok() => {
-                        ComponentUpdatePlan {
-                            mode: ComponentUpdateMode::Recreate,
-                            data: ComponentUpdateData::Preserve,
-                        }
-                    }
+                    // `replace` recreates the component, keeping its data
+                    // unless its state changed; one that does not run is
+                    // built again from its new configuration.
+                    Err(_) if replace.contains(id) || blocked => crate::graph::plan_for_change(
+                        change,
+                        rebuild,
+                        &crate::graph::LiveAnswer::Assessed(None),
+                        &[],
+                    ),
                     Err(error) => return Err(error.into()),
                 }
             };
@@ -954,16 +1096,6 @@ impl Driver {
             } else if restart.contains(id) && plan.mode == ComponentUpdateMode::InPlace {
                 plan.mode = ComponentUpdateMode::Restart;
             }
-            // A state rebuild keeps the live inputs. A component that does not
-            // run has none: it binds its new inputs when it is built again,
-            // keeping its data, as `replace` recreates one.
-            if blocked
-                && plan.data != ComponentUpdateData::Preserve
-                && input_descriptions(&self.current.desired.topology, id)
-                    != input_descriptions(&desired.topology, id)
-            {
-                plan.data = ComponentUpdateData::Preserve;
-            }
             validate_plan(plan)?;
             factory.validate_update_plan(built, proposed, plan)?;
             if resource_users.contains(id) {
@@ -971,16 +1103,6 @@ impl Driver {
                     plan.mode == ComponentUpdateMode::Recreate
                         && plan.data == ComponentUpdateData::Preserve,
                     "combined component/provider updates require Recreate with Preserve"
-                );
-            }
-            if plan.data != ComponentUpdateData::Preserve {
-                // Only a plan its factory made seeing the new inputs rebuilds
-                // the state from them.
-                anyhow::ensure!(
-                    inputs_planned
-                        || input_descriptions(&self.current.desired.topology, id)
-                            == input_descriptions(&desired.topology, id),
-                    "initialized state reconstruction cannot change live inputs"
                 );
             }
             retained_interface(built, proposed, plan)?;
@@ -1091,18 +1213,27 @@ impl Driver {
         // How a component that keeps state rebuilds it: from its inputs'
         // starting state, or empty when no input supplies one.
         let rebuild = |id: &ComponentId| {
-            let starting_state = topology
-                .relationships
-                .iter()
-                .filter(|edge| &edge.definition.to.component == id)
-                .any(|edge| edge.policy.initial_state != Some(false));
-            ComponentUpdatePlan {
-                mode: ComponentUpdateMode::Recreate,
-                data: if starting_state {
+            let starting_state = starting_state(desired, id);
+            let data = specification(id)
+                .and_then(|specification| {
+                    self.factories
+                        .get(&specification.implementation)
+                        .map(|factory| {
+                            crate::graph::state_rebuild(
+                                factory.as_ref(),
+                                specification,
+                                starting_state,
+                            )
+                        })
+                })
+                .unwrap_or(if starting_state {
                     ComponentUpdateData::Rebootstrap
                 } else {
                     ComponentUpdateData::Reset
-                },
+                });
+            ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
+                data,
             }
         };
         // A component on a memory store that has not run since it was built
@@ -1331,8 +1462,9 @@ impl Driver {
     }
 
     /// The plan of a change to the isolated component `id`, none when it does
-    /// not change; refuses a change its factory cannot plan, as its child
-    /// instance would refuse it (7.3).
+    /// not change, from its fingerprints (7.3). Its live object runs in the
+    /// child instance, which may lower the boundary when it applies the
+    /// change; here it is planned at the class's default boundary.
     fn check_isolated_update(
         &self,
         id: &ComponentId,
@@ -1354,16 +1486,43 @@ impl Driver {
         else {
             return Ok(None);
         };
-        if current == proposed {
+        let recorded = |state: &DesiredInstance| {
+            state
+                .configuration
+                .components
+                .get(id)
+                .and_then(|record| record.fingerprints.clone())
+        };
+        let recorded = (recorded(&self.current.desired), recorded(desired));
+        if current == proposed
+            && !matches!(&recorded, (Some(before), Some(after)) if before != after)
+        {
             return Ok(None);
         }
         let factory = self
             .factories
             .get(&current.implementation)
             .ok_or_else(|| anyhow::anyhow!("update factory is not registered"))?;
-        let plan = factory.plan_update(current, proposed).with_context(|| {
-            format!("component {id} runs in an isolation group, and its change cannot be applied there without the `replace` directive")
-        })?;
+        if current != proposed {
+            factory.validate(proposed)?;
+        }
+        let (current_inputs, proposed_inputs) =
+            crate::graph::comparable_inputs(&self.current.desired.topology, &desired.topology, id);
+        let change = fingerprint_change(
+            factory.as_ref(),
+            (current, &current_inputs),
+            (proposed, &proposed_inputs),
+            match recorded {
+                (Some(before), Some(after)) => Some((before, after)),
+                _ => None,
+            },
+        );
+        let plan = crate::graph::plan_for_change(
+            change,
+            crate::graph::state_rebuild(factory.as_ref(), proposed, starting_state(desired, id)),
+            &crate::graph::LiveAnswer::Assessed(None),
+            &[],
+        );
         validate_plan(plan)?;
         factory.validate_update_plan(current, proposed, plan)?;
         Ok(Some(plan))
@@ -1466,6 +1625,56 @@ impl Driver {
             if !rebuilt {
                 continue;
             }
+            let (specification, entry, dependencies) = before;
+            unchanged.resources.retain(|resource| resource.id != id);
+            unchanged.resources.extend(specification);
+            match entry {
+                Some(entry) => unchanged.resource_configurations.insert(id.clone(), entry),
+                None => unchanged.resource_configurations.remove(&id),
+            };
+            match dependencies {
+                Some(dependencies) => unchanged.resource_dependencies.insert(id, dependencies),
+                None => unchanged.resource_dependencies.remove(&id),
+            };
+        }
+        // A component planned to reset or rebuild its state takes its own
+        // resources with it, as an added or removed component does: they
+        // come and go with it (a component moved to another store, 7.3),
+        // and so does a store only they used.
+        let rebuilt: BTreeSet<ComponentId> = updates
+            .iter()
+            .filter(|update| update.plan.data != ComponentUpdateData::Preserve)
+            .map(|update| update.component_id.clone())
+            .collect();
+        let mut restored = own_resources(&self.current.desired, desired, &rebuilt);
+        let mut pending: Vec<ResourceId> = restored.iter().cloned().collect();
+        while let Some(id) = pending.pop() {
+            for dependency in remaining
+                .resource_dependencies
+                .get(&id)
+                .into_iter()
+                .flat_map(|dependencies| dependencies.keys())
+            {
+                if !unchanged
+                    .resources
+                    .iter()
+                    .any(|resource| &resource.id == dependency)
+                    && restored.insert(dependency.clone())
+                {
+                    pending.push(dependency.clone());
+                }
+            }
+        }
+        for id in restored {
+            let before = (
+                remaining
+                    .resources
+                    .iter()
+                    .find(|resource| resource.id == id)
+                    .cloned(),
+                remaining.resource_configurations.get(&id).cloned(),
+                remaining.resource_dependencies.get(&id).cloned(),
+            );
             let (specification, entry, dependencies) = before;
             unchanged.resources.retain(|resource| resource.id != id);
             unchanged.resources.extend(specification);

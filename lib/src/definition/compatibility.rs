@@ -670,12 +670,24 @@ impl<'d, 'c> Matcher<'d, 'c> {
             let id = component.descriptor.id();
             let (location, generated) = self.locate_component(component, &by_id);
             // A component a program put in the topology directly has no
-            // record: its ID is the one the program wrote.
-            let authored_id = desired
-                .configuration
-                .components
-                .get(id)
-                .is_none_or(|record| record.authored_ids.contains(id));
+            // record and no resource generated for it: its ID is the one the
+            // program wrote. A compiled one may have no record (everything
+            // it says is a default, its store too), and then its ID is
+            // DrasiLib's.
+            let authored_id = match desired.configuration.components.get(id) {
+                Some(record) => record.authored_ids.contains(id),
+                None => !desired
+                    .configuration
+                    .resource_origins
+                    .values()
+                    .any(|origin| {
+                        matches!(
+                            origin,
+                            crate::management::ResourceOrigin::Slot { component, .. }
+                                if component == id
+                        )
+                    }),
+            };
             let mut known = Known {
                 component,
                 location,
@@ -1639,7 +1651,36 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 };
                 (known.location.key("admission").key("storage"), storage)
             }
-            _ => (known.location.key("storage"), store.to_owned()),
+            _ => (self.store_location(known), store.to_owned()),
+        }
+    }
+
+    /// Where a component's store is named: its `storage`, else the default
+    /// it takes (`defaults.storage`, or its role's there).
+    fn store_location(&self, known: &Known<'_>) -> Location {
+        let named = self
+            .desired
+            .configuration
+            .components
+            .get(known.component.descriptor.id())
+            .is_some_and(|record| record.bindings.storage.is_some());
+        match self
+            .desired
+            .defaults
+            .as_ref()
+            .and_then(|defaults| defaults.storage.as_ref())
+        {
+            Some(super::StorageDefault::All(_)) if !named => {
+                Location::root().key("defaults").key("storage")
+            }
+            Some(super::StorageDefault::ByRole(_)) if !named => {
+                let section = RoleSection::of(known.component.role);
+                Location::root()
+                    .key("defaults")
+                    .key("storage")
+                    .key(section.key())
+            }
+            _ => known.location.key("storage"),
         }
     }
 

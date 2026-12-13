@@ -120,15 +120,6 @@ impl Factory for TestFactory {
         }))
         .into())
     }
-    fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl crate::UpdatePlanner for TestFactory {
-    fn assess(&self, _: &UpdateRequest) -> anyhow::Result<Assessment> {
-        Ok(in_place())
-    }
 }
 
 fn in_place() -> Assessment {
@@ -326,10 +317,8 @@ impl Fixture {
         let request = UpdateRequest { current, proposed };
         let bytes = serde_json::to_vec(&request)?;
         let assessment: Assessment = unsafe {
-            serde_json::from_slice(&transport::take_reply((*self.factory.vtable)
-                .assess
-                .unwrap()(
-                self.factory.state,
+            serde_json::from_slice(&transport::take_reply((*self.management).assess.unwrap()(
+                self.component.state,
                 BorrowedBytes::new(&bytes),
             ))?)?
         };

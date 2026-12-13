@@ -34,7 +34,7 @@ use drasi_plugin_sdk::{
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, DeliveryReactionMode, Factory,
     FactoryMetadata, HostServices, PluginComponent, PluginManagement, PluginReaction,
-    ServiceBindings, UpdatePlanner,
+    ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
 
@@ -412,16 +412,6 @@ impl Factory for RecorderReactionFactory {
         )?)))
         .into())
     }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for RecorderReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        assess(request)
-    }
 }
 
 /// Creates [`TEST_DELIVERY_RECORDER`] reactions.
@@ -470,23 +460,13 @@ impl Factory for DeliveryRecorderReactionFactory {
             .into(),
         )
     }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for DeliveryRecorderReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        assess(request)
-    }
 }
 
 fn capabilities(services: HostServices) -> Capabilities {
     use drasi_plugin_sdk::contracts::ComponentUpdateMode::*;
     Capabilities {
         management: true,
-        update_modes: vec![InPlace, Restart, Recreate],
+        update_modes: vec![InPlace, Restart],
         erases_owned_state: true,
         services,
         ..Capabilities::default()

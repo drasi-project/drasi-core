@@ -114,10 +114,7 @@ fn assessment_follows_the_grpc_reaction() -> Result<()> {
             update_request(&GrpcDeliveryReactionFactory, &id, current.clone(), proposed);
         request.proposed.inputs = inputs.to_vec();
         request.current.inputs = self::inputs();
-        GrpcDeliveryReactionFactory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&request)
+        crate::delivery::assess(&request)
             .ok()
             .and_then(|assessment| assessment.plan())
             .map(|plan| UpdateBoundary::from(plan.mode))

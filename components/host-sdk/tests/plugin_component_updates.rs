@@ -209,12 +209,16 @@ async fn managed_update_case() -> Result<()> {
         specification
             .configuration
             .insert(Arc::from("count"), ConfigurationValue::Literal(json!(30)));
-        assert!(core
-            .apply_desired_state(accepted.revision, "unsupported-update", unsupported)
-            .await
-            .is_err());
-        assert_eq!(core.desired_configuration()?.revision, accepted.revision);
-        assert_eq!(control.observed().components[&id].generation, generation);
+        // A change the live counter cannot take is not refused: its
+        // fingerprints plan it, and the counter is built again (7.3).
+        let rebuilt = core
+            .apply_desired_state(accepted.revision, "rebuilt-update", unsupported)
+            .await?;
+        let updates = rebuilt.updates()?;
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].plan.mode, ComponentUpdateMode::Recreate);
+        converge(&core, "rebuilt update").await?;
+        assert_ne!(control.observed().components[&id].generation, generation);
         Ok::<(), anyhow::Error>(())
     }
     .await;

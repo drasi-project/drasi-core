@@ -4,7 +4,7 @@
 use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
+use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::PluginSource;
@@ -196,37 +196,40 @@ fn configuration_round_trips() -> Result<()> {
 #[test]
 fn assessment_matrix() -> Result<()> {
     let current = base(50051);
-    conformance().assess_matrix(
+    conformance().change_matrix(
         &current,
         &[
-            (current.clone(), Some(UpdateBoundary::Pause)),
+            (
+                current.clone(),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             (
                 with(current.clone(), json!({"authToken": TOKEN})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(current.clone(), json!({"streamIdleTimeoutMs": 10})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(current.clone(), json!({"rateLimitPerSecond": 3})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(current.clone(), json!({"timeoutMs": 5000})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"port": 50052})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"maxMessageBytes": 1024})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"stream": "other"})),
-                Some(UpdateBoundary::Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (with(current.clone(), json!({"host": "0.0.0.0"})), None),
             (

@@ -53,7 +53,6 @@ fn factory_is_an_external_delivery_reaction_with_management_and_erase() -> Resul
     assert!(metadata.capabilities.binds_inputs);
     assert!(metadata.capabilities.management);
     assert!(metadata.capabilities.erases_owned_state);
-    assert!(factory.update_planner().is_some());
     assert!(factory.activation_credentials().is_some());
     assert_eq!(
         metadata.ports,

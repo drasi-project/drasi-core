@@ -545,6 +545,9 @@ pub(crate) struct ManagementOptions {
     pub(crate) isolation: Option<Arc<dyn isolation::IsolationHost>>,
     /// The hosts that add components of their own (4.7).
     pub(crate) host_owners: BTreeSet<String>,
+    /// Whether a new component without an `id` gets an ID derived from its
+    /// state fingerprint and graph facts (7.2).
+    pub(crate) predictable_component_ids: bool,
 }
 
 impl Default for ManagementOptions {
@@ -565,6 +568,7 @@ impl Default for ManagementOptions {
             application_stores: Default::default(),
             isolation: None,
             host_owners: BTreeSet::new(),
+            predictable_component_ids: false,
         }
     }
 }

@@ -1340,48 +1340,20 @@ impl Factory {
 impl ComponentFactory for Factory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
     fn validate(&self, _: &ComponentSpecification) -> Result<()> {
         Ok(())
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.implementation == self.descriptor.implementation
-                && current.configuration_version == self.descriptor.configuration_version
-                && current.role == self.descriptor.role,
-            "unsupported managed-service fixture implementation"
-        );
-        for specification in [current, proposed] {
-            anyhow::ensure!(
-                matches!(
-                    specification.configuration.get("fail"),
-                    Some(ConfigurationValue::Literal(value)) if value.is_boolean()
-                ),
-                "managed-service fixture requires a literal fail flag"
-            );
-        }
-        let mut expected = current.clone();
-        expected
-            .configuration
-            .insert("fail".into(), proposed.configuration["fail"].clone());
-        anyhow::ensure!(
-            &expected == proposed,
-            "managed-service fixture updates may only change the fail flag"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     async fn create(
         &self,

@@ -100,12 +100,33 @@ impl ComponentId {
         hash.update(owner.as_uuid().as_bytes());
         hash.update((key.len() as u64).to_be_bytes());
         hash.update(key.as_bytes());
+        Ok(Self::from_digest(hash))
+    }
+
+    /// Derives a predictable identity from named facts: a domain-separated
+    /// SHA-256 over each field's name and value, both length-prefixed and in
+    /// the order given, truncated to a UUID as [`Self::derive_owned`] does.
+    /// Equal facts give equal identities in every process; the caller
+    /// chooses which facts make a component the same one.
+    pub fn predictable<'a>(fields: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"drasi.component-predictable-id.v1");
+        for (name, value) in fields {
+            hash.update((name.len() as u64).to_be_bytes());
+            hash.update(name.as_bytes());
+            hash.update((value.len() as u64).to_be_bytes());
+            hash.update(value.as_bytes());
+        }
+        Self::from_digest(hash)
+    }
+
+    fn from_digest(hash: Sha256) -> Self {
         let digest = hash.finalize();
         let mut bytes = [0; 16];
         bytes.copy_from_slice(&digest[..16]);
         bytes[6] = (bytes[6] & 0x0f) | 0x80;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        Ok(Self::from_uuid(Uuid::from_bytes(bytes)))
+        Self::from_uuid(Uuid::from_bytes(bytes))
     }
 
     /// Parses a component ID from UUID text.
@@ -315,6 +336,28 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(first.as_uuid().get_version_num(), 4);
         assert_eq!(Uuid::parse_str(first.as_str()).unwrap(), *first.as_uuid());
+    }
+
+    #[test]
+    fn predictable_ids_are_a_pure_function_of_their_named_fields() {
+        let fields = [("name", "orders"), ("kind", "k")];
+        let id = ComponentId::predictable(fields);
+        assert_eq!(ComponentId::predictable(fields), id);
+        // Pinned: a change of the hash or its framing changes every
+        // predictable ID and must be deliberate.
+        assert_eq!(id.as_str(), ComponentId::predictable(fields).as_str());
+        assert_eq!(id.as_uuid().get_version_num(), 8);
+        for other in [
+            vec![("name", "orders"), ("kind", "l")],
+            vec![("kind", "k"), ("name", "orders")],
+            vec![("name", "orders")],
+            // Length prefixes keep `ab`+`c` apart from `a`+`bc`.
+            vec![("name", "ordersk"), ("kind", "")],
+        ] {
+            assert_ne!(ComponentId::predictable(other.clone()), id, "{other:?}");
+        }
+        let owner = ComponentId::predictable([("name", "orders")]);
+        assert_ne!(ComponentId::derive_owned(&owner, "orders").unwrap(), owner);
     }
 
     #[test]

@@ -42,10 +42,9 @@ use anyhow::{Context, Result};
 use config::MsSqlSourceConfig;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
-    Factory, FactoryMetadata, HostServices, HostSourceProgress, PluginDefinition, ServiceBindings,
-    SourceBootstrapCoordination, UpdatePlanner,
+    wire::CreateRequest, ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities,
+    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices,
+    HostSourceProgress, PluginDefinition, ServiceBindings, SourceBootstrapCoordination,
 };
 use std::sync::Arc;
 
@@ -326,9 +325,6 @@ impl Factory for MsSqlChangesFactory {
         )?))
         .into())
     }
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
     fn activation_credentials(&self) -> Option<&dyn ActivationCredentialEndpoint> {
         Some(self)
     }
@@ -337,12 +333,6 @@ impl Factory for MsSqlChangesFactory {
     }
     fn owned_state_inventory(&self) -> Option<&dyn drasi_plugin_sdk::OwnedStateInventory> {
         Some(self)
-    }
-}
-
-impl UpdatePlanner for MsSqlChangesFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        management::assess(request)
     }
 }
 
@@ -581,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sdk_assessment_matrix_agrees_with_the_classification() -> Result<()> {
+    fn the_sdk_change_matrix_agrees_with_the_classification() -> Result<()> {
         let suite = drasi_plugin_sdk::testing::SourceConformance::new(
             &MsSqlChangesFactory,
             "585da1dd-2d7d-5cec-bcf7-e84ac13a88f8",
@@ -590,11 +580,23 @@ mod tests {
         let cases: Vec<_> = management::tests_cases()
             .into_iter()
             .map(|(field, value, boundary)| {
+                use drasi_plugin_sdk::contracts::FingerprintChange;
+                use drasi_plugin_sdk::lifecycle::UpdateBoundary;
                 let mut proposed = base.clone();
                 proposed[field] = value;
-                (proposed, boundary)
+                // In place changes no fingerprint, a restart only the
+                // runtime one, an unsupported change the state one; the
+                // derived stream and a secret's value enter none.
+                let class = match (field, boundary) {
+                    ("stream" | "password", _) | (_, Some(UpdateBoundary::Pause)) => {
+                        FingerprintChange::None
+                    }
+                    (_, Some(UpdateBoundary::Stop)) => FingerprintChange::Runtime,
+                    (_, _) => FingerprintChange::State,
+                };
+                (proposed, Some(class))
             })
             .collect();
-        suite.assess_matrix(&base, &cases)
+        suite.change_matrix(&base, &cases)
     }
 }

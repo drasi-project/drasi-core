@@ -46,12 +46,17 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
         current: current.clone(),
         proposed,
     };
-    let plan = CounterSourceFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&update)?
-        .plan()
-        .ok_or_else(|| anyhow::anyhow!("counter update unsupported"))?;
+    // `intervalMs` is live: neither fingerprint moves, and the live counter
+    // applies it in place.
+    assert_eq!(
+        drasi_plugin_sdk::testing::change_class(
+            &CounterSourceFactory,
+            current.configuration.clone(),
+            update.proposed.configuration.clone(),
+        )?,
+        drasi_plugin_sdk::contracts::FingerprintChange::None
+    );
+    let plan = plan_update(&update)?;
     assert_eq!(plan.mode, ComponentUpdateMode::InPlace);
     assert_eq!(plan.data, ComponentUpdateData::Preserve);
     let (mut counter, control) = CounterSource::new(
@@ -114,37 +119,49 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
     Ok(())
 }
 
+/// Every other change is a state change (the counted range) or a runtime
+/// change (`paused`) by the fingerprints, which the live counter does not
+/// apply in place.
 #[test]
-fn factory_rejects_changes_outside_its_supported_update_contract() -> anyhow::Result<()> {
+fn other_changes_rebuild_the_counter_and_the_live_counter_refuses_them() -> anyhow::Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange::{Runtime, State};
     let current = request(json!({"stream": "counter-stream"}))?;
-    for (field, replacement) in [
-        ("stream", json!("different-stream")),
-        ("count", json!(20)),
-        ("start", json!(50)),
-        ("step", json!(2)),
-        ("paused", json!(true)),
+    for (field, replacement, class) in [
+        ("count", json!(20), State),
+        ("start", json!(50), State),
+        ("step", json!(2), State),
+        ("paused", json!(true), Runtime),
     ] {
         let mut proposed = current.clone();
         proposed.configuration[field] = replacement;
+        assert_eq!(
+            drasi_plugin_sdk::testing::change_class(
+                &CounterSourceFactory,
+                current.configuration.clone(),
+                proposed.configuration.clone(),
+            )?,
+            class,
+            "{field}"
+        );
         assert!(
-            CounterSourceFactory
-                .update_planner()
-                .expect("factory planner")
-                .assess(&UpdateRequest {
-                    current: current.clone(),
-                    proposed,
-                })
-                .is_err(),
+            plan_update(&UpdateRequest {
+                current: current.clone(),
+                proposed,
+            })
+            .is_err(),
             "{field} was accepted as an interval-only update"
         );
     }
     let mut proposed = current.clone();
+    proposed.configuration["stream"] = json!("different-stream");
+    assert!(plan_update(&UpdateRequest {
+        current: current.clone(),
+        proposed,
+    })
+    .is_err());
+    let mut proposed = current.clone();
     proposed.id = ComponentId::generate();
-    assert!(CounterSourceFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&UpdateRequest { current, proposed })
-        .is_err());
+    assert!(plan_update(&UpdateRequest { current, proposed }).is_err());
     Ok(())
 }
 

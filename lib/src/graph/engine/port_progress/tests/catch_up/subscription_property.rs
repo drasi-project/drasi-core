@@ -508,10 +508,16 @@ impl MemberFactory {
 impl ComponentFactory for MemberFactory {
     fn declare(
         &self,
-        _context: &crate::graph::DeclareContext<'_>,
+        context: &crate::graph::DeclareContext<'_>,
     ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(member_description(Kind::Durable))
+        Ok(member_description(Kind::Durable).with_fingerprints(
+            drasi_contracts::Fingerprints::runtime_only(
+                1,
+                &serde_json::to_value(context.configuration)?,
+            ),
+        ))
     }
+
     fn kind_capabilities(&self) -> crate::graph::KindCapabilities {
         crate::graph::KindCapabilities::new().with_may_provide(crate::graph::Claim::component(
             crate::graph::Capability::Persistence,
@@ -522,16 +528,6 @@ impl ComponentFactory for MemberFactory {
     }
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-    fn plan_update(
-        &self,
-        _: &ComponentSpecification,
-        _: &ComponentSpecification,
-    ) -> anyhow::Result<crate::graph::ComponentUpdatePlan> {
-        Ok(crate::graph::ComponentUpdatePlan {
-            mode: crate::graph::ComponentUpdateMode::Recreate,
-            data: crate::graph::ComponentUpdateData::Preserve,
-        })
     }
     async fn create(
         &self,

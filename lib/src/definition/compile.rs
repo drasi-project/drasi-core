@@ -61,6 +61,7 @@ mod generated;
 mod inputs;
 mod isolation;
 mod normal;
+mod predictable;
 mod providers;
 mod recovery;
 mod settings;
@@ -73,6 +74,7 @@ mod values;
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
 pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE};
 pub(super) use normal::{input_entry, secret_reference};
+use predictable::placeholder_id;
 pub(crate) use values::CONFIGURATION_RESOURCE;
 pub(super) use values::{for_check, CheckedValues, ResolvedReference};
 
@@ -519,6 +521,74 @@ fn compile_into(
     kept: &[Kept],
     framed: BTreeSet<String>,
 ) -> Result<(DesiredInstance, GraphDefinition), DefinitionError> {
+    if mode == Mode::Normalize || !context.host.predictable_component_ids {
+        return compile_pass(
+            definition,
+            context,
+            ids,
+            mode,
+            kept,
+            framed,
+            Allocation::Random,
+        )
+        .map(|(desired, normal, _)| (desired, normal));
+    }
+    // Predictable IDs (7.2): a first pass learns each new component's
+    // fingerprints and graph facts, the IDs are derived from them, and a
+    // second pass compiles with them.
+    let (first, _, allocated) = compile_pass(
+        definition,
+        context,
+        None,
+        mode,
+        kept,
+        framed.clone(),
+        Allocation::Placeholders,
+    )?;
+    if allocated.is_empty() {
+        return compile_pass(
+            definition,
+            context,
+            ids,
+            mode,
+            kept,
+            framed,
+            Allocation::Random,
+        )
+        .map(|(desired, normal, _)| (desired, normal));
+    }
+    let mut resolved = definition.clone();
+    Settings::new(
+        Run {
+            declarations: &definition.parameters,
+            parameters: context.parameters,
+        },
+        true,
+    )
+    .definition(&mut resolved);
+    let assigned = predictable::derive(&first, &resolved, &allocated, context)
+        .map_err(|issues| DefinitionError { issues })?;
+    compile_pass(
+        definition,
+        context,
+        ids,
+        mode,
+        kept,
+        framed,
+        Allocation::Predictable(assigned),
+    )
+    .map(|(desired, normal, _)| (desired, normal))
+}
+
+fn compile_pass(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+    ids: Option<&mut g::ComponentIds>,
+    mode: Mode,
+    kept: &[Kept],
+    framed: BTreeSet<String>,
+    allocation: Allocation,
+) -> Result<(DesiredInstance, GraphDefinition, BTreeSet<String>), DefinitionError> {
     let run = Run {
         declarations: &definition.parameters,
         parameters: context.parameters,
@@ -530,6 +600,7 @@ fn compile_into(
     compiler.mode = mode;
     compiler.kept = kept;
     compiler.framed = framed;
+    compiler.allocation = allocation;
     compiler.issues.extend(run.undeclared());
     compiler.issues.extend(settings.issues);
     compiler.expressions = settings.expressions;
@@ -556,9 +627,10 @@ fn compile_into(
             issues: compiler.issues,
         });
     }
+    let allocated = std::mem::take(&mut compiler.allocated);
     let normal = compiler.normal_form();
     let desired = compiler.assemble(&normal)?;
-    Ok((desired, normal))
+    Ok((desired, normal, allocated))
 }
 
 /// A store a definition can name: `memory` or a declared one. Its entry is
@@ -688,6 +760,25 @@ pub(super) struct Compiler<'d, 'c> {
     /// the merged definition restates: their names were checked when they
     /// were declared, and their owners are as stored.
     framed: BTreeSet<String>,
+    /// How a new component without an `id` gets its ID.
+    allocation: Allocation,
+    /// The names of the new components without an `id`, which this compile
+    /// allocated an ID for.
+    allocated: BTreeSet<String>,
+}
+
+/// How a compile allocates the ID of a new component without an `id` (7.2).
+#[derive(Debug, Clone, Default)]
+enum Allocation {
+    /// A random ID.
+    #[default]
+    Random,
+    /// The first pass of predictable IDs: a placeholder named after the
+    /// component, which no other compile gives, so that the fingerprints
+    /// and graph facts the IDs are derived from are the same in every run.
+    Placeholders,
+    /// The predictable IDs derived from the first pass, by name.
+    Predictable(BTreeMap<String, g::ComponentId>),
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
@@ -728,7 +819,14 @@ impl<'d, 'c> Compiler<'d, 'c> {
             mode: Mode::Compile,
             kept: &[],
             framed: BTreeSet::new(),
+            allocation: Allocation::Random,
+            allocated: BTreeSet::new(),
         }
+    }
+
+    /// Whether this compile allocates predictable IDs (either pass).
+    pub(super) fn predictable(&self) -> bool {
+        !matches!(self.allocation, Allocation::Random)
     }
 
     fn issue(&mut self, location: &Location, message: impl Into<String>) {
@@ -1321,6 +1419,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             claimed.insert(id.clone(), index);
             self.members[index].id = Some(id);
         }
+        let mut newly_allocated = Vec::new();
         for index in 0..self.members.len() {
             let member = &self.members[index];
             if member.entry.id.is_some() {
@@ -1348,10 +1447,30 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     claimed.insert(id.clone(), index);
                     id
                 }
-                _ => match allocator.as_deref_mut() {
-                    None => g::ComponentId::generate(),
-                    Some(ids) => match ids.allocate() {
-                        Ok(id) => id,
+                _ => {
+                    let allocated = match &self.allocation {
+                        Allocation::Random => match allocator.as_deref_mut() {
+                            None => Ok(g::ComponentId::generate()),
+                            Some(ids) => ids.allocate(),
+                        },
+                        Allocation::Placeholders => {
+                            Ok(placeholder_id(self.context.instance_id, member.name))
+                        }
+                        Allocation::Predictable(assigned) => {
+                            match (assigned.get(member.name), allocator.as_deref_mut()) {
+                                (Some(id), Some(ids)) => ids.allocate_predictable(id.clone()),
+                                (Some(id), None) => Ok(id.clone()),
+                                (None, _) => Err(g::GraphError::topology(
+                                    "the predictable ID was not derived",
+                                )),
+                            }
+                        }
+                    };
+                    match allocated {
+                        Ok(id) => {
+                            newly_allocated.push(member.name.to_owned());
+                            id
+                        }
                         Err(error) => {
                             issues.push(DefinitionIssue::new(
                                 member.location.as_str(),
@@ -1359,11 +1478,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
                             ));
                             continue;
                         }
-                    },
-                },
+                    }
+                }
             };
             self.members[index].id = Some(id);
         }
+        self.allocated.extend(newly_allocated);
         self.issues.extend(issues);
         for member in &self.members {
             if let Some(id) = &member.id {
@@ -1506,6 +1626,18 @@ impl<'d, 'c> Compiler<'d, 'c> {
         if let Some(current) = self.context.current {
             topology.revision = current.topology.revision;
         }
+        // Each component's fingerprints (7.3), when its kind computes them;
+        // a component whose kind computes none is planned from its stored
+        // specification (DrasiLib's fallback), which the record need not
+        // keep.
+        let fingerprints: Vec<Option<drasi_contracts::Fingerprints>> = (0..self.members.len())
+            .map(|index| {
+                (!self.members[index].kept)
+                    .then(|| self.producer_declaration(index))
+                    .flatten()
+                    .and_then(|declared| declared.fingerprints)
+            })
+            .collect();
         let mut locations = BTreeMap::new();
         for (index, member) in std::mem::take(&mut self.members).into_iter().enumerate() {
             if member.kept {
@@ -1629,6 +1761,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 owner: self.context.owner.map(str::to_owned),
                 inputs: member.order.clone(),
                 authored_ids,
+                fingerprints: fingerprints.get(index).cloned().flatten(),
             };
             if !record.is_empty() {
                 self.configuration.components.insert(id.clone(), record);
@@ -1843,7 +1976,7 @@ impl Compiler<'_, '_> {
 }
 
 /// The derived setting a configuration field is, from its marker.
-pub(super) fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
+pub(crate) fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
     let schema = field.constraint.as_ref()?.schema();
     let marker = schema.get(DERIVED_KEYWORD).or_else(|| {
         schema

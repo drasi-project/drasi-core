@@ -31,9 +31,8 @@ use drasi_lib::graph::{
 };
 use drasi_plugin_sdk::{
     config::PublishedDetails,
-    lifecycle::UpdateBoundary,
     testing::{ConformanceTarget, LifecycleSubject, ReactionSubject, SourceSubject},
-    wire::UpdateRequest,
+    wire::CreateRequest,
     FactoryMetadata,
 };
 use serde_json::Value;
@@ -83,14 +82,16 @@ impl ConformanceTarget for LoadedTarget {
     fn configuration_details(&self) -> Option<PublishedDetails> {
         self.factory.configuration_details().cloned()
     }
-    fn supports_update_planning(&self) -> bool {
-        !self.factory.metadata().capabilities.update_modes.is_empty()
-    }
-    fn assess(&self, request: &UpdateRequest) -> Option<UpdateBoundary> {
+    fn fingerprints(&self, request: &CreateRequest) -> Result<drasi_contracts::Fingerprints> {
+        let descriptor = self
+            .factory
+            .metadata()
+            .for_configuration(&request.configuration)?
+            .descriptor(request.id.clone())?;
         self.factory
-            .plan_update_request(request)
-            .ok()
-            .map(|plan| plan.mode.into())
+            .declare_request(request, &descriptor, Default::default(), &[])?
+            .fingerprints
+            .context("the plugin's declaration carries fingerprints")
     }
     fn create_source(
         &self,

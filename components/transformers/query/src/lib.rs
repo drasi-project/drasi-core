@@ -45,7 +45,6 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    lifecycle::Assessment,
     transformer,
     wire::CreateRequest,
     wire::UpdateRequest,
@@ -312,7 +311,7 @@ impl Factory for IndexedQueryFactory {
                 output_queries: vec![PortId::output()],
                 query_observations: true,
                 query_recovery_views: true,
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                update_modes: vec![ComponentUpdateMode::InPlace],
                 ..transformer::capabilities(true)
             })
             .with_record_namespace(
@@ -334,15 +333,6 @@ impl Factory for IndexedQueryFactory {
             })?,
             self.middleware.clone(),
         )
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for IndexedQueryFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        update::plan(request, &self.middleware, &self.metadata()).map(Assessment::from)
     }
 }
 

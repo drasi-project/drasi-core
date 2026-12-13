@@ -161,3 +161,122 @@ async fn a_restart_without_a_query_prunes_its_data_and_keeps_the_source() -> any
     core.shutdown().await?;
     Ok(())
 }
+
+/// The graph without authored IDs, the query reading `query`.
+fn predictable_graph(query: &str) -> String {
+    format!(
+        r#"
+version: 1
+instance: {{id: pruning-predictable}}
+storage:
+  main: {{kind: drasi.rocksdb/indexes, config: {{path: main}}}}
+defaults:
+  storage: {{transformers: main}}
+sources:
+  rows:
+    kind: drasi.test/sequence
+    admission: {{storage: main, capacity: 1000}}
+    config: {{seed: 7, keys: 4, groups: 2, label: Row}}
+transformers:
+  current:
+    kind: drasi.query/indexed
+    inputs: [rows]
+    config: {{query: "{query}"}}
+"#
+    )
+}
+
+fn predictable_builder(
+    directory: &std::path::Path,
+    query: &str,
+) -> anyhow::Result<drasi_lib::DrasiLibBuilder> {
+    Ok(builder(directory, false)?
+        .with_definition(GraphDefinition::from_yaml(&predictable_graph(query))?)
+        .with_predictable_component_ids(true))
+}
+
+fn id_of(core: &DrasiLib, name: &str) -> anyhow::Result<ComponentId> {
+    Ok(core
+        .component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+        .id()
+        .clone())
+}
+
+/// With predictable IDs, an instance on a memory configuration store keeps
+/// persistent data without authored IDs (7.2): a restart with the same
+/// definition gives every component the ID it had, so its data is its own
+/// again and nothing is pruned; a restart after a state change gives the
+/// changed query a new ID, and pruning removes the old one's data.
+#[tokio::test(flavor = "multi_thread")]
+async fn predictable_ids_keep_data_across_restarts_on_a_memory_configuration_store(
+) -> anyhow::Result<()> {
+    const QUERY: &str = "MATCH (n:Row) RETURN n.key AS key, n.value AS value";
+    let directory = tempfile::tempdir()?;
+    let core = predictable_builder(directory.path(), QUERY)?
+        .build()
+        .await?;
+    core.start().await?;
+    pruned(&core).await?;
+    let (rows, query) = (id_of(&core, "rows")?, id_of(&core, "current")?);
+    control::source(rows.as_str())?
+        .emit(2, Duration::from_secs(10))
+        .await
+        .context("the query reads the source")?;
+    core.shutdown().await?;
+    assert!(stored_owners(directory.path()).await?.contains(&query));
+
+    let core = predictable_builder(directory.path(), QUERY)?
+        .build()
+        .await?;
+    core.start().await?;
+    let status = pruned(&core).await?;
+    assert_eq!(id_of(&core, "current")?, query);
+    assert_eq!(id_of(&core, "rows")?, rows);
+    assert!(status.orphans.is_empty(), "{:?}", status.orphans);
+    assert!(stored_owners(directory.path()).await?.contains(&query));
+    core.shutdown().await?;
+
+    let changed = "MATCH (n:Row) RETURN n.key AS key";
+    let core = predictable_builder(directory.path(), changed)?
+        .build()
+        .await?;
+    core.start().await?;
+    let status = pruned(&core).await?;
+    let renewed = id_of(&core, "current")?;
+    assert_ne!(renewed, query, "a state change gives a new ID");
+    assert_eq!(id_of(&core, "rows")?, rows);
+    assert!(
+        status
+            .orphans
+            .iter()
+            .any(|orphan| orphan.owner.as_ref() == Some(&query)
+                && orphan.outcome == OrphanOutcome::Pruned),
+        "{:?}",
+        status.orphans
+    );
+    assert!(!stored_owners(directory.path()).await?.contains(&query));
+    core.shutdown().await?;
+    Ok(())
+}
+
+/// Without predictable IDs, the same definition on a memory configuration
+/// store is refused: its persistent data needs stable IDs (M1.i).
+#[tokio::test(flavor = "multi_thread")]
+async fn persistent_data_without_stable_ids_is_refused() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let error = match builder(directory.path(), false)?
+        .with_definition(GraphDefinition::from_yaml(&predictable_graph(
+            "MATCH (n:Row) RETURN n.key AS key",
+        ))?)
+        .build()
+        .await
+    {
+        Ok(core) => {
+            core.shutdown().await?;
+            anyhow::bail!("the definition was accepted")
+        }
+        Err(error) => error,
+    };
+    assert!(format!("{error:#}").contains("[M1.i]"), "{error:#}");
+    Ok(())
+}

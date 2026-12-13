@@ -9,7 +9,7 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
-    lifecycle::{Assessment, DisposeReason, StartContext, StateIntent, StopMode, UpdateBoundary},
+    lifecycle::{Assessment, DisposeReason, StartContext, StateIntent, StopMode},
     testing::{contexts, ReactionConformance},
     wire::CreateRequest,
     wire::Scope,
@@ -241,9 +241,8 @@ fn owner_is_derived_from_graph_and_component() -> Result<()> {
 
 #[test]
 fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<()> {
-    let planner = |request: &UpdateRequest| {
-        drasi_plugin_sdk::UpdatePlanner::assess(&MySqlStoredProcFactory, request)
-    };
+    let planner =
+        |request: &UpdateRequest| drasi_storedproc_common::update::assess::<crate::MySql>(request);
     let update = |proposed: Value| UpdateRequest {
         current: request(settings()),
         proposed: request(proposed),
@@ -284,8 +283,8 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
 }
 
 #[test]
-fn assess_classifies_every_field() -> Result<()> {
-    use UpdateBoundary::*;
+fn the_fingerprints_classify_every_field() -> Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange::{self, Runtime, State};
     let suite = ReactionConformance::new(&MyFactory, REACTION_ID, inputs())?;
     let current = settings();
     let with = |field: &str, value: Value| {
@@ -293,33 +292,36 @@ fn assess_classifies_every_field() -> Result<()> {
         proposed[field] = value;
         proposed
     };
+    // Each change's class (7.3), or `None` where the configuration is
+    // refused. A secret is invisible to the fingerprints.
+    let none = Some(FingerprintChange::None);
     let cases = vec![
-        (current.clone(), Some(Pause)),
+        (current.clone(), none),
         (
             with(
                 "routes",
                 json!({"people": {"deleted": {"template": "CALL gone({{param before.id}})"}}}),
             ),
-            Some(Pause),
+            none,
         ),
         (
             with(
                 "defaultTemplate",
                 json!({"updated": {"template": "CALL u({{param after.id}})"}}),
             ),
-            Some(Pause),
+            none,
         ),
-        (with("maxStreams", json!(10)), Some(Pause)),
-        (with("commandTimeoutMs", json!(1000)), Some(Pause)),
-        (with("connectTimeoutMs", json!(1000)), Some(Pause)),
-        (with("shutdownTimeoutMs", json!(1000)), Some(Pause)),
-        (with("host", json!("db.example")), None),
-        (with("port", json!(3307)), None),
-        (with("database", json!("other")), None),
-        (with("user", json!("other")), Some(Stop)),
-        (with("password", json!("rotated")), Some(Stop)),
-        (with("allowRemotePlaintext", json!(true)), Some(Stop)),
-        (with("onPermanentFailure", json!("skip")), Some(Replace)),
+        (with("maxStreams", json!(10)), none),
+        (with("commandTimeoutMs", json!(1000)), none),
+        (with("connectTimeoutMs", json!(1000)), none),
+        (with("shutdownTimeoutMs", json!(1000)), none),
+        (with("host", json!("db.example")), Some(State)),
+        (with("port", json!(3307)), Some(State)),
+        (with("database", json!("other")), Some(State)),
+        (with("user", json!("other")), Some(Runtime)),
+        (with("password", json!("rotated")), none),
+        (with("allowRemotePlaintext", json!(true)), Some(Runtime)),
+        (with("onPermanentFailure", json!("skip")), Some(Runtime)),
         (
             {
                 let mut proposed = with("sslMode", json!("require"));
@@ -327,13 +329,10 @@ fn assess_classifies_every_field() -> Result<()> {
                     json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
                 proposed
             },
-            Some(Stop),
+            Some(Runtime),
         ),
-        (with("maxProtocolBytes", json!(1 << 20)), Some(Stop)),
-        (
-            with("deliveryGuarantee", json!("atLeastOnce")),
-            Some(Replace),
-        ),
+        (with("maxProtocolBytes", json!(1 << 20)), Some(Runtime)),
+        (with("deliveryGuarantee", json!("atLeastOnce")), Some(State)),
         (
             with(
                 "outputs",
@@ -341,7 +340,7 @@ fn assess_classifies_every_field() -> Result<()> {
             ),
             None,
         ),
-        (with("progressTable", json!("other_progress")), None),
+        (with("progressTable", json!("other_progress")), Some(State)),
         (
             with(
                 "defaultTemplate",
@@ -350,13 +349,20 @@ fn assess_classifies_every_field() -> Result<()> {
             None,
         ),
     ];
-    suite.assess_matrix(&current, &cases)?;
-    // Output alias changes on valid edges replace the component.
+    suite.change_matrix(&current, &cases)?;
+    // An output alias change on valid edges changes no fingerprint: the
+    // live reaction's assessment decides its boundary.
     let mut aliased = current.clone();
     aliased["outputs"] = json!({"people2": {"component": OUTPUT_COMPONENT_ID, "port": "out"}});
     aliased["routes"] = json!({});
     aliased["defaultTemplate"] = json!({"added": {"template": "CALL a({{param after.id}})"}});
-    suite.assess_matrix(&current, &[(aliased, Some(Replace))])?;
+    suite.change_matrix(
+        &current,
+        &[(
+            aliased,
+            Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+        )],
+    )?;
     Ok(())
 }
 
@@ -365,18 +371,15 @@ struct MyFactory;
 impl Factory for MyFactory {
     fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
+        MySqlStoredProcFactory.declare(request)
     }
     fn metadata(&self) -> FactoryMetadata {
         MySqlStoredProcFactory.metadata()
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         MySqlStoredProcFactory.configuration()
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
     }
     fn activation_credentials(
         &self,
@@ -390,12 +393,6 @@ impl Factory for MyFactory {
         services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
         MySqlStoredProcFactory.create(request, control, services)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for MyFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        drasi_plugin_sdk::UpdatePlanner::assess(&MySqlStoredProcFactory, request)
     }
 }
 

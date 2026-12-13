@@ -86,13 +86,19 @@ pub trait QueryConstructor: Send + Sync {
     fn supports_state_reconstruction(&self) -> bool {
         false
     }
-    /// Assess a proposed change without constructing a query or touching its state.
-    fn plan_update(
+    /// Whether the query `specification` describes takes a starting state
+    /// ([`crate::graph::ComponentFactory::starting_state`]).
+    fn starting_state(&self, _specification: &ComponentSpecification) -> Option<bool> {
+        None
+    }
+    /// The fingerprints of the declared query `request` describes, when the
+    /// constructor's kind computes them (7.3); `None` leaves DrasiLib's
+    /// fallback, by which every change is a state change.
+    fn fingerprints(
         &self,
-        _current: &ComponentSpecification,
-        _proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::bail!("query constructor does not support configuration updates")
+        _request: &crate::graph::DeclareContext<'_>,
+    ) -> Option<drasi_contracts::Fingerprints> {
+        None
     }
 
     fn query_descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor> {

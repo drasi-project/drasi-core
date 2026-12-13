@@ -564,14 +564,6 @@ pub struct FactoryVtable {
             *mut ComponentHandle,
         ) -> Status,
     >,
-    /// Assesses a proposed configuration change; the pure factory planner.
-    ///
-    /// Input is a JSON UpdateRequest and success returns a
-    /// JSON Assessment, each bounded by MAX_METADATA_BYTES. No construction, I/O,
-    /// activation or inspection of mutable external state. An unsupported change
-    /// is an `unsupported` Assessment; a failure to assess is an error, never an
-    /// implicit Replace.
-    pub assess: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
     /// Declares the instance a creation request would construct; required
     /// and pure: it builds nothing.
     ///
@@ -875,9 +867,8 @@ mod tests {
         assert_eq!(offset_of!(Metadata, target), 16);
         assert_eq!(size_of::<Metadata>(), 16 + 4 * p);
         assert_eq!(size_of::<PluginVtable>(), 16 + 3 * p);
-        assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * p);
-        assert_eq!(offset_of!(FactoryVtable, assess), 16 + 2 * p);
-        assert_eq!(offset_of!(FactoryVtable, declare), 16 + 3 * p);
+        assert_eq!(size_of::<FactoryVtable>(), 16 + 3 * p);
+        assert_eq!(offset_of!(FactoryVtable, declare), 16 + 2 * p);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * p);
         assert_eq!(size_of::<OperationVtable>(), 16 + 3 * p);
         assert_eq!(size_of::<Wake>(), 16 + 4 * p);

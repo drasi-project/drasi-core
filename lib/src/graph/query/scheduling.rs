@@ -380,23 +380,6 @@ impl ComponentFactory for QueryScheduledSourceFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<crate::graph::ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation
-                && current.configuration == proposed.configuration,
-            "scheduled query helper replacement cannot change identity or stream"
-        );
-        self.validate(proposed)?;
-        Ok(crate::graph::ComponentUpdatePlan {
-            mode: crate::graph::ComponentUpdateMode::Recreate,
-            data: crate::graph::ComponentUpdateData::Preserve,
-        })
-    }
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         let expected = source_descriptor(spec.descriptor.id().clone())?;
         anyhow::ensure!(

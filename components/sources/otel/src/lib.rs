@@ -47,8 +47,8 @@ mod state;
 
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Component, ControlSender,
-    CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
+    PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -131,15 +131,6 @@ impl Factory for OtelSourceFactory {
             services.state,
         )?))
         .into())
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for OtelSourceFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::assess(request)
     }
 }
 

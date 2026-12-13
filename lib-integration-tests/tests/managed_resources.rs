@@ -756,14 +756,15 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
         "consumer-change".into(),
         ConfigurationValue::Literal(serde_json::json!(true)),
     );
+    // The consumer's fingerprints (DrasiLib's fallback) make its change a
+    // state change, which resets its data: a provider update cannot carry it.
     let error = core
         .apply_desired_state(1, "consumer-change", desired)
         .await
         .unwrap_err();
     assert!(
-        error
-            .to_string()
-            .contains("does not support managed updates"),
+        format!("{error:#}")
+            .contains("combined component/provider updates require Recreate with Preserve"),
         "{error:#}"
     );
     assert!(core
@@ -1393,44 +1394,20 @@ struct TrafficFactory {
 impl ComponentFactory for TrafficFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
     fn validate(&self, _: &ComponentSpecification) -> Result<()> {
         Ok(())
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.role == proposed.role
-                && current.completion == proposed.completion
-                && current.implementation == proposed.implementation
-                && current.configuration_version == proposed.configuration_version
-                && current.dependencies == proposed.dependencies,
-            "traffic fixture updates may only change the version"
-        );
-        for specification in [current, proposed] {
-            anyhow::ensure!(
-                specification.configuration.len() == 1
-                    && matches!(
-                        specification.configuration.get("version"),
-                        Some(ConfigurationValue::Literal(version)) if version.as_u64().is_some()
-                    ),
-                "invalid traffic version"
-            );
-        }
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     async fn create(
         &self,

@@ -261,7 +261,7 @@ suite.erase(config.clone()).await?;                       // erase twice succeed
 suite.dispose_matrix(config.clone()).await?;              // every DisposeReason, with Erase when declared
 suite.dispose_after_failed_initialize(bad).await?;        // dispose ends a failed initialization
 suite.configuration_round_trip(&[config.clone()])?;       // configuration() == constructed
-suite.assess_matrix(&config, &cases)?;                    // every field's boundary
+suite.change_matrix(&config, &cases)?;                    // every field's change class
 suite.apply(current, proposed, &Probe).await?;            // live in-place and restart updates
 ```
 

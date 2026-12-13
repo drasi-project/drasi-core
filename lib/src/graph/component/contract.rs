@@ -203,8 +203,9 @@ pub trait Component: Send + Sync {
 /// the graph established its boundary.
 #[async_trait]
 pub trait ComponentManagement: Send + Sync {
-    /// Assess a proposed specification against this live object. `None` defers
-    /// to the factory planner, which remains authoritative for that change.
+    /// Assess a proposed specification against this live object. The plan
+    /// the fingerprints give is authoritative (7.3): an answer may only
+    /// lower its boundary within the change's class, and `None` keeps it.
     fn assess(
         &self,
         _current: &crate::graph::ComponentSpecification,
@@ -220,6 +221,41 @@ pub trait ComponentManagement: Send + Sync {
         context: &crate::graph::ApplyContext,
         update: crate::graph::ComponentUpdateContext,
     ) -> Result<(), ApplyError>;
+    /// A handle that assesses changes as [`Self::assess`] does while the
+    /// object runs and the graph cannot borrow it. Without one, a running
+    /// object cannot be asked ([`LiveAnswer::Unavailable`]). The handle is
+    /// taken again each time the graph gets the object back, so it may
+    /// describe the object as it was then.
+    fn live_assessor(&self) -> Option<std::sync::Arc<dyn LiveAssessor>> {
+        None
+    }
+}
+
+/// Assesses a proposed change for a live object while it runs
+/// ([`ComponentManagement::live_assessor`]). It is synchronous and free of
+/// side effects.
+pub trait LiveAssessor: Send + Sync {
+    /// Assesses the change from `current` to `proposed` as
+    /// [`ComponentManagement::assess`] would, or reports that the object
+    /// cannot be asked now (it is busy).
+    fn assess(
+        &self,
+        current: &crate::graph::ComponentSpecification,
+        proposed: &crate::graph::ComponentSpecification,
+    ) -> anyhow::Result<LiveAnswer>;
+}
+
+/// What asking a live object to assess a change gave (7.3).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveAnswer {
+    /// The object answered: its assessment, or `None` when it has no
+    /// opinion, which keeps the plan the fingerprints give.
+    Assessed(Option<Assessment>),
+    /// The object could not be asked: it is not built, or busy. The plan
+    /// takes the cheapest boundary the kind declares within the change's
+    /// class ([`crate::graph::ComponentFactory::live_update_modes`]), and
+    /// the object checks it when the update is applied.
+    Unavailable,
 }
 
 /// A constructed service or nested graph with lifecycle but no data ports.

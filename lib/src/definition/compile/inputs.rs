@@ -304,7 +304,7 @@ impl Compiler<'_, '_> {
 
     /// The declaration of the member at `producer`, with the values
     /// resolved now and what its bound stores provide.
-    fn producer_declaration(
+    pub(super) fn producer_declaration(
         &self,
         producer: usize,
     ) -> Option<drasi_contracts::InstanceDeclaration> {

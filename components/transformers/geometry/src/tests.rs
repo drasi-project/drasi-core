@@ -1116,9 +1116,9 @@ fn request(current: Value, proposed: Value) -> Result<drasi_plugin_sdk::wire::Up
     ))
 }
 
-fn boundary(assessment: Result<Assessment>) -> Option<UpdateBoundary> {
+fn boundary(assessment: Result<drasi_plugin_sdk::lifecycle::Assessment>) -> Option<UpdateBoundary> {
     match assessment {
-        Ok(Assessment::Supported { boundary, .. }) => Some(boundary),
+        Ok(drasi_plugin_sdk::lifecycle::Assessment::Supported { boundary, .. }) => Some(boundary),
         _ => None,
     }
 }
@@ -1156,9 +1156,10 @@ fn assessment_matrix() -> Result<()> {
         ),
     ] {
         assert_eq!(
-            boundary(
-                GeometryTransformerFactory.assess(&request(current.clone(), proposed.clone())?)
-            ),
+            boundary(live_assessment(&request(
+                current.clone(),
+                proposed.clone()
+            )?)),
             expected,
             "{proposed}"
         );
@@ -1176,8 +1177,7 @@ fn assessment_matrix() -> Result<()> {
     ] {
         let current = with(move_a_wall(), json!({"bootstrap": bootstrap}));
         let proposed = with(current.clone(), json!({"epsilon": 0.01}));
-        let plan = GeometryTransformerFactory
-            .assess(&request(current, proposed)?)?
+        let plan = live_assessment(&request(current, proposed)?)?
             .plan()
             .context("plan")?;
         assert_eq!(plan.data, data);
@@ -1318,4 +1318,12 @@ fn each_geometry_refusal_lands_at_its_setting() {
             "{configuration}"
         );
     }
+}
+
+/// The live transformer's assessment of a change, with no retained state:
+/// what may lower the plan the fingerprints give (7.3).
+fn live_assessment(
+    request: &drasi_plugin_sdk::wire::UpdateRequest,
+) -> Result<drasi_plugin_sdk::lifecycle::Assessment> {
+    Ok(crate::component::plan(None, request)?.into())
 }

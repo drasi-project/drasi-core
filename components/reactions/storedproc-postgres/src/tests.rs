@@ -109,11 +109,10 @@ fn update(current: Value, proposed: Value) -> UpdateRequest {
 }
 
 fn boundary(current: &Value, proposed: Value) -> Option<UpdateBoundary> {
-    match PostgresStoredProcFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&update(current.clone(), proposed))
-    {
+    match drasi_storedproc_common::update::assess::<crate::Postgres>(&update(
+        current.clone(),
+        proposed,
+    )) {
         Ok(Assessment::Supported { boundary, .. }) => Some(boundary),
         _ => None,
     }
@@ -134,7 +133,7 @@ fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() ->
         Some(DeliveryReactionMode::External)
     );
     assert!(metadata.capabilities.erases_owned_state);
-    assert!(metadata.capabilities.management && factory.update_planner().is_some());
+    assert!(metadata.capabilities.management);
     assert!(factory.activation_credentials().is_some());
     assert_eq!(metadata.ports.len(), 1);
     assert_eq!(metadata.ports[0].id().as_str(), "in");
@@ -658,20 +657,13 @@ fn assess_matrix_classifies_every_field() {
     let mut moved = update(full_config(), full_config());
     moved.proposed.scope.as_mut().unwrap().graph_id = "elsewhere".into();
     assert!(matches!(
-        PostgresStoredProcFactory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&moved),
+        drasi_storedproc_common::update::assess::<crate::Postgres>(&moved),
         Ok(Assessment::Unsupported { .. })
     ));
     // A different component is not an update.
     let mut renamed = update(full_config(), full_config());
     renamed.proposed.id = ComponentId::generate();
-    assert!(PostgresStoredProcFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&renamed)
-        .is_err());
+    assert!(drasi_storedproc_common::update::assess::<crate::Postgres>(&renamed).is_err());
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -731,10 +723,7 @@ async fn in_place_and_restart_updates_apply_to_a_stopped_reaction() -> Result<()
     let mut reaction = reaction(full_config())?;
     let apply = |current: Value, proposed: Value| {
         let request = update(current, proposed);
-        let plan = PostgresStoredProcFactory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&request)
+        let plan = drasi_storedproc_common::update::assess::<crate::Postgres>(&request)
             .unwrap()
             .plan()
             .unwrap();

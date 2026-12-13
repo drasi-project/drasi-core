@@ -4,7 +4,7 @@
 use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
+use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::PluginSource;
@@ -159,49 +159,52 @@ fn configuration_round_trips() -> Result<()> {
 #[test]
 fn assessment_matrix() -> Result<()> {
     let current = base(9000);
-    conformance().assess_matrix(
+    conformance().change_matrix(
         &current,
         &[
-            (current.clone(), Some(UpdateBoundary::Pause)),
+            (
+                current.clone(),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             (
                 with(current.clone(), json!({"timeoutMs": 5000})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"authToken": TOKEN})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(current.clone(), json!({"rateLimitPerSecond": 3})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(current.clone(), json!({"maxBatchSize": 7})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 with(current.clone(), json!({"maxMessageBytes": 1024})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"port": 9001})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"maxConnections": 7})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"adaptive": {}})),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 webhook_config(9000, Value::Null),
-                Some(UpdateBoundary::Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 with(current.clone(), json!({"stream": "other"})),
-                Some(UpdateBoundary::Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (with(current.clone(), json!({"maxBatchSize": 0})), None),
         ],
@@ -209,7 +212,13 @@ fn assessment_matrix() -> Result<()> {
     let hooks = webhook_config(9000, Value::Null);
     let mut changed_route = hooks.clone();
     changed_route["webhooks"]["routes"][0]["path"] = json!("/other");
-    conformance().assess_matrix(&hooks, &[(changed_route, Some(UpdateBoundary::Pause))])
+    conformance().change_matrix(
+        &hooks,
+        &[(
+            changed_route,
+            Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+        )],
+    )
 }
 
 #[tokio::test(flavor = "current_thread")]

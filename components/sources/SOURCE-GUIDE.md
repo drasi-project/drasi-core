@@ -128,16 +128,18 @@ A source whose only work is network admission refuses new input while paused
 - Mark every configuration field with what a change means
   (`Field::change`): `state` (unmarked) when stored state or the data the
   source emits no longer applies, `runtime` when the field is bound at start,
-  `live` when the live object applies it in place. Keep the marks in step
-  with `UpdatePlanner::assess` and test both from one table of fields.
+  `live` when the live object applies it in place. The marks give the
+  fingerprints, and so the plan of every change (spec 7.3); test them from one
+  table of fields with `change_matrix`.
 
 ## Management
 
-- Implement `UpdatePlanner::assess` and return it from `Factory::update_planner`. The
-  assessment must be pure: configuration only, with no I/O, no clock and no
-  external state.
-- Implement `PluginManagement` and declare `management: true` with every
-  supported `update_modes` entry.
+- There is no factory planner: the fingerprints plan every change, and a
+  state change recreates the source with its state reset or rebuilt.
+- For changes the live source takes, implement `PluginManagement` and declare
+  `management: true` with the live boundaries in `update_modes` (`InPlace`,
+  `Restart`; `Recreate` is always possible and is not listed). Its `assess`
+  may only lower the boundary within the change's class.
 - Classify every configuration field by the weakest safe boundary, and take the
   strongest boundary among the changed fields. `drasi_network_common::update::BoundaryPlanner`
   does this for the network sources.
@@ -211,7 +213,7 @@ suite.erase(config.clone()).await?;                   // erase twice succeeds
 suite.dispose_matrix(config.clone()).await?;          // every DisposeReason, with Erase when declared
 suite.dispose_after_failed_initialize(bad).await?;    // dispose ends a failed initialization
 suite.configuration_round_trip(&[config.clone()])?;   // configuration() == constructed; defaults agree
-suite.assess_matrix(&config, &cases)?;                // every field's boundary
+suite.change_matrix(&config, &cases)?;                // every field's change class
 suite.apply(current, proposed, &Probe).await?;        // in-place and restart updates on a live source
 ```
 

@@ -177,34 +177,34 @@ fn assessment_matrix() -> Result<()> {
     let case = |extra: Value| with(current.clone(), extra);
     let adaptive = json!({"baseUrl": "http://127.0.0.1:9", "batchEndpoint": "/batch",
         "adaptive": {"maxBatchSize": 10}});
-    conformance().assess_matrix(
+    conformance().change_matrix(
         &current,
         &[
-            (current.clone(), Some(UpdateBoundary::Pause)),
-            (case(json!({"timeoutMs": 5000})), Some(UpdateBoundary::Pause)),
-            (case(json!({"headers": {"x-a": "b"}})), Some(UpdateBoundary::Pause)),
-            (case(json!({"secretHeaders": {"x-k": "v"}})), Some(UpdateBoundary::Pause)),
-            (case(json!({"token": "t"})), Some(UpdateBoundary::Pause)),
+            (current.clone(), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (case(json!({"timeoutMs": 5000})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (case(json!({"headers": {"x-a": "b"}})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (case(json!({"secretHeaders": {"x-k": "v"}})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (case(json!({"token": "t"})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
             (case(json!({"maxRetries": 0})), None),
             (case(json!({"retryBudgetMs": 10})), None),
-            (case(json!({"onPermanentFailure": "skip"})), Some(UpdateBoundary::Replace)),
-            (case(json!({"successStatusCodes": [202]})), Some(UpdateBoundary::Pause)),
-            (case(json!({"unroutedChanges": "ignore"})), Some(UpdateBoundary::Pause)),
-            (case(json!({"maxRequestBytes": 10})), Some(UpdateBoundary::Pause)),
+            (case(json!({"onPermanentFailure": "skip"})), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
+            (case(json!({"successStatusCodes": [202]})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (case(json!({"unroutedChanges": "ignore"})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (case(json!({"maxRequestBytes": 10})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
             (
                 case(json!({"outputTemplates": {"defaultTemplate": {"added": {"template": "{{json after}}"}}}})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
-            (json!({"url": "http://127.0.0.1:9/other"}), Some(UpdateBoundary::Stop)),
-            (case(json!({"baseUrl": "http://127.0.0.1:9"})), Some(UpdateBoundary::Stop)),
-            (case(json!({"tlsCaPem": ca.certificate_pem()})), Some(UpdateBoundary::Stop)),
-            (case(json!({"connectTimeoutMs": 5})), Some(UpdateBoundary::Stop)),
-            (case(json!({"poolMaxIdlePerHost": 1})), Some(UpdateBoundary::Stop)),
-            (case(json!({"maxBatchBytes": 1024})), Some(UpdateBoundary::Pause)),
-            (adaptive.clone(), Some(UpdateBoundary::Stop)),
+            (json!({"url": "http://127.0.0.1:9/other"}), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
+            (case(json!({"baseUrl": "http://127.0.0.1:9"})), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
+            (case(json!({"tlsCaPem": ca.certificate_pem()})), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
+            (case(json!({"connectTimeoutMs": 5})), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
+            (case(json!({"poolMaxIdlePerHost": 1})), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
+            (case(json!({"maxBatchBytes": 1024})), Some(drasi_plugin_sdk::contracts::FingerprintChange::None)),
+            (adaptive.clone(), Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime)),
             (
                 case(json!({"outputs": {"q": {"component": OUTPUT_ID}}})),
-                Some(UpdateBoundary::Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (case(json!({"timeoutMs": 0})), None),
             (case(json!({"headers": {"x-drasi-port": "x"}})), None),
@@ -216,16 +216,16 @@ fn assessment_matrix() -> Result<()> {
     )?;
     // Adaptive bounds are read by the host before every collection.
     let batched = |extra: Value| with(adaptive.clone(), extra);
-    conformance().assess_matrix(
+    conformance().change_matrix(
         &adaptive,
         &[
             (
                 batched(json!({"adaptive": {"maxBatchSize": 20, "maxWaitMs": 5}})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 batched(json!({"maxBatchBytes": 2048})),
-                Some(UpdateBoundary::Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (batched(json!({"adaptive": {"maxBatchSize": 70000}})), None),
             (
@@ -250,10 +250,7 @@ fn changed_input_bindings_replace_the_reaction() -> Result<()> {
     let mut moved = inputs();
     moved[0].stream = StreamId::try_new("q/other")?;
     request.proposed.inputs = moved;
-    let assessment = HttpReactionFactory
-        .update_planner()
-        .expect("factory planner")
-        .assess(&request)?;
+    let assessment = crate::component::assess(&request)?;
     assert_eq!(
         assessment
             .plan()
@@ -415,6 +412,41 @@ async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Resul
         assert_eq!(request.header("content-type"), Some("application/json"));
     }
     assert_eq!(requests[0].body, requests[1].body);
+    Ok(())
+}
+
+/// A producer removed and added again with the same ID starts a new
+/// incarnation, whose sequences start again: its deliveries never repeat an
+/// earlier incarnation's IDs at a destination that deduplicates.
+#[tokio::test(flavor = "current_thread")]
+async fn delivery_ids_differ_across_producer_incarnations() -> Result<()> {
+    use drasi_plugin_sdk::contracts::{ComponentId, GraphProducerIdentity, GraphProducerProgress};
+    let server = Server::start().await?;
+    let mut reaction = started(base(&server)).await?;
+    let mut incarnations = Vec::new();
+    for _ in 0..2 {
+        let mut input = input(7)?;
+        let producer = GraphProducerIdentity::new(
+            "instance".into(),
+            "graph".into(),
+            ComponentId::try_new(OUTPUT_ID)?,
+            input.envelope.system().stream().clone(),
+            true,
+        )?;
+        GraphProducerProgress::annotate(&mut input.envelope, &producer, 7)?;
+        reaction.handle(input).await?;
+        incarnations.push(producer.incarnation());
+    }
+    let requests = server.state.requests();
+    assert_eq!(requests.len(), 2);
+    for (request, incarnation) in requests.iter().zip(&incarnations) {
+        let expected = format!("{OUTPUT_ID}/out/{incarnation}/7.0");
+        assert_eq!(
+            request.header("x-drasi-delivery-id"),
+            Some(expected.as_str())
+        );
+    }
+    assert_ne!(incarnations[0], incarnations[1]);
     Ok(())
 }
 

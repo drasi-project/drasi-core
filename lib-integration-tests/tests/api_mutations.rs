@@ -231,9 +231,12 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         vec![json!({"value":7})]
     );
 
+    // A change the factory refuses (the query does not parse) leaves the
+    // query, its inputs and its dependents as they were; a valid change of
+    // its inputs would be planned from its fingerprints and rebuild it (7.3).
     let replacement =
         Query::cypher(drasi_core::ComponentName::try_new("items").expect("fixture component name"))
-            .query("MATCH (n:Item) RETURN n.value * 2 AS value")
+            .query("MATCH (n:Item RETURN n.value * 2 AS value")
             .with_input_by_name(
                 drasi_core::ComponentName::try_new("right").expect("fixture component name"),
             )
@@ -245,14 +248,9 @@ async fn query_mutations(plugin: bool) -> Result<()> {
             replacement,
         )
         .await
-        .expect_err("query bindings cannot be changed through QueryConfig");
+        .expect_err("the query factory refuses an unparsable query");
     assert!(
-        error.to_string().contains("validation failed")
-            || error
-                .to_string()
-                .contains("query configuration updates cannot change")
-            || error.to_string().contains("cannot change live inputs")
-            || error.to_string().contains("stable bindings"),
+        format!("{error:#}").contains("validation failed"),
         "unexpected replacement failure: {error:#}"
     );
     let current = core
@@ -320,7 +318,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         tokio::time::timeout(Duration::from_millis(100), received.recv())
             .await
             .is_err(),
-        "the rejected update must not rewire the query to the right source"
+        "the refused update must not rewire the query to the right source"
     );
     left_input
         .send_node_insert(
@@ -420,7 +418,6 @@ async fn query_mutations(plugin: bool) -> Result<()> {
 }
 
 #[tokio::test]
-async fn configured_query_updates_reject_binding_changes_without_disturbing_dependents(
-) -> Result<()> {
+async fn refused_query_updates_leave_its_bindings_and_dependents_undisturbed() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(30), query_mutations(false)).await?
 }

@@ -23,11 +23,17 @@ use drasi_contracts::{PluginIdentity, Schema};
 ///
 /// Every capability is declared once, in [`Factory::metadata`]: the Host
 /// services the factory's components are constructed with are
-/// `Capabilities::services`, and update planning is `Capabilities::update_modes`.
-/// The factory-level implementations those declarations require
-/// ([`Factory::update_planner`], [`Factory::activation_credentials`],
-/// [`Factory::bootstrap_coordination`]) must be present exactly when declared;
-/// [`PluginDefinition::new`] refuses a library where they differ.
+/// `Capabilities::services`. The factory-level implementations those
+/// declarations require ([`Factory::activation_credentials`],
+/// [`Factory::bootstrap_coordination`], [`Factory::owned_state_inventory`])
+/// must be present exactly when declared; [`PluginDefinition::new`] refuses a
+/// library where they differ.
+///
+/// The Host plans a configuration change from the fingerprints `declare`
+/// returns: a changed state fingerprint rebuilds or resets the component's
+/// state, a changed runtime fingerprint rebuilds the component and keeps its
+/// state, and any other change keeps both. The live component's management
+/// (`Capabilities::update_modes`) may only lower the boundary of such a plan.
 pub trait Factory: Send + Sync + 'static {
     /// Returns the factory's declarations. Its `configuration` is the published
     /// contract of [`Factory::configuration`].
@@ -66,11 +72,6 @@ pub trait Factory: Send + Sync + 'static {
     /// through the telemetry table; it does not change the factory metadata.
     fn supports_query_instrumentation(&self) -> bool {
         false
-    }
-    /// Returns the factory planner, present exactly when `Capabilities::update_modes`
-    /// is nonempty.
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        None
     }
     /// Returns the endpoint inspection for activation credentials, present exactly when
     /// `HostServices::activation_credentials` is declared.
@@ -135,24 +136,6 @@ pub trait OwnedStateInventory: Send + Sync {
         component: &CreateRequest,
         entry: &drasi_contracts::OwnedStateEntry,
     ) -> anyhow::Result<()>;
-}
-
-/// Pure factory planner: assessment of current/proposed configuration for one
-/// component. Used for Replace, for unconstructed components and when no
-/// instance management exists. Never construct/activate an object, perform I/O
-/// or consult mutable external state. Return `Assessment::Unsupported` for
-/// changes the factory cannot safely describe. Core separately validates
-/// actual data boundaries.
-pub trait UpdatePlanner: Send + Sync {
-    /// Assesses a proposed configuration change for one component.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the request cannot be assessed.
-    fn assess(
-        &self,
-        request: &crate::wire::UpdateRequest,
-    ) -> anyhow::Result<crate::lifecycle::Assessment>;
 }
 
 /// Pure configuration inspection naming the endpoint activation credentials
@@ -813,11 +796,6 @@ fn validate_declared_implementations(
     let capabilities = &metadata.capabilities;
     let services = &capabilities.services;
     for (name, declared, implemented) in [
-        (
-            "update planning (update_modes)",
-            !capabilities.update_modes.is_empty(),
-            factory.update_planner().is_some(),
-        ),
         (
             "activation credentials",
             services.activation_credentials,

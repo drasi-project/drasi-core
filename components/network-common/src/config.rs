@@ -593,30 +593,32 @@ pub const DELIVERY_ID_HEADER: &str = "x-drasi-delivery-id";
 pub const RESERVED_HEADERS: [&str; 3] = [COMPONENT_HEADER, PORT_HEADER, DELIVERY_ID_HEADER];
 
 /// The stable identity of the changes `first..=last` from one output:
-/// `{component}/{port}/{sequence}.{ordinal}` for one change, or
-/// `{component}/{port}/{sequence}.{ordinal}-{sequence}.{ordinal}` for a
-/// contiguous run. The producer's logical sequence and the change ordinal are
+/// `{component}/{port}/{incarnation}/{sequence}.{ordinal}` for one change, or
+/// `{component}/{port}/{incarnation}/{sequence}.{ordinal}-{sequence}.{ordinal}`
+/// for a contiguous run. The producer's sequence and the change ordinal are
 /// replayed unchanged, so a retried or replayed delivery carries the same
-/// identity and a receiver can deduplicate it. It contains no transport,
-/// retry or configuration identity.
+/// identity and a receiver can deduplicate it. The incarnation (the
+/// producer's output epoch) keeps a producer removed and added again with
+/// the same ID, whose sequences start again, from repeating an earlier
+/// incarnation's identities; it is left out (with its `/`) when the data
+/// carries no producer progress marker. It contains no transport, retry or
+/// configuration identity.
 #[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub fn delivery_id(
     first: &drasi_contracts::ChangeNotification,
     last: &drasi_contracts::ChangeNotification,
 ) -> String {
     let output = first.output();
+    let prefix = match first.incarnation() {
+        Some(incarnation) => format!("{}/{}/{incarnation}", output.component, output.port),
+        None => format!("{}/{}", output.component, output.port),
+    };
     let start = (first.sequence(), first.change().ordinal());
     let end = (last.sequence(), last.change().ordinal());
     if start == end {
-        format!(
-            "{}/{}/{}.{}",
-            output.component, output.port, start.0, start.1
-        )
+        format!("{prefix}/{}.{}", start.0, start.1)
     } else {
-        format!(
-            "{}/{}/{}.{}-{}.{}",
-            output.component, output.port, start.0, start.1, end.0, end.1
-        )
+        format!("{prefix}/{}.{}-{}.{}", start.0, start.1, end.0, end.1)
     }
 }
 

@@ -2714,16 +2714,20 @@ first **assessed** (a pure answer about what boundary it needs), then
 | `Stop` | `Restart` | The same object is updated after `stop`, then restarted as required |
 | `Replace` | `Recreate` | The old object is disposed and a new one constructed |
 
-Assessment asks the idle live object first, through its optional
-`ComponentManagement::assess`
-([`component.rs`](../src/computation/v1/component.rs)). `None` defers to the
-registered factory's `ComponentFactory::plan_update`, which also plans
-replacement and unconstructed components. Creation support alone never permits
-an update. `validate_update_plan` then checks the data contract: anything other
-than `ComponentUpdateData::Preserve` requires a qualified query factory,
-`Recreate` and stable bindings. Plugins provide the same two levels
-through the factory's `UpdatePlanner::assess` and the instance's
-`PluginManagement`.
+The plan follows from the component's fingerprints (spec 7.3): a state change is
+`Recreate` with `Rebootstrap` (a factory that rebuilds state, given a starting
+state) or `Reset` (the component starts as a new one does); a runtime change is
+`Recreate`/`Preserve`, which the live object may lower to `Restart`; a change of
+neither is `Recreate`/`Preserve`, which the live object may lower to any
+boundary. The live object is asked through its optional `ComponentManagement`
+(`management()`) when idle, and through `ComponentManagement::live_assessor`
+while it runs; one that cannot be asked takes the cheapest boundary its kind
+declares (`ComponentFactory::live_update_modes`), checked again at apply. There
+is no factory planner. (`graph::engine::update_plan`). `validate_update_plan` then
+checks the data contract: `Reset` needs `Recreate` of the same implementation;
+`Rebootstrap` needs a factory that rebuilds state, `Recreate` and stable
+bindings. Plugins compute their fingerprints from their schema marks and take
+live changes through the instance's `PluginManagement`.
 
 The configuration owner commits the current and proposed recipes, the plan and a
 stable operation ID as pending intent before any effect
@@ -2940,7 +2944,6 @@ component kind it exports:
 | `configuration_details()` | Yes | Describes every configuration field: meaning, defaults and supported values |
 | `declare(&DeclareRequest)` | Yes | The pure instance declaration (claims within the kind's lists, relational facts, fingerprints), from the configuration, descriptor and the claims of bound resources ([Component descriptions](#component-descriptions-and-connection-checks)) |
 | `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The single configuration-only constructor. It must carry an accepted `update_directive` into the new object or reject it. I/O belongs in lifecycle and processing, not here. |
-| `update_planner()` | When `Capabilities::update_modes` is not empty | The pure `UpdatePlanner::assess` for configuration changes |
 | `activation_credentials()` | When `HostServices::activation_credentials` is declared | Names the endpoint that credentials are acquired for |
 | `bootstrap_coordination()` | When `HostServices::bootstrap_coordination` is declared | Creates the source's bootstrap coordinator |
 | `supports_query_instrumentation()` | No | Opts into evaluator and phase instrumentation |

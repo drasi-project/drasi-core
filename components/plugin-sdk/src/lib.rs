@@ -60,8 +60,9 @@
 //! A hook fails with a [`lifecycle::LifecycleError`] whose
 //! [`lifecycle::FailureKind`] travels across the plugin boundary; only
 //! `transient` and `cancelled` failures are retried on the same owner.
-//! Management updates are assessed and applied through [`UpdatePlanner`] and
-//! [`PluginManagement`] ([`update_planning`]).
+//! The Host plans a configuration change from the fingerprints `declare`
+//! returns; a live component's [`PluginManagement`] may lower its boundary
+//! and applies it ([`update_planning`]).
 //!
 //! # Diagnostics and telemetry
 //!
@@ -257,7 +258,6 @@ pub use component::{
 pub use definition::{
     checked_declaration, ActivationCredentialEndpoint, Component, CreatedComponent, Factory,
     OwnedStateInventory, PluginDefinition, ServiceBindings, SourceBootstrapCoordination,
-    UpdatePlanner,
 };
 pub use metadata::info::{
     BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation,

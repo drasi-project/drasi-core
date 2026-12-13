@@ -36,13 +36,6 @@ pub(super) fn validate_create_request(
     );
     if let Some(directive) = &request.update_directive {
         directive.validate()?;
-        anyhow::ensure!(
-            metadata
-                .capabilities
-                .update_modes
-                .contains(&crate::contracts::ComponentUpdateMode::Recreate),
-            "factory does not declare reconstruction update support"
-        );
     }
     anyhow::ensure!(
         request.implementation == metadata.implementation
@@ -148,7 +141,6 @@ pub(super) static FACTORY_VTABLE: abi::FactoryVtable = abi::FactoryVtable {
     header: Header::new::<abi::FactoryVtable>(),
     release: Some(release_factory),
     create: Some(create_component),
-    assess: Some(update::assess),
     declare: Some(declare_component),
 };
 /// The factory's declaration of one instance: JSON `DeclareResponse`, the

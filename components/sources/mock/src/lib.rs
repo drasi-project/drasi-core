@@ -53,9 +53,8 @@ pub use generator::{
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
-    wire::UpdateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
-    FactoryMetadata, PluginDefinition, ServiceBindings, UpdatePlanner,
+    contracts::InstanceDeclaration, wire::CreateRequest, Capabilities, Component, ControlSender,
+    CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -145,15 +144,5 @@ impl Factory for MockSourceFactory {
             component: Component::Source(Box::new(source)),
             control_handler,
         })
-    }
-
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl UpdatePlanner for MockSourceFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        config::assess(request)
     }
 }

@@ -240,36 +240,21 @@ fn factory(spec: &ComponentSpecification, fail: bool) -> Arc<ServiceFactory> {
 impl ComponentFactory for ServiceFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation
-                && current.configuration_version == proposed.configuration_version
-                && current.role == proposed.role
-                && current.completion == proposed.completion
-                && current.dependencies == proposed.dependencies,
-            "the stateless inspection fixture cannot change identity, interface or resources"
-        );
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(

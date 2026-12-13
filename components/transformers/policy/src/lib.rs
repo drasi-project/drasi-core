@@ -34,9 +34,8 @@ use config::PolicyConfig;
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
-    UpdatePlanner,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -110,7 +109,7 @@ impl Factory for PolicyTransformerFactory {
                 output_progress: Some(OutputProgress::Origin),
                 erases_owned_state: true,
                 management: true,
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                update_modes: vec![ComponentUpdateMode::InPlace],
                 ..Capabilities::default()
             })
             .with_record_namespace(
@@ -122,9 +121,6 @@ impl Factory for PolicyTransformerFactory {
             )
     }
 
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
     fn create(
         &self,
         request: &CreateRequest,
@@ -139,11 +135,5 @@ impl Factory for PolicyTransformerFactory {
             )?))
             .into(),
         )
-    }
-}
-
-impl UpdatePlanner for PolicyTransformerFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::assess(request)
     }
 }

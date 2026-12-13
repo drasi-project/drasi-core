@@ -170,12 +170,6 @@ pub(crate) fn plan(current: &SqliteSourceConfig, proposed: &SqliteSourceConfig) 
     planner.assessment()
 }
 
-/// Assesses an update at factory level, from the request alone.
-pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> {
-    let (current, proposed) = configurations(mode, request)?;
-    Ok(plan(&current, &proposed))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

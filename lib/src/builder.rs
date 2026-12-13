@@ -197,6 +197,7 @@ pub struct DrasiLibBuilder {
     component_batch_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
     definition: Option<DefinitionSource>,
     temporary_directory: Option<PathBuf>,
+    predictable_component_ids: bool,
     applications: crate::application::ApplicationComponents,
     provider_registry: Option<crate::definition::ProviderRegistry>,
 }
@@ -286,6 +287,28 @@ impl DrasiLibBuilder {
     /// directory.
     pub fn with_temporary_directory(mut self, path: impl Into<PathBuf>) -> Self {
         self.temporary_directory = Some(path.into());
+        self
+    }
+
+    /// Sets whether a new component without an `id` gets a predictable ID
+    /// (7.2): a domain-separated SHA-256, truncated to a UUID, over the
+    /// instance ID, the component's name, its kind, its plugin's state
+    /// fingerprint with its version, the IDs of its producers (feedback and
+    /// control connections left out) and the name and kind of each store it
+    /// is bound to. The default is `false`: such a component gets a random
+    /// ID.
+    ///
+    /// The option governs only how a new component's ID is allocated: with a
+    /// persistent configuration store, existing components keep their stored
+    /// IDs. With the memory configuration store every start seeds, so the
+    /// hash carries a component's identity across restarts: a component
+    /// whose state fingerprint is unchanged finds its data again, and one
+    /// whose state fingerprint changed is a new component, whose old data is
+    /// pruned. It provides `stableComponentIds` (5.5). It is a process
+    /// option, not stored and not part of a definition; an export with
+    /// authored IDs only never writes a predictable ID.
+    pub fn with_predictable_component_ids(mut self, predictable: bool) -> Self {
+        self.predictable_component_ids = predictable;
         self
     }
 
@@ -457,6 +480,7 @@ impl DrasiLibBuilder {
             component_batch_factories: Vec::new(),
             definition: None,
             temporary_directory: None,
+            predictable_component_ids: false,
             applications: Default::default(),
             provider_registry: None,
         }
@@ -720,6 +744,7 @@ impl DrasiLibBuilder {
             ));
         }
         let mut management = management;
+        management.predictable_component_ids = builder.predictable_component_ids;
         let definition = builder
             .definition
             .take()
@@ -775,6 +800,7 @@ impl DrasiLibBuilder {
         let mut host = crate::definition::HostFacts::new()
             .with_configuration_store(store.capabilities())
             .with_child_instances(management.isolation.is_some())
+            .with_predictable_component_ids(builder.predictable_component_ids)
             .with_application_components(applications.iter().cloned())
             .with_application_snapshot_inputs(snapshot_inputs.iter().cloned());
         if let Some(directory) = &builder.temporary_directory {

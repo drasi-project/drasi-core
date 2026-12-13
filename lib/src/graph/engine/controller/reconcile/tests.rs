@@ -4,9 +4,8 @@
 use super::*;
 use crate::graph::{
     ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentSpecification,
-    ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, ConfigurationSchema,
-    ConstructedComponent, ConstructionContext, Endpoint, FactoryDescriptor, ImplementationIdentity,
-    PipeRequirements, ResourceCleanup, ResourceRealization,
+    ConfigurationSchema, ConstructedComponent, ConstructionContext, Endpoint, FactoryDescriptor,
+    ImplementationIdentity, PipeRequirements, ResourceCleanup, ResourceRealization,
 };
 use async_trait::async_trait;
 
@@ -363,27 +362,24 @@ impl ReactionFactory {
 impl ComponentFactory for ReactionFactory {
     fn declare(
         &self,
-        _context: &crate::graph::DeclareContext<'_>,
+        context: &crate::graph::DeclareContext<'_>,
     ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(crate::graph::InstanceDeclaration::undeclared())
+        Ok(
+            crate::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                drasi_contracts::Fingerprints::runtime_only(
+                    1,
+                    &serde_json::to_value(context.configuration)?,
+                ),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
     }
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
-    }
-
-    fn plan_update(
-        &self,
-        _: &ComponentSpecification,
-        _: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(

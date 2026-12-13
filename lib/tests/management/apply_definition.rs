@@ -139,10 +139,16 @@ impl ComponentFactory for Keeper {
     }
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<InstanceDeclaration> {
-        Ok(InstanceDeclaration::undeclared())
+        Ok(
+            InstanceDeclaration::undeclared().with_fingerprints(Fingerprints::runtime_only(
+                1,
+                &serde_json::to_value(context.configuration)?,
+            )),
+        )
     }
+
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
     }
@@ -167,16 +173,6 @@ impl ComponentFactory for Keeper {
             configuration_version: 1,
             configuration,
             dependencies: BTreeMap::new(),
-        })
-    }
-    fn plan_update(
-        &self,
-        _current: &ComponentSpecification,
-        _proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
         })
     }
     async fn create(
@@ -373,14 +369,19 @@ fn without_ids(desired: &DesiredInstance) -> serde_json::Value {
             &format!("id-of-{}", component.name),
         );
     }
-    // Stored lists are ordered by ID.
+    // Stored lists are ordered by ID. Recorded fingerprints hash the IDs a
+    // component's state depends on (its producers'), so they are left out.
     fn sorted(value: &mut serde_json::Value) {
         match value {
             serde_json::Value::Array(items) => {
                 items.iter_mut().for_each(sorted);
                 items.sort_by_key(|item| item.to_string());
             }
-            serde_json::Value::Object(members) => members.values_mut().for_each(sorted),
+            serde_json::Value::Object(members) => {
+                members.remove("fingerprints");
+                members.values_mut().for_each(sorted);
+                members.retain(|_, member| member != &serde_json::json!({}));
+            }
             _ => {}
         }
     }
@@ -482,8 +483,12 @@ reactions:
         .components
         .remove(&late)
         .context("the renamed component's record")?;
+    assert!(authored.fingerprints.is_some());
     assert_eq!(
-        authored,
+        drasi_lib::management::ComponentRecord {
+            fingerprints: None,
+            ..authored
+        },
         drasi_lib::management::ComponentRecord {
             authored_ids: [late.clone()].into(),
             ..Default::default()

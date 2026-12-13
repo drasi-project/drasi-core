@@ -179,6 +179,12 @@ pub struct ComponentRecord {
     /// only authored IDs writes these and no other (6.3).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_ids: BTreeSet<ComponentId>,
+    /// The fingerprints, with their version, that the component's
+    /// declaration returned when it was configured, for a kind that computes
+    /// them: a change is planned from them and from the stored specification
+    /// (7.3), so a changed plugin fingerprint version is a state change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<drasi_contracts::Fingerprints>,
 }
 
 impl ComponentRecord {

@@ -304,9 +304,6 @@ impl Factory for Observed {
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         SseReactionFactory.configuration()
     }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
     fn create(
         &self,
         request: &CreateRequest,
@@ -324,15 +321,6 @@ impl Factory for Observed {
             .into()),
             _ => anyhow::bail!("SSE factory did not create a reaction"),
         }
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for Observed {
-    fn assess(
-        &self,
-        request: &drasi_plugin_sdk::wire::UpdateRequest,
-    ) -> Result<drasi_plugin_sdk::lifecycle::Assessment> {
-        drasi_plugin_sdk::UpdatePlanner::assess(&SseReactionFactory, request)
     }
 }
 
@@ -396,7 +384,6 @@ fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let capabilities = SseReactionFactory.metadata().capabilities;
     assert!(capabilities.management && capabilities.erases_owned_state);
-    assert!(SseReactionFactory.update_planner().is_some());
     let details = SseReactionFactory.configuration().details();
     details.validate_schema(&SseReactionFactory.metadata().configuration)?;
     let schema = &SseReactionFactory.metadata().configuration;
@@ -475,45 +462,93 @@ fn assessment_matrix() -> Result<()> {
     let current = base(9000);
     let certificate = self_signed(&["localhost"]);
     let change = |extra: Value| with(current.clone(), extra);
-    conformance(&SseReactionFactory).assess_matrix(
+    conformance(&SseReactionFactory).change_matrix(
         &current,
         &[
-            (current.clone(), Some(Pause)),
+            (
+                current.clone(),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
             (
                 change(json!({"routes": {"q": {"added": {"template": "x"}}}})),
-                Some(Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (
                 change(json!({"defaultTemplate": {"added": {"template": "x"}}})),
-                Some(Pause),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
-            (change(json!({"heartbeatIntervalMs": 5})), Some(Pause)),
-            (change(json!({"keepAliveIntervalMs": 5})), Some(Pause)),
-            (change(json!({"eventIds": true})), Some(Pause)),
-            (change(json!({"authToken": TOKEN})), Some(Pause)),
-            (change(json!({"allowQueryToken": false})), Some(Pause)),
-            (change(json!({"corsAllowedOrigins": ["*"]})), Some(Pause)),
-            (change(json!({"rateLimitPerSecond": 3})), Some(Pause)),
-            (change(json!({"maxSubscribers": 3})), Some(Pause)),
-            (change(json!({"port": 9001})), Some(Stop)),
-            (change(json!({"host": "::1"})), Some(Stop)),
-            (change(json!({"ssePath": "/stream"})), Some(Stop)),
-            (change(json!({"broadcastCapacity": 3})), Some(Stop)),
-            (change(json!({"maxPaths": 3})), Some(Stop)),
-            (change(json!({"maxConnections": 3})), Some(Stop)),
-            (change(json!({"headerReadTimeoutMs": 3})), Some(Stop)),
+            (
+                change(json!({"heartbeatIntervalMs": 5})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"keepAliveIntervalMs": 5})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"eventIds": true})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"authToken": TOKEN})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"allowQueryToken": false})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"corsAllowedOrigins": ["*"]})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"rateLimitPerSecond": 3})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"maxSubscribers": 3})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+            ),
+            (
+                change(json!({"port": 9001})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            (
+                change(json!({"host": "::1"})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            (
+                change(json!({"ssePath": "/stream"})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            (
+                change(json!({"broadcastCapacity": 3})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            (
+                change(json!({"maxPaths": 3})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            (
+                change(json!({"maxConnections": 3})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
+            (
+                change(json!({"headerReadTimeoutMs": 3})),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+            ),
             (
                 change(json!({
                     "tlsCertificatePem": certificate.certificate,
                     "tlsPrivateKeyPem": certificate.private_key,
                 })),
-                Some(Stop),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
             ),
             (
                 change(
                     json!({"outputs": {"r": {"component": OUTPUT_COMPONENT_ID, "port": "out"}}}),
                 ),
-                Some(Replace),
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
             ),
             (change(json!({"heartbeatIntervalMs": 0})), None),
             (change(json!({"host": "0.0.0.0"})), None),
@@ -536,10 +571,7 @@ fn assessment_matrix() -> Result<()> {
     moved[0].stream = StreamId::try_new("q/other")?;
     request.proposed.inputs = moved;
     assert_eq!(
-        SseReactionFactory
-            .update_planner()
-            .expect("factory planner")
-            .assess(&request)?
+        crate::config::assess(&request)?
             .plan()
             .map(|plan| UpdateBoundary::from(plan.mode)),
         Some(Replace)

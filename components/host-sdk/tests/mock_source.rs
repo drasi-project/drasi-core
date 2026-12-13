@@ -15,7 +15,6 @@ use drasi_contracts::FailureKind;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_host_sdk::plugins::{self, conformance::LoadedTarget, PluginLibrary};
 use drasi_lib::graph::*;
-use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::{contexts::scope, SourceConformance};
 use drasi_plugin_sdk::{wire::Scope, BootstrapSession, ServedSource};
 use futures::TryStreamExt;
@@ -111,16 +110,16 @@ async fn loaded_library_exports_the_source_and_its_bootstrap_factory() -> Result
         configuration.clone(),
         json!({"stream": "mock", "dataType": {"type": "sensorReading", "sensorCount": 3, "mesh": true}}),
     ])?;
-    suite.assess_matrix(
+    suite.change_matrix(
         &configuration,
         &[
             (
                 json!({"stream": "mock", "intervalMs": 5}),
-                Some(UpdateBoundary::Pause),
+                Some(FingerprintChange::None),
             ),
             (
                 json!({"stream": "mock", "intervalMs": 60_000, "dataType": {"type": "counter"}}),
-                None,
+                Some(drasi_plugin_sdk::contracts::FingerprintChange::State),
             ),
         ],
     )?;

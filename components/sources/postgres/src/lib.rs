@@ -45,12 +45,11 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::contracts::{OwnedStateEntry, OwnedStateQuery};
 use drasi_plugin_sdk::{
-    contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
-    wire::DeclareRequest, wire::UpdateRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
-    Factory, FactoryMetadata, HostServices, OwnedStateInventory, PluginDefinition,
-    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
-    SourceBootstrapProgress, UpdatePlanner,
+    contracts::InstanceDeclaration, wire::CreateRequest, wire::DeclareRequest,
+    ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, OwnedStateInventory,
+    PluginDefinition, PluginSourceBootstrapCoordinator, ServiceBindings,
+    SourceBootstrapCoordination, SourceBootstrapProgress,
 };
 use std::sync::Arc;
 
@@ -294,11 +293,6 @@ pub const PROGRESS_DEPENDENCY: &str = "source_progress";
 
 macro_rules! postgres_factory {
     ($factory:ty, $mode:expr) => {
-        impl UpdatePlanner for $factory {
-            fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-                management::assess($mode, request)
-            }
-        }
         impl ActivationCredentialEndpoint for $factory {
             fn activation_credential_context(
                 &self,
@@ -345,9 +339,6 @@ macro_rules! postgres_factory {
             }
             fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
                 config::definition($mode)
-            }
-            fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-                Some(self)
             }
             fn activation_credentials(&self) -> Option<&dyn ActivationCredentialEndpoint> {
                 Some(self)

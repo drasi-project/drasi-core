@@ -322,7 +322,12 @@ pub(super) fn assert_change(
                 plan,
             } => {
                 assert_eq!(plan, &None, "a diff attaches no plan");
-                let mut actual = leaves(&json(old), &json(new));
+                // The fingerprints follow the rest of the record (7.3);
+                // `fingerprints_follow_the_component_entry` covers them.
+                let mut actual: Vec<_> = leaves(&json(old), &json(new))
+                    .into_iter()
+                    .filter(|(path, _, _)| !path.starts_with("/fingerprints/"))
+                    .collect();
                 actual.sort_by(|left, right| left.0.cmp(&right.0));
                 let mut wanted = expected.fields.clone();
                 wanted.sort_by(|left, right| left.0.cmp(&right.0));

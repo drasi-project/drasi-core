@@ -248,10 +248,13 @@ fn law_3_an_export_compiles_to_the_stored_state_apart_from_assigned_ids() {
                 compare(&document.name, &stored, &matched, &mut failures);
                 // The export writes no ID, so a fresh instance records none
                 // as authored.
-                let fresh = with_ids_of(&fresh, &stored, &definition);
+                // Recorded fingerprints hash the IDs a component's state
+                // depends on (its producers'), which the fresh instance
+                // assigned anew.
+                let fresh = without_fingerprints(&with_ids_of(&fresh, &stored, &definition));
                 compare(
                     &format!("{} (fresh)", document.name),
-                    &without_authored_ids(&stored),
+                    &without_fingerprints(&without_authored_ids(&stored)),
                     &fresh,
                     &mut failures,
                 );
@@ -275,6 +278,18 @@ fn without_authored_ids(desired: &DesiredInstance) -> DesiredInstance {
     let mut desired = desired.clone();
     for record in desired.configuration.components.values_mut() {
         record.authored_ids.clear();
+    }
+    desired
+        .configuration
+        .components
+        .retain(|_, record| !record.is_empty());
+    desired
+}
+
+fn without_fingerprints(desired: &DesiredInstance) -> DesiredInstance {
+    let mut desired = desired.clone();
+    for record in desired.configuration.components.values_mut() {
+        record.fingerprints = None;
     }
     desired
         .configuration

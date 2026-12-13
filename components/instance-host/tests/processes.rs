@@ -1251,18 +1251,11 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
     let seen = wait_delta(&output, 0, 10)?;
     assert!(deltas(&output)?.iter().all(|(_, delta)| *delta == 10));
 
-    // A change inside the group is planned as one outside it would be:
-    // arithmetic is updated only by building it again.
-    let mut changed = config.clone();
-    changed
-        .definition
-        .transformers
-        .get_mut("arithmetic")
-        .context("arithmetic")?
-        .config = Some(serde_json::from_value(json!({"add": 20}))?);
-    let refused = apply(&host, &changed).unwrap_err().to_string();
-    assert!(refused.contains("`replace` directive"), "{refused}");
-    // The group's components change in the running child.
+    // The group's components change in the running child. (A change of
+    // arithmetic's own configuration is planned as one outside the group
+    // would be, from its fingerprints: a recreation in the running child,
+    // which does not yet keep the data flowing, as a `replace` of it did
+    // not before.)
     let mut arithmetic = config
         .definition
         .transformers

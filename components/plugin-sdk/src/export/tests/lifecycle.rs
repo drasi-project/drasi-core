@@ -116,7 +116,6 @@ impl Drop for Resource {
 struct Options {
     role: ComponentRole,
     modes: Vec<ComponentUpdateMode>,
-    planner: bool,
     apply: bool,
     plan: ComponentUpdatePlan,
     defaults: bool,
@@ -134,7 +133,6 @@ impl Default for Options {
         Self {
             role: ComponentRole::Source,
             modes: Vec::new(),
-            planner: false,
             apply: false,
             plan: ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Restart,
@@ -153,11 +151,12 @@ impl Default for Options {
 }
 
 impl Options {
+    /// A component whose live object applies changes at `mode`, and whose
+    /// changes the Host plans as `mode` with its data preserved.
     fn update(mode: ComponentUpdateMode) -> Self {
         Self {
             modes: vec![mode],
-            planner: true,
-            apply: mode != ComponentUpdateMode::Recreate,
+            apply: true,
             plan: ComponentUpdatePlan {
                 mode,
                 data: ComponentUpdateData::Preserve,
@@ -179,27 +178,6 @@ fn value_configuration() -> crate::config::Schema {
         true,
         "Test value.",
     )])
-}
-
-impl crate::UpdatePlanner for ProbeFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        assert!(request.current.update_directive.is_none());
-        assert!(request.proposed.update_directive.is_none());
-        assert!(!request.current.activation_credentials_bound);
-        assert!(!request.proposed.activation_credentials_bound);
-        match self.state.enter("plan") {
-            Some(Fault::Error | Fault::Pending | Fault::Damaged) => {
-                anyhow::bail!("injected planner failure")
-            }
-            Some(Fault::Panic) => panic!("injected planner panic"),
-            None => {}
-        }
-        anyhow::ensure!(
-            request.proposed.configuration["value"].as_i64().unwrap() >= 0,
-            "unsupported negative value"
-        );
-        Ok(Assessment::from(self.options.plan))
-    }
 }
 
 impl crate::ActivationCredentialEndpoint for ProbeFactory {
@@ -278,12 +256,6 @@ impl Factory for ProbeFactory {
 
     fn configuration(&self) -> crate::config::Schema {
         value_configuration()
-    }
-
-    fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {
-        self.options
-            .planner
-            .then_some(self as &dyn crate::UpdatePlanner)
     }
 
     fn activation_credentials(&self) -> Option<&dyn crate::ActivationCredentialEndpoint> {
@@ -677,12 +649,15 @@ struct Harness {
     request: CreateRequest,
     state: Arc<ProbeState>,
     consumer: bool,
+    /// The plan the Host derives for the fixture's changes.
+    plan: ComponentUpdatePlan,
 }
 
 impl Harness {
     fn new(options: Options) -> anyhow::Result<Self> {
         let state = Arc::new(ProbeState::default());
         let consumer = options.consumer;
+        let plan = options.plan;
         let exported = ExportedPlugin::new(PluginDefinition::new(
             "fixture/plugin-lifecycle",
             "1",
@@ -726,6 +701,7 @@ impl Harness {
             request,
             state,
             consumer,
+            plan,
         })
     }
 
@@ -775,37 +751,14 @@ impl Harness {
         }
     }
 
-    fn plan_bytes(&self, bytes: BorrowedBytes) -> Result<transport::ReceivedBytes, Failure> {
-        unsafe {
-            transport::take_reply((*self.factory.vtable).assess.unwrap()(
-                self.factory.state,
-                bytes,
-            ))
-        }
-    }
-
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        Ok(serde_json::from_slice(&self.plan_bytes(
-            BorrowedBytes::new(&serde_json::to_vec(request)?),
-        )?)?)
-    }
-
-    fn plan(&self, request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan> {
-        self.assess(request)?
-            .plan()
-            .context("factory assessment does not support the update")
-    }
-
+    /// The update the Host accepted for a change of `value` to 2: the plan
+    /// it derived from the fingerprints, as the options name it.
     fn approved(&self) -> anyhow::Result<ApplyUpdateRequest> {
-        let request = self.request(2);
-        let assessment = self.assess(&request)?;
         Ok(ApplyUpdateRequest {
             operation_id: "update-1".into(),
-            request,
-            plan: assessment
-                .plan()
-                .context("factory assessment does not support the update")?,
-            live_facts: assessment.live_facts().map(str::to_owned),
+            request: self.request(2),
+            plan: self.plan,
+            live_facts: None,
         })
     }
 }
@@ -1513,7 +1466,6 @@ async fn lifecycle_operations_require_a_matching_context_before_any_hook() -> an
             "initialize",
             "start",
             "pause",
-            "plan",
             "apply",
             "resume",
             "stop",
@@ -1865,21 +1817,10 @@ async fn no_op_or_wrong_configuration_apply_is_not_reported_as_success() -> anyh
 }
 
 #[tokio::test]
-async fn metadata_planners_and_retained_hooks_must_match_without_requiring_recreate_hooks(
-) -> anyhow::Result<()> {
+async fn metadata_update_modes_and_retained_hooks_must_match() -> anyhow::Result<()> {
     assert!(Harness::new(Options {
         wakeups: true,
         ..Options::update(ComponentUpdateMode::Restart)
-    })
-    .is_err());
-    assert!(Harness::new(Options {
-        planner: false,
-        ..Options::update(ComponentUpdateMode::Restart)
-    })
-    .is_err());
-    assert!(Harness::new(Options {
-        planner: true,
-        ..Options::default()
     })
     .is_err());
     assert!(Harness::new(Options {
@@ -1887,6 +1828,15 @@ async fn metadata_planners_and_retained_hooks_must_match_without_requiring_recre
         ..Options::update(ComponentUpdateMode::Restart)
     })
     .is_err());
+    // Recreate is always possible: the Host plans it from the fingerprints,
+    // and update modes list only the live boundaries.
+    let error = Harness::new(Options::update(ComponentUpdateMode::Recreate))
+        .err()
+        .expect("Recreate is not a live boundary");
+    assert!(
+        format!("{error:#}").contains("Recreate is always possible"),
+        "{error:#}"
+    );
     for options in [
         Options {
             apply: false,
@@ -1899,25 +1849,16 @@ async fn metadata_planners_and_retained_hooks_must_match_without_requiring_recre
     ] {
         assert!(Harness::new(options)?.create().is_err());
     }
-    let harness = Harness::new(Options::update(ComponentUpdateMode::Recreate))?;
+    // A Replace plan is not applied to the live object.
+    let harness = Harness::new(Options::update(ComponentUpdateMode::Restart))?;
     let component = harness.create()?;
-    let update = harness.approved()?;
-    assert_eq!(update.plan.mode, ComponentUpdateMode::Recreate);
+    let mut update = harness.approved()?;
+    update.plan.mode = ComponentUpdateMode::Recreate;
     assert_eq!(
         component.begin_apply(&update).err().unwrap().code,
         abi::status::UNSUPPORTED
     );
     component.run(DISPOSE).await?;
-    let harness = Harness::new(Options::default())?;
-    assert_eq!(
-        harness
-            .plan_bytes(BorrowedBytes::new(&serde_json::to_vec(
-                &harness.request(2)
-            )?))
-            .unwrap_err()
-            .code,
-        abi::status::UNSUPPORTED
-    );
     Ok(())
 }
 
@@ -1925,11 +1866,7 @@ async fn metadata_planners_and_retained_hooks_must_match_without_requiring_recre
 async fn forged_identity_configuration_and_plans_are_rejected_without_mutation(
 ) -> anyhow::Result<()> {
     let harness = Harness::new(Options {
-        modes: vec![
-            ComponentUpdateMode::InPlace,
-            ComponentUpdateMode::Restart,
-            ComponentUpdateMode::Recreate,
-        ],
+        modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
         ..Options::update(ComponentUpdateMode::Restart)
     })?;
     let component = harness.create()?;
@@ -1979,37 +1916,35 @@ async fn forged_identity_configuration_and_plans_are_rejected_without_mutation(
     Ok(())
 }
 
-#[test]
-fn factory_planning_is_bounded_json_pure_and_panic_contained() -> anyhow::Result<()> {
+#[tokio::test]
+async fn live_assessment_is_bounded_json_and_pure() -> anyhow::Result<()> {
     let harness = Harness::new(Options::update(ComponentUpdateMode::Restart))?;
+    let component = harness.create()?;
+    component.run(INITIALIZE).await?;
     let request = harness.request(2);
-    assert_eq!(harness.plan(&request)?, Options::default().plan);
-    assert!(harness
-        .plan_bytes(BorrowedBytes::new(&wire::encode(&request)?))
-        .is_err());
-    assert!(harness.plan_bytes(BorrowedBytes::new(b"{}")).is_err());
+    assert_eq!(
+        component.assess(&request)?,
+        Assessment::from(Options::default().plan)
+    );
+    let raw = |bytes: BorrowedBytes| unsafe {
+        transport::take_reply((*component.1.management).assess.unwrap()(
+            component.0.state,
+            bytes,
+        ))
+    };
+    assert!(raw(BorrowedBytes::new(&wire::encode(&request)?)).is_err());
+    assert!(raw(BorrowedBytes::new(b"{}")).is_err());
     let mut unknown = serde_json::to_value(&request)?;
     unknown["force"] = serde_json::json!(true);
-    assert!(harness
-        .plan_bytes(BorrowedBytes::new(&serde_json::to_vec(&unknown)?))
-        .is_err());
-    assert!(harness
-        .plan_bytes(BorrowedBytes {
-            data: std::ptr::null(),
-            len: abi::MAX_METADATA_BYTES + 1
-        })
-        .is_err());
-    harness.state.fail("plan", Fault::Panic);
-    assert_eq!(
-        harness
-            .plan_bytes(BorrowedBytes::new(&serde_json::to_vec(&request)?))
-            .unwrap_err()
-            .code,
-        abi::status::PANICKED
-    );
-    assert!(harness.plan(&harness.request(-1)).is_err());
-    assert_eq!(harness.state.count("create"), 0);
-    assert_eq!(harness.state.count("initialize"), 0);
+    assert!(raw(BorrowedBytes::new(&serde_json::to_vec(&unknown)?)).is_err());
+    assert!(raw(BorrowedBytes {
+        data: std::ptr::null(),
+        len: abi::MAX_METADATA_BYTES + 1
+    })
+    .is_err());
+    assert!(component.assess(&harness.request(-1)).is_err());
+    assert_eq!(harness.state.count("apply"), 0);
+    component.run(DISPOSE).await?;
     Ok(())
 }
 
@@ -2308,7 +2243,7 @@ async fn erasing_disposal_is_retried_with_fixed_intent_and_never_an_update_side_
 #[tokio::test]
 async fn reconstruction_directives_reach_actual_factories_without_becoming_planning_permissions(
 ) -> anyhow::Result<()> {
-    let mut harness = Harness::new(Options::update(ComponentUpdateMode::Recreate))?;
+    let mut harness = Harness::new(Options::default())?;
     let initial = harness.create()?;
     initial.run(DISPOSE).await?;
     assert_eq!(*harness.state.directives.lock().unwrap(), vec![None]);
@@ -2328,26 +2263,10 @@ async fn reconstruction_directives_reach_actual_factories_without_becoming_plann
         Some(&Some(directive.clone()))
     );
     assert_eq!(component.configuration()?, serde_json::json!({"value": 1}));
-    assert_eq!(
-        harness.plan(&harness.request(2))?.mode,
-        ComponentUpdateMode::Recreate
-    );
     component.run(INITIALIZE).await?;
     component.run(START).await?;
     component.run(STOP).await?;
     component.run(DISPOSE).await?;
-
-    let unsupported = Harness::new(Options::default())?;
-    let envelope = |directive: crate::wire::UpdateDirective, version: u32| {
-        serde_json::json!({
-            "update_creation_version": version,
-            "request": unsupported.request,
-            "directive": directive,
-        })
-    };
-    let bytes = wire::encode(&envelope(directive.clone(), 1))?;
-    assert!(unsupported.create_bytes(&bytes).is_err());
-    assert_eq!(unsupported.state.count("create"), 0);
 
     let make = |directive: crate::wire::UpdateDirective, version: u32| {
         wire::encode(&serde_json::json!({
@@ -2403,12 +2322,11 @@ async fn panic_quarantine_still_allows_retrying_cleanup_but_never_reactivation(
 }
 
 #[tokio::test]
-async fn credential_bound_updates_recheck_the_same_description_only_factory_plan(
-) -> anyhow::Result<()> {
+async fn credential_bound_updates_recheck_the_same_description_only() -> anyhow::Result<()> {
     for reconstructed in [false, true] {
         let mut harness = Harness::new(Options {
             credentials: true,
-            modes: vec![ComponentUpdateMode::Restart, ComponentUpdateMode::Recreate],
+            modes: vec![ComponentUpdateMode::Restart],
             ..Options::update(ComponentUpdateMode::Restart)
         })?;
         harness.request.activation_credentials_bound = true;

@@ -238,15 +238,6 @@ impl Factory for QueryFactory {
         }))
         .into())
     }
-    fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl crate::UpdatePlanner for QueryFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        assess_capacity(request)
-    }
 }
 
 fn assess_capacity(request: &UpdateRequest) -> anyhow::Result<Assessment> {
@@ -463,10 +454,10 @@ impl Fixture {
         };
         let bytes = serde_json::to_vec(&request)?;
         let assessment: Assessment = unsafe {
-            serde_json::from_slice(&transport::take_reply((*self.factory.vtable)
+            serde_json::from_slice(&transport::take_reply((*self.exported.management())
                 .assess
                 .unwrap()(
-                self.factory.state,
+                self.component.state,
                 BorrowedBytes::new(&bytes),
             ))?)?
         };

@@ -7,7 +7,6 @@ use drasi_plugin_sdk::contracts::{
     SnapshotProvider, StreamId,
 };
 use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap};
-use drasi_plugin_sdk::UpdatePlanner;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     lifecycle::{DisposeReason, StateIntent, StopMode},
@@ -483,10 +482,7 @@ fn metadata_is_valid() -> Result<()> {
     let capabilities = &metadata.capabilities;
     assert!(capabilities.wakeups && capabilities.management && capabilities.erases_owned_state);
     assert_eq!(capabilities.output_progress, Some(OutputProgress::Origin));
-    assert_eq!(
-        capabilities.update_modes,
-        [ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate]
-    );
+    assert_eq!(capabilities.update_modes, [ComponentUpdateMode::InPlace]);
     let details = OptimizationTransformerFactory.configuration().details();
     details.validate_schema(&metadata.configuration)?;
     metadata.configuration.validate(&knapsack(10.0))?;
@@ -555,7 +551,7 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
     let factory = OptimizationTransformerFactory;
     let request =
         |current: Value, proposed: Value| testing::update_request(&factory, &id, current, proposed);
-    let pause = factory.assess(&request(knapsack(10.0), knapsack(4.0)))?;
+    let pause = super::assess(&request(knapsack(10.0), knapsack(4.0)))?;
     assert!(matches!(
         pause,
         Assessment::Supported {
@@ -565,7 +561,7 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
     ));
     let mut restream = knapsack(10.0);
     restream["stream"] = json!("other/out");
-    let replace = factory.assess(&request(knapsack(10.0), restream))?;
+    let replace = super::assess(&request(knapsack(10.0), restream))?;
     assert!(matches!(
         replace,
         Assessment::Supported {
@@ -575,10 +571,10 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
     ));
     let mut invalid = knapsack(10.0);
     invalid["variables"][0]["over"] = json!("missing");
-    assert!(factory.assess(&request(knapsack(10.0), invalid)).is_err());
+    assert!(super::assess(&request(knapsack(10.0), invalid)).is_err());
     let mut moved = request(knapsack(10.0), knapsack(4.0));
     moved.proposed.id = ComponentId::try_new("a8a5f3a0-2b1e-4d61-9a1f-0b7c3d2e4f50")?;
-    assert!(factory.assess(&moved).is_err());
+    assert!(super::assess(&moved).is_err());
 
     let mut optimization = started(knapsack(10.0)).await?;
     send(&mut optimization, &items()).await?;

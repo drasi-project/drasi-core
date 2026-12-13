@@ -3,6 +3,10 @@
 
 use super::*;
 use anyhow::Context;
+use drasi_lib::graph::{
+    change_class, plan_for_change, specification_fingerprints, state_rebuild, LiveAnswer,
+    UpdateSide,
+};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -56,23 +60,6 @@ impl ComponentFactory for IdenticalRecipeFactory {
     ) -> TestResult<()> {
         self.inner
             .validate_scope(graph_id, specification, declarations, resources)
-    }
-
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> TestResult<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current == &self.initial && proposed == &self.initial,
-            "fixture only supports reconstruction of its exact initial recipe"
-        );
-        self.inner.validate(current)?;
-        self.inner.validate(proposed)?;
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
 
     async fn create(
@@ -175,13 +162,36 @@ async fn draining_replacement() -> TestResult<()> {
             RetentionPolicy::Backpressure,
         )?);
         let spec = definition().specification(&registry, transformers.clone(), indexes.clone())?;
-        assert!(TransactionTransformerFactory::default()
-            .plan_update(&spec, &spec)
-            .is_err());
         let factory = Arc::new(IdenticalRecipeFactory::new(spec)?);
         let spec = factory.initial.clone();
+        // The plan of a change follows from the fingerprints (7.3): the
+        // fixture declares none, so DrasiLib's fallback makes every change of
+        // its recipe a state change, which resets its state, and an identical
+        // recipe is replaced keeping it.
+        let plan = |current: &ComponentSpecification, proposed: &ComponentSpecification| {
+            let before = specification_fingerprints(factory.as_ref(), current, &[]);
+            let after = specification_fingerprints(factory.as_ref(), proposed, &[]);
+            plan_for_change(
+                change_class(
+                    factory.as_ref(),
+                    UpdateSide {
+                        specification: current,
+                        fingerprints: &before,
+                        inputs: &[],
+                    },
+                    UpdateSide {
+                        specification: proposed,
+                        fingerprints: &after,
+                        inputs: &[],
+                    },
+                ),
+                state_rebuild(factory.as_ref(), proposed, false),
+                &LiveAnswer::Assessed(None),
+                &[],
+            )
+        };
         assert_eq!(
-            factory.plan_update(&spec, &spec)?,
+            plan(&spec, &spec),
             ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Recreate,
                 data: ComponentUpdateData::Preserve,
@@ -198,22 +208,14 @@ async fn draining_replacement() -> TestResult<()> {
         changed_dependencies
             .dependencies
             .insert("indexes".into(), vec![delivery.clone()]);
-        let mut changed_implementation = spec.clone();
-        changed_implementation.implementation = TransactionTransformerFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
-        let mut changed_descriptor = spec.clone();
-        changed_descriptor.descriptor = descriptor(id("sequence"), true);
-        for changed in [
-            changed_configuration,
-            changed_dependencies,
-            changed_implementation,
-            changed_descriptor,
-        ] {
-            assert!(factory.plan_update(&spec, &changed).is_err());
-            assert!(factory.plan_update(&changed, &spec).is_err());
-            assert!(factory.plan_update(&changed, &changed).is_err());
+        for changed in [changed_configuration, changed_dependencies] {
+            let reset = ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
+                data: ComponentUpdateData::Reset,
+            };
+            assert_eq!(plan(&spec, &changed), reset);
+            assert_eq!(plan(&changed, &spec), reset);
+            factory.validate_update_plan(&spec, &changed, reset)?;
         }
         let output = Arc::new(Mutex::new(Vec::new()));
         let (send, receive) = tokio::sync::mpsc::channel(4);

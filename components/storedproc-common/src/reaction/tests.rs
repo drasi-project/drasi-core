@@ -435,7 +435,7 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
     };
     moved.proposed.scope.as_mut().expect("scope").graph_id = "other".into();
     assert_eq!(
-        drasi_plugin_sdk::UpdatePlanner::assess(&StoredProcFactory::<Memory>::new(), &moved)?,
+        crate::update::assess::<Memory>(&moved)?,
         Assessment::unsupported(update::GRAPH_IDENTITY_CHANGED)
     );
 

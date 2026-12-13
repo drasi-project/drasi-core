@@ -66,6 +66,30 @@ impl ComponentIds {
         Ok(id)
     }
 
+    /// Allocate the predictable identity DrasiLib derived for one new
+    /// component of this construction request (7.2). It is DrasiLib's own
+    /// allocation, not a requested ID; a retried request derives the same
+    /// one.
+    pub(crate) fn allocate_predictable(&mut self, id: ComponentId) -> GraphResult<ComponentId> {
+        if let Some(replay) = &self.replay {
+            let allocation = replay.get(self.allocations.len()).ok_or_else(|| {
+                GraphError::topology("creation retry changed its allocation count")
+            })?;
+            if allocation.requested.is_some() || allocation.assigned != id {
+                return Err(GraphError::topology(
+                    "creation retry changed a predictable identity",
+                ));
+            }
+        }
+        self.allocations
+            .push(crate::management::ComponentIdAllocation {
+                requested: None,
+                assigned: id.clone(),
+            });
+        self.issued.insert(id.clone());
+        Ok(id)
+    }
+
     pub(crate) fn finish(&self) -> GraphResult<Vec<crate::management::ComponentIdAllocation>> {
         if self
             .replay

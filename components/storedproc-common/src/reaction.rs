@@ -336,11 +336,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
         .with_capabilities(Capabilities {
             binds_inputs: true,
             management: true,
-            update_modes: vec![
-                ComponentUpdateMode::InPlace,
-                ComponentUpdateMode::Restart,
-                ComponentUpdateMode::Recreate,
-            ],
+            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
             erases_owned_state: true,
             owned_state_inventory: true,
             services: drasi_plugin_sdk::HostServices {
@@ -365,10 +361,6 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
         Ok(Component::DeliveryReaction(Box::new(self.build(request)?)).into())
     }
 
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-
     fn activation_credentials(
         &self,
     ) -> Option<&dyn drasi_plugin_sdk::ActivationCredentialEndpoint> {
@@ -377,12 +369,6 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
 
     fn owned_state_inventory(&self) -> Option<&dyn drasi_plugin_sdk::OwnedStateInventory> {
         Some(self)
-    }
-}
-
-impl<B: StoredProcBackend> drasi_plugin_sdk::UpdatePlanner for StoredProcFactory<B> {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        update::assess::<B>(request)
     }
 }
 

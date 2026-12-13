@@ -90,9 +90,8 @@ evaluator or query parsers.
 3. Register factories and executable schemas in `PluginDefinition::new`. It
    validates each factory's declaration when the plugin is defined: role rules
    and contradictory service combinations, every configuration field
-   described, and each factory-level implementation (`update_planner`,
-   `activation_credentials`, `bootstrap_coordination`) present exactly when its
-   capability is declared. A library that claims a capability it does not
+   described, and each factory-level implementation (`activation_credentials`,
+   `bootstrap_coordination`) present exactly when its capability is declared. A library that claims a capability it does not
    implement is refused at load, never at first construction.
    A reaction that can replace its state from a snapshot returns a
    `SnapshotConsumer` from `PluginReaction::snapshot_consumer(port)` for each such
@@ -589,25 +588,28 @@ fn create(
 
 ### Plugin-owned update assessment and application
 
-Updates are separate from the lifecycle: a change is assessed, then applied at
-the boundary the host establishes. Declare unique supported boundaries in
-`Capabilities::update_modes` (empty by default), implement the factory planner
-`UpdatePlanner::assess(&UpdateRequest) -> anyhow::Result<Assessment>` and return
-it from `Factory::update_planner()`; the planner is present exactly when
-`update_modes` is nonempty.
-`UpdateRequest { current, proposed }` contains two `CreateRequest` descriptions for
-the same UUID, scope, implementation and configuration version. Assessment is pure
-configuration inspection: no I/O, construction, activation or mutable external
-state. Return `Assessment::unsupported(reason)` for changes the factory cannot
-safely describe; a failure to assess is an error, never an implicit replacement.
-The factory callback uses JSON bounded to 1 MiB.
+Updates are separate from the lifecycle: a change is planned, then applied at
+the boundary the host establishes. The plan follows from the fingerprints the
+factory's `declare` returns (spec 7.3; by default from the schema's change
+marks): a change of the state fingerprint recreates the component with its
+state rebuilt (`Rebootstrap`, for a factory that rebuilds its state) or reset
+(`Reset`: it starts as a new component does); a change of the runtime
+fingerprint alone recreates it keeping its state, or restarts it; a change of
+neither recreates it, or applies it where the live object takes it. There is
+no factory planner: the live object may only lower the boundary within the
+class. Declare the live boundaries the kind's objects take in
+`Capabilities::update_modes` (`InPlace`, `Restart`; empty by default):
+`Recreate` is always possible and is not listed. Test the classes with
+`testing::change_matrix` (each configuration's `FingerprintChange`, or `None`
+where the configuration is refused).
 
 `Assessment::supported(boundary, data)` names an `UpdateBoundary` of `Pause`,
 `Stop` or `Replace`, stored in metadata and plans as `ComponentUpdateMode`
-`InPlace`, `Restart` or `Recreate`, and `data: Preserve | Rebootstrap`. Metadata
-and an assessment do **not** establish snapshot/live handover, downstream reset
-or storage guarantees. Core owns those checks and must reject a plan it cannot
-safely execute.
+`InPlace`, `Restart` or `Recreate`, and `data: Preserve | Rebootstrap`. An
+answer that is not `Preserve`, or a boundary below the change's class, is not
+taken. Metadata and an assessment do **not** establish snapshot/live handover,
+downstream reset or storage guarantees. Core owns those checks and must reject
+a plan it cannot safely execute.
 
 Pause and Stop boundaries require `Capabilities::management` and instance
 management: return `Some(self)` from `PluginComponent::management()` and
@@ -630,10 +632,13 @@ impl PluginManagement for MySource {
 }
 ```
 
-`management` is declared exactly when `update_modes` names Pause or Stop, and
-its presence is fixed for the object's lifetime. A Replace-only factory needs no
-management. The instance `assess` uses live facts but is side-effect free; the
-host falls back to the factory planner when no management exists.
+`management` is declared exactly when `update_modes` is not empty, and its
+presence is fixed for the object's lifetime. A kind whose objects take no
+change live needs no management. The instance `assess` uses live facts but is
+side-effect free, and answers `BUSY` while a data or lifecycle operation holds
+the object; the host asks again briefly, and an object it cannot ask takes the
+kind's cheapest declared boundary within the class, which the instance checks
+again when the update is applied.
 `ApplyUpdateRequest` carries a stable `operation_id`, the `UpdateRequest`, the
 accepted `plan` and optional assessment `fingerprint`, inside the APPLY
 operation's MessagePack `LifecycleRequest`. Before calling `apply`, the exporter

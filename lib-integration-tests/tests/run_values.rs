@@ -325,16 +325,16 @@ async fn memory_instance() -> anyhow::Result<()> {
     );
     assert_eq!(references(&core)?, sites);
 
-    // The source's factory plans no update, so a new label refuses the start.
+    // The source's kind computes no fingerprints, so a new label is a state
+    // change (DrasiLib's fallback, 7.3): the start rebuilds the source, its
+    // state reset, and the query that reads it with it.
     core.stop().await?;
     std::env::set_var(format!("{prefix}_LABEL"), "second");
-    refused(
-        core.start()
-            .await
-            .expect_err("the source cannot take a new label"),
-    );
-    assert!(!core.is_running().await);
-    assert_eq!(core.desired_configuration()?.desired, restarted);
+    core.start().await?;
+    started(&core).await?;
+    assert!(core.is_running().await);
+    assert_ne!(core.desired_configuration()?.desired, restarted);
+    assert_eq!(references(&core)?, sites);
     core.shutdown().await?;
     Ok(())
 }

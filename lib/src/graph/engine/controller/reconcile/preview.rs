@@ -781,6 +781,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             "live reconciliation cannot remove or weaken a recovery assertion",
         ));
     }
+    let before = &old;
     let old_nodes: BTreeMap<_, _> = old
         .components
         .iter()
@@ -887,27 +888,57 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                         data: ComponentUpdateData::Preserve,
                     });
                 }
-                let live = {
-                    graph
-                        .ids
-                        .get(id)
-                        .map(|index| graph.components[*index].assess_update(current, proposed))
-                        .transpose()
-                        .map_err(validation)?
-                        .flatten()
-                };
-                match live {
-                    Some(assessment) => assessment.plan().ok_or_else(|| {
-                        validation(anyhow::anyhow!(
-                            "component reports the update as unsupported: {}",
-                            match &assessment {
-                                crate::graph::Assessment::Unsupported { reason } => reason.as_str(),
-                                _ => "",
-                            }
-                        ))
-                    }),
-                    None => factory.plan_update(current, proposed).map_err(validation),
+                // An application component is the program's object: the
+                // program builds it again, and nothing else about it changes.
+                if crate::application::kinds::is_application(&current.implementation)
+                    && current != proposed
+                {
+                    return Err(validation(anyhow::anyhow!(
+                        "an application component cannot change in place; only its name can change"
+                    )));
                 }
+                let live = match graph.ids.get(id) {
+                    Some(index) => graph.components[*index]
+                        .assess_update(current, proposed)
+                        .map_err(validation)?,
+                    None => crate::graph::LiveAnswer::Unavailable,
+                };
+                // The plan follows from the fingerprints (7.3); the live
+                // object may only lower its boundary.
+                let (current_inputs, proposed_inputs) =
+                    crate::graph::engine::comparable_inputs(before, &desired, id);
+                let current_fingerprints = crate::graph::specification_fingerprints(
+                    factory.as_ref(),
+                    current,
+                    &current_inputs,
+                );
+                let proposed_fingerprints = crate::graph::specification_fingerprints(
+                    factory.as_ref(),
+                    proposed,
+                    &proposed_inputs,
+                );
+                let change = crate::graph::change_class(
+                    factory.as_ref(),
+                    crate::graph::UpdateSide {
+                        specification: current,
+                        fingerprints: &current_fingerprints,
+                        inputs: &current_inputs,
+                    },
+                    crate::graph::UpdateSide {
+                        specification: proposed,
+                        fingerprints: &proposed_fingerprints,
+                        inputs: &proposed_inputs,
+                    },
+                );
+                let starting_state = desired.relationships.iter().any(|edge| {
+                    &edge.definition.to.component == id && edge.policy.initial_state != Some(false)
+                });
+                Ok(crate::graph::plan_for_change(
+                    change,
+                    crate::graph::state_rebuild(factory.as_ref(), proposed, starting_state),
+                    &live,
+                    &factory.live_update_modes(proposed),
+                ))
             })?;
             factory
                 .validate_update_plan(current, proposed, assessment)

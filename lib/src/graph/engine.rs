@@ -55,6 +55,7 @@ mod specification;
 #[cfg(test)]
 mod tests;
 mod topology;
+mod update_plan;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
 pub(crate) use specification::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,
@@ -73,6 +74,11 @@ pub use specification::{
 pub use topology::{
     BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe, DesiredRelationship,
     DesiredTopology, FactoryRegistry, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
+};
+pub(crate) use update_plan::comparable_inputs;
+pub use update_plan::{
+    change_class, plan_for_change, specification_fallback, specification_fingerprints,
+    state_rebuild, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
 };
 
 use super::{

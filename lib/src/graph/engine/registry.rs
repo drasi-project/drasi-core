@@ -52,6 +52,8 @@ pub(crate) struct GraphRegistrySnapshot {
     primary_ports: im::OrdMap<ComponentId, crate::graph::PortPrimaries>,
     factories: im::OrdMap<ImplementationIdentity, std::sync::Weak<dyn ComponentFactory>>,
     deferred_activation: im::OrdSet<ComponentId>,
+    /// Each component's slot, for asking its live object to assess a change.
+    slots: im::OrdMap<ComponentId, std::sync::Weak<controller::InstanceSlot>>,
 }
 
 impl GraphRegistrySnapshot {
@@ -121,6 +123,22 @@ impl GraphRegistrySnapshot {
                 .iter()
                 .map(|(id, handle)| (id.clone(), handle.downgrade()))
                 .collect(),
+            slots: im::OrdMap::new(),
+        }
+    }
+
+    /// Asks the live object of `id` to assess a change from `current` to
+    /// `proposed`. Its answer may only lower the boundary of the plan the
+    /// fingerprints give (7.3).
+    pub(crate) fn assess_live(
+        &self,
+        id: &ComponentId,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<crate::graph::LiveAnswer> {
+        match self.slots.get(id).and_then(std::sync::Weak::upgrade) {
+            Some(slot) => slot.assess_update(current, proposed),
+            None => Ok(crate::graph::LiveAnswer::Unavailable),
         }
     }
 
@@ -235,6 +253,14 @@ impl GraphRegistrySnapshot {
     }
 }
 
+fn slots(graph: &Graph) -> im::OrdMap<ComponentId, std::sync::Weak<controller::InstanceSlot>> {
+    graph
+        .ids
+        .iter()
+        .map(|(id, index)| (id.clone(), Arc::downgrade(&graph.components[*index])))
+        .collect()
+}
+
 pub(super) fn publish(graph: &Graph) {
     let changed = std::mem::take(&mut *graph.metadata_changes.lock_recover());
     let desired = graph.desired.borrow().clone();
@@ -284,6 +310,7 @@ pub(super) fn publish(graph: &Graph) {
             &graph.factories,
             graph.deferred_activation.clone(),
         );
+        next.slots = slots(graph);
         for (id, index) in &graph.ids {
             let (reservation, captured, reader) =
                 graph.components[*index].source_schema_admission();
@@ -295,6 +322,7 @@ pub(super) fn publish(graph: &Graph) {
     } else {
         let mut next = (*previous).clone();
         next.observed = observed.clone();
+        next.slots = slots(graph);
         next.deferred_activation = graph.deferred_activation.clone();
         for id in changed {
             if let Some(index) = graph.ids.get(&id) {

@@ -184,8 +184,52 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 }
 
+/// A label change is applied in place under the `inPlace` strategy.
+struct Strategy;
+
+impl Strategy {
+    fn answer(
+        &self,
+        _current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<drasi_lib::graph::Assessment>> {
+        Ok(matches!(
+            proposed.configuration.get("strategy"),
+            Some(ConfigurationValue::Literal(value)) if value == "inPlace"
+        )
+        .then(|| {
+            drasi_lib::graph::Assessment::supported(
+                drasi_lib::graph::UpdateBoundary::Pause,
+                ComponentUpdateData::Preserve,
+            )
+        }))
+    }
+}
+
+impl drasi_lib::graph::LiveAssessor for Strategy {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<drasi_lib::graph::LiveAnswer> {
+        Ok(drasi_lib::graph::LiveAnswer::Assessed(
+            self.answer(current, proposed)?,
+        ))
+    }
+}
+
 #[async_trait]
 impl drasi_lib::graph::ComponentManagement for Reaction {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<drasi_lib::graph::Assessment>> {
+        Strategy.answer(current, proposed)
+    }
+    fn live_assessor(&self) -> Option<Arc<dyn drasi_lib::graph::LiveAssessor>> {
+        Some(Arc::new(Strategy))
+    }
     async fn apply(
         &mut self,
         _apply: &drasi_lib::graph::ApplyContext,
@@ -1421,47 +1465,22 @@ impl Factory {
 impl ComponentFactory for Factory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                // The label is applied by the live object; the strategy decides
+                // whether the component is built again.
+                Fingerprints::runtime_only(
+                    1,
+                    &serde_json::json!({"strategy": context.configuration.get("strategy")}),
+                ),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation
-                && current.role == proposed.role,
-            "fixture update changed its immutable interface"
-        );
-        let mode = match proposed.configuration.get("strategy") {
-            Some(ConfigurationValue::Literal(value)) if value == "inPlace" => {
-                ComponentUpdateMode::InPlace
-            }
-            Some(ConfigurationValue::Literal(value)) if value == "recreate" => {
-                ComponentUpdateMode::Recreate
-            }
-            _ => anyhow::bail!("unsupported fixture update strategy"),
-        };
-        if !self.variants.is_empty() {
-            for specification in [current, proposed] {
-                anyhow::ensure!(
-                    matches!(specification.configuration.get("label"),
-                    Some(ConfigurationValue::Literal(value))
-                        if value.as_str().is_some_and(|label| self.variants.contains_key(label))),
-                    "fixture has no constructor for this version"
-                );
-            }
-        }
-        Ok(ComponentUpdatePlan {
-            mode,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     fn binds_inputs(&self) -> bool {
         self.binds
@@ -3300,33 +3319,21 @@ impl ProducerFactory {
 impl ComponentFactory for ProducerFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
+                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+            ),
+        )
     }
+
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
         self.recipe(specification)?;
         Ok(())
-    }
-    fn plan_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.implementation == proposed.implementation,
-            "producer interface changed"
-        );
-        self.recipe(current)?;
-        self.recipe(proposed)?;
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
     }
     async fn create(
         &self,

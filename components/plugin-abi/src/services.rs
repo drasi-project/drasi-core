@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(size_of::<ServiceBindings>(), 24 + 7 * pointer);
         assert_eq!(size_of::<SourceAdmission>(), 16 + 6 * pointer);
         assert_eq!(size_of::<PluginVtable>(), 16 + 3 * pointer);
-        assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * pointer);
+        assert_eq!(size_of::<FactoryVtable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         let none = ServiceBindings::none();
         none.header.validate::<ServiceBindings>().unwrap();

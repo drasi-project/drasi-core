@@ -131,6 +131,10 @@ impl ComponentFactory for PluginComponentFactory {
     }
     /// A stateful transformer rebuilds its own state from its inputs or
     /// provider when an update directive resets it.
+    fn starting_state(&self, specification: &ComponentSpecification) -> Option<bool> {
+        self.declared_query(specification)?
+            .starting_state(specification)
+    }
     fn supports_state_reconstruction(&self) -> bool {
         if self
             .query_authoring
@@ -146,38 +150,22 @@ impl ComponentFactory for PluginComponentFactory {
             && capabilities.durable_bootstrap.is_some()
             && capabilities.committed_input_progress.is_some()
     }
-    fn plan_update(
+    /// The live boundaries the plugin declares (`Capabilities::update_modes`)
+    /// for the configuration; a declared query's are the query plugin's.
+    fn live_update_modes(
         &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        if let Some(query) = self.declared_query(current) {
-            anyhow::ensure!(
-                self.declared_query(proposed).is_some(),
-                "a query update cannot add a 'processing' binding"
-            );
-            return query.plan_update(current, proposed);
+        specification: &ComponentSpecification,
+    ) -> Vec<ComponentUpdateMode> {
+        if self.declared_query(specification).is_some() {
+            return self.metadata.capabilities.update_modes.clone();
         }
-        self.plan_with_inputs(current, proposed, &[], &[])
-    }
-    /// The plugin's planner, which sees the input bindings as it sees them
-    /// for a factory that binds its own inputs. A declared query takes its
-    /// inputs in its configuration, and a plugin without a planner cannot
-    /// tell, so both leave the inputs to the graph.
-    fn plan_input_update(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-        current_inputs: &[drasi_lib::graph::InputBinding],
-        proposed_inputs: &[drasi_lib::graph::InputBinding],
-    ) -> anyhow::Result<Option<ComponentUpdatePlan>> {
-        if self.declared_query(current).is_some()
-            || self.metadata.capabilities.update_modes.is_empty()
-        {
-            return Ok(None);
-        }
-        self.plan_with_inputs(current, proposed, current_inputs, proposed_inputs)
-            .map(Some)
+        super::literal_configuration(specification)
+            .ok()
+            .and_then(|configuration| self.metadata.for_configuration(&configuration).ok())
+            .map_or_else(
+                || self.metadata.capabilities.update_modes.clone(),
+                |metadata| metadata.capabilities.update_modes,
+            )
     }
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
         if let Some(query) = self.declared_query(specification) {
@@ -578,57 +566,6 @@ impl ComponentFactory for PluginComponentFactory {
                     "bootstrap provider components are not supported by the plugin ABI"
                 )))
             }
-        })
-    }
-}
-
-impl PluginComponentFactory {
-    /// The plugin's plan of a change from `current` to `proposed`, with the
-    /// component's input bindings before and after.
-    fn plan_with_inputs(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-        current_inputs: &[drasi_lib::graph::InputBinding],
-        proposed_inputs: &[drasi_lib::graph::InputBinding],
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        self.validate(proposed)?;
-        anyhow::ensure!(
-            !self.metadata.capabilities.binds_inputs,
-            "update planning requires the factory's actual input bindings"
-        );
-        anyhow::ensure!(
-            current.descriptor == proposed.descriptor
-                && current.role == proposed.role
-                && current.completion == proposed.completion
-                && current.dependencies == proposed.dependencies,
-            "configuration updates cannot change ports, role or resource bindings"
-        );
-        // References are compared, not resolved (see `assessment`).
-        let (current_configuration, proposed_configuration) =
-            super::assessment::assessment_configurations(
-                &self.metadata.configuration,
-                &current.configuration,
-                &proposed.configuration,
-            )?;
-        let request = |specification: &ComponentSpecification,
-                       configuration: serde_json::Value,
-                       inputs: &[drasi_lib::graph::InputBinding]|
-         -> anyhow::Result<CreateRequest> {
-            Ok(CreateRequest {
-                id: specification.descriptor.id().clone(),
-                implementation: specification.implementation.clone(),
-                configuration_version: specification.configuration_version,
-                configuration,
-                scope: None,
-                inputs: inputs.to_vec(),
-                activation_credentials_bound: false,
-                update_directive: None,
-            })
-        };
-        self.plan_update_request(&wire::UpdateRequest {
-            current: request(current, current_configuration, current_inputs)?,
-            proposed: request(proposed, proposed_configuration, proposed_inputs)?,
         })
     }
 }

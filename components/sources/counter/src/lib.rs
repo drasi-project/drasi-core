@@ -30,8 +30,8 @@ mod config;
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -110,15 +110,6 @@ impl Factory for CounterSourceFactory {
             component: Component::Source(Box::new(counter)),
             control_handler: Some(Arc::new(handler)),
         })
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for CounterSourceFactory {
-    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        component::plan_update(request).map(Assessment::from)
     }
 }
 

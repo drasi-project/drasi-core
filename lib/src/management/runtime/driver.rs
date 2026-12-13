@@ -50,6 +50,8 @@ pub(super) struct Driver {
     pub(super) applications: crate::application::ApplicationComponents,
     /// The host that runs the child instances of isolation groups (4.6).
     pub(super) isolation: Option<Arc<dyn crate::management::isolation::IsolationHost>>,
+    /// Whether a new component without an `id` gets a predictable ID (7.2).
+    pub(super) predictable_component_ids: bool,
     /// The configuration the isolation groups last applied, in this run.
     pub(super) isolated_applied: Option<DesiredInstance>,
     /// The hosts the builder declared that add components of their own
@@ -75,6 +77,7 @@ impl Driver {
         let mut host = crate::definition::HostFacts::new()
             .with_configuration_store(self.configuration_claims.clone())
             .with_child_instances(self.isolation.is_some())
+            .with_predictable_component_ids(self.predictable_component_ids)
             .with_application_components(self.applications.names())
             .with_application_snapshot_inputs(self.applications.snapshot_inputs());
         if let Some(area) = &self.temporary.area {

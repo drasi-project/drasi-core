@@ -16,7 +16,9 @@ pub(super) static MANAGEMENT_V1: abi::management::PluginManagement =
     };
 
 /// Synchronous and side-effect free; BUSY while another operation holds the
-/// component.
+/// component. It takes the component only, never the operation slot, so a
+/// Host may ask a running object (7.3) without making a data or lifecycle
+/// call that starts meanwhile fail as busy.
 unsafe extern "C" fn assess(state: *mut c_void, input: BorrowedBytes) -> Reply {
     transport::reply_boundary(|| {
         // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
@@ -34,11 +36,6 @@ unsafe extern "C" fn assess(state: *mut c_void, input: BorrowedBytes) -> Reply {
         // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
         // `# Safety` contract is this callback's own.
         let request = unsafe { update::decode_update_request(input)? };
-        instance
-            .busy
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| busy())?;
-        let _guard = BusyGuard(instance.clone());
         let mut component = instance.component.try_lock().map_err(|_| busy())?;
         let assessment =
             update::assess_instance(&instance, &mut component, &request).map_err(Failure::from)?;

@@ -179,6 +179,13 @@ impl Fingerprints {
         }
     }
 
+    /// The fingerprints of a configuration whose every value is of class
+    /// `runtime`: a change rebuilds the component and keeps its state. For a
+    /// kind that keeps no state of its configuration's making.
+    pub fn runtime_only(version: u32, value: &Value) -> Self {
+        Self::of(version, &Value::Null, value)
+    }
+
     /// The fallback of a kind without fingerprints: the state fingerprint
     /// of the whole value, and the runtime fingerprint equal to it, so every
     /// change is a state change.
@@ -271,6 +278,11 @@ mod tests {
         let version = Fingerprints::of(2, &json!({"q": 1}), &json!({"q": 1, "pool": 2}));
         assert_eq!(version.change_from(&base), FingerprintChange::State);
         assert_eq!(base.change_from(&version), FingerprintChange::State);
+        let runtime_only = Fingerprints::runtime_only(1, &json!({"pool": 3}));
+        assert_eq!(
+            runtime_only.change_from(&Fingerprints::runtime_only(1, &json!({"pool": 2}))),
+            FingerprintChange::Runtime
+        );
         let fallback = Fingerprints::fallback(1, &json!({"q": 1}));
         assert_eq!(fallback.state, fallback.runtime);
         let decoded: Fingerprints =

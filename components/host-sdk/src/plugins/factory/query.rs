@@ -1,14 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, Weak},
-};
+use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use drasi_lib::graph::*;
-use drasi_plugin_sdk::{wire::CreateRequest, wire::Scope, wire::UpdateRequest};
+use drasi_plugin_sdk::{wire::CreateRequest, wire::Scope};
 
 use crate::plugins::{PluginComponentFactory, PluginLibrary};
 
@@ -114,25 +111,6 @@ pub(crate) fn configuration_for_update(
         values.insert("volatile".into(), serde_json::json!(volatile));
     }
     Ok(configuration)
-}
-
-/// Whether the two specifications keep the same host settings: the
-/// resource bindings and every field outside the plugin's own
-/// configuration (the declaration).
-fn retained_host_configuration_matches(
-    plugin_fields: &BTreeMap<Arc<str>, ConfigurationField>,
-    current: &ComponentSpecification,
-    proposed: &ComponentSpecification,
-) -> bool {
-    let host_only = |specification: &ComponentSpecification| {
-        specification
-            .configuration
-            .iter()
-            .filter(|(name, _)| !plugin_fields.contains_key(*name))
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect::<std::collections::BTreeMap<_, _>>()
-    };
-    current.dependencies == proposed.dependencies && host_only(current) == host_only(proposed)
 }
 
 pub(crate) struct QueryBinding {
@@ -242,51 +220,45 @@ impl QueryConstructor for PluginQueryConstructor {
             .upgrade()
             .is_some_and(|factory| factory.supports_query_authoring())
     }
-    fn plan_update(
+    /// The `bootstrap` the query plugin is configured with: its declaration
+    /// loads initial state, or it binds a bootstrap provider.
+    fn starting_state(&self, specification: &ComponentSpecification) -> Option<bool> {
+        configuration_for_update(specification, None, None)
+            .ok()?
+            .get("bootstrap")?
+            .as_bool()
+    }
+    /// The query plugin's own fingerprints of the declared query, from its
+    /// configuration as resolved now.
+    fn fingerprints(
         &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<ComponentUpdatePlan> {
-        let factory = self.factory()?;
+        request: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> Option<drasi_contracts::Fingerprints> {
+        let factory = self.factory().ok()?;
+        let mut specification = request.specification.clone();
+        specification.configuration = request
+            .configuration
+            .iter()
+            .map(|(name, value)| (name.clone(), ConfigurationValue::Literal(value.clone())))
+            .collect();
         let metadata = factory.metadata();
-        let implementation = &metadata.implementation;
-        anyhow::ensure!(
-            &current.implementation == implementation
-                && &proposed.implementation == implementation
-                && current.configuration_version == proposed.configuration_version
-                && current.descriptor == proposed.descriptor
-                && current.role == ComponentRole::Transformer
-                && proposed.role == ComponentRole::Transformer
-                && current.completion.is_none()
-                && proposed.completion.is_none(),
-            "query update cannot change its factory, identity or ports"
-        );
-        let request = |specification: &ComponentSpecification| -> anyhow::Result<CreateRequest> {
-            Ok(CreateRequest {
-                id: specification.descriptor.id().clone(),
-                implementation: metadata.implementation.clone(),
-                configuration_version: metadata.configuration_version,
-                configuration: configuration_for_update(specification, None, None)?,
-                scope: None,
-                inputs: Vec::new(),
-                activation_credentials_bound: false,
-                update_directive: None,
-            })
+        let create = CreateRequest {
+            id: specification.descriptor.id().clone(),
+            implementation: metadata.implementation.clone(),
+            configuration_version: metadata.configuration_version,
+            configuration: configuration_for_update(&specification, None, None).ok()?,
+            scope: None,
+            inputs: Vec::new(),
+            activation_credentials_bound: false,
+            update_directive: None,
         };
-        let plan = factory.plan_update_request(&UpdateRequest {
-            current: request(current)?,
-            proposed: request(proposed)?,
-        })?;
-        anyhow::ensure!(
-            plan.mode == ComponentUpdateMode::Recreate
-                || retained_host_configuration_matches(
-                    &factory.descriptor.configuration.fields,
-                    current,
-                    proposed
-                ),
-            "retained query updates cannot change host resources, declaration or dispatch settings"
-        );
-        Ok(plan)
+        let descriptor = metadata
+            .descriptor(specification.descriptor.id().clone())
+            .ok()?;
+        factory
+            .declare_request(&create, &descriptor, Default::default(), request.unresolved)
+            .ok()?
+            .fingerprints
     }
 
     fn query_descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
@@ -387,9 +359,44 @@ mod tests {
     use super::*;
     use anyhow::Context as _;
 
+    /// The plan the Host derives for a change of a declared query from the
+    /// plugin's fingerprints (7.3), with what the live query assesses.
+    fn plan(
+        factory: &dyn ComponentFactory,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+        live: Option<&Assessment>,
+    ) -> ComponentUpdatePlan {
+        let before = specification_fingerprints(factory, current, &[]);
+        let after = specification_fingerprints(factory, proposed, &[]);
+        let change = change_class(
+            factory,
+            UpdateSide {
+                specification: current,
+                fingerprints: &before,
+                inputs: &[],
+            },
+            UpdateSide {
+                specification: proposed,
+                fingerprints: &after,
+                inputs: &[],
+            },
+        );
+        plan_for_change(
+            change,
+            state_rebuild(
+                factory,
+                proposed,
+                current.dependencies.contains_key("bootstrap"),
+            ),
+            &drasi_lib::graph::LiveAnswer::Assessed(live.cloned()),
+            &[],
+        )
+    }
+
     #[test]
-    fn query_update_planning_uses_the_plugin_factory_and_keeps_host_settings() -> anyhow::Result<()>
-    {
+    fn query_update_planning_uses_the_plugins_fingerprints_and_keeps_host_settings(
+    ) -> anyhow::Result<()> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let current = factory
@@ -404,10 +411,21 @@ mod tests {
             "outboxCapacity".into(),
             ConfigurationValue::Literal(serde_json::json!(4)),
         );
+        // `outboxCapacity` is a live setting: neither fingerprint changes,
+        // so the change is applied where the live query takes it, else by
+        // building the query again, keeping its state.
+        let live = Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Preserve);
         assert_eq!(
-            factory.plan_update(&current, &proposed)?,
+            plan(factory.as_ref(), &current, &proposed, Some(&live)),
             ComponentUpdatePlan {
                 mode: ComponentUpdateMode::InPlace,
+                data: ComponentUpdateData::Preserve,
+            }
+        );
+        assert_eq!(
+            plan(factory.as_ref(), &current, &proposed, None),
+            ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
                 data: ComponentUpdateData::Preserve,
             }
         );
@@ -416,7 +434,7 @@ mod tests {
             "outbox_capacity".into(),
             ConfigurationValue::Literal(serde_json::json!(4)),
         );
-        assert!(factory.plan_update(&current, &proposed).is_err());
+        assert!(factory.validate(&proposed).is_err());
         Ok(())
     }
 
@@ -480,8 +498,11 @@ mod tests {
                 "MATCH (n:Item) WHERE n.value > 3 RETURN n.value AS value"
             )),
         );
+        // The query text is a state setting: the live query cannot lower
+        // the plan.
+        let live = Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Preserve);
         assert_eq!(
-            factory.plan_update(&current, &proposed)?,
+            plan(factory.as_ref(), &current, &proposed, Some(&live)),
             ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Recreate,
                 data: ComponentUpdateData::Reset,
@@ -493,7 +514,7 @@ mod tests {
             .insert("bootstrap".into(), bootstrap.clone());
         proposed.dependencies.insert("bootstrap".into(), bootstrap);
         assert_eq!(
-            factory.plan_update(&current, &proposed)?,
+            plan(factory.as_ref(), &current, &proposed, None),
             ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Recreate,
                 data: ComponentUpdateData::Rebootstrap,

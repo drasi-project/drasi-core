@@ -265,6 +265,7 @@ impl GraphChange {
 pub struct ChangeNotification {
     alias: String,
     binding: ReactionOutput,
+    incarnation: Option<uuid::Uuid>,
     sequence: u64,
     timestamp: Option<DateTime<Utc>>,
     change: GraphChange,
@@ -288,6 +289,14 @@ impl ChangeNotification {
             "component": self.binding.component.as_str(),
             "port": self.binding.port.as_str(),
         })
+    }
+
+    /// Returns the producer's incarnation (its output epoch) when the
+    /// envelope carries its progress marker. A producer removed and added
+    /// again with the same ID starts a new incarnation, so its sequences
+    /// start again without repeating an earlier incarnation's identities.
+    pub fn incarnation(&self) -> Option<uuid::Uuid> {
+        self.incarnation
     }
 
     /// Returns the producing stream's own sequence for the envelope.
@@ -580,6 +589,7 @@ pub struct BoundOutput<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphChangeBatch {
     stream: StreamId,
+    incarnation: Option<uuid::Uuid>,
     sequence: u64,
     timestamp: Option<DateTime<Utc>>,
     changes: Vec<GraphChange>,
@@ -601,6 +611,7 @@ impl GraphChangeBatch {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             stream: envelope.system().stream().clone(),
+            incarnation: incarnation(envelope),
             sequence: envelope.system().sequence(),
             timestamp: envelope.system().timestamp(),
             changes,
@@ -634,6 +645,7 @@ impl GraphChangeBatch {
         Self::check_envelope(envelope)?;
         Ok(notification(
             output,
+            incarnation(envelope),
             envelope.system().sequence(),
             envelope.system().timestamp(),
             GraphChange::from_operation(operation)?,
@@ -642,6 +654,12 @@ impl GraphChangeBatch {
 
     pub fn stream(&self) -> &StreamId {
         &self.stream
+    }
+
+    /// Returns the producer's incarnation, when the envelope carries its
+    /// progress marker ([`ChangeNotification::incarnation`]).
+    pub fn incarnation(&self) -> Option<uuid::Uuid> {
+        self.incarnation
     }
 
     /// Returns the producing stream's own sequence for this envelope.
@@ -665,13 +683,22 @@ impl GraphChangeBatch {
     pub fn notifications(&self, output: BoundOutput<'_>) -> Vec<ChangeNotification> {
         self.changes
             .iter()
-            .map(|change| notification(output, self.sequence, self.timestamp, change.clone()))
+            .map(|change| {
+                notification(
+                    output,
+                    self.incarnation,
+                    self.sequence,
+                    self.timestamp,
+                    change.clone(),
+                )
+            })
             .collect()
     }
 }
 
 fn notification(
     output: BoundOutput<'_>,
+    incarnation: Option<uuid::Uuid>,
     sequence: u64,
     envelope_time: Option<DateTime<Utc>>,
     change: GraphChange,
@@ -679,10 +706,20 @@ fn notification(
     ChangeNotification {
         alias: output.alias.to_owned(),
         binding: output.binding.clone(),
+        incarnation,
         sequence,
         timestamp: envelope_time,
         change,
     }
+}
+
+/// The incarnation of the envelope's immediate producer, from its progress
+/// marker; `None` without one (or with one that does not identify it).
+fn incarnation(envelope: &ChangeEnvelope) -> Option<uuid::Uuid> {
+    crate::GraphProducerProgress::from_query_envelope(envelope)
+        .ok()
+        .flatten()
+        .map(|progress| progress.identity().incarnation())
 }
 
 fn reference_json(reference: &ElementReference) -> Value {

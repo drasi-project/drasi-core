@@ -206,13 +206,25 @@ async fn conformance() -> anyhow::Result<()> {
         larger["maxSqlBytes"] = json!(4096);
         let mut moved = authenticated.clone();
         moved["path"] = json!(directory.path().join("other.db"));
-        suite.assess_matrix(
+        suite.change_matrix(
             &authenticated,
             &[
-                (authenticated.clone(), Some(UpdateBoundary::Pause)),
-                (rotated.clone(), Some(UpdateBoundary::Pause)),
-                (larger.clone(), Some(UpdateBoundary::Stop)),
-                (moved, None),
+                (
+                    authenticated.clone(),
+                    Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+                ),
+                (
+                    rotated.clone(),
+                    Some(drasi_plugin_sdk::contracts::FingerprintChange::None),
+                ),
+                (
+                    larger.clone(),
+                    Some(drasi_plugin_sdk::contracts::FingerprintChange::Runtime),
+                ),
+                (
+                    moved,
+                    Some(drasi_plugin_sdk::contracts::FingerprintChange::State),
+                ),
             ],
         )?;
         suite.apply(authenticated.clone(), rotated, &probe).await?;
