@@ -424,7 +424,6 @@ pub(super) fn observe(
             graph.snapshot.resources.remove(&id);
             graph.observation_resources.remove(&id);
             graph.snapshot.resource_configurations.remove(&id);
-            graph.snapshot.resource_origins.remove(&id);
             graph.snapshot.resource_dependencies.remove(&id);
             if let Some(handle) = graph.resource_handles.remove(&id) {
                 retired.push(handle);

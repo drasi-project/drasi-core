@@ -135,8 +135,13 @@ across accepted-definition restart.
 `management::DesiredInstance` (stored version 4) contains a `topology`
 describing managed components, their connections and resource recipes, and the
 authored `providers`, `defaults` and `instance` settings. Each component has
-its own `lifecycle.auto_start` policy and keeps its authored description and
-bindings. `DesiredInstance::from(topology)` creates
+its own `lifecycle.auto_start` policy. Facts only configuration needs, such as a
+component's authored description and bindings, the component a generated
+component serves and what each generated resource entry was generated for, are
+kept in the `configuration` record (`ConfigurationRecord`), keyed by component
+and resource ID; the running graph never receives them. Management prunes the
+record when a component or resource is removed and refuses an entry for one the
+topology does not declare. `DesiredInstance::from(topology)` creates
 an instance-scoped definition from an assembled topology.
 
 ```rust,ignore

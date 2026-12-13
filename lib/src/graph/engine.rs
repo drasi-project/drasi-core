@@ -68,9 +68,8 @@ pub use specification::{
     ResourceOwnership, ResourceRequirement, ResourceRole, ResourceSpecification, PORT_FORMATS_KEY,
 };
 pub use topology::{
-    BindingToken, ComponentBindings, ComponentConstruction, DesiredComponent, DesiredPipe,
-    DesiredRelationship, DesiredTopology, FactoryRegistry, GeneratedFor, IdentityBinding,
-    ResourceOrigin, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
+    BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe, DesiredRelationship,
+    DesiredTopology, FactoryRegistry, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
 };
 
 use super::{

@@ -15,7 +15,9 @@ use serde_json::{json, Value};
 use super::super::{DefinitionError, GraphDefinition, GraphDefinitionExt, RecordNamespace};
 use super::{compile, CompileContext, ProviderDescriptor};
 use crate::graph::*;
-use crate::management::DesiredInstance;
+use crate::management::{
+    ComponentRecord, DesiredInstance, GeneratedFor, IdentityBinding, ResourceOrigin,
+};
 
 mod connections;
 mod generated;
@@ -482,6 +484,11 @@ pub(super) fn component<'d>(desired: &'d DesiredInstance, name: &str) -> &'d Des
         .iter()
         .find(|component| component.name.as_str() == name)
         .unwrap_or_else(|| panic!("no component `{name}`"))
+}
+
+/// The configuration record of the component named `name`.
+pub(super) fn record<'d>(desired: &'d DesiredInstance, name: &str) -> &'d ComponentRecord {
+    &desired.configuration.components[&id(desired, name)]
 }
 
 pub(super) fn configuration<'d>(

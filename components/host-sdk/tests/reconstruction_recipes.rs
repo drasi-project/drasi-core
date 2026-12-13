@@ -474,9 +474,6 @@ fn add_component(
         lifecycle: LifecyclePolicy::default(),
         input_merge: InputMergePolicy::default(),
         construction: ComponentConstruction::Factory(specification),
-        description: None,
-        bindings: Default::default(),
-        origin: None,
     });
 }
 

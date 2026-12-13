@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use super::Compiler;
 use crate::graph::{self as g, ComponentFactory};
+use crate::management::{ComponentRecord, GeneratedFor};
 
 /// The slot a scheduled source is generated for.
 const SCHEDULING_FIELD: &str = "scheduling";
@@ -165,9 +166,9 @@ impl Compiler<'_, '_> {
         let current = self.context.current.and_then(|current| {
             current.topology.components.iter().find(|component| {
                 component.name.as_str() == name
-                    && component
-                        .origin
-                        .as_ref()
+                    && current
+                        .configuration
+                        .origin(component.descriptor.id())
                         .is_some_and(|origin| &origin.component == owner && origin.field == field)
             })
         });
@@ -194,6 +195,16 @@ impl Compiler<'_, '_> {
         let Ok(name) = g::ComponentName::try_new(name) else {
             return;
         };
+        self.configuration.components.insert(
+            specification.descriptor.id().clone(),
+            ComponentRecord {
+                origin: Some(GeneratedFor {
+                    component: owner.clone(),
+                    field: field.to_owned(),
+                }),
+                ..Default::default()
+            },
+        );
         self.generated.push(g::DesiredComponent {
             name,
             descriptor: specification.descriptor.clone(),
@@ -203,12 +214,6 @@ impl Compiler<'_, '_> {
             lifecycle: g::LifecyclePolicy { auto_start },
             input_merge: g::InputMergePolicy::Arrival,
             construction: g::ComponentConstruction::Factory(specification),
-            description: None,
-            bindings: g::ComponentBindings::default(),
-            origin: Some(g::GeneratedFor {
-                component: owner.clone(),
-                field: field.to_owned(),
-            }),
         });
     }
 

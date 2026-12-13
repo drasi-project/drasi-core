@@ -1,0 +1,191 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The configuration record: facts only configuration management needs, kept
+//! beside the desired topology and never given to the running graph.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::graph::{ComponentId, DesiredTopology, EdgeDefinition, PortId, ResourceId};
+use drasi_contracts::definition::{
+    Admission, Delivery, ProviderSection, Publication, ResultsEntry, SnapshotsEntry,
+};
+
+/// The configuration-only facts of a desired state, keyed by the component
+/// or resource they describe.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigurationRecord {
+    /// The record of each component that has one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub components: BTreeMap<ComponentId, ComponentRecord>,
+    /// What each generated resource entry was generated for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resource_origins: BTreeMap<ResourceId, ResourceOrigin>,
+}
+
+impl ConfigurationRecord {
+    /// Whether the record holds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty() && self.resource_origins.is_empty()
+    }
+
+    /// The component that `id` was generated for, and the field.
+    pub fn origin(&self, id: &ComponentId) -> Option<&GeneratedFor> {
+        self.components.get(id)?.origin.as_ref()
+    }
+
+    /// Drops the entries of components and resources `topology` no longer has.
+    pub(crate) fn retain_known(&mut self, topology: &DesiredTopology) {
+        let (components, resources) = known(topology);
+        self.components.retain(|id, _| components.contains(id));
+        self.resource_origins.retain(|id, _| resources.contains(id));
+    }
+
+    /// Refuses an entry for a component or resource `topology` does not have.
+    pub(crate) fn validate(&self, topology: &DesiredTopology) -> anyhow::Result<()> {
+        let (components, resources) = known(topology);
+        if let Some(id) = self.components.keys().find(|id| !components.contains(id)) {
+            anyhow::bail!("configuration record names undeclared component {id}");
+        }
+        if let Some(id) = self
+            .resource_origins
+            .keys()
+            .find(|id| !resources.contains(id))
+        {
+            anyhow::bail!("resource origin names undeclared resource {id}");
+        }
+        Ok(())
+    }
+}
+
+fn known(topology: &DesiredTopology) -> (BTreeSet<&ComponentId>, BTreeSet<&ResourceId>) {
+    (
+        topology
+            .components
+            .iter()
+            .map(|component| component.descriptor.id())
+            .collect(),
+        topology
+            .resources
+            .iter()
+            .map(|resource| &resource.id)
+            .collect(),
+    )
+}
+
+/// A component's configuration-only facts.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentRecord {
+    /// The author's free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The stores, identity and settings the author named.
+    #[serde(default, skip_serializing_if = "ComponentBindings::is_empty")]
+    pub bindings: ComponentBindings,
+    /// Set only on a component DrasiLib generated for another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<GeneratedFor>,
+}
+
+impl ComponentRecord {
+    /// Whether the record holds nothing.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The stores, identity and settings an author named for a component,
+/// exactly as written; `None` is a field the author did not write. Effective
+/// values follow from these and the instance's defaults.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentBindings {
+    /// The named store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+    /// The named identity provider, or `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<IdentityBinding>,
+    /// The `delivery` settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
+    /// The `snapshots` settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshots: Option<SnapshotsEntry>,
+    /// The `admission` settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission: Option<Admission>,
+    /// The `publication` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication: Option<Publication>,
+    /// The `results` settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub results: Option<ResultsEntry>,
+}
+
+impl ComponentBindings {
+    /// Whether the author wrote none of the fields.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A component's `identity` as written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IdentityBinding {
+    /// The named identity provider.
+    Provider(String),
+    /// `none`: no identity, even when the instance's defaults name one.
+    None,
+}
+
+/// The component, and its field, a generated component was generated for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedFor {
+    /// The component the generated one serves.
+    pub component: ComponentId,
+    /// The field of that component that asked for it.
+    pub field: String,
+}
+
+/// What a generated resource entry was generated for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ResourceOrigin {
+    /// A declared store, secret store or identity provider.
+    Provider {
+        /// The section that declares it.
+        section: ProviderSection,
+        /// Its name.
+        name: String,
+    },
+    /// A component's dependency slot.
+    Slot {
+        /// The component.
+        component: ComponentId,
+        /// The slot's name.
+        slot: String,
+    },
+    /// The channel that keeps one producer port's output in a store: the
+    /// `qos` pipes reading that port through that store share it.
+    Channel {
+        /// The producer.
+        component: ComponentId,
+        /// The producer's port.
+        port: PortId,
+        /// The store's name.
+        storage: String,
+    },
+    /// The history of the `retained` pipe of one connection.
+    Pipe {
+        /// The connection.
+        edge: EdgeDefinition,
+    },
+    /// The graph as a whole, for a graph-wide entry such as `configuration`.
+    Graph,
+}

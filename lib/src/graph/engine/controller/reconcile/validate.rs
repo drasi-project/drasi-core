@@ -66,15 +66,6 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
             "desired topology references undeclared nodes or resources",
         ));
     }
-    if let Some(id) = desired
-        .resource_origins
-        .keys()
-        .find(|id| !resources.contains(id))
-    {
-        return Err(topology(format!(
-            "resource origin names undeclared resource {id}"
-        )));
-    }
     for (id, entry) in &desired.resource_configurations {
         entry
             .validate()

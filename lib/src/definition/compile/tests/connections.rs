@@ -162,13 +162,14 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
         late_component.input_merge,
         InputMergePolicy::EventTimeAcrossStreams
     );
-    assert_eq!(late_component.bindings.storage.as_deref(), Some("main"));
+    let late_record = record(&desired, "late");
+    assert_eq!(late_record.bindings.storage.as_deref(), Some("main"));
     assert_eq!(
-        late_component.bindings.publication,
+        late_record.bindings.publication,
         Some(super::super::super::Publication::NonAtomic)
     );
     assert_eq!(
-        component(&desired, "orders").description.as_deref(),
+        record(&desired, "orders").description.as_deref(),
         Some("Order changes.")
     );
     assert_eq!(
@@ -315,7 +316,7 @@ transformers:
         ResourceEntry::Indexes { .. }
     ));
     assert_eq!(
-        desired.topology.resource_origins[&channel],
+        desired.configuration.resource_origins[&channel],
         ResourceOrigin::Channel {
             component: orders,
             port: PortId::try_new("out").unwrap(),

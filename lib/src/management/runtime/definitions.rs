@@ -113,11 +113,6 @@ pub(super) fn observed_definition(
         .into_iter()
         .filter(|(id, _)| resources.contains(id))
         .collect();
-    definition.resource_origins = all
-        .resource_origins
-        .into_iter()
-        .filter(|(id, _)| resources.contains(id))
-        .collect();
     definition.resource_dependencies = all
         .resource_dependencies
         .into_iter()
@@ -241,6 +236,7 @@ pub(in crate::management) fn normalize_for_store(
         );
         canonical_graph(topology);
     }
+    desired.configuration.validate(&desired.topology)?;
     super::super::declarations::normalize(&mut desired)?;
     Ok(desired)
 }
@@ -362,14 +358,8 @@ pub(crate) fn compose_definition(
         .resource_configurations
         .retain(|id, _| !old_resources.contains(id));
     current
-        .resource_origins
-        .retain(|id, _| !old_resources.contains(id));
-    current
         .resource_configurations
         .extend(desired.resource_configurations.clone());
-    current
-        .resource_origins
-        .extend(desired.resource_origins.clone());
     current
         .resource_dependencies
         .retain(|id, _| !old_resources.contains(id));
@@ -478,9 +468,6 @@ pub(crate) fn compose_definition(
         .retain(|resource| !unused.contains(&resource.id));
     current
         .resource_configurations
-        .retain(|id, _| !unused.contains(id));
-    current
-        .resource_origins
         .retain(|id, _| !unused.contains(id));
     current
         .resource_dependencies

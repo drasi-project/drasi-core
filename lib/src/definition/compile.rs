@@ -32,7 +32,10 @@ use super::{
     ProviderSection, RoleSection, StorageDefault, APPLICATION_KIND, DERIVED_KEYWORD,
 };
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
-use crate::management::{DesiredInstance, DesiredProvider};
+use crate::management::{
+    ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance, DesiredProvider,
+    IdentityBinding, ResourceOrigin,
+};
 
 mod generated;
 mod inputs;
@@ -261,7 +264,8 @@ pub(super) struct Compiler<'d, 'c> {
     providers: Vec<DesiredProvider>,
     resources: Vec<g::ResourceSpecification>,
     entries: BTreeMap<g::ResourceId, g::ResourceEntry>,
-    origins: BTreeMap<g::ResourceId, g::ResourceOrigin>,
+    /// The configuration-only facts of the components and resources.
+    configuration: ConfigurationRecord,
     members: Vec<Member<'d>>,
     by_name: BTreeMap<String, usize>,
     ids: BTreeMap<String, g::ComponentId>,
@@ -292,7 +296,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             providers: Vec::new(),
             resources: Vec::new(),
             entries: BTreeMap::new(),
-            origins: BTreeMap::new(),
+            configuration: ConfigurationRecord::default(),
             members: Vec::new(),
             by_name: BTreeMap::new(),
             ids: BTreeMap::new(),
@@ -687,7 +691,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     .topology
                     .components
                     .iter()
-                    .filter(|component| component.origin.is_none())
+                    .filter(|component| {
+                        current
+                            .configuration
+                            .origin(component.descriptor.id())
+                            .is_none()
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -803,7 +812,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
         role: g::ResourceRole,
         binding: &str,
         entry: g::ResourceEntry,
-        origin: g::ResourceOrigin,
+        origin: ResourceOrigin,
     ) {
         if self.entries.contains_key(&id) {
             return;
@@ -815,7 +824,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             binding: Arc::from(binding),
         });
         self.entries.insert(id.clone(), entry);
-        self.origins.insert(id, origin);
+        self.configuration.resource_origins.insert(id, origin);
     }
 
     /// The desired state, checked by the graph's own validation.
@@ -827,7 +836,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     g::ResourceRole::SecretStore,
                     values::CONFIGURATION_RESOURCE,
                     g::ResourceEntry::Configuration {},
-                    g::ResourceOrigin::Graph,
+                    ResourceOrigin::Graph,
                 );
             }
         }
@@ -884,17 +893,19 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     _ => g::InputMergePolicy::Arrival,
                 },
                 construction,
+            });
+            let record = ComponentRecord {
                 description: entry
                     .description
                     .as_deref()
                     .and_then(|text| values::literal_text(text).ok()),
-                bindings: g::ComponentBindings {
+                bindings: ComponentBindings {
                     storage: entry.storage.clone(),
                     identity: entry.identity.as_ref().map(|identity| {
                         if identity == super::NO_IDENTITY {
-                            g::IdentityBinding::None
+                            IdentityBinding::None
                         } else {
-                            g::IdentityBinding::Provider(identity.clone())
+                            IdentityBinding::Provider(identity.clone())
                         }
                     }),
                     delivery: entry.delivery.clone(),
@@ -904,7 +915,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     results: entry.results.clone(),
                 },
                 origin: None,
-            });
+            };
+            if !record.is_empty() {
+                self.configuration.components.insert(id.clone(), record);
+            }
             if let Some(recovery) = &entry.recovery {
                 topology.recovery_requirements.push(g::RecoveryRequirement {
                     consumer: id.clone(),
@@ -935,7 +949,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
         topology.control_connections = std::mem::take(&mut self.control_connections);
         topology.resources = std::mem::take(&mut self.resources);
         topology.resource_configurations = std::mem::take(&mut self.entries);
-        topology.resource_origins = std::mem::take(&mut self.origins);
         topology.resource_dependencies = std::mem::take(&mut self.dependencies);
         topology.readiness_required = std::mem::take(&mut self.readiness);
         if let Some(defaults) = &self.definition.defaults {
@@ -962,6 +975,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             providers,
             defaults: self.definition.defaults.clone(),
             instance: self.definition.instance.clone(),
+            configuration: std::mem::take(&mut self.configuration),
         })
     }
 

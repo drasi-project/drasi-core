@@ -15,6 +15,7 @@ use super::super::{
 };
 use super::{failure_mode, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
+use crate::management::ResourceOrigin;
 
 /// The default capacity of a pipe that names none (3.9).
 const DEFAULT_PIPE_CAPACITY: u64 = 32;
@@ -757,7 +758,7 @@ impl Compiler<'_, '_> {
                         provider: None,
                         recovery,
                     },
-                    g::ResourceOrigin::Channel {
+                    ResourceOrigin::Channel {
                         component: producer_id.clone(),
                         port: port.clone(),
                         storage: storage.clone(),
@@ -974,7 +975,7 @@ impl Compiler<'_, '_> {
                 },
                 durable,
             },
-            g::ResourceOrigin::Pipe { edge: edge.clone() },
+            ResourceOrigin::Pipe { edge: edge.clone() },
         );
         Some(g::DesiredPipe::Retained(g::RetainedPipeConfig {
             resource,

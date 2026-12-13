@@ -641,9 +641,6 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
             lifecycle: LifecyclePolicy::default(),
             input_merge: InputMergePolicy::Arrival,
             construction: ComponentConstruction::Factory(spec),
-            description: None,
-            bindings: Default::default(),
-            origin: None,
         });
     }
     topology.relationships = vec![

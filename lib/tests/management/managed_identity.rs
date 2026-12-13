@@ -429,7 +429,24 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
     .await?;
     settle(&core).await?;
     let reaction = core.component_by_name(&name("consumer"))?.id().clone();
+    let mut described = core.desired_configuration()?;
+    described.desired.configuration.components.insert(
+        reaction.clone(),
+        ComponentRecord {
+            description: Some("Consumes orders.".into()),
+            ..Default::default()
+        },
+    );
+    core.apply_desired_state(described.revision, "describe", described.desired)
+        .await?;
+    settle(&core).await?;
     let committed = core.desired_configuration()?;
+    assert_eq!(
+        committed.desired.configuration.components[&reaction]
+            .description
+            .as_deref(),
+        Some("Consumes orders.")
+    );
 
     let stale = ComponentRemoval {
         request_id: Some("remove-stale".into()),
@@ -451,6 +468,11 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
     let receipt = core.remove_component(&reaction, removal.clone()).await?;
     settle(&core).await?;
     assert!(core.component_by_name(&name("consumer")).is_err());
+    assert!(core
+        .desired_configuration()?
+        .desired
+        .configuration
+        .is_empty());
     assert_eq!(
         core.remove_component(&reaction, removal.clone()).await?,
         receipt

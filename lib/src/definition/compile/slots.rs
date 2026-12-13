@@ -18,6 +18,7 @@ use drasi_contracts::resources::{
 use super::super::{error::Location, Admission, Retention, RoleSection, NO_IDENTITY};
 use super::{failure_mode, inputs::Journal, Compiler};
 use crate::graph as g;
+use crate::management::ResourceOrigin;
 
 /// The resource of the graph's one catalog of results (5.3).
 const CATALOG_RESOURCE: &str = "query-catalog";
@@ -241,7 +242,7 @@ impl Compiler<'_, '_> {
                     receipts_per_producer: receipts,
                 }),
             },
-            g::ResourceOrigin::Channel {
+            ResourceOrigin::Channel {
                 component: component.clone(),
                 port: port.clone(),
                 storage,
@@ -389,7 +390,7 @@ impl Compiler<'_, '_> {
             .map(|journal| journal.resource.clone());
         let delivery_location = member.location.key("delivery");
         let volatile = self.stores.get(&store).is_none_or(|store| store.volatile);
-        let origin = || g::ResourceOrigin::Slot {
+        let origin = || ResourceOrigin::Slot {
             component: id.clone(),
             slot: slot.to_string(),
         };
@@ -544,13 +545,7 @@ impl Compiler<'_, '_> {
         entry: g::ResourceEntry,
     ) -> Result<g::ResourceId, ()> {
         let resource = g::ResourceId::try_new(name).map_err(|_| ())?;
-        self.resource(
-            resource.clone(),
-            role,
-            name,
-            entry,
-            g::ResourceOrigin::Graph,
-        );
+        self.resource(resource.clone(), role, name, entry, ResourceOrigin::Graph);
         Ok(resource)
     }
 

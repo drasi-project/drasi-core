@@ -35,6 +35,11 @@ pub use transitions::{
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
+mod record;
+pub use record::{
+    ComponentBindings, ComponentRecord, ConfigurationRecord, GeneratedFor, IdentityBinding,
+    ResourceOrigin,
+};
 mod updates;
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
@@ -126,6 +131,10 @@ pub struct DesiredInstance {
     /// The authored `instance` settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<InstanceSettings>,
+    /// The facts only configuration needs, keyed by the topology's
+    /// components and resources; the running graph never receives them.
+    #[serde(default, skip_serializing_if = "ConfigurationRecord::is_empty")]
+    pub configuration: ConfigurationRecord,
 }
 
 /// A declared store, secret store or identity provider, as authored.
@@ -157,8 +166,15 @@ pub struct DesiredProvider {
 
 impl<'de> Deserialize<'de> for DesiredInstance {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        const FIELDS: &[&str] =
-            &["version", "topology", "retirement", "providers", "defaults", "instance"];
+        const FIELDS: &[&str] = &[
+            "version",
+            "topology",
+            "retirement",
+            "providers",
+            "defaults",
+            "instance",
+            "configuration",
+        ];
 
         struct Visitor;
 
@@ -184,6 +200,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 let mut providers = None;
                 let mut defaults = None;
                 let mut instance = None;
+                let mut configuration = None;
                 let mut unknown = None;
                 while let Some(key) = map.next_key::<String>()? {
                     match key.as_str() {
@@ -201,7 +218,11 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                         "providers" if providers.is_none() => providers = Some(map.next_value()?),
                         "defaults" if defaults.is_none() => defaults = Some(map.next_value()?),
                         "instance" if instance.is_none() => instance = Some(map.next_value()?),
-                        "topology" | "retirement" | "providers" | "defaults" | "instance" => {
+                        "configuration" if configuration.is_none() => {
+                            configuration = Some(map.next_value()?)
+                        }
+                        "topology" | "retirement" | "providers" | "defaults" | "instance"
+                        | "configuration" => {
                             return Err(A::Error::custom(format!("duplicate field `{key}`")));
                         }
                         _ => {
@@ -221,6 +242,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                     providers: providers.unwrap_or_default(),
                     defaults: defaults.unwrap_or_default(),
                     instance: instance.unwrap_or_default(),
+                    configuration: configuration.unwrap_or_default(),
                 })
             }
         }
@@ -239,6 +261,7 @@ impl Default for DesiredInstance {
             providers: Vec::new(),
             defaults: None,
             instance: None,
+            configuration: ConfigurationRecord::default(),
             topology: crate::graph::Graph::empty(
                 crate::graph::instance::components::INSTANCE_GRAPH_ID,
             )
@@ -262,6 +285,7 @@ impl From<DesiredTopology> for DesiredInstance {
             providers: Vec::new(),
             defaults: None,
             instance: None,
+            configuration: ConfigurationRecord::default(),
         }
     }
 }
@@ -930,26 +954,40 @@ mod tests {
         };
         let environment = ResourceId::try_new("environment").unwrap();
         let store = ResourceId::try_new("main-indexes").unwrap();
-        let mut served = component("orders");
-        served.description = Some("Late orders.".into());
-        served.bindings = crate::graph::ComponentBindings {
-            storage: Some("main".into()),
-            identity: Some(crate::graph::IdentityBinding::None),
-            delivery: Some(Delivery {
-                failure_scope: FailureScope::PowerLoss,
-                max_streams: 4,
-                receipts_per_stream: 16,
-            }),
-            publication: Some(Publication::NonAtomic),
-            results: Some(ResultsEntry::Enabled(true)),
-            ..Default::default()
-        };
-        let mut outlet = component("orders-results");
-        outlet.origin = Some(crate::graph::GeneratedFor {
-            component: served.descriptor.id().clone(),
-            field: "results".into(),
-        });
+        let served = component("orders");
+        let outlet = component("orders-results");
         let mut desired = DesiredInstance::default();
+        desired.configuration.components = BTreeMap::from([
+            (
+                served.descriptor.id().clone(),
+                ComponentRecord {
+                    description: Some("Late orders.".into()),
+                    bindings: ComponentBindings {
+                        storage: Some("main".into()),
+                        identity: Some(IdentityBinding::None),
+                        delivery: Some(Delivery {
+                            failure_scope: FailureScope::PowerLoss,
+                            max_streams: 4,
+                            receipts_per_stream: 16,
+                        }),
+                        publication: Some(Publication::NonAtomic),
+                        results: Some(ResultsEntry::Enabled(true)),
+                        ..Default::default()
+                    },
+                    origin: None,
+                },
+            ),
+            (
+                outlet.descriptor.id().clone(),
+                ComponentRecord {
+                    origin: Some(GeneratedFor {
+                        component: served.descriptor.id().clone(),
+                        field: "results".into(),
+                    }),
+                    ..Default::default()
+                },
+            ),
+        ]);
         desired.topology.components = vec![served, outlet];
         desired.topology.resources.push(ResourceSpecification {
             id: store.clone(),
@@ -961,9 +999,9 @@ mod tests {
             store.clone(),
             ResourceEntry::custom("test.lib/indexes", serde_json::json!({})).unwrap(),
         );
-        desired.topology.resource_origins.insert(
+        desired.configuration.resource_origins.insert(
             store,
-            crate::graph::ResourceOrigin::Provider {
+            ResourceOrigin::Provider {
                 section: ProviderSection::Storage,
                 name: "main".into(),
             },
@@ -1029,7 +1067,12 @@ mod tests {
             .iter()
             .find(|component| component["name"] == "orders-results")
             .unwrap();
-        assert!(outlet.get("bindings").is_none() && outlet.get("description").is_none());
+        assert_eq!(
+            record["configuration"]["components"][outlet["descriptor"]["id"].as_str().unwrap()]
+                ["origin"]["field"],
+            "results"
+        );
+        assert!(record["topology"].get("resource_origins").is_none());
         assert_eq!(
             serde_json::from_value::<DesiredInstance>(record).unwrap(),
             desired
@@ -1049,7 +1092,6 @@ mod tests {
                 .sort_by(|left, right| left.descriptor.id().cmp(right.descriptor.id()));
         }
         assert_eq!(published.components, stored.components);
-        assert_eq!(published.resource_origins, stored.resource_origins);
 
         let mut duplicate = authored();
         duplicate.providers.push(duplicate.providers[1].clone());
@@ -1070,19 +1112,38 @@ mod tests {
     }
 
     #[test]
-    fn a_resource_origin_needs_its_resource() {
-        let mut topology = authored().topology;
-        topology.resource_origins.insert(
+    fn the_configuration_record_names_only_declared_components_and_resources() {
+        let mut desired = authored();
+        let component = desired.topology.components[0].descriptor.id().clone();
+        desired.configuration.resource_origins.insert(
             ResourceId::try_new("missing").unwrap(),
-            crate::graph::ResourceOrigin::Slot {
-                component: topology.components[0].descriptor.id().clone(),
+            ResourceOrigin::Slot {
+                component,
                 slot: "processing".into(),
             },
         );
-        assert!(topology
-            .validate_structure()
+        assert!(desired
+            .normalized()
             .unwrap_err()
             .to_string()
             .contains("resource origin names undeclared resource missing"));
+
+        let mut desired = authored();
+        let removed = desired.topology.components.remove(0);
+        assert!(desired
+            .clone()
+            .normalized()
+            .unwrap_err()
+            .to_string()
+            .contains(&format!(
+                "configuration record names undeclared component {}",
+                removed.descriptor.id()
+            )));
+        desired.configuration.retain_known(&desired.topology);
+        assert!(!desired
+            .configuration
+            .components
+            .contains_key(removed.descriptor.id()));
+        desired.normalized().unwrap();
     }
 }

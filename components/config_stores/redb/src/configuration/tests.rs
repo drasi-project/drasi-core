@@ -33,13 +33,20 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         dependencies: BTreeMap::new(),
     };
     let mut desired = DesiredInstance::default();
-    let mut component =
+    let component =
         ComponentAddition::declaration(ComponentName::try_new("orders")?, specification)
             .auto_start(false)
             .definition;
-    component.description = Some("Orders.".into());
-    component.bindings.storage = Some("main".into());
-    component.bindings.identity = Some(drasi_lib::graph::IdentityBinding::None);
+    let mut record = drasi_lib::management::ComponentRecord {
+        description: Some("Orders.".into()),
+        ..Default::default()
+    };
+    record.bindings.storage = Some("main".into());
+    record.bindings.identity = Some(drasi_lib::management::IdentityBinding::None);
+    desired
+        .configuration
+        .components
+        .insert(component.descriptor.id().clone(), record);
     desired.topology.components.push(component);
     desired.providers = vec![drasi_lib::management::DesiredProvider {
         name: "main".into(),

@@ -228,9 +228,6 @@ impl Runtime {
                     },
                     input_merge: InputMergePolicy::default(),
                     construction: ComponentConstruction::Factory(specification),
-                    description: None,
-                    bindings: Default::default(),
-                    origin: None,
                 });
                 let mut bindings = TopologyBindings::default();
                 bindings.factories.register(factory)?;

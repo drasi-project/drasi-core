@@ -71,7 +71,7 @@ transformers:
         ResourceEntry::Configuration {}
     );
     assert_eq!(
-        desired.topology.resource_origins[&configuration_id],
+        desired.configuration.resource_origins[&configuration_id],
         ResourceOrigin::Graph
     );
     let vault = ResourceId::try_new("secret-store/vault").unwrap();
@@ -257,7 +257,7 @@ transformers:
         literal(json!(false))
     );
     assert_eq!(
-        component(&desired, "late").bindings.identity,
+        record(&desired, "late").bindings.identity,
         Some(IdentityBinding::Provider("login".into()))
     );
     let late = id(&desired, "late");

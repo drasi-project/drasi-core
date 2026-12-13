@@ -1703,9 +1703,6 @@ fn semantic_kinds_follow_declared_execution_roles() {
         lifecycle: LifecyclePolicy { auto_start: false },
         input_merge: InputMergePolicy::default(),
         construction: ComponentConstruction::Factory(specification),
-        description: None,
-        bindings: Default::default(),
-        origin: None,
     };
     let serialized = serde_json::to_value(&desired).expect("desired component");
     assert_eq!(serialized["role"], "Transformer");

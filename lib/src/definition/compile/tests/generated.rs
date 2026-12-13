@@ -90,7 +90,7 @@ transformers:
         }
     );
     assert_eq!(
-        desired.topology.resource_origins[&scheduling],
+        desired.configuration.resource_origins[&scheduling],
         ResourceOrigin::Slot {
             component: due.clone(),
             slot: "scheduling".into()
@@ -110,7 +110,7 @@ transformers:
         ComponentId::derive_owned(&due, QUERY_SCHEDULED_HELPER).unwrap()
     );
     assert_eq!(
-        source.origin,
+        desired.configuration.origin(&source_id).cloned(),
         Some(GeneratedFor {
             component: due.clone(),
             field: "scheduling".into()

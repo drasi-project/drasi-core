@@ -280,9 +280,6 @@ impl ComponentAddition {
             construction: ComponentConstruction::External {
                 binding: binding.clone(),
             },
-            description: None,
-            bindings: ComponentBindings::default(),
-            origin: None,
         };
         let mut bindings = TopologyBindings::default();
         bindings.components.insert(binding, instance);
@@ -323,9 +320,6 @@ impl ComponentAddition {
             lifecycle: LifecyclePolicy::default(),
             input_merge: InputMergePolicy::default(),
             construction: ComponentConstruction::Factory(specification),
-            description: None,
-            bindings: ComponentBindings::default(),
-            origin: None,
         };
         Self {
             definition,
@@ -1138,7 +1132,6 @@ pub(super) fn insert(
     let mut subscriptions: BTreeSet<_> = graph.snapshot.subscriptions.iter().cloned().collect();
     subscriptions.extend(addition.bindings.subscriptions);
     graph.snapshot.subscriptions = subscriptions.into_iter().collect::<Vec<_>>().into();
-    graph.snapshot.record_authored(&addition.definition);
     graph
         .snapshot
         .lifecycle_policies

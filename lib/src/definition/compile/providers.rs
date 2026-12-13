@@ -16,7 +16,7 @@ use super::super::{
 };
 use super::{values, Compiler, Store};
 use crate::graph as g;
-use crate::management::DesiredProvider;
+use crate::management::{DesiredProvider, ResourceOrigin};
 
 /// A declared store, secret store or identity provider, whatever its section.
 struct Declared<'d> {
@@ -222,7 +222,7 @@ impl Compiler<'_, '_> {
         let Some(reference) = reference else {
             return;
         };
-        let origin = g::ResourceOrigin::Provider {
+        let origin = ResourceOrigin::Provider {
             section: provider.section,
             name: provider.name.to_owned(),
         };
@@ -440,7 +440,7 @@ impl Compiler<'_, '_> {
             g::ResourceRole::IndexBackend,
             name,
             entry,
-            g::ResourceOrigin::Provider {
+            ResourceOrigin::Provider {
                 section: ProviderSection::Storage,
                 name: name.to_owned(),
             },

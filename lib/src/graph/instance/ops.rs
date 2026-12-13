@@ -246,12 +246,6 @@ impl DrasiLib {
                             .resource_configurations
                             .insert(id.clone(), recipe.clone());
                     }
-                    if let Some(origin) = root.desired.resource_origins.get(&id) {
-                        snapshot
-                            .topology
-                            .resource_origins
-                            .insert(id.clone(), origin.clone());
-                    }
                     if let Some(dependencies) = root.desired.resource_dependencies.get(&id) {
                         snapshot
                             .topology

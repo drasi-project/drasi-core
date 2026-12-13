@@ -374,9 +374,6 @@ fn graph_batch(
             lifecycle: LifecyclePolicy { auto_start: false },
             input_merge: InputMergePolicy::default(),
             construction: ComponentConstruction::Factory(specification),
-            description: None,
-            bindings: Default::default(),
-            origin: None,
         });
     }
     topology.control_connections.push(control_connection);

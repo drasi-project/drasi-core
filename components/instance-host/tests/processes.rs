@@ -224,9 +224,6 @@ fn add(config: &mut HostConfig, name: ComponentName, specification: ComponentSpe
         lifecycle: LifecyclePolicy::default(),
         input_merge: InputMergePolicy::default(),
         construction: ComponentConstruction::Factory(specification),
-        description: None,
-        bindings: Default::default(),
-        origin: None,
     });
 }
 

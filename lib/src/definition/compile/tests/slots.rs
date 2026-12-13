@@ -152,14 +152,14 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
     }
     assert!(!topology.resource_dependencies.contains_key(&snapshots));
     assert_eq!(
-        topology.resource_origins[&processing],
+        desired.configuration.resource_origins[&processing],
         ResourceOrigin::Slot {
             component: totals.clone(),
             slot: "processing".into()
         }
     );
     assert_eq!(
-        topology.resource_origins[&delivery],
+        desired.configuration.resource_origins[&delivery],
         ResourceOrigin::Slot {
             component: alerts,
             slot: "delivery".into()
@@ -333,7 +333,7 @@ fn a_source_with_admission_gets_one_journal_that_every_reader_reads() {
     );
     assert_eq!(topology.resource_dependencies[&journal], on_store("main"));
     assert_eq!(
-        topology.resource_origins[&journal],
+        desired.configuration.resource_origins[&journal],
         ResourceOrigin::Channel {
             component: api.clone(),
             port: PortId::try_new("out").unwrap(),
@@ -485,7 +485,7 @@ transformers:
     );
     assert_eq!(topology.resource_dependencies[&history], on_store("main"));
     assert_eq!(
-        topology.resource_origins[&history],
+        desired.configuration.resource_origins[&history],
         ResourceOrigin::Pipe {
             edge: relationship(&desired, "orders", "kept").definition.clone()
         }

@@ -179,6 +179,7 @@ impl Driver {
                 };
                 let mut desired = self.current.desired.clone();
                 desired.topology = self.graph_projection(preview.desired().clone())?;
+                desired.configuration.retain_known(&desired.topology);
                 updated_helpers.extend(
                     desired
                         .topology
@@ -323,6 +324,7 @@ impl Driver {
                 }
                 let mut desired = self.current.desired.clone();
                 edit(&mut desired)?;
+                desired.configuration.retain_known(&desired.topology);
                 anyhow::ensure!(
                     delete_owned_resources.iter().all(|id| {
                         !super::super::declarations::identities(&desired)
@@ -412,9 +414,6 @@ impl Driver {
                 lifecycle: definition.lifecycle,
                 input_merge: InputMergePolicy::default(),
                 construction: ComponentConstruction::Factory(specification),
-                description: None,
-                bindings: Default::default(),
-                origin: None,
             });
         }
         if let Some(graph_topology) = graph_topology {
@@ -666,9 +665,6 @@ impl Driver {
             .resource_configurations
             .retain(|id, _| resources.contains(id));
         target
-            .resource_origins
-            .retain(|id, _| resources.contains(id));
-        target
             .resource_dependencies
             .retain(|id, _| resources.contains(id));
         Ok(target)
@@ -836,7 +832,6 @@ impl Driver {
             batch.definition.resources.retain(|resource| !shared.contains(&resource.id));
             batch.definition.resource_dependencies.retain(|id, _| !shared.contains(id));
             batch.definition.resource_configurations.retain(|id, _| !shared.contains(id));
-            batch.definition.resource_origins.retain(|id, _| !shared.contains(id));
             batch.bindings.resources.retain(|id, _| !shared.contains(id));
             batch.bindings.resource_constructors.retain(|id, _| !shared.contains(id));
             batch.definition.subscriptions.extend(std::mem::take(&mut batch.bindings.subscriptions));
