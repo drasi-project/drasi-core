@@ -39,6 +39,7 @@ mod lifecycle;
 mod management;
 mod output_follow;
 mod output_reads;
+mod owned_state;
 mod payload;
 mod plugin;
 mod providers;

@@ -1296,3 +1296,58 @@ fn delivery_position_validation_rejects_malformed_versions_keys_and_ranges() -> 
     assert!(serde_json::from_value::<DeliveryPosition>(changed).is_err());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unconfirmed_deliveries_are_seen_in_storage() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let provider = crate::test_fixtures::rocks_provider(directory.path());
+    // (confirmed, operations, unconfirmed)
+    for (index, (completed, operations, unconfirmed)) in [(0, 2, true), (1, 2, true), (2, 2, false)]
+        .into_iter()
+        .enumerate()
+    {
+        let owner = crate::test_fixtures::component_id(9200 + index as u128);
+        super::stage_delivery_progress(
+            provider.create_indexes("g", &owner).await?,
+            &owner,
+            completed,
+            operations,
+        )
+        .await?;
+        let transaction = drasi_core::graph::Transaction::for_processing(
+            provider.create_indexes("g", &owner).await?,
+        );
+        assert_eq!(
+            super::holds_unconfirmed_deliveries(&transaction, &owner).await?,
+            unconfirmed,
+            "{completed} of {operations} confirmed"
+        );
+        let other = crate::test_fixtures::component_id(9299);
+        assert!(
+            !super::holds_unconfirmed_deliveries(&transaction, &other).await?,
+            "another owner's progress is not read"
+        );
+        transaction.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partially_delivered_batch_is_unconfirmed_in_storage() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let batch = input(&producer("source/out"), 1, 3);
+    let mut handler = Handler {
+        fail: Some(batch.envelope.changes().operations()[1].ordinal()),
+        ..Handler::default()
+    };
+    let mut delivery = runner(directory.path()).await;
+    assert!(delivery.deliver(&batch, &mut handler).await.is_err());
+    delivery.shutdown().await?;
+    drop(delivery);
+    let consumer = scope().consumer().clone();
+    let transaction =
+        drasi_core::graph::Transaction::for_processing(indexes(directory.path()).await);
+    assert!(super::holds_unconfirmed_deliveries(&transaction, &consumer).await?);
+    transaction.shutdown().await?;
+    Ok(())
+}

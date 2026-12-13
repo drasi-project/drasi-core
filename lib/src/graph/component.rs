@@ -19,5 +19,6 @@ pub(in crate::graph) mod contract;
 pub(in crate::graph) mod factories;
 pub(in crate::graph) mod hooks;
 pub(in crate::graph) mod lifecycle;
+pub(in crate::graph) mod owned_state;
 pub(in crate::graph) mod state;
 pub(in crate::graph) mod transaction;

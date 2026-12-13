@@ -205,6 +205,28 @@ impl IndexBundle {
     }
 }
 
+/// One owner's data in a store: the graph scope it was created in (the
+/// `graph_id` given to [`IndexProvider::create_indexes`]) and its owner.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StorageOwner {
+    pub scope: String,
+    pub owner: ComponentId,
+}
+
+/// What a store holds, by owner, as far as it can tell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreInventory {
+    /// The owners of every partition the store holds. `unmapped` names
+    /// partitions whose owner the store cannot determine; they are never
+    /// pruned.
+    Listed {
+        owners: Vec<StorageOwner>,
+        unmapped: Vec<String>,
+    },
+    /// The store cannot list the owners it holds data for.
+    Unlisted,
+}
+
 /// An index provider for graph hosts: it constructs a component's isolated
 /// index bundle in a graph scope.
 ///
@@ -234,6 +256,20 @@ pub trait IndexProvider: Send + Sync {
     /// Actual shared-session owner, when the provider exposes grouped resources.
     fn transaction_group(&self) -> Option<&super::TransactionGroup> {
         None
+    }
+
+    /// The owners this provider holds data for. A provider that cannot list
+    /// them returns [`StoreInventory::Unlisted`], and nothing in it is
+    /// pruned.
+    async fn inventory(&self) -> std::result::Result<StoreInventory, IndexError> {
+        Ok(StoreInventory::Unlisted)
+    }
+
+    /// Erases everything `owner` holds in this provider. Idempotent: an
+    /// absent owner is already erased. A provider refuses an owner whose
+    /// data is open in this process.
+    async fn erase_owner(&self, _owner: &StorageOwner) -> std::result::Result<(), IndexError> {
+        Err(IndexError::NotSupported)
     }
 }
 

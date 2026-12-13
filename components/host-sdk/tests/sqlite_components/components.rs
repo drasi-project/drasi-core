@@ -25,6 +25,7 @@ const INSTANCE: &str = "plugin-sqlite-components";
 const DEADLINE: Duration = Duration::from_secs(10);
 
 mod coordinated;
+mod orphans;
 
 type Events = Arc<Mutex<Vec<ChangeEnvelope>>>;
 struct Capture {

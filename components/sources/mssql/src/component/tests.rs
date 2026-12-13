@@ -903,3 +903,78 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() {
         .unwrap();
     assert!(f.source.worker.is_none());
 }
+
+/// Orphan pruning: through a live source, the markers of a removed source
+/// (a candidate DrasiLib names) are listed and erased; a live source's and
+/// a non-candidate's markers are never listed.
+#[tokio::test]
+async fn markers_of_a_removed_source_are_listed_and_erased_through_a_live_one() {
+    use drasi_plugin_sdk::contracts::{OwnedStateEntry, OwnedStateQuery};
+    use drasi_plugin_sdk::{wire::CreateRequest, Factory};
+    let db = MemoryDatabase::new();
+    let removed = ComponentId::generate();
+    let unknown = ComponentId::generate();
+    let prefix = |id: &str| markers::marker_prefix("graph", id);
+    db.with(|s| {
+        s.markers = Some(vec![
+            markers::new_marker(&prefix(SOURCE_ID)).unwrap(),
+            markers::new_marker(&prefix(removed.as_str())).unwrap(),
+            markers::new_marker(&prefix(removed.as_str())).unwrap(),
+            markers::new_marker(&prefix(unknown.as_str())).unwrap(),
+        ])
+    });
+    let factory = crate::MsSqlChangesFactory;
+    let configuration = json!({
+        "stream": "items/out", "database": "app", "user": "drasi", "password": "p",
+        "barrierTable": "dbo.DrasiBarrier"
+    });
+    let component = CreateRequest {
+        id: ComponentId::try_new(SOURCE_ID).unwrap(),
+        implementation: factory.metadata().implementation,
+        configuration_version: 1,
+        configuration,
+        scope: Some(drasi_plugin_sdk::wire::Scope {
+            instance_id: "instance".into(),
+            graph_id: "graph".into(),
+            generation: 0,
+        }),
+        inputs: Vec::new(),
+        activation_credentials_bound: false,
+        update_directive: None,
+    };
+    let query = OwnedStateQuery {
+        live: vec![ComponentId::try_new(SOURCE_ID).unwrap()],
+        candidates: vec![removed.clone(), ComponentId::generate()],
+    };
+    let entries = factory
+        .list_markers(&component, &query, &connectors(&db))
+        .await
+        .unwrap();
+    assert_eq!(
+        entries,
+        [OwnedStateEntry {
+            key: prefix(removed.as_str()),
+            owner: Some(removed.clone()),
+        }]
+    );
+    let forged = OwnedStateEntry {
+        key: prefix(SOURCE_ID),
+        owner: Some(removed.clone()),
+    };
+    assert!(factory
+        .erase_markers(&component, &forged, &connectors(&db))
+        .await
+        .is_err());
+    for _ in 0..2 {
+        factory
+            .erase_markers(&component, &entries[0], &connectors(&db))
+            .await
+            .unwrap();
+    }
+    let left = db.with(|s| s.markers.clone().unwrap());
+    assert_eq!(left.len(), 2);
+    assert!(left
+        .iter()
+        .all(|token| !markers::owns(&prefix(removed.as_str()), token)));
+    assert!(factory.metadata().capabilities.owned_state_inventory);
+}

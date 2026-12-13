@@ -993,3 +993,68 @@ async fn cancelled_worker_retains_the_source_owner() -> Result<()> {
 both_runtimes!(cancelled_worker_retains_the_source_owner:
     a_late_subscribers_cancelled_snapshot_retains_the_source_owner_current_thread,
     a_late_subscribers_cancelled_snapshot_retains_the_source_owner_multi_thread);
+
+/// Orphan pruning: a live journal source reaches the journal its database
+/// file keeps for a removed source, and erases it as that source's erasing
+/// disposal would; its own journal and user tables are never listed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_journal_of_a_removed_source_is_listed_and_erased_through_a_live_one() -> Result<()> {
+    use drasi_plugin_sdk::contracts::{OwnedStateEntry, OwnedStateQuery};
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("journal.db");
+    let binding = serde_json::to_string(&(
+        "coordinated-v1",
+        serde_json::to_string(&(1u32, SOURCE_ID, "out", GRAPH, "query", Vec::<String>::new()))?,
+    ))?;
+    {
+        let connection = rusqlite::Connection::open(&path)?;
+        connection.execute_batch(
+            "CREATE TABLE items(id INTEGER PRIMARY KEY);
+             CREATE TABLE __drasi_journal_state_v1(singleton INTEGER PRIMARY KEY, binding TEXT NOT NULL);
+             CREATE TABLE __drasi_journal_outbox_v1(sequence INTEGER PRIMARY KEY);
+             CREATE TABLE __drasi_journal_bootstrap_v1(singleton INTEGER PRIMARY KEY);",
+        )?;
+        connection.execute(
+            "INSERT INTO __drasi_journal_state_v1 VALUES(1,?1)",
+            [binding],
+        )?;
+    }
+    let inventory = SqliteReplayTransactionsFactory
+        .owned_state_inventory()
+        .context("journal factory inventory")?;
+    let owner = id(SOURCE_ID);
+    // The journal's own source is live: nothing to prune.
+    let own = request(&path, 1000);
+    let live = OwnedStateQuery {
+        live: vec![owner.clone()],
+        candidates: Vec::new(),
+    };
+    assert!(inventory.list(&own, &live).await?.is_empty());
+    // A new source on the same file, the old one removed.
+    let successor = ComponentId::generate();
+    let mut reach = request(&path, 1000);
+    reach.id = successor.clone();
+    let query = OwnedStateQuery {
+        live: vec![successor],
+        candidates: vec![owner.clone()],
+    };
+    let entries = inventory.list(&reach, &query).await?;
+    assert_eq!(
+        entries,
+        [OwnedStateEntry {
+            key: SOURCE_ID.into(),
+            owner: Some(owner),
+        }]
+    );
+    inventory.erase(&reach, &entries[0]).await?;
+    inventory.erase(&reach, &entries[0]).await?;
+    assert!(inventory.list(&reach, &query).await?.is_empty());
+    let tables: Vec<String> = rusqlite::Connection::open(&path)?
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    assert_eq!(tables, ["items"], "user tables are never touched");
+    assert!(SqliteChangesFactory.owned_state_inventory().is_none());
+    assert!(!metadata(Mode::Changes).capabilities.owned_state_inventory);
+    Ok(())
+}

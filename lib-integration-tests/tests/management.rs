@@ -818,6 +818,18 @@ async fn stored_positions(
     graph: &str,
     query: &ComponentId,
 ) -> Result<usize> {
+    positions_if_stored(root, graph, query)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("query {query} has no database below {root:?}"))
+}
+
+/// The positions `query` keeps below `root`; `None` when it keeps no
+/// database there any more, as after orphan pruning removed it.
+async fn positions_if_stored(
+    root: &std::path::Path,
+    graph: &str,
+    query: &ComponentId,
+) -> Result<Option<usize>> {
     use drasi_core::graph::IndexProvider;
     fn find(directory: &std::path::Path, suffix: &str) -> Option<std::path::PathBuf> {
         for entry in std::fs::read_dir(directory).ok()?.flatten() {
@@ -834,8 +846,9 @@ async fn stored_positions(
         }
         None
     }
-    let database = find(root, &format!("_{query}"))
-        .ok_or_else(|| anyhow::anyhow!("query {query} has no database below {root:?}"))?;
+    let Some(database) = find(root, &format!("_{query}")) else {
+        return Ok(None);
+    };
     let base = database
         .parent()
         .ok_or_else(|| anyhow::anyhow!("a database has a parent"))?;
@@ -855,7 +868,7 @@ async fn stored_positions(
         std::fs::read_dir(base)?.count() == databases,
         "the query's own database was read"
     );
-    Ok(positions)
+    Ok(Some(positions))
 }
 
 /// An instance of `yaml` ([`TWO_QUERIES`], or more) with its stores below
@@ -1205,9 +1218,12 @@ fn a_crash_during_a_durable_query_removal_converges_on_reopen() -> Result<()> {
                 assert!(added(&rows, 2), "{rows:?}");
                 core.shutdown().await?;
                 drop(output);
-                assert_eq!(
-                    stored_positions(directory.path(), graph.as_str(), &gone).await?,
-                    0,
+                // Erased on reopen; orphan pruning may since have removed
+                // its emptied database too.
+                assert!(
+                    positions_if_stored(directory.path(), graph.as_str(), &gone)
+                        .await?
+                        .is_none_or(|positions| positions == 0),
                     "erased"
                 );
                 anyhow::Ok(())

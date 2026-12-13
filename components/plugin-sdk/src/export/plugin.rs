@@ -165,6 +165,10 @@ impl ExportedPlugin {
     pub fn providers(&self) -> *const abi::providers::PluginProviders {
         &providers::EXTENSION
     }
+    /// Returns the owned-state inventory extension table.
+    pub fn owned_state(&self) -> *const abi::owned_state::PluginOwnedState {
+        &owned_state::EXTENSION
+    }
     /// Writes a new plugin handle to `out`.
     ///
     /// # Errors

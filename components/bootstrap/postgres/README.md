@@ -67,8 +67,8 @@ streams fail rather than returning an empty successful snapshot.
 The factory takes no configuration. It pairs with a
 [transaction source](../../sources/postgres/CONFIGURATION.md) configured with
 `coordinatedSnapshot: true`, which requires the pairing. Coordinated snapshots
-require managed slot ownership: the slot prefix is derived from the graph and
-the source's own identity (the source whose coordinator opened the provider,
+require managed slot ownership: the slot prefix is derived from the instance,
+the graph and the source's own identity (the source whose coordinator opened the provider,
 never a configured name), and erasing removal of the source drops every slot
 with that prefix, including an abandoned unfinished snapshot slot. In a graph,
 the Host publishes the factory as a bootstrap provider node connected to the

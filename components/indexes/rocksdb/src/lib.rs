@@ -123,6 +123,7 @@ pub mod live_results;
 mod memory;
 mod options;
 pub mod outbox;
+mod owners;
 mod plugin;
 mod point_lookup;
 /// The accumulator (result) index of aggregations.

@@ -154,6 +154,120 @@ impl MsSqlChangesFactory {
     }
 }
 
+impl MsSqlChangesFactory {
+    /// The live source's settings, its graph and a session on its database,
+    /// opened with `connectors` and the configured login.
+    async fn marker_reach(
+        component: &CreateRequest,
+        connectors: &ConnectorFactory,
+    ) -> Result<
+        Option<(
+            drasi_mssql_common::capture::TableName,
+            String,
+            Box<dyn drasi_mssql_common::capture::session::CdcSession>,
+        )>,
+    > {
+        let config = MsSqlSourceConfig::from_value(&component.configuration)?;
+        let graph = component
+            .scope
+            .as_ref()
+            .context("SQL Server source requires graph scope")?
+            .graph_id
+            .clone();
+        let Some(barrier) = config.settings.barrier()? else {
+            return Ok(None);
+        };
+        let authentication = config.settings.literal_authentication();
+        let session = connectors(&config.settings, &authentication)
+            .connect()
+            .await?;
+        Ok(Some((barrier, graph, session)))
+    }
+
+    /// The barrier markers of removed sources (`query.candidates`) in the
+    /// barrier table of the live source `component`, through `connectors`.
+    /// A marker's prefix carries no owner DrasiLib can read back, so only
+    /// candidates are listed.
+    pub async fn list_markers(
+        &self,
+        component: &CreateRequest,
+        query: &drasi_plugin_sdk::contracts::OwnedStateQuery,
+        connectors: &ConnectorFactory,
+    ) -> Result<Vec<drasi_plugin_sdk::contracts::OwnedStateEntry>> {
+        if query.candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some((barrier, graph, mut session)) = Self::marker_reach(component, connectors).await?
+        else {
+            return Ok(Vec::new());
+        };
+        let mut entries = Vec::new();
+        for candidate in &query.candidates {
+            let prefix =
+                drasi_mssql_common::capture::markers::marker_prefix(&graph, candidate.as_str());
+            if session.count_markers(&barrier, &prefix).await? > 0 {
+                entries.push(drasi_plugin_sdk::contracts::OwnedStateEntry::owned(
+                    prefix,
+                    candidate.clone(),
+                ));
+            }
+        }
+        let _ = session.close().await;
+        Ok(entries)
+    }
+
+    /// Deletes the markers of one removed source, as its erasing disposal
+    /// would.
+    pub async fn erase_markers(
+        &self,
+        component: &CreateRequest,
+        entry: &drasi_plugin_sdk::contracts::OwnedStateEntry,
+        connectors: &ConnectorFactory,
+    ) -> Result<()> {
+        let Some((barrier, graph, mut session)) = Self::marker_reach(component, connectors).await?
+        else {
+            return Ok(());
+        };
+        let owner = entry
+            .owner
+            .as_ref()
+            .context("a barrier marker entry names its source")?;
+        anyhow::ensure!(
+            drasi_mssql_common::capture::markers::marker_prefix(&graph, owner.as_str())
+                == entry.key,
+            "{} is not the marker prefix of {owner}",
+            entry.key
+        );
+        let erased = session.erase_markers(&barrier, &entry.key).await?;
+        let _ = session.close().await;
+        log::info!(
+            "Pruned {erased} barrier marker(s) of removed SQL Server source {owner} from {}",
+            barrier.sql()
+        );
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl drasi_plugin_sdk::OwnedStateInventory for MsSqlChangesFactory {
+    async fn list(
+        &self,
+        component: &CreateRequest,
+        query: &drasi_plugin_sdk::contracts::OwnedStateQuery,
+    ) -> Result<Vec<drasi_plugin_sdk::contracts::OwnedStateEntry>> {
+        self.list_markers(component, query, &tiberius_connectors())
+            .await
+    }
+    async fn erase(
+        &self,
+        component: &CreateRequest,
+        entry: &drasi_plugin_sdk::contracts::OwnedStateEntry,
+    ) -> Result<()> {
+        self.erase_markers(component, entry, &tiberius_connectors())
+            .await
+    }
+}
+
 impl Factory for MsSqlChangesFactory {
     fn declare(
         &self,
@@ -176,6 +290,7 @@ impl Factory for MsSqlChangesFactory {
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
                 erases_owned_state: true,
+                owned_state_inventory: true,
                 // Outputs carry source replay progress, not a producer identity of their
                 // own (Host admission, when bound, publishes under its durable identity).
                 services: HostServices {
@@ -218,6 +333,9 @@ impl Factory for MsSqlChangesFactory {
         Some(self)
     }
     fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
+        Some(self)
+    }
+    fn owned_state_inventory(&self) -> Option<&dyn drasi_plugin_sdk::OwnedStateInventory> {
         Some(self)
     }
 }

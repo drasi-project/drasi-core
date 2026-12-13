@@ -122,6 +122,8 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             // Journal factories drop their journal tables; volatile factories
             // own nothing and implement erase as a documented no-op.
             erases_owned_state: true,
+            // A journal factory lists journals of removed sources for pruning.
+            owned_state_inventory: mode.journal(),
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {
@@ -278,6 +280,56 @@ fn create(
     Ok(Component::Source(Box::new(source.with_control(control))).into())
 }
 
+/// The journal in the live source's database file when it belongs to no
+/// live source: one entry, keyed by the source its binding names.
+async fn list_journal(
+    mode: Mode,
+    component: &CreateRequest,
+    query: &drasi_plugin_sdk::contracts::OwnedStateQuery,
+) -> Result<Vec<drasi_plugin_sdk::contracts::OwnedStateEntry>> {
+    let config = parse(mode, component)?;
+    let Some(path) = config.settings.path.clone() else {
+        return Ok(Vec::new());
+    };
+    let timeout =
+        std::time::Duration::from_millis(config.settings.max_transaction_duration_ms.get());
+    let owner = tokio::task::spawn_blocking(move || {
+        drasi_sqlite_common::capture::journal::journal_owner(&path, timeout)
+    })
+    .await??;
+    Ok(owner
+        .filter(|owner| !query.live.iter().any(|live| live.as_str() == owner))
+        .map(|owner| drasi_plugin_sdk::contracts::OwnedStateEntry {
+            owner: drasi_plugin_sdk::contracts::ComponentId::try_new(owner.as_str()).ok(),
+            key: owner,
+        })
+        .into_iter()
+        .collect())
+}
+
+/// Drops the journal of the orphaned source `entry` names from the live
+/// source's database file, as that source's erasing disposal would.
+async fn erase_journal(
+    mode: Mode,
+    component: &CreateRequest,
+    entry: &drasi_plugin_sdk::contracts::OwnedStateEntry,
+) -> Result<()> {
+    let config = parse(mode, component)?;
+    let path = config
+        .settings
+        .path
+        .clone()
+        .context("SQLite journal source has no database file")?;
+    let source = drasi_plugin_sdk::contracts::ComponentId::try_new(entry.key.as_str())?;
+    let timeout =
+        std::time::Duration::from_millis(config.settings.max_transaction_duration_ms.get());
+    tokio::task::spawn_blocking(move || {
+        drasi_sqlite_common::capture::journal::erase_owned(&path, &source, timeout)
+    })
+    .await??;
+    Ok(())
+}
+
 macro_rules! sqlite_factory {
     ($factory:ty, $mode:expr) => {
         impl UpdatePlanner for $factory {
@@ -292,6 +344,23 @@ macro_rules! sqlite_factory {
                 progress: SourceBootstrapProgress,
             ) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
                 create_bootstrap_coordinator($mode, request, progress)
+            }
+        }
+        #[async_trait::async_trait]
+        impl drasi_plugin_sdk::OwnedStateInventory for $factory {
+            async fn list(
+                &self,
+                component: &CreateRequest,
+                query: &drasi_plugin_sdk::contracts::OwnedStateQuery,
+            ) -> Result<Vec<drasi_plugin_sdk::contracts::OwnedStateEntry>> {
+                list_journal($mode, component, query).await
+            }
+            async fn erase(
+                &self,
+                component: &CreateRequest,
+                entry: &drasi_plugin_sdk::contracts::OwnedStateEntry,
+            ) -> Result<()> {
+                erase_journal($mode, component, entry).await
             }
         }
         impl Factory for $factory {
@@ -314,6 +383,11 @@ macro_rules! sqlite_factory {
                 $mode
                     .journal()
                     .then_some(self as &dyn SourceBootstrapCoordination)
+            }
+            fn owned_state_inventory(&self) -> Option<&dyn drasi_plugin_sdk::OwnedStateInventory> {
+                $mode
+                    .journal()
+                    .then_some(self as &dyn drasi_plugin_sdk::OwnedStateInventory)
             }
             fn create(
                 &self,

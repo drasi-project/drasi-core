@@ -80,7 +80,8 @@ pub fn validate_client_tls(
 #[serde(rename_all = "camelCase")]
 pub enum SlotOwnership {
     /// The source creates its slot on first start and drops it on erasing
-    /// disposal. The name is derived from the graph and source identifiers.
+    /// disposal. The name is derived from the instance, graph and source
+    /// identifiers.
     #[default]
     Managed,
     /// An operator creates and removes `slotName`; the source never creates
@@ -88,35 +89,74 @@ pub enum SlotOwnership {
     External,
 }
 
+/// The instance and graph a managed slot belongs to. Every slot of one
+/// graph starts with the same prefix ([`SlotScope::prefix`]), so the slots
+/// of a graph can be told apart from other graphs' on the same database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotScope {
+    /// The DrasiLib instance.
+    pub instance: String,
+    /// The graph.
+    pub graph: String,
+}
+
+const GRAPH_TAG_HEX: usize = 10;
+const SOURCE_TAG_HEX: usize = 13;
+const SUFFIX_HEX: usize = 32;
+
+impl SlotScope {
+    /// The scope of `graph` in `instance`.
+    pub fn new(instance: impl Into<String>, graph: impl Into<String>) -> Self {
+        Self {
+            instance: instance.into(),
+            graph: graph.into(),
+        }
+    }
+
+    fn digest(&self, parts: &[&str]) -> String {
+        let mut hash = Sha256::new();
+        hash.update(b"drasi.postgres/slot/v2\0");
+        for part in [self.instance.as_str(), self.graph.as_str()]
+            .into_iter()
+            .chain(parts.iter().copied())
+        {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part.as_bytes());
+        }
+        hash.finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// The prefix every managed slot of this graph starts with.
+    pub fn prefix(&self) -> String {
+        format!("drasi_{}_", &self.digest(&["graph"])[..GRAPH_TAG_HEX])
+    }
+}
+
 /// The slot names a managed source owns, derived from its identity.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SlotIdentity {
     /// Prefix of every slot this source owns, including coordinated snapshot
-    /// slots (`{prefix}_{32 hex digits}`).
+    /// slots (`{prefix}_{32 hex digits}`): the graph's prefix
+    /// ([`SlotScope::prefix`]) and a tag of the source.
     pub prefix: String,
     /// The managed live slot used without a coordinated snapshot.
     pub live: String,
 }
 
 impl SlotIdentity {
-    /// Derives the identity for `source` in `graph`. Stable across restarts,
-    /// processes and configuration updates; distinct across graphs.
-    pub fn derive(graph: &str, source: &ComponentId) -> Self {
-        let digest = |label: &str| {
-            let mut hash = Sha256::new();
-            hash.update(b"drasi.postgres/slot/v1\0");
-            hash.update(graph.as_bytes());
-            hash.update(b"\0");
-            hash.update(source.as_str().as_bytes());
-            hash.update(b"\0");
-            hash.update(label.as_bytes());
-            hash.finalize()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        };
-        let prefix = format!("drasi_{}", &digest("prefix")[..24]);
-        let live = format!("{prefix}_{}", &digest("live")[..32]);
+    /// Derives the identity for `source` in `scope`. Stable across restarts,
+    /// processes and configuration updates; distinct across instances and
+    /// graphs.
+    pub fn derive(scope: &SlotScope, source: &ComponentId) -> Self {
+        let source_tag = scope.digest(&[source.as_str(), "prefix"]);
+        let prefix = format!("{}{}", scope.prefix(), &source_tag[..SOURCE_TAG_HEX]);
+        let live = format!(
+            "{prefix}_{}",
+            &scope.digest(&[source.as_str(), "live"])[..SUFFIX_HEX]
+        );
         Self { prefix, live }
     }
 
@@ -124,11 +164,29 @@ impl SlotIdentity {
     pub fn owns(&self, slot: &str) -> bool {
         validate_managed_slot(&self.prefix, slot).is_ok()
     }
+
+    /// The source prefix of a managed slot of `scope`'s graph, or `None`
+    /// for any other slot name.
+    pub fn source_prefix(scope: &SlotScope, slot: &str) -> Option<String> {
+        let graph = scope.prefix();
+        let tail = slot.strip_prefix(&graph)?;
+        let (tag, suffix) = tail.split_once('_')?;
+        let hex = |text: &str, length: usize| {
+            text.len() == length
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        };
+        (hex(tag, SOURCE_TAG_HEX) && hex(suffix, SUFFIX_HEX)).then(|| format!("{graph}{tag}"))
+    }
 }
 
 /// Runtime-only slot selection; never serialized.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct RuntimeSlot {
+    /// The instance the configuration runs in, which a managed slot's name
+    /// carries.
+    instance: Option<String>,
     identity: Option<SlotIdentity>,
     active: Option<String>,
 }
@@ -306,12 +364,37 @@ impl PostgresTransactionConfig {
         }
     }
 
+    /// Binds the configuration to the instance it runs in, from its
+    /// creation request's scope.
+    pub fn bind_instance(&mut self, instance: &str) -> Result<()> {
+        drasi_contracts::validate_identifier("instance", instance)?;
+        self.runtime.instance = Some(instance.to_owned());
+        Ok(())
+    }
+
+    /// The scope of this configuration's managed slots in `graph`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the configuration is not bound to an instance.
+    pub fn slot_scope(&self, graph: &str) -> Result<SlotScope> {
+        drasi_contracts::validate_identifier("graph", graph)?;
+        let instance = self
+            .runtime
+            .instance
+            .as_deref()
+            .context("managed PostgreSQL slots need the instance the source runs in")?;
+        Ok(SlotScope::new(instance, graph))
+    }
+
     /// Binds a managed configuration to its owner. Required before any
-    /// connection for `managed` ownership; a no-op for `external`.
+    /// connection for `managed` ownership, after [`Self::bind_instance`];
+    /// a no-op for `external`.
     pub fn resolve(&mut self, graph: &str, source: &ComponentId) -> Result<()> {
         drasi_contracts::validate_identifier("graph", graph)?;
         if self.slot_ownership == SlotOwnership::Managed {
-            self.runtime.identity = Some(SlotIdentity::derive(graph, source));
+            let scope = self.slot_scope(graph)?;
+            self.runtime.identity = Some(SlotIdentity::derive(&scope, source));
         }
         Ok(())
     }
@@ -584,12 +667,20 @@ mod tests {
     #[test]
     fn managed_identity_is_stable_distinct_and_fits_postgres_limits() {
         let orders = ComponentId::generate();
-        let first = SlotIdentity::derive("graph-a", &orders);
-        assert_eq!(first, SlotIdentity::derive("graph-a", &orders));
-        assert_ne!(first, SlotIdentity::derive("graph-b", &orders));
+        let graph_a = SlotScope::new("instance", "graph-a");
+        let first = SlotIdentity::derive(&graph_a, &orders);
+        assert_eq!(first, SlotIdentity::derive(&graph_a, &orders));
+        for other in [
+            SlotScope::new("instance", "graph-b"),
+            SlotScope::new("other-instance", "graph-a"),
+        ] {
+            let other = SlotIdentity::derive(&other, &orders);
+            assert_ne!(first, other);
+            assert!(!first.owns(&other.live));
+        }
         assert_ne!(
             first,
-            SlotIdentity::derive("graph-a", &ComponentId::generate())
+            SlotIdentity::derive(&graph_a, &ComponentId::generate())
         );
         assert!(first.prefix.len() <= MAX_MANAGED_PREFIX_BYTES);
         assert!(first.live.len() <= MAX_IDENTIFIER_BYTES);
@@ -597,8 +688,33 @@ mod tests {
         assert!(first.owns(&first.live));
         assert!(first.owns(&format!("{}_{}", first.prefix, "0".repeat(32))));
         assert!(!first.owns(&format!("{}_extra", first.prefix)));
-        let other = SlotIdentity::derive("graph-b", &orders);
-        assert!(!first.owns(&other.live));
+    }
+
+    #[test]
+    fn a_graphs_slots_share_its_prefix_and_map_back_to_their_source_prefix() {
+        let scope = SlotScope::new("instance", "graph");
+        let other = SlotScope::new("instance", "other");
+        assert_ne!(scope.prefix(), other.prefix());
+        assert!(scope.prefix().len() < MAX_MANAGED_PREFIX_BYTES);
+        let source = SlotIdentity::derive(&scope, &ComponentId::generate());
+        assert!(source.prefix.starts_with(&scope.prefix()));
+        assert!(source.live.starts_with(&scope.prefix()));
+        let snapshot = format!("{}_{}", source.prefix, "a".repeat(32));
+        for slot in [&source.live, &snapshot] {
+            assert_eq!(
+                SlotIdentity::source_prefix(&scope, slot).as_deref(),
+                Some(source.prefix.as_str())
+            );
+            assert_eq!(SlotIdentity::source_prefix(&other, slot), None);
+        }
+        for slot in [
+            "ops_slot".to_owned(),
+            format!("{}_extra", source.prefix),
+            format!("{}_{}", source.prefix, "A".repeat(32)),
+            format!("{}zz_{}", scope.prefix(), "a".repeat(32)),
+        ] {
+            assert_eq!(SlotIdentity::source_prefix(&scope, &slot), None, "{slot}");
+        }
     }
 
     #[test]
@@ -617,6 +733,11 @@ mod tests {
             "an unresolved managed slot is rejected"
         );
         let mut resolved = config.clone();
+        assert!(
+            resolved.resolve("graph", &ComponentId::generate()).is_err(),
+            "a managed slot needs its instance"
+        );
+        resolved.bind_instance("instance").unwrap();
         resolved.resolve("graph", &ComponentId::generate()).unwrap();
         resolved.validate_coordinated().unwrap();
         assert!(resolved.slot_name().starts_with("drasi_"));

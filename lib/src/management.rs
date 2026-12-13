@@ -47,6 +47,11 @@ pub(crate) mod memory;
 pub use authoring::{ConfigurationRequest, NewComponentDefinition};
 mod transitions;
 pub use transitions::{validate_recovery_resource_changes, RecoveryTransitionRequired};
+mod pruning;
+pub use pruning::{
+    resource_owner_id, KeptReason, Orphan, OrphanLocation, OrphanOutcome, PruningPhase,
+    PruningStatus, StoreListing,
+};
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
@@ -927,6 +932,28 @@ impl crate::DrasiLib {
     /// owner has closed.
     pub async fn management_status(&self) -> crate::Result<ManagementStatus> {
         self.management()?.status().await.map_err(Into::into)
+    }
+
+    /// What the orphan pruning of the latest start found and did (spec 7.2):
+    /// at each start, once the configuration is reconciled, a background task
+    /// lists the owners of data in the persistent stores and of external
+    /// state, and erases the data of owners the configuration no longer has.
+    /// Start-up never waits for it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized.
+    pub fn pruning_status(&self) -> crate::Result<PruningStatus> {
+        Ok(self.management()?.pruning().borrow().clone())
+    }
+
+    /// Follows [`Self::pruning_status`] as the background pruning advances.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized.
+    pub fn pruning_updates(&self) -> crate::Result<tokio::sync::watch::Receiver<PruningStatus>> {
+        Ok(self.management()?.pruning())
     }
 
     /// Runs a reconciliation pass towards the accepted configuration and

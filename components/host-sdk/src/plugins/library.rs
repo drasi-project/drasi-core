@@ -290,6 +290,10 @@ impl PluginLibrary {
                         output_reads: Some(tables.output_reads),
                         output_follow: Some(tables.output_follow),
                         management: Some(tables.management),
+                        owned_state: metadata
+                            .capabilities
+                            .owned_state_inventory
+                            .then_some(tables.owned_state),
                     },
                 )?
                 .with_telemetry(telemetry)?

@@ -131,6 +131,9 @@ pub trait CdcSession: Send {
     /// Deletes every barrier marker whose token starts with `prefix`
     /// (see [`super::markers`]); a missing barrier table deletes nothing.
     async fn erase_markers(&mut self, barrier: &super::TableName, prefix: &str) -> Result<u64>;
+    /// Counts the barrier markers whose token starts with `prefix`; a
+    /// missing barrier table holds none.
+    async fn count_markers(&mut self, barrier: &super::TableName, prefix: &str) -> Result<u64>;
     /// Closes the connection gracefully.
     async fn close(self: Box<Self>) -> Result<()>;
 }

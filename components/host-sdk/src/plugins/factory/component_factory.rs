@@ -27,6 +27,13 @@ impl ComponentFactory for PluginComponentFactory {
     fn configuration_json_schema(&self) -> serde_json::Value {
         PluginComponentFactory::configuration_schema(self)
     }
+    /// The plugin's owned-state inventory, when its factory declares one.
+    fn owned_state(&self) -> Option<&dyn drasi_lib::graph::OwnedStateInventory> {
+        self.extensions
+            .owned_state
+            .is_some()
+            .then_some(self as &dyn drasi_lib::graph::OwnedStateInventory)
+    }
     fn query_authoring(&self) -> Option<&dyn drasi_lib::graph::QueryAuthoring> {
         self.query_authoring
             .get()

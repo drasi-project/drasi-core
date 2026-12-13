@@ -32,8 +32,8 @@ storage, so the graph refuses wiring them to volatile (or undeclared) storage
 as an `Incompatible` binding before the source exists; they provide
 `persistence` and `restartableOutput` on `out`: a reader that kept its
 position resumes exactly after it. Volatile change sources claim neither and
-accept any resource. A managed slot is named after the graph and the source's
-ID, so it requires `stableComponentIds`. A coordinated source, and a volatile
+accept any resource. A managed slot is named after the instance, the graph
+and the source's ID, so it requires `stableComponentIds`. A coordinated source, and a volatile
 change source whose progress is on no persistent store, start after their
 readers (`startsAfterReaders`). The source does not check durability itself at
 start or feedback. The in-process wrapper in `drasi-source-postgres` declares
@@ -184,9 +184,15 @@ delete and an insert; unchanged TOAST values are omitted (or taken from a
 
 ## Slots
 
-Managed ownership derives a prefix from SHA-256 over the graph and component
-identifiers (`drasi_` + 24 hex digits). The live slot is the prefix plus `_`
-and 32 more hex digits; coordinated providers create `prefix_<uuid>` slots.
+Managed ownership derives a prefix from SHA-256 over the instance, graph and
+component identifiers: the graph's prefix (`drasi_` + 10 hex digits + `_`,
+shared by every managed slot of the graph) and 13 hex digits of the source.
+The live slot is the prefix plus `_` and 32 more hex digits; coordinated
+providers create `prefix_<uuid>` slots. Both factories offer DrasiLib an
+owned-state inventory (`OwnedStateInventory`): with a live source's settings
+it lists the source prefixes of the graph's slots that belong to no live
+source, and erases one by dropping its slots as an erasing removal does
+(`drop_slots`).
 The first coordinated snapshot creates the source's main slot; later
 snapshots and catch-ups use temporary slots under the same prefix, which end
 with their session. Every slot this source owns therefore matches

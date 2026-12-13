@@ -104,8 +104,14 @@ walsender or affects the others.
 ## Slots
 
 **Managed** (default). The source owns its slot. Its name is derived from the
-graph and component identifiers: `drasi_<24 hex>_<32 hex>`, the first part
-being this source's prefix. On first start, if no checkpoint exists and the
+instance, graph and component identifiers:
+`drasi_<10 hex>_<13 hex>_<32 hex>`. `drasi_<10 hex>_` is the prefix of every
+managed slot of the graph, so a graph's slots can be told apart from other
+graphs' on the same database; with the next 13 hex digits it is this source's
+prefix. At each start DrasiLib prunes the managed slots of its graph that
+belong to no configured source, through a live PostgreSQL source of the graph
+(spec 7.2, orphans); with no such source they are reported unreachable. On
+first start, if no checkpoint exists and the
 slot is absent, the source creates it. A coordinated provider creates its own
 `<prefix>_<uuid>` slots with the same prefix and hands one over through the
 committed cursor. Erasing removal drops every slot with this source's prefix in

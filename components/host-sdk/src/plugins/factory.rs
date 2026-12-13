@@ -146,6 +146,7 @@ fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
 pub(in crate::plugins) mod assessment;
 mod component_factory;
 mod creation;
+mod owned_state;
 pub(crate) mod query;
 mod requests;
 #[cfg(test)]
@@ -197,6 +198,7 @@ pub(super) struct FactoryExtensions {
     pub(super) output_reads: Option<abi::output_reads::PluginOutputReads>,
     pub(super) output_follow: Option<abi::output_follow::PluginOutputFollow>,
     pub(super) management: Option<abi::management::PluginManagement>,
+    pub(super) owned_state: Option<abi::owned_state::PluginOwnedState>,
 }
 
 #[derive(Default)]

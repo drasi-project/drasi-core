@@ -196,7 +196,7 @@ impl ComponentState {
 
     /// State in the `<scope>.<graph>` scope of `provider`, for graph-owned
     /// records kept apart from a component's own state.
-    pub(in crate::graph) async fn open_scope(
+    pub(crate) async fn open_scope(
         provider: &dyn IndexProvider,
         scope: &str,
         graph: &str,

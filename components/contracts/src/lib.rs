@@ -53,6 +53,7 @@ pub use component::description::*;
 pub use component::failure_kind::{cause_kind, failure_kind, ClassifiedError, FailureKind};
 pub use component::fingerprint::*;
 pub use component::identity::*;
+pub use component::owned_state::{OwnedStateEntry, OwnedStateQuery};
 pub use component::reference::*;
 pub use component::update::*;
 pub use data::element_image::{ElementImage, ElementImageError};

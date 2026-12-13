@@ -678,3 +678,135 @@ mod foundation_tests {
         }
     }
 }
+
+/// Whether the journals stored in `indexes` hold admitted writes that their
+/// reader has not completed: a journal with admission whose head is ahead of
+/// a reader that still reads, or that no reader reads. Erasing such a
+/// journal would drop accepted data, so pruning keeps it.
+pub(crate) async fn holds_unread_admission(indexes: &IndexBundle) -> anyhow::Result<bool> {
+    let Some(checkpoints) = indexes.checkpoint_store() else {
+        return Ok(false);
+    };
+    for (key, checkpoint) in checkpoints.read_all_checkpoints().await? {
+        let drasi_core::interface::CheckpointKey::Journal { key, .. } = key else {
+            continue;
+        };
+        if key != "qos-state" {
+            continue;
+        }
+        let bytes = checkpoint
+            .source_position
+            .context("QoS journal metadata is missing")?;
+        let metadata: Metadata =
+            serde_json::from_slice(&bytes).context("QoS journal metadata is unreadable")?;
+        if metadata.admission.is_none() || metadata.head == 0 {
+            continue;
+        }
+        let mut readers = metadata.cursors.values().filter(|cursor| !cursor.retired);
+        let mut any = false;
+        if readers.any(|cursor| {
+            any = true;
+            cursor.position < metadata.head
+        }) || !any
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Stores the metadata of an admission journal at `head` whose reader, if
+/// any, has completed up to `read`, as a journal of a removed source leaves
+/// it.
+#[cfg(test)]
+pub(crate) async fn stage_admission_journal(
+    indexes: IndexBundle,
+    head: u64,
+    read: Option<(u64, bool)>,
+) -> anyhow::Result<()> {
+    let definition = QosChannelDefinition {
+        stream: StreamId::try_new("app/out")?,
+        capacity: std::num::NonZeroUsize::new(8).context("capacity")?,
+        durable: true,
+        retention: RetentionPolicy::Backpressure,
+    };
+    let one = std::num::NonZeroUsize::MIN;
+    let admission = admission::AdmissionState::new(
+        AdmissionOptions {
+            construction_scope: "scope".into(),
+            graph_id: "graph".into(),
+            component_id: crate::test_fixtures::component_id(9001),
+            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
+            max_producers: one,
+            receipts_per_producer: one,
+        },
+        &definition,
+    )?;
+    let metadata = Metadata {
+        version: METADATA_VERSION,
+        definition,
+        head,
+        producer_sequence: None,
+        cursors: read
+            .map(|(position, retired)| ("reader".to_owned(), Cursor { position, retired }))
+            .into_iter()
+            .collect(),
+        admission: Some(admission),
+        replay: None,
+    };
+    let bytes = Bytes::from(serde_json::to_vec(&metadata)?);
+    let transaction = Transaction::try_new(indexes)?;
+    let checkpoints = transaction
+        .resources()
+        .checkpoint_store()
+        .context("persistent checkpoints")?
+        .clone();
+    let key = drasi_core::interface::CheckpointKey::Journal {
+        journal: drasi_core::interface::OutputPartition::Journal("journal".into()),
+        key: "qos-state".into(),
+    };
+    transaction
+        .run(async {
+            Ok(checkpoints
+                .stage_checkpoint(&key, head, Some(&bytes))
+                .await?)
+        })
+        .await?;
+    transaction.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use drasi_core::graph::IndexProvider;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unread_admitted_writes_are_seen_in_storage() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let provider = crate::test_fixtures::rocks_provider(directory.path());
+        // (head, reader position and retirement, unread)
+        let cases = [
+            (0, None, false),
+            (3, None, true),
+            (3, Some((1, false)), true),
+            (3, Some((3, false)), false),
+            (3, Some((3, true)), true),
+        ];
+        for (index, (head, read, unread)) in cases.into_iter().enumerate() {
+            let owner = crate::test_fixtures::component_id(9100 + index as u128);
+            super::stage_admission_journal(provider.create_indexes("g", &owner).await?, head, read)
+                .await?;
+            let indexes = provider.create_indexes("g", &owner).await?;
+            assert_eq!(
+                super::holds_unread_admission(&indexes).await?,
+                unread,
+                "head {head}, reader {read:?}"
+            );
+        }
+        let empty = provider
+            .create_indexes("g", &crate::test_fixtures::component_id(9199))
+            .await?;
+        assert!(!super::holds_unread_admission(&empty).await?);
+        Ok(())
+    }
+}

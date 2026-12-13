@@ -42,6 +42,7 @@ const FIXTURE_SOURCE: &str = "components/sources/postgres/tests/live_transaction
 
 mod direct;
 mod libraries;
+mod orphans;
 mod plain_changes;
 mod production;
 mod recovery;
@@ -49,6 +50,10 @@ mod snapshot;
 mod storedproc;
 mod subscribers;
 mod tls;
+
+/// The instance a source constructed directly runs in: the one the tests
+/// create plugin components in, so both name managed slots alike.
+const TEST_INSTANCE: &str = "postgres-plugin-libraries";
 
 struct Database {
     /// The container this test owns; `None` when attached to another
@@ -130,7 +135,8 @@ impl Database {
     }
 
     /// A client of the database another process created, with its settings.
-    async fn attach(config: PostgresTransactionConfig) -> Result<Self> {
+    async fn attach(mut config: PostgresTransactionConfig) -> Result<Self> {
+        config.bind_instance(TEST_INSTANCE)?;
         let mut settings = tokio_postgres::Config::new();
         settings
             .host(&config.host)
@@ -187,6 +193,9 @@ impl Database {
         config.max_protocol_bytes = size(1 << 20);
         config.io_timeout_ms = NonZeroU64::new(5000).expect("timeout");
         config.feedback_interval_ms = NonZeroU64::new(100).expect("heartbeat");
+        // A source constructed directly, outside a host, names its managed
+        // slots after this instance.
+        config.bind_instance(TEST_INSTANCE)?;
         Ok(Self {
             container: Some(container),
             client: Some(client),
@@ -1305,8 +1314,9 @@ async fn postgres_process_exit_helper() -> Result<()> {
         return Ok(());
     };
     anyhow::ensure!(mode == "before" || mode == "after", "invalid crash point");
-    let config: PostgresTransactionConfig =
+    let mut config: PostgresTransactionConfig =
         serde_json::from_str(&std::env::var("DRASI_PG_TRANSACTION_CONFIG")?)?;
+    config.bind_instance(TEST_INSTANCE)?;
     let path = std::env::var("DRASI_PG_TRANSACTION_PATH")?;
     let progress = progress();
     let mut query = query(Path::new(&path), progress.clone()).await?;

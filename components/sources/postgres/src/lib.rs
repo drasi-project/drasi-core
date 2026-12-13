@@ -43,12 +43,14 @@ use config::{Mode, PostgresSourceConfig};
 use drasi_plugin_sdk::contracts::{
     Capability, Claim, ComponentUpdateMode, KindCapabilities, StreamId,
 };
+use drasi_plugin_sdk::contracts::{OwnedStateEntry, OwnedStateQuery};
 use drasi_plugin_sdk::{
     contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
     wire::DeclareRequest, wire::UpdateRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
-    Factory, FactoryMetadata, HostServices, PluginDefinition, PluginSourceBootstrapCoordinator,
-    ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner,
+    Factory, FactoryMetadata, HostServices, OwnedStateInventory, PluginDefinition,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
+    SourceBootstrapProgress, UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -56,7 +58,7 @@ pub use component::{
     kinds, PostgresChangesSource, PostgresKind, PostgresSource, PostgresTransactionsSource,
 };
 pub use drasi_postgres_common::{
-    capture::{PostgresTransactionConfig, SlotIdentity, SlotOwnership},
+    capture::{PostgresTransactionConfig, SlotIdentity, SlotOwnership, SlotScope},
     config::TlsMode,
 };
 
@@ -104,6 +106,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
             erases_owned_state: true,
+            owned_state_inventory: true,
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {
@@ -151,12 +154,82 @@ fn parse(mode: Mode, request: &CreateRequest) -> Result<(PostgresSourceConfig, S
     metadata(mode)
         .configuration
         .validate(&request.configuration)?;
-    let config = PostgresSourceConfig::from_value(mode, &request.configuration)?;
+    let mut config = PostgresSourceConfig::from_value(mode, &request.configuration)?;
     let scope = request
         .scope
         .as_ref()
         .context("PostgreSQL sources require graph scope")?;
+    config.settings.bind_instance(&scope.instance_id)?;
     Ok((config, scope.graph_id.clone()))
+}
+
+/// The managed slots of `scope`'s graph (`slots`, by source prefix) that
+/// belong to no live source: each a prefix to drop, with its source when it
+/// is a candidate DrasiLib named.
+pub(crate) fn orphaned_slots(
+    scope: &drasi_postgres_common::capture::SlotScope,
+    slots: impl IntoIterator<Item = String>,
+    query: &OwnedStateQuery,
+) -> Vec<OwnedStateEntry> {
+    let prefixes = |owners: &[drasi_plugin_sdk::contracts::ComponentId]| {
+        owners
+            .iter()
+            .map(|owner| (SlotIdentity::derive(scope, owner).prefix, owner.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let live = prefixes(&query.live);
+    let candidates = prefixes(&query.candidates);
+    slots
+        .into_iter()
+        .filter(|prefix| !live.contains_key(prefix))
+        .map(|prefix| OwnedStateEntry {
+            owner: candidates.get(&prefix).cloned(),
+            key: prefix,
+        })
+        .collect()
+}
+
+/// The live source's settings and the scope of its graph's managed slots.
+fn slot_reach(
+    mode: Mode,
+    component: &CreateRequest,
+) -> Result<(
+    PostgresTransactionConfig,
+    drasi_postgres_common::capture::SlotScope,
+)> {
+    let (config, graph) = parse(mode, component)?;
+    let scope = config.settings.slot_scope(&graph)?;
+    Ok((config.settings, scope))
+}
+
+/// Lists the managed slots of the live source's graph that belong to no live
+/// source, on the database the live source's settings reach.
+async fn list_slots(
+    mode: Mode,
+    component: &CreateRequest,
+    query: &OwnedStateQuery,
+) -> Result<Vec<OwnedStateEntry>> {
+    let (settings, scope) = slot_reach(mode, component)?;
+    let slots = drasi_postgres_common::capture::graph_slots(&settings, &scope).await?;
+    Ok(orphaned_slots(&scope, slots.into_keys(), query))
+}
+
+/// Drops the slots of one orphaned source of the live source's graph, as
+/// its erasing disposal would.
+async fn erase_slots(mode: Mode, component: &CreateRequest, entry: &OwnedStateEntry) -> Result<()> {
+    let (settings, scope) = slot_reach(mode, component)?;
+    anyhow::ensure!(
+        SlotIdentity::source_prefix(&scope, &format!("{}_{}", entry.key, "0".repeat(32)))
+            .as_deref()
+            == Some(entry.key.as_str()),
+        "{} is not a managed slot prefix of this graph",
+        entry.key
+    );
+    let dropped = drasi_postgres_common::capture::drop_slots(&settings, &entry.key).await?;
+    if !dropped.is_empty() {
+        log::info!("Pruned orphaned PostgreSQL slots {}", dropped.join(", "));
+    }
+    Ok(())
 }
 
 fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationCredentialContext> {
@@ -246,6 +319,23 @@ macro_rules! postgres_factory {
                 )?))
             }
         }
+        #[async_trait::async_trait]
+        impl OwnedStateInventory for $factory {
+            async fn list(
+                &self,
+                component: &CreateRequest,
+                query: &OwnedStateQuery,
+            ) -> Result<Vec<OwnedStateEntry>> {
+                list_slots($mode, component, query).await
+            }
+            async fn erase(
+                &self,
+                component: &CreateRequest,
+                entry: &OwnedStateEntry,
+            ) -> Result<()> {
+                erase_slots($mode, component, entry).await
+            }
+        }
         impl Factory for $factory {
             fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
                 declare($mode, request)
@@ -263,6 +353,9 @@ macro_rules! postgres_factory {
                 Some(self)
             }
             fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
+                Some(self)
+            }
+            fn owned_state_inventory(&self) -> Option<&dyn OwnedStateInventory> {
                 Some(self)
             }
             fn create(
@@ -319,6 +412,87 @@ fn create(
 #[cfg(test)]
 mod tests {
     mod declaration;
+
+    #[test]
+    fn orphaned_slots_are_this_graphs_slots_of_no_live_source() -> Result<()> {
+        use drasi_plugin_sdk::contracts::ComponentId;
+        let scope = SlotScope::new("instance", "graph");
+        let [live, candidate, unknown] = [(); 3].map(|_| ComponentId::generate());
+        let prefix = |id: &ComponentId| SlotIdentity::derive(&scope, id).prefix;
+        let query = OwnedStateQuery {
+            live: vec![live.clone()],
+            candidates: vec![candidate.clone()],
+        };
+        let mut found = orphaned_slots(
+            &scope,
+            [prefix(&live), prefix(&candidate), prefix(&unknown)],
+            &query,
+        );
+        found.sort();
+        let mut expected = vec![
+            OwnedStateEntry {
+                key: prefix(&candidate),
+                owner: Some(candidate.clone()),
+            },
+            OwnedStateEntry {
+                key: prefix(&unknown),
+                owner: None,
+            },
+        ];
+        expected.sort();
+        assert_eq!(found, expected, "a live source's slots are never listed");
+        Ok(())
+    }
+
+    #[test]
+    fn the_inventory_reaches_only_with_an_instance_scope_and_this_graphs_prefixes() -> Result<()> {
+        let request = |scope: Option<drasi_plugin_sdk::wire::Scope>| CreateRequest {
+            id: drasi_plugin_sdk::contracts::ComponentId::generate(),
+            implementation: metadata(Mode::Transactions).implementation,
+            configuration_version: 1,
+            configuration: serde_json::json!({
+                "database": "db", "user": "u", "publication": "p", "stream": "source/out"
+            }),
+            scope,
+            inputs: Vec::new(),
+            activation_credentials_bound: false,
+            update_directive: None,
+        };
+        assert!(slot_reach(Mode::Transactions, &request(None)).is_err());
+        let (_, scope) = slot_reach(
+            Mode::Transactions,
+            &request(Some(drasi_plugin_sdk::wire::Scope {
+                instance_id: "instance".into(),
+                graph_id: "graph".into(),
+                generation: 0,
+            })),
+        )?;
+        assert_eq!(scope, SlotScope::new("instance", "graph"));
+        let foreign = OwnedStateEntry {
+            key: "drasi_0000000000_0000000000000".into(),
+            owner: None,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        let error = runtime
+            .block_on(erase_slots(
+                Mode::Transactions,
+                &request(Some(drasi_plugin_sdk::wire::Scope {
+                    instance_id: "instance".into(),
+                    graph_id: "graph".into(),
+                    generation: 0,
+                })),
+                &foreign,
+            ))
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("not a managed slot prefix of this graph"),
+            "{error:#}"
+        );
+        assert!(metadata(Mode::Changes).capabilities.owned_state_inventory);
+        Ok(())
+    }
 
     use super::*;
     use drasi_plugin_sdk::__host::ExportedPlugin;

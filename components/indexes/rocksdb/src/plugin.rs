@@ -43,14 +43,61 @@ use crate::{
 const MAX_STORAGE_SEGMENT_BYTES: usize = 255;
 
 pub(crate) fn storage_directory(base: &Path, identifier: &str) -> PathBuf {
-    if identifier.len() <= MAX_STORAGE_SEGMENT_BYTES {
-        base.join(identifier)
-    } else {
-        // An identifier that fits in one segment keeps its plain directory. The
-        // extra level cannot collide with a valid single-segment identifier.
-        base.join(".drasi-long-identifiers-v1")
-            .join(format!("{:x}", Sha256::digest(identifier.as_bytes())))
+    match hashed_directory(identifier) {
+        // The extra level cannot collide with a valid single-segment identifier.
+        Some(hashed) => base.join(crate::owners::LONG_IDENTIFIERS).join(hashed),
+        None => base.join(identifier),
     }
+}
+
+/// The hashed directory name of an identifier too long for one segment.
+fn hashed_directory(identifier: &str) -> Option<String> {
+    (identifier.len() > MAX_STORAGE_SEGMENT_BYTES)
+        .then(|| format!("{:x}", Sha256::digest(identifier.as_bytes())))
+}
+
+type OpenDatabases = Mutex<HashMap<String, Weak<IndexDb>>>;
+
+/// The databases open in this process, by directory, so every user of one
+/// shares one handle.
+fn open_databases() -> &'static OpenDatabases {
+    static OPEN_DATABASES: OnceLock<OpenDatabases> = OnceLock::new();
+    OPEN_DATABASES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Deletes the database of `query_id` in `scope` under `path`: its directory
+/// and, for a hashed directory, its manifest entry. Idempotent. A database
+/// open in this process is refused.
+pub(crate) fn erase_database(
+    path: &Path,
+    scope: &StorageScope,
+    query_id: &ComponentId,
+) -> Result<(), IndexError> {
+    let storage_key = scope.component_key(query_id);
+    let directory = storage_directory(path, &storage_key);
+    let key = directory.to_string_lossy().into_owned();
+    let open = open_databases()
+        .lock_checked("RocksDB cache")
+        .map_err(IndexError::other)?;
+    if open.get(&key).and_then(Weak::upgrade).is_some() {
+        return Err(IndexError::other(std::io::Error::new(
+            std::io::ErrorKind::ResourceBusy,
+            format!("RocksDB database {key} is open in this process"),
+        )));
+    }
+    if directory.exists() {
+        rocksdb::DB::destroy(&rocksdb::Options::default(), &directory)
+            .map_err(IndexError::other)?;
+        match std::fs::remove_dir_all(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(IndexError::other(error)),
+        }
+    }
+    if let Some(hashed) = hashed_directory(&storage_key) {
+        crate::owners::forget(path, &hashed)?;
+    }
+    Ok(())
 }
 
 /// Opens a unified RocksDB database with all column families needed for a query.
@@ -68,7 +115,8 @@ pub(crate) fn storage_directory(base: &Path, identifier: &str) -> PathBuf {
 /// # Directory Structure
 ///
 /// The scope and owner encode a path-safe storage key. Keys longer than 255
-/// bytes use a SHA-256 directory below `.drasi-long-identifiers-v1/`; the
+/// bytes use a SHA-256 directory below `.drasi-long-identifiers-v1/`, whose
+/// owner the root's manifest records before the database is created; the
 /// database verifies its full scope and owner. Unversioned nonempty storage
 /// is rejected before use, not treated as an empty namespace.
 pub fn open_unified_db(
@@ -93,8 +141,7 @@ pub fn open_unified_db(
         Some(p) => p.to_string(),
         None => return Err(IndexError::NotSupported),
     };
-    static OPEN_DATABASES: OnceLock<Mutex<HashMap<String, Weak<IndexDb>>>> = OnceLock::new();
-    let open_databases = OPEN_DATABASES.get_or_init(|| Mutex::new(HashMap::new()));
+    let open_databases = open_databases();
     if let Some(db) = open_databases
         .lock_checked("RocksDB cache")
         .map_err(IndexError::other)?
@@ -102,6 +149,9 @@ pub fn open_unified_db(
         .and_then(Weak::upgrade)
     {
         return Ok(db);
+    }
+    if let Some(hashed) = hashed_directory(&storage_key) {
+        crate::owners::record(Path::new(path), &hashed, scope, query_id)?;
     }
 
     let mut cfs = element_index::element_cf_descriptors(options);

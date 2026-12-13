@@ -42,7 +42,8 @@ pub use crate::interface::{
 };
 pub use crate::query::TransactionResultError;
 pub use indexes::{
-    BundleCleanup, BundleResource, InMemoryIndexProvider, IndexBundle, IndexProvider,
+    BundleCleanup, BundleResource, InMemoryIndexProvider, IndexBundle, IndexProvider, StorageOwner,
+    StoreInventory,
 };
 pub use query_adapter::{QueryExecution, QueryInputBatch};
 pub use transaction::{AtomicResultTransaction, TransactionDomain};

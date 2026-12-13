@@ -27,7 +27,7 @@ use std::{
 };
 use tokio::sync::watch;
 
-const INSTANCE: &str = "postgres-subscribers";
+const INSTANCE: &str = super::TEST_INSTANCE;
 pub(super) const DEADLINE: Duration = Duration::from_secs(60);
 const SOURCE: u128 = 0x77;
 const PROVIDER: u128 = 0x78;
@@ -1826,8 +1826,9 @@ async fn subscriber_crash_child() -> Result<()> {
     let Some(directory) = std::env::var_os(CRASH) else {
         return Ok(());
     };
-    let config: PostgresTransactionConfig =
+    let mut config: PostgresTransactionConfig =
         serde_json::from_str(&std::env::var("DRASI_PG_SUBSCRIBER_CONFIG")?)?;
+    config.bind_instance(super::TEST_INSTANCE)?;
     let database = Database::attach(config).await?;
     let subscribers = end_to_end_specs()
         .into_iter()

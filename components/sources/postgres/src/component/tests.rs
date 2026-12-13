@@ -611,6 +611,7 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
     use drasi_plugin_sdk::types::interface::SourceCheckpoint;
     let source = ComponentId::try_new(SOURCE_ID)?;
     let mut config = PostgresTransactionConfig::new("host", 5432, "database", "user", "pub");
+    config.bind_instance("instance")?;
     config.resolve("graph", &source)?;
     let owned = config.managed_prefix()?.to_owned();
     let mut progress = SourceProgressSnapshot::default();
@@ -1067,12 +1068,13 @@ fn change_position(commit_lsn: u64, count: usize, sequence: u64) -> ChangePositi
 
 #[test]
 fn constructor_retains_capability_without_reading_and_policy_identity_is_stable() -> Result<()> {
-    let config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
+    let mut config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
         "database": "database", "user": "user", "publication": "publication",
         "startLsn": "0/10", "maxTransactionChanges": 16, "maxTransactionBytes": 4096,
         "maxTransactionDurationMs": 1000, "maxProtocolBytes": 4096, "ioTimeoutMs": 1000,
         "feedbackIntervalMs": 100
     }))?;
+    config.bind_instance("instance")?;
     let id = ComponentId::try_new("6f2b9c0e-2c1a-5d7e-9a3b-1f4e8d6c2a10")?;
     let view = || {
         SourceProgressView::new(Arc::new(NoProgress(
@@ -1420,10 +1422,11 @@ async fn stopped_subscribers_release_wal_beyond_the_limit() -> Result<()> {
 /// joins it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<()> {
-    let config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
+    let mut config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
         "database": "database", "user": "user", "publication": "publication",
         "ioTimeoutMs": 1000
     }))?;
+    config.bind_instance("instance")?;
     let mut source = PostgresTransactionsSource::new(
         ComponentId::try_new("6f2b9c0e-2c1a-5d7e-9a3b-1f4e8d6c2a10")?,
         stream(),

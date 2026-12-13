@@ -32,23 +32,6 @@ pub use providers::{ApplicationProvider, ENVIRONMENT_RESOLVER};
 pub use references::ConfigurationReferences;
 pub use time_merge::{source_time_merge_storage, HOST_SOURCE_TIME_MERGE_STORAGE};
 
-fn managed_resource_component_id(
-    instance: &str,
-    graph: &str,
-    resource: &ResourceId,
-) -> Result<ComponentId> {
-    let owner = ComponentId::try_new("4970a5d6-45f1-5a0f-906f-3f164bccdc71")?;
-    Ok(ComponentId::derive_owned(
-        &owner,
-        &format!(
-            "{}:{instance}:{}:{graph}:{}",
-            instance.len(),
-            graph.len(),
-            resource.as_str()
-        ),
-    )?)
-}
-
 /// The dependency roles of `dependencies`.
 fn dependency_roles(
     dependencies: &BTreeMap<ResourceId, ResourceHandle>,
@@ -654,7 +637,8 @@ impl HostManagementResources {
                 "durable QoS cannot use volatile indexes"
             );
             let scope = format!("qos/{}/{instance}/{graph}", instance.len());
-            let component = managed_resource_component_id(instance, graph, &specification.id)?;
+            let component =
+                drasi_lib::management::resource_owner_id(instance, graph, &specification.id)?;
             let indexes = indexes.create_indexes(&scope, &component).await?;
             QosChannel::persistent_with_recovery(
                 definition,
@@ -697,7 +681,8 @@ impl HostManagementResources {
                 "durable retained history cannot use volatile indexes"
             );
             let scope = format!("retained/{}/{instance}/{graph}", instance.len());
-            let component = managed_resource_component_id(instance, graph, &specification.id)?;
+            let component =
+                drasi_lib::management::resource_owner_id(instance, graph, &specification.id)?;
             let indexes = provider.create_indexes(&scope, &component).await?;
             Arc::new(IndexedEnvelopeStore::try_new(
                 indexes,

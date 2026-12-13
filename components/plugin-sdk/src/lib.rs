@@ -256,7 +256,8 @@ pub use component::{
 };
 pub use definition::{
     checked_declaration, ActivationCredentialEndpoint, Component, CreatedComponent, Factory,
-    PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
+    OwnedStateInventory, PluginDefinition, ServiceBindings, SourceBootstrapCoordination,
+    UpdatePlanner,
 };
 pub use metadata::info::{
     BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation,

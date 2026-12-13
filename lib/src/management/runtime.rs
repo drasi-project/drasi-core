@@ -147,6 +147,8 @@ pub(crate) struct Management {
     confirmed: Arc<AtomicBool>,
     guarantees: StoreFacts,
     runtime: std::sync::Weak<crate::graph::runtime::Runtime>,
+    /// The orphan inventory and pruning of each start (7.2).
+    pruner: Arc<super::pruning::Pruner>,
 }
 
 /// The instance's ID, its provider factories and the parameter values of
@@ -239,7 +241,7 @@ impl ManagementTask {
     }
 }
 
-pub(super) struct ManagedResource {
+pub(crate) struct ManagedResource {
     pub(super) resolver: Arc<dyn ManagementResourceResolver>,
     pub(super) instance_id: String,
     pub(super) graph_id: String,

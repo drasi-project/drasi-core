@@ -87,9 +87,16 @@ struct Ledger {
 /// exclusive `<namespace>.lock` held while a sender owns it. The namespace is
 /// derived from the sender instance, graph and endpoint, so distinct senders
 /// sharing a directory never share a mapping.
+///
+/// A sender that names its component ([`MappingFile::with_component`]) also
+/// keeps `<namespace>.component`, its component ID, written when it first
+/// takes the mapping, so orphan pruning can tell which mappings belong to
+/// components that no longer exist ([`MappingFile::components`]).
 pub struct MappingFile {
     path: PathBuf,
     lock: PathBuf,
+    component_file: PathBuf,
+    component: Option<drasi_contracts::ComponentId>,
     owner: Option<std::fs::File>,
 }
 
@@ -101,12 +108,70 @@ impl MappingFile {
         sender_endpoint: &str,
     ) -> anyhow::Result<Self> {
         let namespace = serde_json::to_vec(&(sender_instance, graph_id, sender_endpoint))?;
-        let name = format!("{:x}", Sha256::digest(namespace));
+        Self::named(directory, &format!("{:x}", Sha256::digest(namespace)))
+    }
+
+    /// The mapping `name` (its namespace) in `directory`.
+    pub fn named(directory: &Path, name: &str) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            name.len() == 64
+                && name
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+            "invalid sender mapping name {name}"
+        );
         Ok(Self {
             path: directory.join(format!("{name}.mapping")),
             lock: directory.join(format!("{name}.lock")),
+            component_file: directory.join(format!("{name}.component")),
+            component: None,
             owner: None,
         })
+    }
+
+    /// Records `component` as the mapping's owner when the sender takes it.
+    pub fn with_component(mut self, component: drasi_contracts::ComponentId) -> Self {
+        self.component = Some(component);
+        self
+    }
+
+    /// Every mapping in `directory` by name, with the component that owns it
+    /// when the mapping records one.
+    pub fn components(
+        directory: &Path,
+    ) -> anyhow::Result<Vec<(String, Option<drasi_contracts::ComponentId>)>> {
+        let entries = match std::fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut mappings = Vec::new();
+        for entry in entries {
+            let file = entry?.file_name().to_string_lossy().into_owned();
+            let Some(name) = file.strip_suffix(".mapping") else {
+                continue;
+            };
+            let Ok(mapping) = Self::named(directory, name) else {
+                continue;
+            };
+            let component = match std::fs::read_to_string(&mapping.component_file) {
+                Ok(text) => drasi_contracts::ComponentId::try_new(text.trim()).ok(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            };
+            mappings.push((name.to_owned(), component));
+        }
+        mappings.sort();
+        Ok(mappings)
+    }
+
+    /// Erases a mapping no live sender owns: refused while a sender holds
+    /// it ([`ErrorCode::Busy`]).
+    pub fn erase_unowned(mut self) -> anyhow::Result<()> {
+        self.acquire()?;
+        let erased = self.erase();
+        self.release();
+        erased
     }
 
     pub fn path(&self) -> &Path {
@@ -134,6 +199,18 @@ impl MappingFile {
                 .into())
             }
             Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+        }
+        if let Some(component) = &self.component {
+            let recorded = std::fs::read_to_string(&self.component_file).ok();
+            if recorded.as_deref() != Some(component.as_str()) {
+                let mut file = private_options()
+                    .write(true)
+                    .truncate(true)
+                    .open(&self.component_file)?;
+                file.write_all(component.as_str().as_bytes())?;
+                file.sync_all()?;
+                sync_directory(directory)?;
+            }
         }
         self.owner = Some(lock);
         Ok(())
@@ -186,7 +263,11 @@ impl MappingFile {
 
     /// Removes the mapping idempotently: an absent file is already erased.
     pub fn erase(&self) -> anyhow::Result<()> {
-        for path in [&self.path, &self.path.with_extension("mapping.tmp")] {
+        for path in [
+            &self.path,
+            &self.path.with_extension("mapping.tmp"),
+            &self.component_file,
+        ] {
             match std::fs::remove_file(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

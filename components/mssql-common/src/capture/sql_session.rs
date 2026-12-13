@@ -395,6 +395,10 @@ impl CdcSession for TiberiusSession {
         super::markers::erase_markers(&mut self.client, barrier, prefix).await
     }
 
+    async fn count_markers(&mut self, barrier: &super::TableName, prefix: &str) -> Result<u64> {
+        super::markers::count_markers(&mut self.client, barrier, prefix).await
+    }
+
     async fn close(self: Box<Self>) -> Result<()> {
         self.client.close().await?;
         Ok(())

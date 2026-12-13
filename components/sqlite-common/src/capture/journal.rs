@@ -872,6 +872,40 @@ fn binding_source(binding: &str) -> Option<String> {
     }
 }
 
+/// The source the journal in the database file at `path` belongs to, if
+/// the file has a journal: what orphan pruning lists, reached with a live
+/// source's settings. Read only; a missing file has none.
+pub fn journal_owner(
+    path: &std::path::Path,
+    busy_timeout: std::time::Duration,
+) -> Result<Option<String>> {
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let connection = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .context("SQLite inventory could not open the database file")?;
+    connection.busy_timeout(busy_timeout)?;
+    let state: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drasi_journal_state_v1')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !state {
+        return Ok(None);
+    }
+    let binding: Option<String> = connection
+        .query_row(
+            "SELECT binding FROM __drasi_journal_state_v1 WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(binding.as_deref().and_then(binding_source))
+}
+
 /// What [`erase_owned`] removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Erased {
@@ -967,6 +1001,25 @@ mod erase_tests {
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(names)
+    }
+
+    #[test]
+    fn the_journal_owner_is_read_from_its_binding() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!("drasi-owner-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("owned.db");
+        let timeout = std::time::Duration::from_secs(1);
+        assert_eq!(journal_owner(&path, timeout)?, None, "no file");
+        Connection::open(&path)?.execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY);")?;
+        assert_eq!(journal_owner(&path, timeout)?, None, "no journal");
+        std::fs::remove_file(&path)?;
+        journal(&path, SOURCE)?;
+        assert_eq!(journal_owner(&path, timeout)?.as_deref(), Some(SOURCE));
+        let source = ComponentId::try_new(SOURCE)?;
+        assert_eq!(erase_owned(&path, &source, timeout)?, Erased::Dropped);
+        assert_eq!(journal_owner(&path, timeout)?, None);
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
     }
 
     #[test]

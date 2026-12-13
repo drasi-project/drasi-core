@@ -262,13 +262,14 @@ async fn database(listener: TcpListener, state: &State) -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn snapshot_rows_use_database_clock_before_boundary_not_host_wall_clock() -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
+    let mut config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
         "host": "127.0.0.1", "port": listener.local_addr()?.port(),
         "database": "database", "user": "user", "sslMode": "disable",
         "publication": "publication",
         "maxTransactionChanges": 16, "maxTransactionBytes": 65536, "maxTransactionDurationMs": 5000,
         "maxProtocolBytes": 65536, "ioTimeoutMs": 5000, "feedbackIntervalMs": 100
     }))?;
+    config.bind_instance("instance")?;
     let provider = PostgresCoordinatedBootstrap::new(
         ComponentId::try_new("084744af-5fa3-5cfc-beef-e8d2e5f2ce54")?,
         StreamId::try_new("source/out")?,

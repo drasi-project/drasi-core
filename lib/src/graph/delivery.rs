@@ -699,3 +699,87 @@ impl DeliveryRunner {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether `owner`'s delivery progress stored in `indexes` has a delivery
+/// whose operations are not all confirmed. Erasing it would lose the record
+/// of an unfinished delivery, so pruning keeps it.
+pub(crate) async fn holds_unconfirmed_deliveries(
+    transaction: &Transaction,
+    owner: &crate::graph::ComponentId,
+) -> anyhow::Result<bool> {
+    let Some(outbox) = transaction.resources().outbox_writer().cloned() else {
+        return Ok(false);
+    };
+    let key =
+        drasi_core::interface::OutputPartition::Component(owner.clone()).metadata(METADATA_KEY);
+    let records = transaction
+        .run(async {
+            Ok(match outbox.read_latest_sequence(&key).await? {
+                Some(_) => outbox.read_from(&key, 0).await?,
+                None => Vec::new(),
+            })
+        })
+        .await?;
+    let Some((_, bytes)) = records.last() else {
+        return Ok(false);
+    };
+    let ledger: Ledger = serde_json::from_slice(bytes).map_err(DeliveryError::Decode)?;
+    Ok(ledger.streams.iter().any(|stream| {
+        stream
+            .receipts
+            .back()
+            .is_some_and(|receipt| receipt.completed < receipt.operations)
+    }))
+}
+
+/// Stores `owner`'s delivery progress with one delivery of which
+/// `completed` of `operations` are confirmed.
+#[cfg(test)]
+pub(crate) async fn stage_delivery_progress(
+    indexes: IndexBundle,
+    owner: &crate::graph::ComponentId,
+    completed: usize,
+    operations: usize,
+) -> anyhow::Result<()> {
+    let stream = StreamId::try_new("producer/out")?;
+    let ledger = Ledger {
+        version: 1,
+        scope: DeliveryScope::new("scope".into(), "graph".into(), owner.clone())?,
+        mode: DeliveryMode::External,
+        streams: vec![StreamProgress {
+            port: PortId::try_new("in")?,
+            stream: stream.clone(),
+            producer: Producer::Graph(crate::graph::GraphProducerIdentity::new(
+                "scope".into(),
+                "graph".into(),
+                crate::test_fixtures::component_id(9002),
+                stream,
+                true,
+            )?),
+            handled: u64::from(completed == operations),
+            receipts: VecDeque::from([Receipt {
+                sequence: 1,
+                digest: [0; 32],
+                operations,
+                completed,
+            }]),
+        }],
+    };
+    let bytes = serde_json::to_vec(&ledger)?;
+    let transaction = Transaction::try_new(indexes)?;
+    let outbox = transaction
+        .resources()
+        .outbox_writer()
+        .context("validated outbox")?
+        .clone();
+    let key =
+        drasi_core::interface::OutputPartition::Component(owner.clone()).metadata(METADATA_KEY);
+    transaction
+        .run(async {
+            outbox.append(&key, 1, &bytes).await?;
+            Ok(())
+        })
+        .await?;
+    transaction.shutdown().await?;
+    Ok(())
+}

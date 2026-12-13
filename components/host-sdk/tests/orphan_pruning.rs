@@ -1,0 +1,163 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Orphan pruning end to end: an instance on a memory configuration store
+//! restarts with a configuration that no longer has a durable query and its
+//! reaction; at start it prunes their data from the RocksDB store in the
+//! background and keeps everything of the components it still has.
+
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+use anyhow::Context;
+use drasi_core::graph::{IndexProvider, StoreInventory};
+use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
+use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+use drasi_lib::graph::ComponentId;
+use drasi_lib::management::{OrphanLocation, OrphanOutcome, PruningPhase, PruningStatus};
+use drasi_lib::DrasiLib;
+use drasi_test_components::control;
+
+const ROWS: &str = "0d0c4a8e-2b9e-4d43-9f6b-1c2a3b4c5d6e";
+const CURRENT: &str = "1e1d5b9f-3caf-4e54-8a7c-2d3b4c5d6e7f";
+const PRINTED: &str = "2f2e6ca0-4db0-4f65-9b8d-3e4c5d6e7f80";
+
+fn graph(with_query: bool) -> String {
+    let mut graph = format!(
+        r#"
+version: 1
+instance: {{id: pruning-e2e, allowExternalComponentIds: true}}
+storage:
+  main: {{kind: drasi.rocksdb/indexes, config: {{path: main}}}}
+defaults:
+  storage: {{transformers: main}}
+sources:
+  rows:
+    id: {ROWS}
+    kind: drasi.test/sequence
+    admission: {{storage: main, capacity: 1000}}
+    config: {{seed: 7, keys: 4, groups: 2, label: Row}}
+"#
+    );
+    if with_query {
+        graph.push_str(&format!(
+            r#"
+transformers:
+  current:
+    id: {CURRENT}
+    kind: drasi.query/indexed
+    inputs: [rows]
+    config: {{query: "MATCH (n:Row) RETURN n.key AS key, n.value AS value"}}
+reactions:
+  printed:
+    id: {PRINTED}
+    kind: drasi.standard/log
+    inputs: [current]
+    config: {{output: log, format: compact, includeHeader: true}}
+"#
+        ));
+    }
+    graph
+}
+
+fn builder(
+    directory: &std::path::Path,
+    with_query: bool,
+) -> anyhow::Result<drasi_lib::DrasiLibBuilder> {
+    let mut plugins = PluginRegistry::new();
+    for definition in [
+        drasi_test_components::plugin(),
+        drasi_index_rocksdb::provider::plugin(),
+        drasi_transformer_query::plugin(),
+        drasi_reaction_log::plugin(),
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
+    }
+    let resources = HostManagementResources::new(
+        &plugins,
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_storage_root(directory.join("storage"));
+    Ok(DrasiLib::builder()
+        .with_component_factories(plugins.factory_registry()?)
+        .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+        .with_management_resources(Arc::new(resources))
+        .with_definition(GraphDefinition::from_yaml(&graph(with_query))?))
+}
+
+async fn pruned(core: &DrasiLib) -> anyhow::Result<PruningStatus> {
+    let mut updates = core.pruning_updates()?;
+    let status = tokio::time::timeout(
+        Duration::from_secs(30),
+        updates.wait_for(|status| status.run == 1 && status.is_done()),
+    )
+    .await
+    .context("pruning finishes")??
+    .clone();
+    Ok(status)
+}
+
+/// The owners of every database of every RocksDB root under the storage
+/// root.
+async fn stored_owners(directory: &std::path::Path) -> anyhow::Result<BTreeSet<ComponentId>> {
+    let mut owners = BTreeSet::new();
+    let mut pending = vec![directory.join("storage")];
+    while let Some(path) = pending.pop() {
+        if path.join(".drasi-rocksdb-identity-format").is_file() {
+            let provider = drasi_index_rocksdb::testing::provider(&path);
+            if let StoreInventory::Listed { owners: listed, .. } = provider.inventory().await? {
+                owners.extend(listed.into_iter().map(|entry| entry.owner));
+            }
+            continue;
+        }
+        for entry in std::fs::read_dir(&path)? {
+            let entry = entry?.path();
+            if entry.is_dir() {
+                pending.push(entry);
+            }
+        }
+    }
+    Ok(owners)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_without_a_query_prunes_its_data_and_keeps_the_source() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let core = builder(directory.path(), true)?.build().await?;
+    core.start().await?;
+    let first = pruned(&core).await?;
+    assert!(first.orphans.is_empty(), "{:?}", first.orphans);
+    control::source(ROWS)?
+        .emit(2, Duration::from_secs(10))
+        .await
+        .context("the query reads the source")?;
+    core.shutdown().await?;
+    let query = ComponentId::try_new(CURRENT)?;
+    assert!(
+        stored_owners(directory.path()).await?.contains(&query),
+        "the durable query keeps its indexes in the store"
+    );
+
+    let core = builder(directory.path(), false)?.build().await?;
+    core.start().await?;
+    let status = pruned(&core).await?;
+    assert_eq!(status.phase, PruningPhase::Finished);
+    let owners: BTreeSet<ComponentId> = status
+        .orphans
+        .iter()
+        .map(|orphan| {
+            assert_eq!(orphan.outcome, OrphanOutcome::Pruned, "{orphan:?}");
+            assert!(matches!(orphan.location, OrphanLocation::Store { .. }));
+            orphan.owner.clone().context("a store names its owners")
+        })
+        .collect::<anyhow::Result<_>>()?;
+    assert!(owners.contains(&query), "{owners:?}");
+    assert!(!owners.contains(&ComponentId::try_new(ROWS)?));
+    let left = stored_owners(directory.path()).await?;
+    assert!(!left.contains(&query));
+    assert!(
+        !left.is_empty(),
+        "the kept source's admission journal and the owner record stay"
+    );
+    core.shutdown().await?;
+    Ok(())
+}

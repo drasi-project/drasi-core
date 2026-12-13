@@ -82,6 +82,12 @@ pub trait Factory: Send + Sync + 'static {
     fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
         None
     }
+    /// Returns the inventory of the external state this kind's components
+    /// own, present exactly when `Capabilities::owned_state_inventory` is
+    /// declared.
+    fn owned_state_inventory(&self) -> Option<&dyn OwnedStateInventory> {
+        None
+    }
     /// Creates the component: the single configuration-only constructor. `services` carries every
     /// Host service bound to this construction together; the SDK binds only
     /// services `Capabilities::services` declares and always binds the
@@ -99,6 +105,36 @@ pub trait Factory: Send + Sync + 'static {
         control: ControlSender,
         services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent>;
+}
+
+/// The inventory of external state a kind's components own outside the Host
+/// (a replication slot, journal tables, cursor rows, a file), keyed by
+/// component ID, for orphan pruning: the Host asks it with the settings of a
+/// live component of the kind, because only those reach the external
+/// system, and erases what it lists.
+///
+/// Both operations use the external system as the component's erasing
+/// Dispose does, with the live component's settings, and are idempotent.
+/// `erase` removes state the way that Dispose does; reuse its code.
+#[async_trait::async_trait]
+pub trait OwnedStateInventory: Send + Sync {
+    /// The orphaned state `component`'s settings reach: the state of
+    /// `query.candidates` (components DrasiLib knows held state and no
+    /// longer exist), and, for a kind that can tell its graph's state from
+    /// another graph's, any other state of its graph that no component in
+    /// `query.live` owns. Never state of a live component.
+    async fn list(
+        &self,
+        component: &CreateRequest,
+        query: &drasi_contracts::OwnedStateQuery,
+    ) -> anyhow::Result<Vec<drasi_contracts::OwnedStateEntry>>;
+
+    /// Erases one entry [`Self::list`] returned.
+    async fn erase(
+        &self,
+        component: &CreateRequest,
+        entry: &drasi_contracts::OwnedStateEntry,
+    ) -> anyhow::Result<()>;
 }
 
 /// Pure factory planner: assessment of current/proposed configuration for one
@@ -789,6 +825,11 @@ fn validate_declared_implementations(
             services.bootstrap_coordination,
             factory.bootstrap_coordination().is_some(),
         ),
+        (
+            "an owned-state inventory (owned_state_inventory)",
+            capabilities.owned_state_inventory,
+            factory.owned_state_inventory().is_some(),
+        ),
     ] {
         anyhow::ensure!(
             declared == implemented,
@@ -797,5 +838,9 @@ fn validate_declared_implementations(
             if implemented { "present" } else { "missing" }
         );
     }
+    anyhow::ensure!(
+        !capabilities.owned_state_inventory || capabilities.erases_owned_state,
+        "an owned-state inventory requires erases_owned_state: pruning erases what deletion erases"
+    );
     Ok(())
 }

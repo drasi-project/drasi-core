@@ -663,6 +663,9 @@ impl DrasiLib {
                 .map_err(|cause| {
                     DrasiError::Internal(crate::error::PartialStartError { cause }.into())
                 })?;
+            // The configuration is known and reconciled: orphaned data is
+            // pruned in the background, never delaying the start (7.2).
+            management.start_pruning();
             if !report.converged() {
                 let publication = self.graph_control()?.registry_snapshot();
                 let failures = Self::startup_failures(&publication, report.error.as_deref());

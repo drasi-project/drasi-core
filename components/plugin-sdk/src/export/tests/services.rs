@@ -34,6 +34,7 @@ struct Shape {
     planner: bool,
     credentials: bool,
     coordination: bool,
+    inventory: bool,
     described: bool,
     /// The metadata publishes no configuration instead of `configuration()`'s.
     unpublished: bool,
@@ -68,6 +69,28 @@ impl crate::ActivationCredentialEndpoint for ShapedFactory {
         _: &CreateRequest,
     ) -> anyhow::Result<crate::ActivationCredentialContext> {
         anyhow::bail!("not inspected in these tests")
+    }
+}
+
+#[async_trait]
+impl crate::OwnedStateInventory for ShapedFactory {
+    async fn list(
+        &self,
+        _: &CreateRequest,
+        query: &drasi_contracts::OwnedStateQuery,
+    ) -> anyhow::Result<Vec<drasi_contracts::OwnedStateEntry>> {
+        Ok(query
+            .candidates
+            .iter()
+            .map(|owner| drasi_contracts::OwnedStateEntry::owned(owner.as_str(), owner.clone()))
+            .collect())
+    }
+    async fn erase(
+        &self,
+        _: &CreateRequest,
+        _: &drasi_contracts::OwnedStateEntry,
+    ) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 
@@ -139,6 +162,11 @@ impl Factory for ShapedFactory {
         self.shape
             .credentials
             .then_some(self as &dyn crate::ActivationCredentialEndpoint)
+    }
+    fn owned_state_inventory(&self) -> Option<&dyn crate::OwnedStateInventory> {
+        self.shape
+            .inventory
+            .then_some(self as &dyn crate::OwnedStateInventory)
     }
     fn bootstrap_coordination(&self) -> Option<&dyn crate::SourceBootstrapCoordination> {
         self.shape
@@ -296,6 +324,34 @@ fn a_claimed_factory_implementation_that_is_missing_is_refused_when_defined() {
         ..described()
     });
     assert!(error.contains("update planning"), "{error}");
+}
+
+#[test]
+fn an_owned_state_inventory_is_declared_with_its_implementation_and_erasure() {
+    let inventory = |declared: bool, erases: bool, implemented: bool| Shape {
+        capabilities: crate::Capabilities {
+            owned_state_inventory: declared,
+            erases_owned_state: erases,
+            ..Default::default()
+        },
+        inventory: implemented,
+        ..described()
+    };
+    define(inventory(true, true, true)).expect("a declared and implemented inventory");
+    for (shape, reason) in [
+        (
+            inventory(true, true, false),
+            "owned-state inventory (owned_state_inventory) is declared",
+        ),
+        (
+            inventory(false, true, true),
+            "owned-state inventory (owned_state_inventory) is not declared",
+        ),
+        (inventory(true, false, true), "requires erases_owned_state"),
+    ] {
+        let error = refusal(shape);
+        assert!(error.contains(reason), "{error}");
+    }
 }
 
 #[test]

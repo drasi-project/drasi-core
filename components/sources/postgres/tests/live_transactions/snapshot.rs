@@ -447,7 +447,9 @@ async fn postgres_snapshot_process_exit_helper() -> Result<()> {
         point == "during" || point == "completed",
         "unknown snapshot crash boundary"
     );
-    let config = serde_json::from_str(&std::env::var("DRASI_PG_TRANSACTION_CONFIG")?)?;
+    let mut config: PostgresTransactionConfig =
+        serde_json::from_str(&std::env::var("DRASI_PG_TRANSACTION_CONFIG")?)?;
+    config.bind_instance(super::TEST_INSTANCE)?;
     let path = std::env::var("DRASI_PG_TRANSACTION_PATH")?;
     let progress = progress();
     let (_source, bootstrap) = coordinated(config, progress.clone())?;

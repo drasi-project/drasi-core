@@ -86,6 +86,8 @@ impl Factory for BridgeReactionFactory {
             Capabilities {
                 // A durable sender removes its own mapping file.
                 erases_owned_state: true,
+                // It lists mappings of senders that no longer exist.
+                owned_state_inventory: true,
                 // Its stream is its one input connection's.
                 binds_inputs: true,
                 // It carries the producer's current contents to the source.
@@ -94,6 +96,9 @@ impl Factory for BridgeReactionFactory {
             },
         )
         .with_kind_capabilities(config::sender_kind_capabilities())
+    }
+    fn owned_state_inventory(&self) -> Option<&dyn drasi_plugin_sdk::OwnedStateInventory> {
+        Some(self)
     }
     fn create(
         &self,
@@ -114,11 +119,68 @@ impl Factory for BridgeReactionFactory {
     }
 }
 
+/// The live sender's mapping directory: the one setting its inventory
+/// reads; its connection is not needed to reach local files.
+fn mapping_directory(component: &CreateRequest) -> anyhow::Result<Option<String>> {
+    match component.configuration.get("mappingDirectory") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(directory)) if !directory.is_empty() => {
+            Ok(Some(directory.clone()))
+        }
+        Some(_) => anyhow::bail!("mappingDirectory must be a nonempty path"),
+    }
+}
+
+/// Orphan pruning: the mappings in the live sender's mapping directory
+/// that record a component which no longer exists.
+#[async_trait::async_trait]
+impl drasi_plugin_sdk::OwnedStateInventory for BridgeReactionFactory {
+    async fn list(
+        &self,
+        component: &CreateRequest,
+        query: &drasi_plugin_sdk::contracts::OwnedStateQuery,
+    ) -> anyhow::Result<Vec<drasi_plugin_sdk::contracts::OwnedStateEntry>> {
+        let Some(directory) = mapping_directory(component)? else {
+            return Ok(Vec::new());
+        };
+        let mappings = tokio::task::spawn_blocking(move || {
+            drasi_bridge_common::state::MappingFile::components(std::path::Path::new(&directory))
+        })
+        .await??;
+        Ok(mappings
+            .into_iter()
+            .filter_map(|(name, owner)| {
+                let owner = owner?;
+                (!query.live.contains(&owner))
+                    .then(|| drasi_plugin_sdk::contracts::OwnedStateEntry::owned(name, owner))
+            })
+            .collect())
+    }
+
+    /// Removes the mapping as its sender's erasing disposal would, once no
+    /// sender holds it.
+    async fn erase(
+        &self,
+        component: &CreateRequest,
+        entry: &drasi_plugin_sdk::contracts::OwnedStateEntry,
+    ) -> anyhow::Result<()> {
+        let directory = mapping_directory(component)?
+            .ok_or_else(|| anyhow::anyhow!("the live sender keeps no mapping directory"))?;
+        let name = entry.key.clone();
+        tokio::task::spawn_blocking(move || {
+            drasi_bridge_common::state::MappingFile::named(std::path::Path::new(&directory), &name)?
+                .erase_unowned()
+        })
+        .await?
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     mod declaration;
+    mod owned_state;
 
     #[test]
     fn plugin_definition_is_valid() {

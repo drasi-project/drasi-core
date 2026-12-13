@@ -13,6 +13,7 @@ pub(crate) mod failure_kind;
 pub(crate) mod fingerprint;
 pub(crate) mod identity;
 pub mod lifecycle;
+pub(crate) mod owned_state;
 pub(crate) mod reference;
 pub mod state;
 pub(crate) mod update;

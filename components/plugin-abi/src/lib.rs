@@ -182,6 +182,7 @@ pub mod management;
 pub mod output_follow;
 pub mod output_reads;
 pub mod output_snapshots;
+pub mod owned_state;
 pub mod position_policy;
 pub mod processing;
 pub mod providers;
@@ -245,6 +246,8 @@ macro_rules! extensions {
                 => $crate::providers::PluginProviders,
             delivery_reaction: drasi_plugin_delivery_reaction
                 => $crate::delivery_reaction::PluginDeliveryReaction,
+            owned_state: drasi_plugin_owned_state
+                => $crate::owned_state::PluginOwnedState,
         }
     };
 }

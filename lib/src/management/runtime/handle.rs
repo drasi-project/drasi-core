@@ -30,6 +30,11 @@ impl Management {
             .store
             .unwrap_or_else(|| Arc::new(super::super::memory::MemoryConfigStore::default()));
         let guarantees = StoreFacts::of(&provider.capabilities());
+        let owns_configuration = guarantees.persistent
+            || !matches!(
+                options.outcome,
+                crate::management::SeedOutcome::NoDefinition
+            );
         let store = match options.session.take() {
             Some(session) => session,
             None => provider.open(&instance_id).await?,
@@ -70,6 +75,8 @@ impl Management {
             .filter(|directive| directive.action == crate::management::DirectiveAction::Erase)
             .map(|directive| directive.component_id.clone())
             .collect();
+        let pruning_resolver = options.resources.clone();
+        let pruning_stores = options.application_stores.clone();
         let mut driver = Driver {
             instance_id,
             graph: graph.clone(),
@@ -102,6 +109,19 @@ impl Management {
             isolated_applied: None,
             host_owners: options.host_owners,
         };
+        let pruner = Arc::new(super::super::pruning::Pruner::new(
+            super::super::pruning::PruningContext {
+                instance_id: driver.instance_id.clone(),
+                graph: graph.clone(),
+                desired: desired_rx.clone(),
+                management: status_rx.clone(),
+                running: running.clone(),
+                resolver: pruning_resolver,
+                application_stores: pruning_stores,
+                providers: definitions.providers.clone(),
+                owns_configuration,
+            },
+        ));
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
         let task = tokio::spawn(async move { driver.run(receive).await });
@@ -117,6 +137,7 @@ impl Management {
             confirmed,
             guarantees,
             runtime: weak_runtime,
+            pruner,
         };
         // Declarations and failures are visible on return, without requiring
         // successful component realization to open a persisted instance.
@@ -617,13 +638,30 @@ impl Management {
             .await
     }
     pub(crate) async fn close(&self) -> Result<()> {
+        self.pruner.halt();
         self.task.lock().await.close(&self.commands, true).await
+    }
+
+    /// Starts this start's orphan inventory and pruning in the background.
+    pub(crate) fn start_pruning(&self) {
+        self.pruner.start();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pruner(&self) -> &Arc<super::super::pruning::Pruner> {
+        &self.pruner
+    }
+
+    /// The orphan pruning of the latest start.
+    pub(crate) fn pruning(&self) -> watch::Receiver<crate::management::PruningStatus> {
+        self.pruner.status()
     }
 
     pub(crate) async fn close_with_outcome(
         &self,
         confirm_cleanup: bool,
     ) -> (crate::ShutdownCompletion, Result<()>) {
+        self.pruner.halt();
         let mut task = self.task.lock().await;
         let result = task.close(&self.commands, confirm_cleanup).await;
         let completion =

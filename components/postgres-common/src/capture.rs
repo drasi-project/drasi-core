@@ -41,7 +41,7 @@ use drasi_contracts::SourceFailure;
 pub use error::{is_transient, AddressUnresolved};
 pub use settings::{
     quote_identifier, quote_literal, validate_slot_name, PostgresTransactionConfig, SlotIdentity,
-    SlotOwnership,
+    SlotOwnership, SlotScope,
 };
 pub use transaction::{row_element, Changes, Decoded, Transactions};
 pub type TableKeys = BTreeMap<(String, String), Vec<String>>;
@@ -570,6 +570,18 @@ pub async fn drop_owned_slots(config: &PostgresTransactionConfig) -> Result<Vec<
     let Some(identity) = config.slot_identity().cloned() else {
         return Ok(Vec::new());
     };
+    drop_slots(config, &identity.prefix).await
+}
+
+/// Drops every slot of the source whose slot prefix is `prefix`, connected
+/// with `config`: the erase of a managed source, for itself or, in orphan
+/// pruning, for a removed source of the same graph. Idempotent; refuses
+/// while one of them is active.
+pub async fn drop_slots(config: &PostgresTransactionConfig, prefix: &str) -> Result<Vec<String>> {
+    let identity = SlotIdentity {
+        prefix: prefix.to_owned(),
+        live: String::new(),
+    };
     let mut connection = connect(config).await?;
     let pattern = format!("{}_", identity.prefix);
     let rows = connection
@@ -611,6 +623,35 @@ pub async fn drop_owned_slots(config: &PostgresTransactionConfig) -> Result<Vec<
     }
     let _ = connection.close().await;
     Ok(owned)
+}
+
+/// The source prefixes of the managed slots of `scope`'s graph on the
+/// database `config` connects to, with whether one of its slots is active.
+pub async fn graph_slots(
+    config: &PostgresTransactionConfig,
+    scope: &SlotScope,
+) -> Result<BTreeMap<String, bool>> {
+    let mut connection = connect(config).await?;
+    let pattern = scope.prefix();
+    let rows = connection
+        .query_rows(
+            format!(
+                "SELECT slot_name, active::text FROM pg_replication_slots WHERE database = current_database() AND left(slot_name, {}) = {}",
+                pattern.len(),
+                quote_literal(&pattern)
+            ),
+            config.max_protocol_bytes,
+        )
+        .await?;
+    let mut prefixes = BTreeMap::new();
+    for row in &rows {
+        let slot = field(row, 0)?;
+        if let Some(prefix) = SlotIdentity::source_prefix(scope, &slot) {
+            *prefixes.entry(prefix).or_insert(false) |= field(row, 1)? == "true";
+        }
+    }
+    let _ = connection.close().await;
+    Ok(prefixes)
 }
 
 /// The slot's retained (`restart_lsn`) and confirmed positions.

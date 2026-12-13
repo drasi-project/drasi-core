@@ -64,6 +64,9 @@ impl RocksDbGraphIndexProvider {
     }
 }
 
+/// The namespace of this provider's databases within a root.
+const NAMESPACE: &str = "computation";
+
 fn validate_graph_scope(id: &str) -> Result<(), IndexError> {
     if id.is_empty()
         || id
@@ -86,7 +89,7 @@ impl IndexProvider for RocksDbGraphIndexProvider {
         query_id: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         validate_graph_scope(graph_id)?;
-        let scope = StorageScope::new("computation").nested(&StorageScope::new(graph_id));
+        let scope = StorageScope::new(NAMESPACE).nested(&StorageScope::new(graph_id));
         let path = self.path.to_str().ok_or_else(|| {
             IndexError::other(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -153,6 +156,49 @@ impl IndexProvider for RocksDbGraphIndexProvider {
             .with_durability(self.durability()))
     }
 
+    /// Every database under the root in this provider's `computation`
+    /// namespace, by graph scope and owner; directories it cannot map back
+    /// (a hashed one the manifest does not know) are unmapped.
+    async fn inventory(&self) -> Result<drasi_core::graph::StoreInventory, IndexError> {
+        let root = self.path.clone();
+        let (owners, mut unmapped) =
+            tokio::task::spawn_blocking(move || crate::owners::list(&root))
+                .await
+                .map_err(IndexError::other)?
+                .map_err(IndexError::other)?;
+        let mut listed = Vec::new();
+        for (scope, owner) in owners {
+            match scope.segments() {
+                [namespace, graph] if namespace == NAMESPACE => {
+                    listed.push(drasi_core::graph::StorageOwner {
+                        scope: graph.clone(),
+                        owner,
+                    })
+                }
+                // Another provider's namespace sharing this root.
+                [namespace, ..] if namespace != NAMESPACE => {}
+                _ => unmapped.push(scope.component_key(&owner)),
+            }
+        }
+        Ok(drasi_core::graph::StoreInventory::Listed {
+            owners: listed,
+            unmapped,
+        })
+    }
+
+    /// Deletes the owner's database directory; refused while it is open.
+    async fn erase_owner(&self, owner: &drasi_core::graph::StorageOwner) -> Result<(), IndexError> {
+        validate_graph_scope(&owner.scope)?;
+        let root = self.path.clone();
+        let scope = StorageScope::new(NAMESPACE).nested(&StorageScope::new(owner.scope.clone()));
+        let component = owner.owner.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::plugin::erase_database(&root, &scope, &component)
+        })
+        .await
+        .map_err(IndexError::other)?
+    }
+
     /// Process-restart durable; power-loss durable only with synced writes.
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         if self.options.sync_writes() {
@@ -165,7 +211,131 @@ impl IndexProvider for RocksDbGraphIndexProvider {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_graph_scope, StorageScope};
+    use super::{validate_graph_scope, RocksDbGraphIndexProvider, StorageScope};
+    use drasi_core::graph::{IndexProvider, StorageOwner, StoreInventory};
+    use drasi_core_types::ComponentId;
+
+    fn owner(value: u128) -> ComponentId {
+        ComponentId::from_uuid(uuid::Uuid::from_u128(value))
+    }
+
+    fn listed(inventory: StoreInventory) -> (Vec<StorageOwner>, Vec<String>) {
+        match inventory {
+            StoreInventory::Listed {
+                mut owners,
+                unmapped,
+            } => {
+                owners.sort();
+                (owners, unmapped)
+            }
+            StoreInventory::Unlisted => panic!("RocksDB lists its owners"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn inventory_lists_plain_and_hashed_owners_and_erase_removes_only_one() {
+        let root = tempfile::tempdir().unwrap();
+        let provider = RocksDbGraphIndexProvider::new(
+            root.path(),
+            crate::RocksIndexOptions::new(false, false, crate::RocksDbMemoryBudget::default()),
+        );
+        assert_eq!(
+            listed(provider.inventory().await.unwrap()),
+            (Vec::new(), Vec::new()),
+            "an empty root holds nothing"
+        );
+        let long = "g".repeat(300);
+        let plain = StorageOwner {
+            scope: "graph".into(),
+            owner: owner(1),
+        };
+        let hashed = StorageOwner {
+            scope: long.clone(),
+            owner: owner(2),
+        };
+        let kept = StorageOwner {
+            scope: "graph".into(),
+            owner: owner(3),
+        };
+        for entry in [&plain, &hashed, &kept] {
+            drop(
+                provider
+                    .create_indexes(&entry.scope, &entry.owner)
+                    .await
+                    .unwrap(),
+            );
+        }
+        // Another namespace in the same root is another provider's.
+        drop(
+            crate::open_unified_db(
+                root.path().to_str().unwrap(),
+                &StorageScope::new("elsewhere"),
+                &owner(4),
+                &crate::RocksIndexOptions::new(false, false, crate::RocksDbMemoryBudget::default()),
+            )
+            .unwrap(),
+        );
+        let (owners, unmapped) = listed(provider.inventory().await.unwrap());
+        let mut expected = vec![plain.clone(), hashed.clone(), kept.clone()];
+        expected.sort();
+        assert_eq!(owners, expected);
+        assert!(unmapped.is_empty());
+
+        let open = provider
+            .create_indexes(&plain.scope, &plain.owner)
+            .await
+            .unwrap();
+        assert!(
+            provider.erase_owner(&plain).await.is_err(),
+            "a database open in this process is not erased"
+        );
+        drop(open);
+        provider.erase_owner(&plain).await.unwrap();
+        provider.erase_owner(&plain).await.unwrap();
+        provider.erase_owner(&hashed).await.unwrap();
+        provider.erase_owner(&hashed).await.unwrap();
+        let (owners, unmapped) = listed(provider.inventory().await.unwrap());
+        assert_eq!(
+            owners,
+            std::slice::from_ref(&kept),
+            "the live owner is untouched"
+        );
+        assert!(unmapped.is_empty());
+        assert!(crate::owners::read(root.path()).unwrap().is_empty());
+
+        // A reopened owner starts empty.
+        drop(
+            provider
+                .create_indexes(&plain.scope, &plain.owner)
+                .await
+                .unwrap(),
+        );
+        assert_eq!(listed(provider.inventory().await.unwrap()).0, [plain, kept]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn directories_without_an_owner_are_reported_unmapped() {
+        let root = tempfile::tempdir().unwrap();
+        let provider = RocksDbGraphIndexProvider::new(
+            root.path(),
+            crate::RocksIndexOptions::new(false, false, crate::RocksDbMemoryBudget::default()),
+        );
+        drop(
+            provider
+                .create_indexes(&"h".repeat(300), &owner(5))
+                .await
+                .unwrap(),
+        );
+        std::fs::remove_file(root.path().join(crate::owners::MANIFEST)).unwrap();
+        std::fs::create_dir(root.path().join("stray")).unwrap();
+        let (owners, unmapped) = listed(provider.inventory().await.unwrap());
+        assert!(owners.is_empty());
+        assert_eq!(unmapped.len(), 2);
+        assert!(unmapped.contains(&"stray".to_owned()));
+        assert!(unmapped
+            .iter()
+            .any(|entry| entry.starts_with(crate::owners::LONG_IDENTIFIERS)));
+    }
 
     #[test]
     fn scope_segments_are_unambiguous_and_cannot_escape_the_graph_directory() {

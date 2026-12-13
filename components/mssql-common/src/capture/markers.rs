@@ -60,6 +60,39 @@ pub fn erase_sql(barrier: &TableName) -> String {
     )
 }
 
+/// The statement counting the markers of `prefix` in `barrier`; `@P1` is
+/// the prefix. A missing barrier table counts none.
+pub fn count_sql(barrier: &TableName) -> String {
+    let table = barrier.sql();
+    format!(
+        "DECLARE @found BIGINT = 0; \
+         IF OBJECT_ID(@P2, N'U') IS NOT NULL \
+         BEGIN \
+             SELECT @found = COUNT_BIG(*) FROM {table} WHERE UPPER(LEFT(CONVERT(char(36), token), 18)) = @P1; \
+         END; \
+         SELECT @found;"
+    )
+}
+
+/// Counts a source's markers through a session's raw client: what orphan
+/// pruning lists for a removed source.
+pub async fn count_markers(
+    client: &mut crate::client::SqlClient,
+    barrier: &TableName,
+    prefix: &str,
+) -> Result<u64> {
+    let mut query = tiberius::Query::new(count_sql(barrier));
+    query.bind(prefix.to_owned());
+    query.bind(barrier.sql());
+    let row = query
+        .query(client)
+        .await?
+        .into_row()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("SQL Server returned no marker count"))?;
+    Ok(u64::try_from(row.try_get::<i64, _>(0)?.unwrap_or(0))?)
+}
+
 /// Deletes this source's markers through a session's raw client. Returns
 /// the number of rows removed.
 pub async fn erase_markers(

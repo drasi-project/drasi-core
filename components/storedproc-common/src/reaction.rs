@@ -342,6 +342,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
                 ComponentUpdateMode::Recreate,
             ],
             erases_owned_state: true,
+            owned_state_inventory: true,
             services: drasi_plugin_sdk::HostServices {
                 delivery_reaction: Some(DeliveryReactionMode::External),
                 activation_credentials: true,
@@ -371,6 +372,10 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     fn activation_credentials(
         &self,
     ) -> Option<&dyn drasi_plugin_sdk::ActivationCredentialEndpoint> {
+        Some(self)
+    }
+
+    fn owned_state_inventory(&self) -> Option<&dyn drasi_plugin_sdk::OwnedStateInventory> {
         Some(self)
     }
 }
@@ -517,15 +522,99 @@ impl<B: StoredProcBackend> StoredProcReaction<B> {
                 )
             })?,
         };
-        let mut delivery = self.delivery_for(&login)?;
-        let erased = delivery.erase().await;
-        if let Err(error) = delivery.close(budget).await {
-            log::warn!("{} erase connection close: {error:#}", B::NAME);
-        }
-        if B::cleanup_pending(delivery.connector()) {
-            B::retire(delivery.connector_mut(), budget).await?;
-        }
-        erased
+        erase_owner::<B>(&self.config, &login, &self.owner, budget).await
+    }
+}
+
+/// Deletes `owner`'s cursor and dead-letter rows with `login`: the erase of
+/// a deleted reaction, and of a removed one orphan pruning finds.
+async fn erase_owner<B: StoredProcBackend>(
+    config: &B::Config,
+    login: &B::Login,
+    owner: &str,
+    budget: Duration,
+) -> Result<u64> {
+    let settings = B::settings(config);
+    let mut delivery = Delivery::new(
+        B::connector(config, login, owner)?,
+        settings.max_streams,
+        settings.on_permanent_failure,
+    );
+    let erased = delivery.erase().await;
+    if let Err(error) = delivery.close(budget).await {
+        log::warn!("{} erase connection close: {error:#}", B::NAME);
+    }
+    if B::cleanup_pending(delivery.connector()) {
+        B::retire(delivery.connector_mut(), budget).await?;
+    }
+    erased
+}
+
+/// The graph of a creation request, which names its cursor owner.
+fn graph_of<B: StoredProcBackend>(request: &CreateRequest) -> Result<&str> {
+    Ok(&request
+        .scope
+        .as_ref()
+        .with_context(|| {
+            format!(
+                "{} requires its construction scope: the graph identity names the destination \
+                 cursor owner",
+                B::NAME
+            )
+        })?
+        .graph_id)
+}
+
+/// Orphan pruning: the cursor rows of removed reactions of this kind. A
+/// cursor owner is a digest of its graph and reaction, which cannot be read
+/// back, so the inventory lists the removed reactions DrasiLib names
+/// (`query.candidates`); erasing one that kept no rows deletes nothing.
+#[async_trait]
+impl<B: StoredProcBackend> drasi_plugin_sdk::OwnedStateInventory for StoredProcFactory<B> {
+    async fn list(
+        &self,
+        component: &CreateRequest,
+        query: &drasi_contracts::OwnedStateQuery,
+    ) -> Result<Vec<drasi_contracts::OwnedStateEntry>> {
+        let graph = graph_of::<B>(component)?;
+        Ok(query
+            .candidates
+            .iter()
+            .filter(|candidate| !query.live.contains(candidate))
+            .map(|candidate| {
+                drasi_contracts::OwnedStateEntry::owned(
+                    crate::owner(graph, candidate.as_str()),
+                    candidate.clone(),
+                )
+            })
+            .collect())
+    }
+
+    /// Erases with the live reaction's configured login and settings.
+    async fn erase(
+        &self,
+        component: &CreateRequest,
+        entry: &drasi_contracts::OwnedStateEntry,
+    ) -> Result<()> {
+        let graph = graph_of::<B>(component)?;
+        let removed = entry
+            .owner
+            .as_ref()
+            .context("a cursor-row entry names its reaction")?;
+        anyhow::ensure!(
+            crate::owner(graph, removed.as_str()) == entry.key,
+            "{} is not the cursor owner of {removed}",
+            entry.key
+        );
+        let config = B::parse(&component.configuration, false)?;
+        let login = B::login(&config, None, false)?;
+        let budget = B::settings(&config).shutdown_timeout();
+        let erased = erase_owner::<B>(&config, &login, &entry.key, budget).await?;
+        log::info!(
+            "{} pruned {erased} cursor rows of removed reaction {removed}",
+            B::NAME
+        );
+        Ok(())
     }
 }
 

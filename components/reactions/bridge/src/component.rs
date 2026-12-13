@@ -384,12 +384,13 @@ impl BridgeReaction {
             .mapping_directory
             .as_ref()
             .map(|directory| {
-                MappingFile::new(
+                Ok(MappingFile::new(
                     Path::new(directory),
                     &self.config.sender_instance,
                     &self.graph_id,
                     self.config.sender_endpoint.as_str(),
-                )
+                )?
+                .with_component(self.descriptor.id().clone()))
             })
             .transpose()
     }

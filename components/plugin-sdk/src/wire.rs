@@ -101,6 +101,28 @@ pub struct CreateRequest {
     pub update_directive: Option<UpdateDirective>,
 }
 
+/// What an owned-state inventory is asked to list
+/// ([`crate::OwnedStateInventory::list`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedStateList {
+    /// The live component whose settings reach the external system.
+    pub create: CreateRequest,
+    /// The live and candidate owners.
+    pub query: drasi_contracts::OwnedStateQuery,
+}
+
+/// One entry an owned-state inventory is asked to erase
+/// ([`crate::OwnedStateInventory::erase`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedStateErase {
+    /// The live component whose settings reach the external system.
+    pub create: CreateRequest,
+    /// The entry to erase.
+    pub entry: drasi_contracts::OwnedStateEntry,
+}
+
 /// Persisted, owner-approved reconstruction intent, not a pure planning input or
 /// permission to discard state. The factory must honor the requested state
 /// treatment or reject construction; Core validates actual data safety.

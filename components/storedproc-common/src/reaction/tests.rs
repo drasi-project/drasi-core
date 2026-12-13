@@ -475,3 +475,48 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
     assert_eq!(reaction.configuration()?["user"], "other");
     Ok(())
 }
+
+/// Orphan pruning: a live reaction of the kind lists the removed reactions
+/// DrasiLib names, keyed by their cursor owner, and erases their rows as
+/// their erasing disposal would.
+#[tokio::test]
+async fn a_removed_reactions_cursor_rows_are_pruned_through_a_live_one() -> Result<()> {
+    use drasi_contracts::{OwnedStateEntry, OwnedStateQuery};
+    use drasi_plugin_sdk::OwnedStateInventory;
+    let mut removed = reaction(configuration("pruned"), false)?;
+    removed.initialize(&contexts::initialize()).await?;
+    removed.start(&mut contexts::start()).await?;
+    removed.handle(batch()?.item(0)?).await?;
+    removed.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert_eq!(rows("pruned"), 1);
+
+    let factory = StoredProcFactory::<Memory>::new();
+    let live = ComponentId::generate();
+    let mut component = request(configuration("pruned"), false);
+    component.id = live.clone();
+    let gone = ComponentId::try_new(REACTION)?;
+    let query = OwnedStateQuery {
+        live: vec![live.clone()],
+        candidates: vec![gone.clone(), live.clone()],
+    };
+    let entries = factory.list(&component, &query).await?;
+    assert_eq!(
+        entries,
+        [OwnedStateEntry {
+            key: crate::owner(GRAPH, REACTION),
+            owner: Some(gone.clone()),
+        }],
+        "a live reaction is never listed"
+    );
+    let forged = OwnedStateEntry {
+        key: crate::owner(GRAPH, live.as_str()),
+        owner: Some(gone),
+    };
+    assert!(factory.erase(&component, &forged).await.is_err());
+    for _ in 0..2 {
+        factory.erase(&component, &entries[0]).await?;
+    }
+    assert_eq!(rows("pruned"), 0);
+    assert!(factory.metadata().capabilities.owned_state_inventory);
+    Ok(())
+}

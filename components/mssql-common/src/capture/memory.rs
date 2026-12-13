@@ -469,6 +469,17 @@ impl CdcSession for MemorySession {
             None => 0,
         }))
     }
+    async fn count_markers(&mut self, _barrier: &super::TableName, prefix: &str) -> Result<u64> {
+        self.database.fault()?;
+        Ok(self.database.with(|state| {
+            state.markers.as_ref().map_or(0, |markers| {
+                markers
+                    .iter()
+                    .filter(|token| super::markers::owns(prefix, token))
+                    .count() as u64
+            })
+        }))
+    }
     async fn close(self: Box<Self>) -> Result<()> {
         self.database.with(|state| state.closed_sessions += 1);
         Ok(())

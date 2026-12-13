@@ -143,6 +143,12 @@ pub struct Capabilities {
     /// completes it as a no-op.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erases_owned_state: bool,
+    /// The factory lists and erases the owned state of components that no
+    /// longer exist, reached with a live component's settings
+    /// ([`crate::OwnedStateInventory`], [`crate::Factory::owned_state_inventory`]),
+    /// for orphan pruning. Requires `erases_owned_state`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owned_state_inventory: bool,
     /// The component exports instance management (`PluginComponent::management`)
     /// for live assessment and Pause/Stop boundary updates. Required exactly
     /// when `update_modes` names a retained-object boundary.

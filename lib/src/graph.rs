@@ -252,6 +252,7 @@ pub use control::{
     ComponentControl, ControlDirection, ControlError, ControlHandler, ControlNotification,
     InvalidPayloadCause, PeerMessage,
 };
+pub(crate) use delivery::holds_unconfirmed_deliveries;
 pub(crate) use delivery::DeliveryRetirement;
 pub use delivery::{
     DeliveryBatch, DeliveryBatchIdentity, DeliveryError, DeliveryHandler, DeliveryItem,
@@ -303,6 +304,7 @@ pub use output::catalogue::{
 pub use output::state_transfer::{
     CurrentStateOptions, SnapshotBatchLimits, SnapshotBatches, StateTransfer,
 };
+pub(crate) use pipe::qos::holds_unread_admission;
 pub use pipe::ranked::{RankedInputPipeConfig, RankedInputQueue};
 pub use pipe::shared_storage::SharedStorageGroup;
 pub use query::api::QueryApi;
@@ -350,6 +352,8 @@ pub use transformers::transaction::{
     TransactionTransformerFactory, TransactionalTransformer, TransactionalTransformerFactory,
     TransactionalTransformerRegistry, TransactionalTransformerRegistryResource,
 };
+#[cfg(test)]
+pub(crate) use {delivery::stage_delivery_progress, pipe::qos::stage_admission_journal};
 
 pub use bootstrap::composite::{
     CompositeBootstrapProvider, MAX_COMPOSITE_BOOTSTRAP_PROVIDERS,
@@ -383,6 +387,9 @@ pub use component::lifecycle::{
     RelationshipPolicy, RemovalPolicy, ResourceRealization, StartOutcome, StartReport, StopOutcome,
     StopReport, DEFAULT_ACTIVATION_TIMEOUT, DEFAULT_CLEANUP_TIMEOUT, DEFAULT_CONSTRUCTION_TIMEOUT,
     DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT, DEFAULT_SHUTDOWN_TIMEOUT, DEFAULT_STARTUP_TIMEOUT,
+};
+pub use component::owned_state::{
+    OwnedStateEntry, OwnedStateInventory, OwnedStateQuery, OwnedStateReach,
 };
 pub use component::state::{
     ComponentState, ComponentStateError, StateMutation, MAX_STATE_BYTES, MAX_STATE_ENTRIES,
