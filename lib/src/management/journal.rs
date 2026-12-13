@@ -37,7 +37,7 @@ use crate::graph::ComponentId;
 
 /// The change request `request_id` makes from `current` to `proposed`, or
 /// None when `proposed` equals the current desired state and the request
-/// carries no directive.
+/// carries no directive and no update.
 ///
 /// The operations are the difference of the two stored states
 /// ([`super::diff`]): the journal records the stored configuration, so
@@ -63,7 +63,7 @@ pub fn configuration_change(
     updates: &[AcceptedComponentUpdate],
     directives: Vec<ChangeDirective>,
 ) -> crate::error::Result<Option<ConfigurationChange>> {
-    if current.desired == *proposed && directives.is_empty() {
+    if current.desired == *proposed && directives.is_empty() && updates.is_empty() {
         return Ok(None);
     }
     let mut operations = super::diff(&current.desired, proposed)?;

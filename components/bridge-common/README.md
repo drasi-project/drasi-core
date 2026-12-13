@@ -240,7 +240,9 @@ bridge source starts from them as it would beside the producer (spec 4.6):
 - The receiver keeps the contents current with every change it admits. When
   new contents complete while it held contents (the sender started again),
   it emits their difference as one change, so its readers follow. Positions
-  count the source's outputs only.
+  count the source's outputs only, and continue after the source's last
+  output when it starts again or is recreated (the output sequence floor of
+  its start).
 - The source serves the contents as its output snapshot, at the position of
   its last output: the starting state of each reader, with no gap and no
   duplicate against the changes. A reader that asks before any session said

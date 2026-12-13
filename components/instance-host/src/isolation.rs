@@ -16,7 +16,9 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_lib::management::isolation::{applicable_directives, IsolatedShare, IsolationHost};
+use drasi_lib::management::isolation::{
+    applicable_directives, share_operations, IsolatedShare, IsolationHost,
+};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -218,6 +220,8 @@ async fn synchronize(
     // The last share sent to the child, its process generation and why the
     // child refused it, if it did.
     let mut applied: Option<(Uuid, IsolatedShare, Option<String>)> = None;
+    // The rebuilds the child of that generation took: each is sent once.
+    let mut delivered = BTreeSet::new();
     loop {
         let observation = observed.borrow_and_update().clone();
         let share = shares.borrow_and_update().clone();
@@ -226,15 +230,26 @@ async fn synchronize(
         match (generation, share) {
             (None, _) => {
                 applied = None;
+                delivered.clear();
                 if synced.borrow().share.is_some() {
                     synced.send_replace(Synced::default());
                 }
             }
-            (Some(generation), Some((number, share))) => {
+            (Some(generation), Some((number, mut share))) => {
+                if applied
+                    .as_ref()
+                    .is_some_and(|(applied, _, _)| *applied != generation)
+                {
+                    delivered.clear();
+                }
+                share
+                    .rebuilds
+                    .retain(|_, plan| !delivered.contains(&plan.operation_id));
                 let current = applied.as_ref().filter(|(applied, last, _)| {
                     *applied == generation
                         && last.desired == share.desired
                         && last.directives == share.directives
+                        && last.rebuilds == share.rebuilds
                 });
                 if let Some((_, _, error)) = current {
                     if synced.borrow().share.is_none_or(|synced| synced < number) {
@@ -256,6 +271,12 @@ async fn synchronize(
                                 share: Some(number),
                                 error: None,
                             });
+                            delivered.extend(
+                                share
+                                    .rebuilds
+                                    .values()
+                                    .map(|plan| plan.operation_id.clone()),
+                            );
                             applied = Some((generation, share, None));
                         }
                         Err(Failure::Refused(error)) => {
@@ -296,8 +317,9 @@ enum Failure {
 }
 
 /// Sends the child of `group`, in process generation `generation`, the
-/// operations and directives that make its configuration `share`, and waits
-/// until it applied them.
+/// operations and directives that make its configuration `share`, with the
+/// parent's plans of the rebuilds that cross into it, and waits until it
+/// applied them.
 async fn send(
     supervisor: &ChildSupervisor,
     group: &str,
@@ -321,7 +343,7 @@ async fn send(
     if configuration.desired.topology.components.is_empty() {
         remove_stale_sockets(share);
     }
-    let operations = drasi_lib::management::diff(&configuration.desired, &share.desired)
+    let operations = share_operations(&configuration.desired, share)
         .map_err(|error| Failure::Refused(format!("{error:#}")))?;
     let directives = applicable_directives(&share.desired, &share.directives);
     if operations.is_empty() && directives.is_empty() {

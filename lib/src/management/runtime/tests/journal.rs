@@ -36,6 +36,7 @@ async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply
             "retire".into(),
             current.desired.clone(),
             vec![ChangeDirective::Retire],
+            Default::default(),
         )
         .await
         .unwrap_err();
@@ -50,6 +51,7 @@ async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply
             "restart".into(),
             current.desired.clone(),
             vec![ChangeDirective::Restart(vec![unknown.clone()])],
+            Default::default(),
         )
         .await
         .unwrap_err();

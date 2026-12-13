@@ -376,10 +376,12 @@ frontier before verifying clean process exit. A separate test rejects an empty
 but unsealed ingress, proves its listener remains usable, then supplies a real
 native seal and retries shutdown.
 
-Test scratch directories are private repository-local `.ih-*` directories,
-short enough for macOS Unix sockets, removed by the test owner. No tests use a
-global temporary directory. Every wait has a watchdog and every test process
-has a scoped cleanup guard.
+Test scratch directories are private `.ih-*` directories beneath the
+symlink-free `/tmp` (`/private/tmp` on macOS), or beneath
+`DRASI_INSTANCE_HOST_TEST_ROOT` when it is set, so the bridge socket paths
+stay within 100 bytes whatever the checkout's path; the test owner removes
+them. Every wait has a watchdog and every test process has a scoped cleanup
+guard.
 
 ### Qualified Unix platforms and prepared network peer
 

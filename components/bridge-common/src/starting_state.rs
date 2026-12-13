@@ -8,7 +8,10 @@
 //! readers. The rows and that position change together, so a reader that
 //! starts from them skips exactly the outputs they cover.
 
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
 
 use drasi_contracts::{
     sync::MutexExt, ChangeEnvelope, ChangeOperation, GraphChangeCodec, GraphProducerIdentity,
@@ -43,6 +46,8 @@ pub(crate) struct View {
 pub struct StartingState {
     view: Mutex<Option<View>>,
     changes: watch::Sender<u64>,
+    /// The position the next activation's outputs follow.
+    floor: AtomicU64,
 }
 
 impl Default for StartingState {
@@ -50,18 +55,27 @@ impl Default for StartingState {
         Self {
             view: Mutex::new(None),
             changes: watch::channel(0).0,
+            floor: AtomicU64::new(0),
         }
     }
 }
 
 impl StartingState {
-    /// Begins an activation with output `identity`: nothing is emitted and
-    /// no session has said what it carries.
+    /// Has the next activation's outputs follow position `floor`: the
+    /// sequence of the source's last output, which its graph keeps when the
+    /// source starts again or is recreated.
+    pub fn continue_after(&self, floor: u64) {
+        self.floor.store(floor, Ordering::Release);
+    }
+
+    /// Begins an activation with output `identity`: nothing is emitted after
+    /// the floor and no session has said what it carries.
     pub(crate) fn begin(&self, identity: GraphProducerIdentity) {
+        let emitted = self.floor.load(Ordering::Acquire);
         self.update(|view| {
             *view = Some(View {
                 identity,
-                emitted: 0,
+                emitted,
                 contents: Contents::Waiting,
             })
         });

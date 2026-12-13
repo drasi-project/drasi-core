@@ -566,6 +566,7 @@ impl Management {
         request: String,
         desired: DesiredInstance,
         directives: Vec<ChangeDirective>,
+        plans: BTreeMap<ComponentId, AcceptedPlan>,
     ) -> Result<AcceptanceReceipt> {
         self.accept(
             expected,
@@ -576,6 +577,7 @@ impl Management {
                     additions: Vec::new(),
                 },
                 directives,
+                plans,
             },
         )
         .await

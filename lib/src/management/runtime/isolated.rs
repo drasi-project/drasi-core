@@ -3,8 +3,8 @@
 
 //! The driver's part in isolated components (4.6): the graph gets the
 //! instance's own share of the configuration, the isolation host each
-//! group's share, and the directives a child carries out are completed once
-//! it applied them.
+//! group's share, and the directives and updates a child carries out are
+//! completed once it applied them.
 
 use super::*;
 use crate::management::isolation::{self, IsolatedShare};
@@ -36,8 +36,15 @@ impl Driver {
     }
 
     /// The share of `group` in `configuration`, with this run's environment
-    /// and the accepted directives a child carries out.
-    fn share_of(&self, configuration: &DesiredInstance, group: &str) -> Result<IsolatedShare> {
+    /// and the accepted directives a child carries out; with `rebuilds`,
+    /// also the accepted updates of the rebuilds that cross into it from
+    /// another instance ([`isolation::crossing_rebuilds`]).
+    fn share_of(
+        &self,
+        configuration: &DesiredInstance,
+        group: &str,
+        rebuilds: bool,
+    ) -> Result<IsolatedShare> {
         let mut desired = isolation::share(configuration, Some(group));
         isolation::place_bridges(&mut desired, configuration, &mut || self.bridge_directory())?;
         let temporary_directory = self
@@ -58,12 +65,18 @@ impl Driver {
                 }
             })
             .collect();
+        let rebuilds = if rebuilds {
+            isolation::crossing_rebuilds(configuration, &self.current.pending_updates, group)
+        } else {
+            BTreeMap::new()
+        };
         Ok(IsolatedShare {
             group: group.to_owned(),
             revision: self.current.revision,
             instance_id: self.instance_id.clone(),
             desired,
             directives,
+            rebuilds,
             parameters: self.parameters.clone(),
             temporary_directory,
         })
@@ -86,7 +99,8 @@ impl Driver {
     }
 
     /// Has the isolation host run each group's share of `configuration`,
-    /// with the accepted directives a child carries out. A group the
+    /// with the accepted directives a child carries out, and with
+    /// `rebuilds` the rebuilds that cross into it. A group the
     /// isolation groups last ran and `configuration` does not have runs an
     /// empty share, so that its child erases the components it ran and its
     /// bridge reactions stop while their sources run. With `retain`, it then
@@ -95,6 +109,7 @@ impl Driver {
         &mut self,
         configuration: &DesiredInstance,
         retain: bool,
+        rebuilds: bool,
     ) -> Result<()> {
         let mut groups = isolation::groups(configuration);
         let Some(host) = self.isolation.clone() else {
@@ -110,7 +125,7 @@ impl Driver {
         }
         let mut failures = Vec::new();
         for group in &groups {
-            let share = self.share_of(configuration, group)?;
+            let share = self.share_of(configuration, group, rebuilds)?;
             if let Err(error) = host.apply(share).await {
                 failures.push(error.context(format!("isolation group `{group}`")));
             }
@@ -132,15 +147,36 @@ impl Driver {
         }
     }
 
+    /// Whether an accepted update of `configuration` is a rebuild that
+    /// crosses into a child from another instance, which the child applies
+    /// after this instance applied its own share (7.3).
+    pub(super) fn crossing_rebuilds(&self, configuration: &DesiredInstance) -> bool {
+        isolation::groups(configuration).iter().any(|group| {
+            !isolation::crossing_rebuilds(configuration, &self.current.pending_updates, group)
+                .is_empty()
+        })
+    }
+
     /// Records that the isolation groups run `configuration`, and completes
-    /// the accepted directives the children carried out.
+    /// the accepted directives and updates the children carried out.
     pub(super) async fn finish_isolated(&mut self, configuration: &DesiredInstance) -> Result<()> {
         self.isolated_applied = Some(configuration.clone());
         let pending = self.isolated_directives();
-        if pending.is_empty() {
+        let updates: Vec<_> = self
+            .current
+            .pending_updates
+            .iter()
+            .filter(|update| isolation::group_of(configuration, &update.component_id).is_some())
+            .map(crate::management::AcceptedComponentUpdate::completion)
+            .collect();
+        if pending.is_empty() && updates.is_empty() {
             return Ok(());
         }
-        let completed: Vec<_> = pending.iter().map(AcceptedDirective::completion).collect();
+        let completed: Vec<_> = pending
+            .iter()
+            .map(AcceptedDirective::completion)
+            .chain(updates.iter().cloned())
+            .collect();
         let result = self
             .store
             .complete_updates(self.current.revision, &completed)
@@ -150,6 +186,11 @@ impl Driver {
         if pending.iter().any(|done| {
             self.current
                 .pending_directives
+                .iter()
+                .any(|pending| pending.operation_id == done.operation_id)
+        }) || updates.iter().any(|done| {
+            self.current
+                .pending_updates
                 .iter()
                 .any(|pending| pending.operation_id == done.operation_id)
         }) {

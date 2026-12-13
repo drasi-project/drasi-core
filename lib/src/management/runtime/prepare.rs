@@ -79,6 +79,7 @@ impl Driver {
         let mut local_binding_owners = Vec::new();
         let mut updated_helpers = BTreeSet::new();
         let mut directives = Vec::new();
+        let mut given = BTreeMap::new();
         let mut compiled = false;
         let mut owner = None;
         let (input, graph_topology, request_digest) = match operation {
@@ -96,8 +97,9 @@ impl Driver {
             AuthoringOperation::Directed {
                 input,
                 directives: requested,
+                plans,
             } => {
-                let request_digest = digest(b"directed\0", &(&input, &requested))?;
+                let request_digest = digest(b"directed\0", &(&input, &requested, &plans))?;
                 if let Some(receipt) = &prior {
                     anyhow::ensure!(
                         prior_creation(receipt)?.request_digest == request_digest,
@@ -106,6 +108,7 @@ impl Driver {
                     return Ok(receipt.clone());
                 }
                 directives = requested;
+                given = plans;
                 (input, None, request_digest)
             }
             AuthoringOperation::Definition(request) => {
@@ -575,6 +578,7 @@ impl Driver {
                 Some(creation),
                 directives,
                 owner,
+                &given,
             )
             .await;
         if result.is_ok()

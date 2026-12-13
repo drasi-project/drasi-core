@@ -22,9 +22,11 @@ use std::{
 
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_contracts::configuration_change::ChangeDirective;
+use drasi_contracts::configuration_change::{
+    AcceptedPlan, ChangeDirective, ConfigurationOperation, RecordKey,
+};
 
-use super::DesiredInstance;
+use super::{AcceptedComponentUpdate, DesiredInstance};
 use crate::graph::{ComponentConstruction, ComponentId, ConfigurationValue, ResourceId};
 
 /// The longest Unix socket path a bridge accepts.
@@ -48,6 +50,12 @@ pub struct IsolatedShare {
     /// change for components the child runs, by ID. Each applies to the
     /// child only while it runs the component ([`applicable_directives`]).
     pub directives: Vec<ChangeDirective>,
+    /// The updates the parent planned for components the child runs that a
+    /// rebuild in another instance causes (7.3), by ID: a rebuilt
+    /// producer's bridge source and what reads it, down the child's graph.
+    /// The child applies them as planned ([`share_operations`]); it plans
+    /// the rebuilds its own components cause itself.
+    pub rebuilds: BTreeMap<ComponentId, AcceptedPlan>,
     /// The parameter values of this run.
     pub parameters: BTreeMap<String, serde_json::Value>,
     /// The child's temporary directory, beneath the parent's.
@@ -389,4 +397,134 @@ pub fn applicable_directives(
             }
         })
         .collect()
+}
+
+/// The bridge source at the other end of the bridge reaction `id` of
+/// `desired`, when DrasiLib generated both for an input that crosses an
+/// isolation boundary (4.6); none for any other component. A rebuild of
+/// the reaction's producer reaches the source's reader through the pair.
+pub(crate) fn bridge_partner(desired: &DesiredInstance, id: &ComponentId) -> Option<ComponentId> {
+    desired
+        .configuration
+        .origin(id)
+        .filter(|origin| origin.field == crate::definition::BRIDGE_FIELD)?;
+    let component = desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.descriptor.id() == id)?;
+    let ComponentConstruction::Factory(specification) = &component.construction else {
+        return None;
+    };
+    if specification.implementation.name.as_ref() != crate::definition::BRIDGE_REACTION {
+        return None;
+    }
+    let receiver = specification
+        .configuration
+        .get("receiverEndpoint")
+        .and_then(ConfigurationValue::literal)?
+        .as_str()
+        .and_then(|receiver| ComponentId::try_new(receiver).ok())?;
+    desired
+        .topology
+        .components
+        .iter()
+        .any(|component| {
+            component.descriptor.id() == &receiver && generated_bridge_source(desired, component)
+        })
+        .then_some(receiver)
+}
+
+/// The updates of `pending` that a rebuild in another instance causes in
+/// the child of `group` (7.3): each one of a generated bridge source the
+/// group runs, and each one of a component of the group that reads such a
+/// source, directly or through other components of the group.
+pub(crate) fn crossing_rebuilds(
+    desired: &DesiredInstance,
+    pending: &[AcceptedComponentUpdate],
+    group: &str,
+) -> BTreeMap<ComponentId, AcceptedPlan> {
+    let planned: BTreeMap<&ComponentId, &AcceptedComponentUpdate> = pending
+        .iter()
+        .filter(|update| group_of(desired, &update.component_id) == Some(group))
+        .map(|update| (&update.component_id, update))
+        .collect();
+    let mut reached: Vec<&ComponentId> = desired
+        .topology
+        .components
+        .iter()
+        .filter(|component| {
+            planned.contains_key(component.descriptor.id())
+                && generated_bridge_source(desired, component)
+        })
+        .map(|component| component.descriptor.id())
+        .collect();
+    let mut rebuilds = BTreeMap::new();
+    while let Some(id) = reached.pop() {
+        let Some(update) = planned.get(id) else {
+            continue;
+        };
+        if rebuilds
+            .insert(
+                id.clone(),
+                AcceptedPlan::new(update.operation_id.clone(), update.plan),
+            )
+            .is_some()
+        {
+            continue;
+        }
+        reached.extend(
+            desired
+                .topology
+                .relationships
+                .iter()
+                .filter(|edge| &edge.definition.from.component == id)
+                .map(|edge| &edge.definition.to.component),
+        );
+    }
+    rebuilds
+}
+
+/// The operations that make `current`, the configuration of the child of
+/// `share`'s group, its share: their difference ([`super::diff`]), with
+/// each update the parent planned for a component the child keeps attached
+/// to its component's `updated` operation, one with equal images when
+/// nothing else of it changes. A component the share adds is built from
+/// it, and takes no plan.
+///
+/// # Errors
+///
+/// As for [`super::diff`].
+pub fn share_operations(
+    current: &DesiredInstance,
+    share: &IsolatedShare,
+) -> crate::error::Result<Vec<ConfigurationOperation>> {
+    let mut operations = super::diff(current, &share.desired)?;
+    if share.rebuilds.is_empty() {
+        return Ok(operations);
+    }
+    let before = super::configuration_records(current)?;
+    let after = super::configuration_records(&share.desired)?;
+    for (id, plan) in &share.rebuilds {
+        let key = RecordKey::Component(id.clone());
+        if let Some(operation) = operations
+            .iter_mut()
+            .find(|operation| operation.key() == key)
+        {
+            operation.set_plan(plan.clone());
+            continue;
+        }
+        if let (Some(before), Some(after)) = (before.get(&key), after.get(&key)) {
+            let position = operations.partition_point(|operation| operation.key() < key);
+            operations.insert(
+                position,
+                ConfigurationOperation::Updated {
+                    before: before.clone(),
+                    after: after.clone(),
+                    plan: Some(plan.clone()),
+                },
+            );
+        }
+    }
+    Ok(operations)
 }

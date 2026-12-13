@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch, RwLock};
 use super::*;
 use crate::error::{OperationFailures, RetainedError};
 use crate::graph::{instance::InstanceGraph, *};
-use drasi_contracts::configuration_change::{ChangeDirective, ConfigurationChange};
+use drasi_contracts::configuration_change::{AcceptedPlan, ChangeDirective, ConfigurationChange};
 
 mod apply;
 mod prepare;
@@ -45,6 +45,8 @@ pub(crate) enum AuthoringOperation {
     Directed {
         input: ConfigurationRequest,
         directives: Vec<ChangeDirective>,
+        /// The parent's plans for components the child runs (4.6).
+        plans: BTreeMap<ComponentId, AcceptedPlan>,
     },
     Topology(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<DesiredTopology> + Send>),
     Scoped(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<ComponentBatch> + Send>),

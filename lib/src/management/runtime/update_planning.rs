@@ -5,7 +5,7 @@ use super::*;
 use crate::graph::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan};
 use crate::management::transitions::without_membership_changes;
 use crate::management::{AcceptedComponentUpdate, ComponentUpdateDefinition};
-use drasi_contracts::configuration_change::RecordKey;
+use drasi_contracts::configuration_change::{AcceptedPlan, RecordKey};
 use sha2::{Digest, Sha256};
 
 fn validate_plan(plan: ComponentUpdatePlan) -> Result<()> {
@@ -42,6 +42,27 @@ async fn settle_creation(control: &GraphControl, components: &BTreeSet<Component
     .await;
 }
 
+/// Waits until none of `components` is in one of `states`, or has failed.
+/// A wait that outlasts the bound is acted on as is.
+async fn settle_out_of(
+    mut observed: tokio::sync::watch::Receiver<Arc<crate::graph::ObservedGraph>>,
+    components: &BTreeSet<ComponentId>,
+    states: &[ComponentLifecycle],
+) {
+    let _ = tokio::time::timeout(
+        LIFECYCLE_SETTLE,
+        observed.wait_for(|state| {
+            components.iter().all(|id| {
+                state
+                    .components
+                    .get(id)
+                    .is_none_or(|node| node.failure.is_some() || !states.contains(&node.lifecycle))
+            })
+        }),
+    )
+    .await;
+}
+
 /// How long a directive waits for a start or stop in flight to settle.
 const LIFECYCLE_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -63,6 +84,20 @@ async fn settle_lifecycle(control: &GraphControl, id: &ComponentId) {
         }),
     )
     .await;
+}
+
+/// What a change plans besides the updates of the components it changes,
+/// which its rebuilds cascade from too (7.3).
+struct Plans<'a> {
+    /// The components the `replace` directive recreates.
+    replace: &'a BTreeSet<ComponentId>,
+    /// The updates stopped components hold for their next start.
+    held: &'a BTreeMap<ComponentId, Arc<ComponentSpecification>>,
+    /// The plans of the changed components other instances run (4.6).
+    isolated: &'a BTreeMap<ComponentId, ComponentUpdatePlan>,
+    /// The updates the parent planned for components this child instance
+    /// runs (4.6).
+    given: &'a BTreeMap<ComponentId, AcceptedPlan>,
 }
 
 fn operation_id(request: &str, component: &ComponentId) -> String {
@@ -180,24 +215,102 @@ impl Driver {
     }
 
     pub(super) async fn finish_ready_updates(&mut self) -> Result<()> {
-        if self.current.pending_updates.is_empty() {
-            return Ok(());
+        // A stopped component rebuilt from a producer whose own update is
+        // under way or awaits its confirmation (a rebuild that cascades,
+        // 7.3) is rebuilt once that update is confirmed and the producer
+        // runs. When none of the producers it waits for was confirmed, it is
+        // rebuilt as it is.
+        let mut defer = true;
+        loop {
+            if self.current.pending_updates.is_empty() {
+                return Ok(());
+            }
+            let (deferred, awaited) = self.rebuild_stopped_updates(defer).await?;
+            // A rebuild under way, and a producer starting, finish before
+            // the updates are recorded complete: what waits for them
+            // follows, here or in another instance.
+            let control = self.graph.get().await?.control();
+            let starting: BTreeSet<ComponentId> = self
+                .current
+                .pending_updates
+                .iter()
+                .filter(|update| update.plan.data != ComponentUpdateData::Preserve)
+                .map(|update| update.component_id.clone())
+                .chain(awaited.iter().cloned())
+                .collect();
+            settle_out_of(
+                control.subscribe_observed(),
+                &starting,
+                &[ComponentLifecycle::Starting],
+            )
+            .await;
+            let completed = self.complete_ready_updates(&deferred).await?;
+            if deferred.is_empty() {
+                return Ok(());
+            }
+            let confirmed: BTreeSet<ComponentId> = completed
+                .into_iter()
+                .map(|completed| completed.component_id)
+                .filter(|id| awaited.contains(id))
+                .collect();
+            if confirmed.is_empty() {
+                defer = false;
+                continue;
+            }
+            settle_out_of(
+                control.subscribe_observed(),
+                &confirmed,
+                &[
+                    ComponentLifecycle::Stopped,
+                    ComponentLifecycle::Starting,
+                    ComponentLifecycle::Quiesced,
+                ],
+            )
+            .await;
         }
+    }
+
+    /// Rebuilds each stopped component whose accepted update rebuilds its
+    /// state; with `defer`, returns those that wait for a producer whose own
+    /// update is under way or awaits its confirmation, and those producers.
+    async fn rebuild_stopped_updates(
+        &mut self,
+        defer: bool,
+    ) -> Result<(BTreeSet<ComponentId>, BTreeSet<ComponentId>)> {
         let public_control = self.graph.get().await?.control();
         // On a running instance a producer that does not run yet is starting
         // (or is started by the rebuild); only a stopped instance leaves it
         // stopped until the instance starts.
         let running = *self.running.read().await;
+        let observed = public_control.observed();
+        let confirming: BTreeSet<&ComponentId> = self
+            .current
+            .pending_updates
+            .iter()
+            .filter(|_| defer)
+            .map(|update| &update.component_id)
+            .filter(|id| {
+                observed.components.get(*id).is_some_and(|node| {
+                    matches!(
+                        node.lifecycle,
+                        ComponentLifecycle::Stopped
+                            | ComponentLifecycle::Starting
+                            | ComponentLifecycle::Quiesced
+                    ) && node.failure.is_none()
+                })
+            })
+            .collect();
+        let (mut deferred, mut awaited) = (BTreeSet::new(), BTreeSet::new());
         for update in &self.current.pending_updates {
             let observed = public_control.observed();
-            if update.plan.data != ComponentUpdateData::Preserve
-                && (running
-                    || !rebuild_waits_for_producers(
+            if update.plan.data == ComponentUpdateData::Preserve
+                || !running
+                    && rebuild_waits_for_producers(
                         &self.current.desired.topology,
                         &observed,
                         update,
-                    ))
-                && observed
+                    )
+                || !observed
                     .components
                     .get(&update.component_id)
                     .is_some_and(|node| {
@@ -206,15 +319,40 @@ impl Driver {
                             && node.failure.is_none()
                     })
             {
-                let report = public_control
-                    .prepare_state_rebuild(update.component_id.clone())
-                    .await?;
-                if report.summary != OperationSummary::Completed {
-                    return Err(crate::graph::LifecycleReportError::Start(report).into());
-                }
+                continue;
+            }
+            let waits_for: Vec<&ComponentId> = self
+                .current
+                .desired
+                .topology
+                .relationships
+                .iter()
+                .filter(|edge| edge.definition.to.component == update.component_id)
+                .map(|edge| &edge.definition.from.component)
+                .filter(|producer| confirming.contains(producer))
+                .collect();
+            if !waits_for.is_empty() {
+                deferred.insert(update.component_id.clone());
+                awaited.extend(waits_for.into_iter().cloned());
+                continue;
+            }
+            let report = public_control
+                .prepare_state_rebuild(update.component_id.clone())
+                .await?;
+            if report.summary != OperationSummary::Completed {
+                return Err(crate::graph::LifecycleReportError::Start(report).into());
             }
         }
-        let control = public_control.management_control();
+        Ok((deferred, awaited))
+    }
+
+    /// Records the completion of each accepted update the graph completed,
+    /// except those of `deferred`, and returns them.
+    async fn complete_ready_updates(
+        &mut self,
+        deferred: &BTreeSet<ComponentId>,
+    ) -> Result<Vec<crate::management::ComponentUpdateCompletion>> {
+        let control = self.graph.get().await?.control().management_control();
         let wanted: BTreeSet<_> = super::super::declarations::identities(&self.current.desired)
             .into_iter()
             .map(|identity| identity.id)
@@ -235,13 +373,14 @@ impl Driver {
                     .filter(|update| {
                         wanted.contains(&update.component_id)
                             == applied.contains(&update.component_id)
+                            && !deferred.contains(&update.component_id)
                     })
                     .map(AcceptedComponentUpdate::completion)
                     .collect(),
             )
             .await?;
         if completed.is_empty() {
-            return Ok(());
+            return Ok(completed);
         }
         let result = self
             .store
@@ -258,7 +397,7 @@ impl Driver {
             result?;
             anyhow::bail!("configuration store did not confirm completed update intent");
         }
-        Ok(())
+        Ok(completed)
     }
 
     /// Executes the accepted directives of the current configuration that
@@ -612,6 +751,7 @@ impl Driver {
         request: &str,
         drained: Option<&RecoveryTransitionRequired>,
         directives: &[ChangeDirective],
+        given: &BTreeMap<ComponentId, AcceptedPlan>,
     ) -> Result<Vec<AcceptedComponentUpdate>> {
         let directed = |pick: fn(&ChangeDirective) -> Option<&Vec<ComponentId>>| {
             directives
@@ -655,6 +795,9 @@ impl Driver {
             )
             .await?;
         let mut updates = Vec::new();
+        // The plans of the components other instances run, which those
+        // instances carry out themselves.
+        let mut isolated = BTreeMap::new();
         for proposed in &desired.topology.components {
             let id = proposed.descriptor.id();
             if drained.is_some_and(|drained| drained.components().contains(id)) {
@@ -662,10 +805,19 @@ impl Driver {
             }
             // A child instance plans and carries out the updates of what it
             // runs; its factory's plan is checked here too, so that the
-            // change is refused before it is accepted (4.6).
+            // change is refused before it is accepted (4.6), and the
+            // rebuilds it causes elsewhere are planned with this change.
             if crate::management::isolation::group_of(desired, id).is_some() {
-                if !replace.contains(id) {
-                    self.check_isolated_update(id, desired)?;
+                let plan = if replace.contains(id) {
+                    Some(ComponentUpdatePlan {
+                        mode: ComponentUpdateMode::Recreate,
+                        data: ComponentUpdateData::Preserve,
+                    })
+                } else {
+                    self.check_isolated_update(id, desired)?
+                };
+                if let Some(plan) = plan {
+                    isolated.insert(id.clone(), plan);
                 }
                 continue;
             }
@@ -845,8 +997,12 @@ impl Driver {
             desired,
             request,
             &publication,
-            &replace,
-            &held,
+            Plans {
+                replace: &replace,
+                held: &held,
+                isolated: &isolated,
+                given,
+            },
             drained,
             &mut updates,
         )?;
@@ -875,17 +1031,30 @@ impl Driver {
     /// keeps none but takes a starting state from the producer is recreated
     /// and takes a new one; one that takes changes only has nothing to
     /// rebuild and follows the rebuilt producer from the rebuild.
-    #[allow(clippy::too_many_arguments)]
+    ///
+    /// The cascade crosses isolation boundaries (4.6): a generated bridge
+    /// reaction that takes a new starting state has its bridge source in
+    /// the other instance recreated to serve it, and the readers there are
+    /// planned too. A component another instance runs is not observed here,
+    /// so it is planned as built and holding state; that instance applies
+    /// the plan only to what it built (`given`).
     fn cascade_rebuilds(
         &self,
         desired: &DesiredInstance,
         request: &str,
         publication: &GraphRegistrySnapshot,
-        replace: &BTreeSet<ComponentId>,
-        held: &BTreeMap<ComponentId, Arc<ComponentSpecification>>,
+        plans: Plans<'_>,
         drained: Option<&RecoveryTransitionRequired>,
         updates: &mut Vec<AcceptedComponentUpdate>,
     ) -> Result<()> {
+        let Plans {
+            replace,
+            held,
+            isolated,
+            given,
+        } = plans;
+        let isolated_here =
+            |id: &ComponentId| crate::management::isolation::group_of(desired, id).is_some();
         let topology = &desired.topology;
         let specification = |id: &ComponentId| {
             topology
@@ -902,7 +1071,10 @@ impl Driver {
                 .get(&specification.implementation)
                 .is_some_and(|factory| factory.supports_state_reconstruction())
         };
-        // State on a memory store lives in the running object (7.2).
+        // State on a memory store lives in the running object (7.2). The
+        // stores of a component another instance runs are not built here, so
+        // its state counts as on a memory store: rebuilding its readers when
+        // it kept its state rebuilds them from what they read already.
         let in_memory = |specification: &ComponentSpecification| {
             !specification
                 .dependencies
@@ -974,6 +1146,19 @@ impl Driver {
                 rebuilt.insert(update.component_id.clone());
             }
         }
+        // A component another instance runs, rebuilt there.
+        for (id, plan) in isolated {
+            let Some(specification) = specification(id) else {
+                continue;
+            };
+            if plan.data != ComponentUpdateData::Preserve
+                || plan.mode == ComponentUpdateMode::Recreate
+                    && keeps_state(specification)
+                    && in_memory(specification)
+            {
+                rebuilt.insert(id.clone());
+            }
+        }
         let planned = |updates: &Vec<AcceptedComponentUpdate>, id: &ComponentId| {
             updates.iter().position(|update| &update.component_id == id)
         };
@@ -984,6 +1169,61 @@ impl Driver {
                 .get(id)
                 .is_some_and(|node| node.realization == RealizationState::Created)
         };
+        let incomplete = |id: &ComponentId| {
+            !held.contains_key(id)
+                && self
+                    .current
+                    .pending_updates
+                    .iter()
+                    .any(|pending| &pending.component_id == id)
+        };
+        // The parent's plans for what this child instance runs (4.6), each
+        // applied to a component built here that holds what it rebuilds.
+        for (id, accepted) in given {
+            let Some(specification) = specification(id) else {
+                continue;
+            };
+            let plan = accepted.plan();
+            if drained.is_some_and(|drained| drained.components().contains(id))
+                || !created(id)
+                || plan.data != ComponentUpdateData::Preserve && !holds_state(id, specification)
+            {
+                continue;
+            }
+            validate_plan(plan)?;
+            match planned(updates, id) {
+                Some(index) => {
+                    let update = &mut updates[index];
+                    if plan.mode == ComponentUpdateMode::Recreate {
+                        update.plan.mode = ComponentUpdateMode::Recreate;
+                    }
+                    if plan.data != ComponentUpdateData::Preserve {
+                        update.plan.data = plan.data;
+                    }
+                }
+                None => {
+                    anyhow::ensure!(
+                        !incomplete(id),
+                        "component `{id}` already has an incomplete accepted update, so it cannot be rebuilt with its producer"
+                    );
+                    updates.push(AcceptedComponentUpdate {
+                        component_id: id.clone(),
+                        operation_id: accepted.operation_id.clone(),
+                        plan,
+                        current: ComponentUpdateDefinition::Component(
+                            held.get(id).map_or_else(
+                                || specification.clone(),
+                                |held| held.as_ref().clone(),
+                            ),
+                        ),
+                        proposed: ComponentUpdateDefinition::Component(specification.clone()),
+                    });
+                }
+            }
+            if plan.data != ComponentUpdateData::Preserve {
+                rebuilt.insert(id.clone());
+            }
+        }
         // A replaced component that keeps its state in memory is rebuilt: the
         // directive is then part of its plan.
         for id in replace {
@@ -1023,6 +1263,14 @@ impl Driver {
                     .entry(edge.definition.to.component.clone())
                     .or_default() |= edge.policy.initial_state == Some(true);
             }
+            // A bridge reaction's source in the other instance serves what
+            // the reaction reads, and a starting state when it takes one.
+            if let Some(source) = crate::management::isolation::bridge_partner(desired, &producer) {
+                *readers.entry(source).or_default() |= topology.relationships.iter().any(|edge| {
+                    edge.definition.to.component == producer
+                        && edge.policy.initial_state == Some(true)
+                });
+            }
             for (reader, starting_state) in readers {
                 if !visited.insert(reader.clone()) {
                     continue;
@@ -1031,12 +1279,11 @@ impl Driver {
                 let Some(specification) = specification(&reader) else {
                     continue;
                 };
-                // A component another instance runs, one that was never
-                // built or is being drained is not rebuilt here.
-                if crate::management::isolation::group_of(desired, &reader).is_some()
-                    || drained.is_some_and(|drained| drained.components().contains(&reader))
-                    || !created(&reader)
-                    || !holds_state(&reader, specification)
+                // One that was never built or is being drained is not
+                // rebuilt. One another instance runs is not observed here.
+                if drained.is_some_and(|drained| drained.components().contains(&reader))
+                    || !isolated_here(&reader)
+                        && (!created(&reader) || !holds_state(&reader, specification))
                 {
                     continue;
                 }
@@ -1060,12 +1307,7 @@ impl Driver {
                     }
                     None => {
                         anyhow::ensure!(
-                            held.contains_key(&reader)
-                                || !self
-                                    .current
-                                    .pending_updates
-                                    .iter()
-                                    .any(|pending| pending.component_id == reader),
+                            !incomplete(&reader),
                             "component `{reader}` already has an incomplete accepted update, so it cannot be rebuilt with its producer"
                         );
                         updates.push(AcceptedComponentUpdate {
@@ -1087,9 +1329,14 @@ impl Driver {
         Ok(())
     }
 
-    /// Refuses a change to the isolated component `id` that its factory
-    /// cannot plan, as its child instance would refuse it (7.3).
-    fn check_isolated_update(&self, id: &ComponentId, desired: &DesiredInstance) -> Result<()> {
+    /// The plan of a change to the isolated component `id`, none when it does
+    /// not change; refuses a change its factory cannot plan, as its child
+    /// instance would refuse it (7.3).
+    fn check_isolated_update(
+        &self,
+        id: &ComponentId,
+        desired: &DesiredInstance,
+    ) -> Result<Option<ComponentUpdatePlan>> {
         let find = |state: &DesiredInstance| {
             state
                 .topology
@@ -1099,15 +1346,15 @@ impl Driver {
                 .cloned()
         };
         let (Some(current), Some(proposed)) = (find(&self.current.desired), find(desired)) else {
-            return Ok(());
+            return Ok(None);
         };
         let (ComponentConstruction::Factory(current), ComponentConstruction::Factory(proposed)) =
             (&current.construction, &proposed.construction)
         else {
-            return Ok(());
+            return Ok(None);
         };
         if current == proposed {
-            return Ok(());
+            return Ok(None);
         }
         let factory = self
             .factories
@@ -1117,7 +1364,8 @@ impl Driver {
             format!("component {id} runs in an isolation group, and its change cannot be applied there without the `replace` directive")
         })?;
         validate_plan(plan)?;
-        factory.validate_update_plan(current, proposed, plan)
+        factory.validate_update_plan(current, proposed, plan)?;
+        Ok(Some(plan))
     }
 
     /// The planned updates of a request whose change to a protected recovery
@@ -1144,9 +1392,10 @@ impl Driver {
         desired: &DesiredInstance,
         request: &str,
         directives: &[ChangeDirective],
+        given: &BTreeMap<ComponentId, AcceptedPlan>,
     ) -> Option<Vec<AcceptedComponentUpdate>> {
         let updates = self
-            .plan_updates(desired, request, None, directives)
+            .plan_updates(desired, request, None, directives, given)
             .await
             .ok()?;
         let current = &self.current.desired.topology;

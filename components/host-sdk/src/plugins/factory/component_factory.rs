@@ -260,7 +260,16 @@ impl ComponentFactory for PluginComponentFactory {
         // answer for this context's declared resource capabilities.
         let description =
             ComponentFactory::describe(self, &context).map_err(ComponentCreationError::terminal)?;
-        let directive = context.update_directive().map(update_directive);
+        // A factory that declares no managed updates is built afresh for a
+        // recreation that keeps its data, such as a rebuild cascading to a
+        // bridge that carries a new starting state (7.3, 4.6).
+        let directive = context
+            .update_directive()
+            .filter(|directive| {
+                directive.plan.data != drasi_lib::graph::ComponentUpdateData::Preserve
+                    || !self.metadata.capabilities.update_modes.is_empty()
+            })
+            .map(update_directive);
         let bound = |name: &str| context.specification.dependencies.contains_key(name);
         let source_progress = if self.metadata.capabilities.services.source_progress {
             let store = if bound("source_progress") {
@@ -367,8 +376,7 @@ impl ComponentFactory for PluginComponentFactory {
                     },
                     &resource,
                     ProcessingCreation {
-                        replacement: context.is_replacement()
-                            && context.update_directive().is_none(),
+                        replacement: context.is_replacement() && directive.is_none(),
                         ..Default::default()
                     },
                 )

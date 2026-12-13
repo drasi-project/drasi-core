@@ -31,7 +31,9 @@ pub(crate) use settings::{check_stored_settings, resolved_instance};
 pub(crate) use compile::tests as fixtures;
 
 pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
-pub(crate) use compile::{compile_merge, BRIDGE_FIELD, BRIDGE_SOURCE, CONFIGURATION_RESOURCE};
+pub(crate) use compile::{
+    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE, CONFIGURATION_RESOURCE,
+};
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use export::{export, ExportOptions, ExportRefused};

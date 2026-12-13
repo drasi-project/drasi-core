@@ -35,17 +35,14 @@ mod network;
 
 struct Directory(PathBuf);
 impl Directory {
+    /// A fresh directory beneath `DRASI_INSTANCE_HOST_TEST_ROOT`, else the
+    /// symlink-free `/tmp`: bridge socket paths beneath it must stay within
+    /// 100 bytes, whatever the checkout's path.
     fn new() -> Result<Self> {
-        let root = std::env::var_os("DRASI_INSTANCE_HOST_TEST_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .unwrap()
-                    .parent()
-                    .unwrap()
-                    .to_path_buf()
-            });
+        let root = match std::env::var_os("DRASI_INSTANCE_HOST_TEST_ROOT") {
+            Some(root) => PathBuf::from(root),
+            None => std::fs::canonicalize("/tmp")?,
+        };
         let path = root.join(format!(".ih-{}", &Uuid::new_v4().simple().to_string()[..8]));
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
@@ -1676,5 +1673,243 @@ fn readers_in_the_parent_start_from_a_child_sources_current_contents() -> Result
     wait_view_holds(&journal, seen, &[1, 2, 3, 4, 5])?;
     wait_captured(&summary, "count", 5, &[1, 2])?;
     wait_captured(&summary, "total", 150, &[50, 90])?;
+    host.stop()
+}
+
+/// The events of a results view of keyed totals: for each, whether it
+/// replaced the view's results (a starting state), and each group's total
+/// after it.
+fn total_events(journal: &Path) -> Result<Vec<(bool, std::collections::BTreeMap<String, i64>)>> {
+    let mut held = std::collections::BTreeMap::new();
+    let mut events = Vec::new();
+    for line in std::fs::read_to_string(journal).unwrap_or_default().lines() {
+        // A line being written is complete at the next read.
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            break;
+        };
+        let replaced = event["event"] == "replaced";
+        if replaced || event["event"] == "disconnected" {
+            held.clear();
+        }
+        let elements = match event["event"].as_str() {
+            Some("replaced") => event["results"].as_array().cloned().unwrap_or_default(),
+            Some("changed") => vec![event["element"].clone()],
+            _ => Vec::new(),
+        };
+        for element in elements {
+            let group = element["id"].as_str().unwrap_or_default().to_owned();
+            match element["image"]["properties"]["total"]
+                .as_str()
+                .and_then(|total| total.parse().ok())
+            {
+                Some(total) => held.insert(group, total),
+                None => held.remove(&group),
+            };
+        }
+        events.push((replaced, held.clone()));
+    }
+    Ok(events)
+}
+
+/// Waits until the results view of keyed totals at `journal` took a
+/// starting state of exactly `totals` after its first `after` events and
+/// holds them, and returns how many events it holds.
+fn wait_totals_start(journal: &Path, after: usize, totals: &[(&str, i64)]) -> Result<usize> {
+    let expected: std::collections::BTreeMap<String, i64> = totals
+        .iter()
+        .map(|(group, total)| ((*group).to_owned(), *total))
+        .collect();
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let events = total_events(journal)?;
+        if events
+            .iter()
+            .skip(after)
+            .any(|(replaced, held)| *replaced && held == &expected)
+            && events.last().is_some_and(|(_, held)| held == &expected)
+        {
+            return Ok(events.len());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "no starting state of {expected:?} after event {after}: {events:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Keyed totals of the SQLite rows by group (`totals`), and the totals of
+/// those by group (`sums`, ten times them), with a results view of each.
+fn rebuilt_totals(
+    config: &mut HostConfig,
+    directory: &Directory,
+    totals: Option<&str>,
+    readers: Option<&str>,
+) -> Result<(PathBuf, PathBuf)> {
+    standard(
+        config,
+        RoleSection::Transformers,
+        "totals",
+        json!({
+            "kind": "drasi.test/keyed-total", "inputs": ["items"],
+            "config": {"groupBy": "grp", "sum": "value", "scale": 1, "label": "Total"}
+        }),
+    )?;
+    isolate(config, "totals", totals);
+    standard(
+        config,
+        RoleSection::Transformers,
+        "sums",
+        json!({
+            "kind": "drasi.test/keyed-total", "inputs": ["totals"],
+            "config": {"groupBy": "group", "sum": "total", "scale": 10, "label": "Sum"}
+        }),
+    )?;
+    let (view, sums) = (directory.join("totals-view"), directory.join("sums-view"));
+    self::view(config, "totals-view", "totals", &view)?;
+    self::view(config, "sums-view", "sums", &sums)?;
+    for name in ["sums", "totals-view", "sums-view"] {
+        isolate(config, name, readers);
+    }
+    Ok((view, sums))
+}
+
+/// Sets the scale of `totals`, which rebuilds it from its input.
+fn rescale(config: &mut HostConfig, scale: i64) -> Result<()> {
+    config
+        .definition
+        .transformers
+        .get_mut("totals")
+        .context("totals")?
+        .config = Some(serde_json::from_value(
+        json!({"groupBy": "grp", "sum": "value", "scale": scale, "label": "Total"}),
+    )?);
+    Ok(())
+}
+
+/// Waits until the results view of keyed totals at `journal` holds exactly
+/// `totals`, by changes only after its first `after` events.
+fn wait_totals_follow(journal: &Path, after: usize, totals: &[(&str, i64)]) -> Result<()> {
+    let expected: std::collections::BTreeMap<String, i64> = totals
+        .iter()
+        .map(|(group, total)| ((*group).to_owned(), *total))
+        .collect();
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let events = total_events(journal)?;
+        ensure!(
+            events.iter().skip(after).all(|(replaced, _)| !replaced),
+            "the view started again: {events:?}"
+        );
+        if events.last().is_some_and(|(_, held)| held == &expected) {
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "the view does not hold {expected:?}: {events:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waits until the parent holds no incomplete update and every component,
+/// in the parent and its children, runs.
+fn wait_settled(host: &HostProcess) -> Result<()> {
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let pending = match host
+            .client()?
+            .request(Uuid::new_v4(), ControlCommand::Configuration)
+        {
+            Ok(ControlReply::Configuration { configuration }) => {
+                configuration.pending_updates.len()
+            }
+            _ => usize::MAX,
+        };
+        let status = host.status()?;
+        if pending == 0
+            && status
+                .components
+                .iter()
+                .all(|component| component.lifecycle == "Running")
+        {
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "the instance does not settle: {pending} incomplete updates, {:?}",
+            status.components
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A rebuild in the parent cascades into an isolation group (7.3, 4.6): a
+/// reader there that takes a starting state gets a new one, and a stateful
+/// one is rebuilt from the rebuilt producer's new contents, which the
+/// bridge pair delivers, then both follow its changes; also when the
+/// producer is rebuilt while the child is down.
+#[test]
+fn a_rebuild_in_the_parent_cascades_into_a_child() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut config = parent(&directory);
+    let port = free_port()?;
+    items(&mut config, &directory.join("items.db"), port)?;
+    let (view, sums) = rebuilt_totals(&mut config, &directory, None, Some("gpu"))?;
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    host.wait(|status| status.ready)?;
+    let seen_view = wait_totals_start(&view, 0, &[("a", 30), ("b", 30)])?;
+    let seen_sums = wait_totals_start(&sums, 0, &[("a", 300), ("b", 300)])?;
+
+    rescale(&mut config, 2)?;
+    apply(&host, &config)?;
+    let seen_view = wait_totals_start(&view, seen_view, &[("a", 60), ("b", 60)])?;
+    let seen_sums = wait_totals_start(&sums, seen_sums, &[("a", 600), ("b", 600)])?;
+    insert_item(port, 4, "b", 40)?;
+    wait_totals_follow(&view, seen_view, &[("a", 60), ("b", 140)])?;
+    wait_totals_follow(&sums, seen_sums, &[("a", 600), ("b", 1400)])?;
+
+    // The child is down while the producer is rebuilt: its readers start
+    // again from the new contents and follow them.
+    let old = host.status()?.children[0].clone();
+    unsafe {
+        libc::kill(old.pid.context("child process")? as i32, libc::SIGKILL);
+    }
+    rescale(&mut config, 3)?;
+    apply(&host, &config)?;
+    host.wait(|status| status.ready && status.children[0].generation != old.generation)?;
+    wait_settled(&host)?;
+    let seen_view = wait_totals_start(&view, seen_view, &[("a", 90), ("b", 210)])?;
+    let seen_sums = wait_totals_start(&sums, seen_sums, &[("a", 900), ("b", 2100)])?;
+    insert_item(port, 5, "a", 50)?;
+    wait_totals_follow(&view, seen_view, &[("a", 240), ("b", 210)])?;
+    wait_totals_follow(&sums, seen_sums, &[("a", 2400), ("b", 2100)])?;
+    host.stop()
+}
+
+/// A rebuild in an isolation group cascades into the parent (7.3, 4.6): the
+/// parent's readers of the rebuilt producer take its new contents, then
+/// follow its changes.
+#[test]
+fn a_rebuild_in_a_child_cascades_into_the_parent() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut config = parent(&directory);
+    let port = free_port()?;
+    items(&mut config, &directory.join("items.db"), port)?;
+    isolate(&mut config, "items", Some("db"));
+    isolate(&mut config, "items-rows", Some("db"));
+    let (view, sums) = rebuilt_totals(&mut config, &directory, Some("db"), None)?;
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    host.wait(|status| status.ready)?;
+    let seen_view = wait_totals_start(&view, 0, &[("a", 30), ("b", 30)])?;
+    let seen_sums = wait_totals_start(&sums, 0, &[("a", 300), ("b", 300)])?;
+
+    rescale(&mut config, 2)?;
+    apply(&host, &config)?;
+    let seen_view = wait_totals_start(&view, seen_view, &[("a", 60), ("b", 60)])?;
+    let seen_sums = wait_totals_start(&sums, seen_sums, &[("a", 600), ("b", 600)])?;
+    insert_item(port, 4, "b", 40)?;
+    wait_totals_follow(&view, seen_view, &[("a", 60), ("b", 140)])?;
+    wait_totals_follow(&sums, seen_sums, &[("a", 600), ("b", 1400)])?;
     host.stop()
 }

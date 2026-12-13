@@ -224,6 +224,7 @@ impl Driver {
         creation: Option<AcceptedComponentCreation>,
         directives: Vec<ChangeDirective>,
         owner: Option<String>,
+        given: &BTreeMap<ComponentId, AcceptedPlan>,
     ) -> Result<AcceptanceReceipt> {
         anyhow::ensure!(
             !request.is_empty() && request.len() <= 1024,
@@ -295,7 +296,7 @@ impl Driver {
                     .into());
                 }
                 let (updates, required) = self
-                    .assess_transition(&desired, &request, &directives)
+                    .assess_transition(&desired, &request, &directives, given)
                     .await?;
                 required_transition = required;
                 let change = super::super::configuration_change(
@@ -441,6 +442,7 @@ impl Driver {
         desired: &DesiredInstance,
         request: &str,
         directives: &[ChangeDirective],
+        given: &BTreeMap<ComponentId, AcceptedPlan>,
     ) -> Result<(
         Vec<crate::management::AcceptedComponentUpdate>,
         Option<RecoveryTransitionRequired>,
@@ -454,7 +456,7 @@ impl Driver {
             };
             if !directives.contains(&ChangeDirective::Retire) {
                 if let Some(updates) = self
-                    .accepted_domain_changes(desired, request, directives)
+                    .accepted_domain_changes(desired, request, directives, given)
                     .await
                 {
                     return Ok((updates, None));
@@ -470,12 +472,12 @@ impl Driver {
             }
             let required = required.clone();
             let updates = self
-                .plan_updates(desired, request, Some(&required), directives)
+                .plan_updates(desired, request, Some(&required), directives, given)
                 .await?;
             return Ok((updates, Some(required)));
         }
         let updates = self
-            .plan_updates(desired, request, None, directives)
+            .plan_updates(desired, request, None, directives, given)
             .await?;
         Ok((updates, None))
     }
@@ -587,11 +589,18 @@ impl Driver {
             // runs its share in its child instance (4.6). The children go
             // first: a link they stop using is removed while its other end
             // still runs here, and a link they start using waits for its
-            // other end here.
+            // other end here. A rebuild that crosses into a child from
+            // another instance follows last, once its producer was rebuilt
+            // (7.3).
             let local = self.local_share(full)?;
             let transition = self.transition(full);
+            let crossing = self.crossing_rebuilds(full);
             let isolated = self
-                .push_shares(transition.as_ref().unwrap_or(full), transition.is_none())
+                .push_shares(
+                    transition.as_ref().unwrap_or(full),
+                    transition.is_none(),
+                    false,
+                )
                 .await;
             let configuration = &local;
             let handle = self.graph.get().await?;
@@ -772,9 +781,10 @@ impl Driver {
             self.finish_ready_updates().await?;
             self.finish_directives().await?;
             self.protect(&public_control, configuration).await?;
-            let last = match &transition {
-                Some(_) => self.push_shares(full, true).await,
-                None => Ok(()),
+            let last = if transition.is_some() || crossing {
+                self.push_shares(full, true, true).await
+            } else {
+                Ok(())
             };
             isolated.and(last)?;
             self.finish_isolated(full).await?;
@@ -871,6 +881,7 @@ impl Driver {
             None,
             Vec::new(),
             None,
+            &BTreeMap::new(),
         )
         .await
         .map_err(refused)?;
@@ -925,6 +936,7 @@ impl Driver {
                         None,
                         Vec::new(),
                         None,
+                        &BTreeMap::new(),
                     )
                     .await
                 {
@@ -1071,6 +1083,7 @@ impl Driver {
                                         None,
                                         Vec::new(),
                                         None,
+                                        &BTreeMap::new(),
                                     )
                                     .await
                                 }

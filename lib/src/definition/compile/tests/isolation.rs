@@ -213,6 +213,103 @@ fn a_connection_across_an_isolation_boundary_reads_through_a_generated_bridge_pa
         .starts_with("/run/db/"));
 }
 
+/// A rebuild crosses a boundary through the bridge pair (7.3): the parent's
+/// plans of the components a child runs that a rebuild in another instance
+/// causes go to that child, attached to their components' operations.
+#[test]
+fn a_rebuild_crosses_into_a_child_through_its_bridge_pair() {
+    use crate::management::isolation::{bridge_partner, crossing_rebuilds, share_operations};
+    use crate::management::{AcceptedComponentUpdate, ComponentUpdateDefinition};
+    use drasi_contracts::configuration_change::{ConfigurationOperation, RecordKey};
+    let desired = compile_isolated(ISOLATED, None).unwrap();
+    let (source, reaction) = bridges(&desired, "heavy");
+    let (back_source, back_reaction) = bridges(&desired, "alerts");
+    let (source, reaction) = (source.descriptor.id(), reaction.descriptor.id());
+    let (back_source, back_reaction) = (back_source.descriptor.id(), back_reaction.descriptor.id());
+    assert_eq!(bridge_partner(&desired, reaction), Some(source.clone()));
+    assert_eq!(
+        bridge_partner(&desired, back_reaction),
+        Some(back_source.clone())
+    );
+    assert_eq!(bridge_partner(&desired, source), None);
+    assert_eq!(bridge_partner(&desired, &id(&desired, "heavy")), None);
+
+    let rebuilt = |name: &ComponentId, data| {
+        let component = desired
+            .topology
+            .components
+            .iter()
+            .find(|component| component.descriptor.id() == name)
+            .unwrap();
+        let ComponentConstruction::Factory(specification) = &component.construction else {
+            panic!("a factory component");
+        };
+        AcceptedComponentUpdate {
+            component_id: name.clone(),
+            operation_id: format!("rebuild-{name}"),
+            plan: ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
+                data,
+            },
+            current: ComponentUpdateDefinition::Component(specification.clone()),
+            proposed: ComponentUpdateDefinition::Component(specification.clone()),
+        }
+    };
+    let heavy = id(&desired, "heavy");
+    let pending = [
+        rebuilt(reaction, ComponentUpdateData::Preserve),
+        rebuilt(source, ComponentUpdateData::Preserve),
+        rebuilt(&heavy, ComponentUpdateData::Rebootstrap),
+        rebuilt(back_reaction, ComponentUpdateData::Preserve),
+        rebuilt(back_source, ComponentUpdateData::Preserve),
+    ];
+    let rebuilds = crossing_rebuilds(&desired, &pending, "gpu");
+    assert_eq!(
+        rebuilds.keys().collect::<BTreeSet<_>>(),
+        BTreeSet::from([source, &heavy, back_reaction])
+    );
+    assert_eq!(rebuilds[&heavy].operation_id, format!("rebuild-{heavy}"));
+    // Without a rebuilt bridge source, the child plans its rebuilds itself.
+    assert!(crossing_rebuilds(&desired, &pending[2..], "gpu").is_empty());
+
+    // A running child gets each plan on an update of its component; a new
+    // one builds its components from the share.
+    let mut gpu = share(&desired, Some("gpu"));
+    place_bridges(&mut gpu, &desired, &mut || Ok(TEMPORARY.into())).unwrap();
+    let share = crate::management::isolation::IsolatedShare {
+        group: "gpu".into(),
+        revision: 1,
+        instance_id: INSTANCE.into(),
+        desired: gpu.clone(),
+        directives: Vec::new(),
+        rebuilds,
+        parameters: Default::default(),
+        temporary_directory: TEMPORARY.into(),
+    };
+    let operations = share_operations(&gpu, &share).unwrap();
+    assert_eq!(operations.len(), 3);
+    for operation in &operations {
+        let ConfigurationOperation::Updated {
+            before,
+            after,
+            plan: Some(plan),
+        } = operation
+        else {
+            panic!("an update with a plan: {operation:?}");
+        };
+        assert_eq!(before, after);
+        let RecordKey::Component(component) = before.key() else {
+            panic!("a component record");
+        };
+        assert_eq!(plan, &share.rebuilds[&component]);
+    }
+    let empty = DesiredInstance::default();
+    assert!(share_operations(&empty, &share)
+        .unwrap()
+        .iter()
+        .all(|operation| matches!(operation, ConfigurationOperation::Added { .. })));
+}
+
 #[test]
 fn an_export_writes_isolation_never_the_bridges_and_the_laws_hold() {
     let (factories, providers) = (factories(), providers());

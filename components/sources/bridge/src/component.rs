@@ -254,6 +254,12 @@ impl PluginComponent for BridgeSource {
             .unknown_sequence
             .store(0, Ordering::Release);
         self.observations.accepted.store(0, Ordering::Release);
+        self.starting.continue_after(
+            ctx.output_sequence_floors()
+                .get(&PortId::output())
+                .copied()
+                .unwrap_or(0),
+        );
         let receiver = Receiver::new(
             self.config.contract(true),
             &self.graph_id,

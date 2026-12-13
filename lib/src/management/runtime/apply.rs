@@ -296,7 +296,12 @@ impl Driver {
         let prepared = self.prepare_definition(&request, &mut ids, &control)?;
         let desired = self.normalize_desired(prepared.desired)?;
         let (updates, _) = self
-            .assess_transition(&desired, &request_id, &prepared.directives)
+            .assess_transition(
+                &desired,
+                &request_id,
+                &prepared.directives,
+                &BTreeMap::new(),
+            )
             .await?;
         let change = super::super::configuration_change(
             &self.current,

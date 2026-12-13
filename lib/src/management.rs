@@ -764,7 +764,9 @@ impl crate::DrasiLib {
     /// committed configuration, which must be at `expected_revision`, into
     /// the configuration they describe. A child instance of an isolation
     /// group receives its share this way; the parent assigned every ID and
-    /// name.
+    /// name. The plan of an `updated` component operation is the parent's:
+    /// a rebuild that another instance causes (7.3), applied as planned to
+    /// a component built here that holds what it rebuilds.
     ///
     /// # Errors
     ///
@@ -791,8 +793,25 @@ impl crate::DrasiLib {
             )));
         }
         let desired = apply_change(&current.desired, operations)?;
+        let plans = operations
+            .iter()
+            .filter_map(|operation| match operation {
+                drasi_contracts::configuration_change::ConfigurationOperation::Updated {
+                    after: drasi_contracts::configuration_change::ChangeRecord::Component(after),
+                    plan: Some(plan),
+                    ..
+                } => Some((after.id.clone(), plan.clone())),
+                _ => None,
+            })
+            .collect();
         management
-            .apply_directed(expected_revision, request_id.into(), desired, directives)
+            .apply_directed(
+                expected_revision,
+                request_id.into(),
+                desired,
+                directives,
+                plans,
+            )
             .await
             .map_err(Into::into)
     }
