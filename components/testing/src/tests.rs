@@ -128,9 +128,10 @@ fn the_plugin_definition_is_accepted() -> anyhow::Result<()> {
 /// what they imply by the laws of the set), valid for its ports and slots.
 #[test]
 fn every_kind_publishes_valid_and_exact_lists() {
-    let delivery = KindCapabilities::new()
-        .with_provides(Claim::component(Capability::Persistence))
-        .with_requires(Claim::any_input(Capability::ExactlyOnceDelivery));
+    // A delivery reaction's progress lives in the resource bound to
+    // `delivery`, so the component itself claims no `persistence`.
+    let delivery =
+        KindCapabilities::new().with_requires(Claim::any_input(Capability::ExactlyOnceDelivery));
     let expected = [
         (TEST_SEQUENCE, kind_lists::volatile_source()),
         (TEST_KEYED_TOTAL, transformer::kind_capabilities()),
@@ -190,12 +191,10 @@ fn each_configuration_declares_exactly_its_claims() {
         (
             TEST_DELIVERY_RECORDER,
             &[("delivery", true)],
-            InstanceClaims::new()
-                .providing(persistence)
-                .requiring(Claim::input(
-                    Capability::ExactlyOnceDelivery,
-                    PortId::input(),
-                )),
+            InstanceClaims::new().requiring(Claim::input(
+                Capability::ExactlyOnceDelivery,
+                PortId::input(),
+            )),
         ),
         // A snapshot input takes its producers' contents when they have
         // them; it requires nothing, so a stateless producer's empty

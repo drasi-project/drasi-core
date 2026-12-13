@@ -29,7 +29,7 @@ plan tables below are the change marks its fingerprints follow.
 | `drasi.test/keyed-total` | the SDK stateful transformer's (`transformer::declare`): on persistent processing `persistence`, `outputIdentity(durable)`, `replay`; on volatile processing `outputIdentity(volatile)` | — |
 | `drasi.test/map-filter` | `outputIdentity(volatile)` on `out` | — |
 | `drasi.test/recorder`, `drasi.test/results-view` | — | — (a results view takes its producers' contents when they have them) |
-| `drasi.test/delivery-recorder` | `persistence` | `exactlyOnceDelivery` on `in` |
+| `drasi.test/delivery-recorder` | — (its progress is in the resource bound to `delivery`) | `exactlyOnceDelivery` on `in` |
 
 ## The script
 
