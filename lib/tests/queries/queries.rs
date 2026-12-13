@@ -68,7 +68,7 @@ impl Component for Source {
         self.positions
             .as_ref()
             .map_or_else(ComponentRecovery::default, |policy| {
-                ComponentRecovery::default().with_consumer_positions(policy.clone())
+                ComponentRecovery::default().with_subscriber_positions(policy.clone())
             })
     }
     async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {

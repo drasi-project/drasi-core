@@ -39,7 +39,7 @@ pub enum DesiredMutation {
     },
     Bind(DesiredRelationship),
     SetSubscriptions {
-        consumer: ComponentId,
+        subscriber: ComponentId,
         producers: Vec<ComponentId>,
     },
     Unbind {
@@ -273,7 +273,7 @@ pub(in crate::graph::engine::controller) fn check_protected(
             .recovery_requirements
             .iter()
             .filter(|requirement| {
-                !recovery_participants(desired, &requirement.consumer)
+                !recovery_participants(desired, &requirement.subscriber)
                     .is_disjoint(&graph.protected_components)
             })
             .cloned()
@@ -292,10 +292,10 @@ pub(in crate::graph::engine::controller) fn check_protected(
 
 pub(super) fn recovery_participants(
     desired: &DesiredTopology,
-    consumer: &ComponentId,
+    subscriber: &ComponentId,
 ) -> BTreeSet<ComponentId> {
     recovery::participants(
-        consumer,
+        subscriber,
         desired
             .relationships
             .iter()
@@ -493,23 +493,23 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 desired = target.clone();
             }
             DesiredMutation::SetSubscriptions {
-                consumer,
+                subscriber,
                 producers,
             } => {
                 if !desired
                     .components
                     .iter()
-                    .any(|node| node.descriptor.id() == consumer)
-                    || producers.iter().any(|producer| producer == consumer)
+                    .any(|node| node.descriptor.id() == subscriber)
+                    || producers.iter().any(|producer| producer == subscriber)
                 {
-                    return Err(topology("subscription declaration requires an existing consumer and no self-reference"));
+                    return Err(topology("subscription declaration requires an existing subscriber and no self-reference"));
                 }
-                desired.subscriptions.retain(|(_, to)| to != consumer);
+                desired.subscriptions.retain(|(_, to)| to != subscriber);
                 desired.subscriptions.extend(
                     producers
                         .iter()
                         .cloned()
-                        .map(|from| (from, consumer.clone())),
+                        .map(|from| (from, subscriber.clone())),
                 );
                 desired.subscriptions.sort();
                 desired.subscriptions.dedup();
@@ -603,20 +603,20 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 } else {
                     return Err(topology("cannot unbind an undeclared relationship"));
                 };
-                let consumer_declared = desired
+                let subscriber_declared = desired
                     .components
                     .iter()
                     .any(|node| node.descriptor.id() == &edge.to.component);
                 if *policy == RemovalPolicy::Orphan {
                     desired.boundary_relationships.push(removed);
-                } else if *policy == RemovalPolicy::Cascade && consumer_declared {
+                } else if *policy == RemovalPolicy::Cascade && subscriber_declared {
                     remove_components(
                         &mut desired,
                         BTreeSet::from([edge.to.component.clone()]),
                         *policy,
                         &observation_resources,
                     )?;
-                } else if *policy == RemovalPolicy::Drain && consumer_declared {
+                } else if *policy == RemovalPolicy::Drain && subscriber_declared {
                     drain.insert(edge.to.component.clone());
                 }
             }
@@ -772,7 +772,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     desired.resolve_required_relationships();
     if old.recovery_requirements.iter().any(|requirement| {
         !desired.recovery_requirements.iter().any(|replacement| {
-            replacement.consumer == requirement.consumer
+            replacement.subscriber == requirement.subscriber
                 && replacement.scope == requirement.scope
                 && requirement.guarantees.is_subset(&replacement.guarantees)
         })
@@ -988,7 +988,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     .map(|(id, _)| id.clone())
                     .collect();
                 desired
-                    .validate_state_reset_consumers(id, &recreated)
+                    .validate_state_reset_subscribers(id, &recreated)
                     .map_err(|source| GraphError::Validation {
                         component: id.clone(),
                         source,
@@ -1132,18 +1132,18 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         {
             continue;
         }
-        let Some(consumer) = graph.components[index].description()? else {
+        let Some(subscriber) = graph.components[index].description()? else {
             continue;
         };
-        if consumer.local_seed {
+        if subscriber.local_seed {
             continue;
         }
         let target = &graph.nodes[index].descriptor;
         let requested = relation
             .policy
             .initial_state
-            .or(consumer.upstream_initial_state);
-        let first_seed = consumer
+            .or(subscriber.upstream_initial_state);
+        let first_seed = subscriber
             .bootstrap_input(&edge.to.port)
             .is_some_and(|p| !p.source_relay);
         let first_state = target.state_port_for(&edge.to.port).is_some()
@@ -1246,7 +1246,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     loop {
         let before = pause.len();
         for requirement in &desired.recovery_requirements {
-            let participants = recovery_participants(&desired, &requirement.consumer);
+            let participants = recovery_participants(&desired, &requirement.subscriber);
             if !old.recovery_requirements.contains(requirement)
                 || !participants.is_disjoint(&pause)
                 || !participants.is_disjoint(&create)

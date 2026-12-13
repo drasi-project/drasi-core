@@ -325,7 +325,7 @@ impl QueryApi {
     pub(crate) fn progress_metrics(
         &self,
         component: &crate::graph::ObservedComponent,
-    ) -> anyhow::Result<Option<crate::metrics::QueryProgressMetricsSnapshot>> {
+    ) -> anyhow::Result<Option<crate::metrics::ContinuousModelProgressMetricsSnapshot>> {
         match self.output.as_ref() {
             QueryApiOutput::Graph {
                 reader, progress, ..
@@ -351,20 +351,22 @@ impl QueryApi {
                 {
                     return Ok(None);
                 }
-                Ok(Some(crate::metrics::QueryProgressMetricsSnapshot {
-                    query_id: self.config.id.clone(),
-                    component_generation: component.generation.0,
-                    component_operation: component.operation.0,
-                    output_generation: cached.generation,
-                    config_hash: description.configuration_hash,
-                    persistent: cached.cursor.producer().persistent() && input.persistent,
-                    input_sequences: input
-                        .checkpoints
-                        .iter()
-                        .map(|(key, checkpoint)| (key.clone(), checkpoint.sequence))
-                        .collect(),
-                    output_sequence: cached.cursor.sequence(),
-                }))
+                Ok(Some(
+                    crate::metrics::ContinuousModelProgressMetricsSnapshot {
+                        component_id: self.config.id.clone(),
+                        component_generation: component.generation.0,
+                        component_operation: component.operation.0,
+                        output_generation: cached.generation,
+                        config_hash: description.configuration_hash,
+                        persistent: cached.cursor.producer().persistent() && input.persistent,
+                        input_sequences: input
+                            .checkpoints
+                            .iter()
+                            .map(|(key, checkpoint)| (key.clone(), checkpoint.sequence))
+                            .collect(),
+                        output_sequence: cached.cursor.sequence(),
+                    },
+                ))
             }
             #[cfg(test)]
             QueryApiOutput::Local(output) => self.local_progress_metrics(output, component),
@@ -376,7 +378,7 @@ impl QueryApi {
         &self,
         output: &LocalQueryOutput,
         component: &crate::graph::ObservedComponent,
-    ) -> anyhow::Result<Option<crate::metrics::QueryProgressMetricsSnapshot>> {
+    ) -> anyhow::Result<Option<crate::metrics::ContinuousModelProgressMetricsSnapshot>> {
         let Some(progress) = &output.progress else {
             return Ok(None);
         };
@@ -388,20 +390,22 @@ impl QueryApi {
         if progress.reset_generation != snapshot.generation {
             return Ok(None);
         }
-        Ok(Some(crate::metrics::QueryProgressMetricsSnapshot {
-            query_id: self.config.id.clone(),
-            component_generation: component.generation.0,
-            component_operation: component.operation.0,
-            output_generation: snapshot.generation,
-            config_hash: output.config_hash,
-            persistent: progress.persistent && self.is_persistent()?,
-            input_sequences: progress
-                .checkpoints
-                .iter()
-                .map(|(key, checkpoint)| (key.clone(), checkpoint.sequence))
-                .collect(),
-            output_sequence: snapshot.as_of_sequence,
-        }))
+        Ok(Some(
+            crate::metrics::ContinuousModelProgressMetricsSnapshot {
+                component_id: self.config.id.clone(),
+                component_generation: component.generation.0,
+                component_operation: component.operation.0,
+                output_generation: snapshot.generation,
+                config_hash: output.config_hash,
+                persistent: progress.persistent && self.is_persistent()?,
+                input_sequences: progress
+                    .checkpoints
+                    .iter()
+                    .map(|(key, checkpoint)| (key.clone(), checkpoint.sequence))
+                    .collect(),
+                output_sequence: snapshot.as_of_sequence,
+            },
+        ))
     }
 
     pub(crate) fn is_persistent(&self) -> anyhow::Result<bool> {

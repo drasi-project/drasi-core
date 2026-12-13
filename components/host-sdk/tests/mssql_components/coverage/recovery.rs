@@ -290,7 +290,7 @@ pub(super) async fn catalog_changes(dynamic: bool) -> Result<()> {
     Ok(())
 }
 
-/// Rebuilds the deleted consumer-group cases as subscribers: two durable
+/// Rebuilds the deleted subscriber-group cases as subscribers: two durable
 /// queries on one running source, through a stop and catch-up, a crash, and
 /// a subscriber whose history CDC cleanup removed. Stopping, restarting or
 /// resetting one subscriber never restarts the source or changes the other.

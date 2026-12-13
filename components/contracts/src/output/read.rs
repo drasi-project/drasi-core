@@ -10,7 +10,7 @@
 //! store, and absence of a provider is explicit rather than an empty result.
 //!
 //! Every successful answer names the real output epoch ([`GraphProducerIdentity`])
-//! and committed logical sequence it observed together, so a consumer can detect
+//! and committed logical sequence it observed together, so a subscriber can detect
 //! an epoch change or a retention gap instead of reading a coherent-looking but
 //! different history. Combining a snapshot with a replay from its cursor detects
 //! gaps; it is not by itself a gap-free live handover.
@@ -102,14 +102,14 @@ impl OutputEndpoint {
 /// One declared incoming edge as the consuming component sees it: the input
 /// port that receives the data, the producer's actual output port, and the
 /// stream that output carries. The graph supplies these from its validated
-/// topology; a consumer never derives a port from a stream or chooses a
+/// topology; a subscriber never derives a port from a stream or chooses a
 /// producer's first port.
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(deny_unknown_fields)]
 pub struct InputBinding {
-    /// The consumer's input port that receives the data.
+    /// The subscriber's input port that receives the data.
     pub input_port: PortId,
     /// The producer's output port.
     pub output: OutputEndpoint,
@@ -454,7 +454,7 @@ pub trait SnapshotProvider: Send + Sync {
 }
 
 /// One independent point-in-time scan. This capability never establishes a
-/// live subscription, creates replication resources, or borrows a consumer's
+/// live subscription, creates replication resources, or borrows a subscriber's
 /// checkpoint. A coherent external view need not have a replayable output cursor.
 pub type StateScan = std::pin::Pin<
     Box<dyn futures_core::Stream<Item = Result<ChangeEnvelope, OutputReadError>> + Send>,

@@ -1139,7 +1139,7 @@ impl Graph {
                         id.clone(),
                         view,
                         node.role,
-                        contract.consumer_positions,
+                        contract.subscriber_positions,
                         &node.output_streams,
                         previous.as_ref().map_or_else(
                             || Arc::new(Notify::new()),
@@ -1253,19 +1253,19 @@ impl Graph {
         producer: &ComponentId,
         subscriber: &ComponentId,
     ) -> GraphResult<bool> {
-        let consumer = match self.ids.get(subscriber) {
+        let description = match self.ids.get(subscriber) {
             Some(&index) => self.components[index].description()?,
             None => None,
         };
-        if consumer
+        if description
             .as_ref()
-            .is_some_and(|consumer| consumer.local_seed)
+            .is_some_and(|description| description.local_seed)
         {
             return Ok(false);
         }
-        let declined = consumer
+        let declined = description
             .as_ref()
-            .and_then(|consumer| consumer.upstream_initial_state);
+            .and_then(|description| description.upstream_initial_state);
         Ok(self.edges.values().any(|edge| {
             &edge.definition.from.component == producer
                 && &edge.definition.to.component == subscriber

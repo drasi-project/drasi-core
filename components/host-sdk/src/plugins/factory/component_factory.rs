@@ -410,7 +410,7 @@ impl ComponentFactory for PluginComponentFactory {
             generation: context.generation.0,
         };
         // A coordination-capable source with a provider on its bootstrap input
-        // coordinates its consumers' bootstrap itself: it creates its
+        // coordinates its subscribers' bootstrap itself: it creates its
         // library's coordinator from its own progress owners, so the paired
         // provider node shares the live engine.
         let running = context.output_catalogue().clone();

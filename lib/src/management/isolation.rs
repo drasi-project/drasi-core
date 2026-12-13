@@ -161,7 +161,7 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
         .retain(|(from, to)| members.contains(from) && members.contains(to));
     topology
         .subscriptions
-        .retain(|(_, consumer)| members.contains(consumer));
+        .retain(|(_, subscriber)| members.contains(subscriber));
     topology
         .readiness_required
         .retain(|id| members.contains(id));
@@ -173,7 +173,7 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
         .retain(|id, _| members.contains(id));
     topology
         .recovery_requirements
-        .retain(|requirement| members.contains(&requirement.consumer));
+        .retain(|requirement| members.contains(&requirement.subscriber));
     let mut used = used_resources(&share);
     if group.is_none() {
         let elsewhere = used_resources(desired);

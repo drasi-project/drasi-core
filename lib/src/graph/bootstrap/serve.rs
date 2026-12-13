@@ -5,9 +5,9 @@
 
 use super::*;
 
-/// Bootstrap state handed to a provider serving one session: the consumer's
+/// Bootstrap state handed to a provider serving one session: the subscriber's
 /// durability and the state it saved from an earlier session with this producer.
-/// A persistent consumer retains each write durably: the state is sent to it
+/// A persistent subscriber retains each write durably: the state is sent to it
 /// as a `state` marker before the provider continues.
 pub(super) struct SessionState {
     pub(super) persistent: bool,
@@ -70,15 +70,15 @@ pub(super) async fn stream_provider(
     }
     let mut state = SessionState::new(request, reply.state_sink());
     if request.resume {
-        // Restore the handover for a consumer that already has its snapshot.
+        // Restore the handover for a subscriber that already has its snapshot.
         let preparation = provider.prepare_with_state(&state).await?;
         anyhow::ensure!(
             preparation == BootstrapPreparation::Ready,
-            "bootstrap provider cannot resume this consumer ({preparation:?})"
+            "bootstrap provider cannot resume this subscriber ({preparation:?})"
         );
         anyhow::ensure!(
             !matches!(provider.has_pending_snapshot(), Ok(true)),
-            "bootstrap provider requires a new snapshot; the consumer must be reset"
+            "bootstrap provider requires a new snapshot; the subscriber must be reset"
         );
         let completion = match provider.completion_state() {
             Ok(Some(state)) => Some(state),
@@ -88,7 +88,7 @@ pub(super) async fn stream_provider(
     }
     let mut preparation = provider.prepare_with_state(&state).await?;
     if preparation == BootstrapPreparation::RefreshVolatile && !request.persistent {
-        // The consumer rebuilds from this snapshot; its earlier state is void.
+        // The subscriber rebuilds from this snapshot; its earlier state is void.
         state = SessionState {
             saved: None,
             written: Default::default(),
@@ -98,7 +98,7 @@ pub(super) async fn stream_provider(
     }
     anyhow::ensure!(
         preparation == BootstrapPreparation::Ready,
-        "bootstrap provider cannot serve this consumer ({preparation:?})"
+        "bootstrap provider cannot serve this subscriber ({preparation:?})"
     );
     let state = Arc::new(state);
     let mut snapshot = provider.open_snapshot(state.clone()).await?;
@@ -156,7 +156,7 @@ pub(super) async fn stream_catch_up(
 }
 
 /// Serve one session from `provider` and stop it. A provider error is
-/// reported to the consumer as the session failure and returned.
+/// reported to the subscriber as the session failure and returned.
 #[cfg(test)]
 pub(crate) async fn serve_bootstrap_session(
     reply: &mut BootstrapReply,
@@ -283,7 +283,7 @@ pub(in crate::graph) fn materialized_session(
     }
     let edge = BootstrapOutputEdge {
         output_port: request.output_port.clone(),
-        consumer: request.subscriber.clone(),
+        subscriber: request.subscriber.clone(),
         input_port: request.input_port.clone(),
     };
     let delivery = ports.materialized_output(&edge, request.session)?;

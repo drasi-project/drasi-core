@@ -320,7 +320,7 @@ impl State {
 #[derive(Default)]
 struct Bindings {
     generation: u64,
-    consumers: BTreeMap<String, Arc<Binding>>,
+    subscribers: BTreeMap<String, Arc<Binding>>,
     /// Subscribers with a committed, unretired read position: the only ones
     /// that can bind.
     positions: std::collections::BTreeSet<String>,
@@ -474,7 +474,7 @@ mod foundation_tests {
         }
         let mut config = definition().pipe(
             ResourceId::try_new("queue").expect("id"),
-            "consumer",
+            "subscriber",
             SubscriptionStart::Earliest,
         );
         config.gap_policy = ReplayGapPolicy::SkipWithNotification;
@@ -493,7 +493,7 @@ mod foundation_tests {
     async fn subscribing_creates_one_position_from_the_start_and_keeps_it() {
         let channel = QosChannel::volatile(definition()).expect("channel");
         assert!(
-            channel.bind("consumer", ReplayGapPolicy::Strict).is_err(),
+            channel.bind("subscriber", ReplayGapPolicy::Strict).is_err(),
             "binding needs a read position"
         );
         for (subscriber, start) in [
@@ -565,11 +565,11 @@ mod foundation_tests {
     async fn a_rewound_subscriber_reads_the_retained_history_again() {
         let channel = QosChannel::volatile(definition()).expect("channel");
         channel
-            .subscribe("consumer", SubscriptionStart::Earliest)
+            .subscribe("subscriber", SubscriptionStart::Earliest)
             .await
             .expect("subscribed");
         let pipe = channel
-            .bind("consumer", ReplayGapPolicy::Strict)
+            .bind("subscriber", ReplayGapPolicy::Strict)
             .expect("binding");
         for sequence in 1..=2 {
             channel
@@ -579,18 +579,18 @@ mod foundation_tests {
         }
         let endpoint = Endpoint {
             channel: channel.clone(),
-            subscriber: "consumer".into(),
-            binding: channel.bindings.lock().expect("bindings").consumers["consumer"].clone(),
+            subscriber: "subscriber".into(),
+            binding: channel.bindings.lock().expect("bindings").subscribers["subscriber"].clone(),
         };
         endpoint.complete(1, false).await.expect("handled");
         endpoint.complete(2, false).await.expect("handled");
         assert_eq!(
-            channel.progress().await.expect("progress").processed["consumer"],
+            channel.progress().await.expect("progress").processed["subscriber"],
             2
         );
-        channel.rewind("consumer").await.expect("rewound");
+        channel.rewind("subscriber").await.expect("rewound");
         assert_eq!(
-            channel.progress().await.expect("progress").processed["consumer"],
+            channel.progress().await.expect("progress").processed["subscriber"],
             0
         );
         assert!(channel.rewind("unknown").await.is_err());
@@ -602,15 +602,15 @@ mod foundation_tests {
     async fn qos_rejects_reused_producer_identity_invalid_progress_and_counter_exhaustion() {
         let channel = QosChannel::volatile(definition()).expect("channel");
         channel
-            .subscribe("consumer", SubscriptionStart::Earliest)
+            .subscribe("subscriber", SubscriptionStart::Earliest)
             .await
             .expect("subscribed");
         let mut pipe = channel
-            .bind("consumer", ReplayGapPolicy::Strict)
+            .bind("subscriber", ReplayGapPolicy::Strict)
             .expect("binding");
         assert!(channel.bind("unknown", ReplayGapPolicy::Strict).is_err());
-        assert!(channel.bind("consumer", ReplayGapPolicy::Strict).is_err());
-        assert!(channel.retire("consumer").await.is_err());
+        assert!(channel.bind("subscriber", ReplayGapPolicy::Strict).is_err());
+        assert!(channel.retire("subscriber").await.is_err());
         assert!(channel.retire("unknown").await.is_err());
         let event = crate::graph::pipe::test_envelope(1);
         assert_eq!(
@@ -636,13 +636,13 @@ mod foundation_tests {
         assert!(channel.publish(&wrong_stream).await.is_err());
         let endpoint = Endpoint {
             channel: channel.clone(),
-            subscriber: "consumer".into(),
-            binding: channel.bindings.lock().expect("bindings").consumers["consumer"].clone(),
+            subscriber: "subscriber".into(),
+            binding: channel.bindings.lock().expect("bindings").subscribers["subscriber"].clone(),
         };
         assert!(endpoint.complete(2, false).await.is_err());
         assert!(endpoint.complete(0, false).await.is_err());
         assert_eq!(
-            channel.progress().await.expect("progress").processed["consumer"],
+            channel.progress().await.expect("progress").processed["subscriber"],
             0
         );
         let mut receiver = pipe.pipe.take_receiver().expect("receiver");
@@ -659,13 +659,13 @@ mod foundation_tests {
             .expect("handled");
         assert!(endpoint.complete(0, false).await.is_err());
         pipe.control.cancel();
-        channel.retire("consumer").await.expect("retired");
+        channel.retire("subscriber").await.expect("retired");
         assert_eq!(
             channel.progress().await.expect("progress").retired,
-            ["consumer"]
+            ["subscriber"]
         );
         channel.bindings.lock().expect("bindings").generation = u64::MAX;
-        assert!(channel.bind("consumer", ReplayGapPolicy::Strict).is_err());
+        assert!(channel.bind("subscriber", ReplayGapPolicy::Strict).is_err());
         channel.state.lock().await.metadata.head = u64::MAX;
         assert!(channel
             .publish(&crate::graph::pipe::test_envelope(2))
@@ -680,11 +680,11 @@ mod foundation_tests {
         for storage in [false, true] {
             let channel = QosChannel::volatile(definition()).expect("channel");
             channel
-                .subscribe("consumer", SubscriptionStart::Earliest)
+                .subscribe("subscriber", SubscriptionStart::Earliest)
                 .await
                 .expect("subscribed");
             let mut pipe = channel
-                .bind("consumer", ReplayGapPolicy::Strict)
+                .bind("subscriber", ReplayGapPolicy::Strict)
                 .expect("binding");
             let mut receiver = pipe.pipe.take_receiver().expect("receiver");
             assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -697,7 +697,7 @@ mod foundation_tests {
                 }
             }))
             .is_err());
-            assert!(channel.bind("consumer", ReplayGapPolicy::Strict).is_err());
+            assert!(channel.bind("subscriber", ReplayGapPolicy::Strict).is_err());
             assert!(receiver.receive().await.is_err());
             assert!(pipe
                 .pipe
@@ -706,7 +706,7 @@ mod foundation_tests {
                 .await
                 .is_err());
             assert!(pipe.control.is_idle().await.is_err());
-            assert!(channel.retire("consumer").await.is_err());
+            assert!(channel.retire("subscriber").await.is_err());
             if storage {
                 assert!(channel.progress().await.is_err());
                 assert!(channel.shutdown().await.is_err());

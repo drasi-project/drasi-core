@@ -199,7 +199,7 @@ impl DrasiLib {
     /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
     /// println!("Reaction type: {}", reaction_info.reaction_type);
     /// println!("Status: {:?}", reaction_info.status);
-    /// println!("Queries: {:?}", reaction_info.queries);
+    /// println!("Inputs: {:?}", reaction_info.inputs);
     /// # Ok(())
     /// # }
     /// ```

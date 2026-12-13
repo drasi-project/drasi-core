@@ -592,10 +592,10 @@ pub(super) async fn execute_payload(
                         .contains(&port),
                     "reaction input {port} has no registered snapshot capability"
                 );
-                let Some(consumer) = reaction.snapshot_consumer(&port) else {
+                let Some(subscriber) = reaction.snapshot_reader(&port) else {
                     anyhow::bail!("reaction input {port} does not support snapshot replacement");
                 };
-                consumer.replace_snapshot(input).await?;
+                subscriber.replace_snapshot(input).await?;
             } else {
                 reaction.handle(input).await?;
             }
@@ -615,10 +615,10 @@ pub(super) async fn execute_payload(
                     .contains(&port),
                 "reaction input {port} has no registered snapshot capability"
             );
-            let Some(consumer) = reaction.snapshot_consumer(&port) else {
+            let Some(subscriber) = reaction.snapshot_reader(&port) else {
                 anyhow::bail!("reaction input {port} does not support snapshot replacement");
             };
-            consumer.complete_starting_state(&port).await?;
+            subscriber.complete_starting_state(&port).await?;
         }
         RUN => {
             let Component::Service(service) = &mut *component else {

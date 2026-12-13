@@ -43,7 +43,7 @@ pub mod telemetry;
 pub mod wire;
 
 pub use bootstrap::session::*;
-pub use bootstrap::snapshot_consumer::SnapshotConsumer;
+pub use bootstrap::snapshot_reader::SnapshotReader;
 pub use bootstrap::*;
 pub use component::capability::*;
 pub use component::compatibility::*;

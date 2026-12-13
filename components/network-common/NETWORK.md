@@ -6,7 +6,7 @@ registers its own factories and uses its package name as its plugin identity. Th
 HTTP and gRPC reaction libraries register two each: the ordinary reaction and
 the opt-in delivery reaction, `drasi.network/http-delivery` and
 `drasi.network/grpc-delivery`.
-Plugin ABI is **0.3.0**, independently of the workspace package version.
+Plugin ABI is **0.1.0**, independently of the workspace package version.
 Wire version is **1**, using binary computation envelopes
 and bulk MessagePack buffers. Rebuild libraries built for another plugin ABI
 major or minor.
@@ -250,7 +250,7 @@ the configuration by hand) must match the channel. Missing service support, inco
 storage, foreign scope or a memory/mixed output path rejects rather than silently
 downgrading. Construction still performs no network I/O.
 
-This uses the optional service-v1 interface with ABI 0.3 libraries.
+This uses the optional service-v1 interface with ABI 0.1 libraries.
 Fast-mode support alone does not provide durable admission. No volatile
 event queue, local producer sequence or second journal is allocated in durable
 mode. HTTP and gRPC acknowledge only after host graph validation and the outgoing
@@ -509,7 +509,7 @@ Client requests live in host-polled operation futures, not background reaction
 processing queues. Cancellation drops pending calls, so `Abort` ends an
 in-flight delivery at once and `Drain` waits at most for one attempt; stop drops owned
 client/channel handles after the host drains/cancels operations. The plugin's I/O
-runtime and library remain process-pinned according to ABI 0.3. Cancellation is
+runtime and library remain process-pinned according to ABI 0.1. Cancellation is
 not rollback or exactly-once delivery.
 
 The optional batching extension leaves frozen metadata/base layouts

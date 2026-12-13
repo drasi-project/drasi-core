@@ -525,7 +525,7 @@ fn without(
     }
     remaining
         .recovery_requirements
-        .retain(|requirement| !members.contains(&requirement.consumer));
+        .retain(|requirement| !members.contains(&requirement.subscriber));
     remaining
         .readiness_required
         .retain(|id| !members.contains(id));
@@ -619,7 +619,7 @@ fn domain_unchanged(
         topology
             .recovery_requirements
             .iter()
-            .filter(|requirement| components.contains(&requirement.consumer))
+            .filter(|requirement| components.contains(&requirement.subscriber))
             .cloned()
             .collect::<Vec<_>>()
     };

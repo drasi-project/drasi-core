@@ -20,7 +20,7 @@ fn component(value: &str) -> ComponentId {
     fixture_support::component_id(match value {
         "waiting" => 1,
         "independent" => 2,
-        "consumer" => 3,
+        "subscriber" => 3,
         "producer" => 4,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
@@ -556,13 +556,13 @@ impl EnvelopeSource for Producer {
     }
 }
 
-struct Consumer {
+struct Subscriber {
     descriptor: ComponentDescriptor,
     output: tokio::sync::mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for Consumer {
+impl Component for Subscriber {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -573,7 +573,7 @@ impl Component for Consumer {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Consumer {
+impl EnvelopeReaction for Subscriber {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -596,9 +596,9 @@ async fn verify_late_connection(late_stream: bool) {
         },
     };
     let (send, mut receive) = tokio::sync::mpsc::channel(1);
-    let consumer = || Consumer {
+    let subscriber = || Subscriber {
         descriptor: ComponentDescriptor::try_new(
-            component("consumer"),
+            component("subscriber"),
             vec![PortDescriptor::new(
                 input.clone(),
                 PortDirection::Input,
@@ -669,21 +669,21 @@ async fn verify_late_connection(late_stream: bool) {
             .unwrap_or_else(|_| panic!("unconnected producer: {:?}", producer.observed()))
             .expect("unused outputs do not block startup");
         assert!(producer.observed().expect("state").waiting_for.is_empty());
-        let consumer = control
+        let subscriber = control
             .add_component(ComponentAddition::new(
-                ComponentName::try_new("consumer").expect("deferred dependency fixture name"),
-                ConstructedComponent::reaction(Box::new(consumer())),
+                ComponentName::try_new("subscriber").expect("deferred dependency fixture name"),
+                ConstructedComponent::reaction(Box::new(subscriber())),
             ))
             .await
             .expect("reaction declaration");
-        tokio::time::timeout(Duration::from_secs(5), consumer.wait_started())
+        tokio::time::timeout(Duration::from_secs(5), subscriber.wait_started())
             .await
-            .unwrap_or_else(|_| panic!("unconnected consumer: {:?}", consumer.observed()))
+            .unwrap_or_else(|_| panic!("unconnected subscriber: {:?}", subscriber.observed()))
             .expect("unused inputs do not block startup");
-        assert!(consumer.observed().expect("state").waiting_for.is_empty());
+        assert!(subscriber.observed().expect("state").waiting_for.is_empty());
         let edge = EdgeDefinition::new(
             Endpoint::new(component("producer"), output.clone()),
-            Endpoint::new(component("consumer"), input.clone()),
+            Endpoint::new(component("subscriber"), input.clone()),
         );
         if late_stream {
             assert!(matches!(
@@ -778,7 +778,7 @@ async fn verify_declared_connection_before_producer() {
         let stream = StreamId::try_new("producer/out").expect("producer stream");
         let edge = EdgeDefinition::new(
             Endpoint::new(component("producer"), output.clone()),
-            Endpoint::new(component("consumer"), input.clone()),
+            Endpoint::new(component("subscriber"), input.clone()),
         );
         let policy = RelationshipPolicy {
             required_for_creation: true,
@@ -786,7 +786,7 @@ async fn verify_declared_connection_before_producer() {
             ..Default::default()
         };
         let descriptor = ComponentDescriptor::try_new(
-            component("consumer"),
+            component("subscriber"),
             vec![PortDescriptor::new(
                 input,
                 PortDirection::Input,
@@ -794,10 +794,10 @@ async fn verify_declared_connection_before_producer() {
                 PipeRequirements::default(),
             )],
         )
-        .expect("consumer descriptor");
+        .expect("subscriber descriptor");
         let (send, mut receive) = tokio::sync::mpsc::channel(1);
         let mut graph = Graph::builder("declared-connection")
-            .fixture_reaction(Box::new(Consumer {
+            .fixture_reaction(Box::new(Subscriber {
                 descriptor: descriptor.clone(),
                 output: send.clone(),
             }))
@@ -827,12 +827,12 @@ async fn verify_declared_connection_before_producer() {
             assert_eq!(restored, definition);
             let ComponentConstruction::External { binding } = &restored.components[0].construction
             else {
-                panic!("test consumer requires its actual external binding");
+                panic!("test subscriber requires its actual external binding");
             };
             let mut bindings = TopologyBindings::default();
             bindings.components.insert(
                 binding.clone(),
-                ConstructedComponent::reaction(Box::new(Consumer {
+                ConstructedComponent::reaction(Box::new(Subscriber {
                     descriptor,
                     output: send,
                 })),
@@ -853,13 +853,13 @@ async fn verify_declared_connection_before_producer() {
         };
         let (outcome, ()) = tokio::join!(run, async {
             control.startup_report().await.expect("startup report");
-            let consumer = control
-                .component_handle_by_id(&component("consumer"))
-                .expect("consumer handle");
-            let generation = consumer.observed().expect("consumer state").generation;
-            assert!(consumer
+            let subscriber = control
+                .component_handle_by_id(&component("subscriber"))
+                .expect("subscriber handle");
+            let generation = subscriber.observed().expect("subscriber state").generation;
+            assert!(subscriber
                 .observed()
-                .expect("consumer state")
+                .expect("subscriber state")
                 .waiting_for
                 .contains(&DependencyWait::Component {
                     id: component("producer"),
@@ -976,9 +976,9 @@ async fn verify_declared_connection_before_producer() {
                 GraphChangeCodec::decode_changes(&envelope).expect("decode change"),
                 [change]
             );
-            consumer.wait_started().await.expect("consumer startup");
+            subscriber.wait_started().await.expect("subscriber startup");
             assert_eq!(
-                consumer.observed().expect("consumer state").generation,
+                subscriber.observed().expect("subscriber state").generation,
                 generation
             );
             assert_eq!(
@@ -986,9 +986,9 @@ async fn verify_declared_connection_before_producer() {
                 BindingState::Bound
             );
             assert!(control.desired_snapshot().unbound_relationships.is_empty());
-            assert!(consumer
+            assert!(subscriber
                 .observed()
-                .expect("consumer state")
+                .expect("subscriber state")
                 .waiting_for
                 .is_empty());
             control.cancel();

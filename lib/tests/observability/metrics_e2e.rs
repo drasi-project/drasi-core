@@ -111,7 +111,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         .with_components(source)
         .build_with_queries([query.clone(), waiting])
         .await?;
-    assert!(core.query_progress_metrics()?.is_empty());
+    assert!(core.continuous_model_progress_metrics()?.is_empty());
     core.start().await?;
     let source_id = core
         .component_by_name(&drasi_lib::ComponentName::try_new("progress-source")?)?
@@ -124,9 +124,9 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     let key = SourceProgressKey::Stream(drasi_lib::graph::StreamId::try_new(format!(
         "{source_id}/out"
     ))?);
-    let initial = core.query_progress_metrics()?;
+    let initial = core.continuous_model_progress_metrics()?;
     assert_eq!(initial.len(), 1);
-    assert_eq!(initial[0].query_id, query_id);
+    assert_eq!(initial[0].component_id, query_id);
     assert!(initial[0].input_sequences.is_empty());
     assert_eq!(initial[0].output_sequence, 0);
     assert!(!initial[0].persistent);
@@ -142,7 +142,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         .await?;
     let completed = timeout(Duration::from_secs(5), async {
         loop {
-            let snapshots = core.query_progress_metrics()?;
+            let snapshots = core.continuous_model_progress_metrics()?;
             assert_eq!(snapshots.len(), 1);
             let snapshot = &snapshots[0];
             let input = snapshot.input_sequences.get(&key).copied().unwrap_or(0);
@@ -157,7 +157,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     .with_context(|| {
         format!(
             "expected committed input 4; actual={:?}",
-            core.query_progress_metrics()
+            core.continuous_model_progress_metrics()
         )
     })??;
     assert_eq!(completed.output_sequence, 3);
@@ -167,7 +167,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
             .expect("fixture component name"),
     )
     .await?;
-    assert!(core.query_progress_metrics()?.is_empty());
+    assert!(core.continuous_model_progress_metrics()?.is_empty());
     let mut replacement = query;
     replacement.query = "MATCH (p:Person) RETURN p.name AS full_name".into();
     replacement.auto_start = false;
@@ -175,7 +175,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     let replacement = core.add_continuous_model_with_handle(replacement).await?;
     replacement.wait_created().await?;
     assert_ne!(replacement.id(), &query_id);
-    assert!(core.query_progress_metrics()?.is_empty());
+    assert!(core.continuous_model_progress_metrics()?.is_empty());
     core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("progress-query")
             .expect("fixture component name"),
@@ -184,7 +184,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     insert_person(&handle, "p4", "Dora", 40).await?;
     timeout(Duration::from_secs(5), async {
         loop {
-            let snapshots = core.query_progress_metrics()?;
+            let snapshots = core.continuous_model_progress_metrics()?;
             if let Some(snapshot) = snapshots.first() {
                 if snapshot.input_sequences.get(&key) == Some(&5) {
                     assert_ne!(
@@ -202,11 +202,11 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     .with_context(|| {
         format!(
             "expected replacement input 5; actual={:?}",
-            core.query_progress_metrics()
+            core.continuous_model_progress_metrics()
         )
     })??;
     core.shutdown().await?;
-    assert!(core.query_progress_metrics().is_err());
+    assert!(core.continuous_model_progress_metrics().is_err());
     Ok(())
 }
 
@@ -251,7 +251,7 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
 
     // Initially, metrics should show zero advances
     let initial = core
-        .get_query_output_metrics_by_name(
+        .get_continuous_model_output_metrics_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .await?;
@@ -275,7 +275,7 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
 
     // Metrics should now be updated
     let metrics = core
-        .get_query_output_metrics_by_name(
+        .get_continuous_model_output_metrics_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .await?;
@@ -332,7 +332,7 @@ continuousModels:
     core.start().await?;
 
     let result = core
-        .get_query_output_metrics_by_name(
+        .get_continuous_model_output_metrics_by_name(
             &drasi_core_types::ComponentName::try_new("nonexistent")
                 .expect("fixture component name"),
         )

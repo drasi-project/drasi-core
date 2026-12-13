@@ -55,12 +55,12 @@ pub enum RecoveryGuarantee {
     ExternalEffects,
 }
 
-/// An opt-in assertion about every input contributing to one consumer boundary.
+/// An opt-in assertion about every input contributing to one subscriber boundary.
 /// Unrelated downstream branches are not silently made required subscribers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryRequirement {
-    pub consumer: ComponentId,
+    pub subscriber: ComponentId,
     pub scope: RecoveryScope,
     pub guarantees: BTreeSet<RecoveryGuarantee>,
 }
@@ -89,7 +89,7 @@ pub struct ComponentRecovery {
     pub(crate) committed_progress: Option<Arc<QuerySourceProgress>>,
     pub(crate) volatile_input_progress: Option<Arc<QuerySourceProgress>>,
     pub(crate) replay_progress: Option<Arc<QuerySourceProgress>>,
-    pub(crate) consumer_positions: Option<Arc<super::InputPositionPolicy>>,
+    pub(crate) subscriber_positions: Option<Arc<super::InputPositionPolicy>>,
     pub(crate) source_admission: Option<Arc<super::SourceAdmission>>,
     pub(crate) output_bindings: Option<Arc<crate::graph::output::bindings::OutputBindingState>>,
     pub(crate) delivery: Option<Arc<super::DeliveryRetirementState>>,
@@ -115,7 +115,7 @@ impl PartialEq for ComponentRecovery {
                 &other.volatile_input_progress,
             )
             && same(&self.replay_progress, &other.replay_progress)
-            && match (&self.consumer_positions, &other.consumer_positions) {
+            && match (&self.subscriber_positions, &other.subscriber_positions) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
                 _ => false,
@@ -141,7 +141,7 @@ impl PartialEq for ComponentRecovery {
 impl Eq for ComponentRecovery {}
 
 impl ComponentRecovery {
-    /// The consumer closes its actual delivery owner through this service.
+    /// The subscriber closes its actual delivery owner through this service.
     pub fn with_delivery_retirement(
         mut self,
         delivery: Arc<super::DeliveryRetirementState>,
@@ -184,7 +184,7 @@ impl ComponentRecovery {
         })
     }
 
-    /// Per-operation consumer state and completion use this actual transaction.
+    /// Per-operation subscriber state and completion use this actual transaction.
     /// A reaction publishes no outbox and this is not an external-effect guarantee.
     pub fn transactional_delivery_reaction(
         indexes: &IndexBundle,
@@ -223,8 +223,8 @@ impl ComponentRecovery {
     /// The producer's rule for ordering its opaque positions, for the inputs
     /// that consume them. Logical/transport counters never substitute for
     /// opaque cursor ordering.
-    pub fn with_consumer_positions(mut self, policy: Arc<super::InputPositionPolicy>) -> Self {
-        self.consumer_positions = Some(policy);
+    pub fn with_subscriber_positions(mut self, policy: Arc<super::InputPositionPolicy>) -> Self {
+        self.subscriber_positions = Some(policy);
         self
     }
 
@@ -237,11 +237,11 @@ impl ComponentRecovery {
         }
     }
 
-    /// The source retains input until this consumer commits its progress, not
-    /// until an intermediate queue accepts it. The consumer must be on the path
+    /// The source retains input until this subscriber commits its progress, not
+    /// until an intermediate queue accepts it. The subscriber must be on the path
     /// and provide atomic progress; this is checked against the constructed graph.
-    pub fn replay_until(mut self, consumer: ComponentId) -> Self {
-        self.replay_until = Some(consumer);
+    pub fn replay_until(mut self, subscriber: ComponentId) -> Self {
+        self.replay_until = Some(subscriber);
         self
     }
 
@@ -259,7 +259,7 @@ pub enum RecoveryParticipant {
     Connection(EdgeDefinition),
     Subscription {
         producer: ComponentId,
-        consumer: ComponentId,
+        subscriber: ComponentId,
     },
 }
 
@@ -280,7 +280,7 @@ pub enum RecoveryIncompatibility {
     UnhandledAcceptance,
     MissingPublication,
     MissingExternalEffectContract,
-    ReplayConsumerWithoutAtomicProgress,
+    ReplaySubscriberWithoutAtomicProgress,
     MismatchedProgressResource,
     ContractChangedDuringActivation,
     AmbiguousReplayPath,
@@ -311,9 +311,9 @@ impl RecoveryPathReport {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("recovery requirement for {consumer} is not satisfied: {issues:?}")]
+#[error("recovery requirement for {subscriber} is not satisfied: {issues:?}")]
 pub struct RecoveryValidationError {
-    pub consumer: ComponentId,
+    pub subscriber: ComponentId,
     pub issues: Vec<RecoveryIssue>,
 }
 
@@ -323,7 +323,7 @@ impl RecoveryPathReport {
             Ok(())
         } else {
             Err(RecoveryValidationError {
-                consumer: self.requirement.consumer,
+                subscriber: self.requirement.subscriber,
                 issues: self.issues,
             })
         }

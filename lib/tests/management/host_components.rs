@@ -240,12 +240,12 @@ fn components(change: &ConfigurationChange) -> Vec<(&'static str, String)> {
 /// The names of the producers `name` reads in the committed configuration.
 fn inputs(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<String>> {
     let desired = core.desired_configuration()?.desired;
-    let consumer = id(core, name);
+    let subscriber = id(core, name);
     let mut names: Vec<String> = desired
         .topology
         .relationships
         .iter()
-        .filter(|edge| edge.definition.to.component == consumer)
+        .filter(|edge| edge.definition.to.component == subscriber)
         .filter_map(|edge| {
             desired
                 .topology

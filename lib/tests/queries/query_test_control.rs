@@ -184,7 +184,7 @@ async fn subscribe_with_capacity(
     id: &drasi_core_types::ComponentName,
     capacity: usize,
 ) -> Result<results::Subscription> {
-    let inspector = core.inspect_query_graph_by_name(id).await?;
+    let inspector = core.inspect_graph()?;
     let query_id = core.component_by_name(id)?.id().clone();
     let mut changes = inspector.subscribe();
     tokio::time::timeout(WAIT, async {

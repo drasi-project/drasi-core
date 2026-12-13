@@ -785,10 +785,10 @@ impl Driver {
         }
         target
             .subscriptions
-            .retain(|(_, consumer)| graph_topology.contains(consumer));
+            .retain(|(_, subscriber)| graph_topology.contains(subscriber));
         target
             .control_connections
-            .retain(|(_, consumer)| graph_topology.contains(consumer));
+            .retain(|(_, subscriber)| graph_topology.contains(subscriber));
         target
             .component_resources
             .retain(|id, _| graph_topology.contains(id));
@@ -800,7 +800,7 @@ impl Driver {
             .retain(|id| graph_topology.contains(id));
         target
             .recovery_requirements
-            .retain(|requirement| graph_topology.contains(&requirement.consumer));
+            .retain(|requirement| graph_topology.contains(&requirement.subscriber));
         let mut resources: BTreeSet<_> = previous
             .resources
             .iter()

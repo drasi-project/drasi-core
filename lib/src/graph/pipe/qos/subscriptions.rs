@@ -83,7 +83,7 @@ impl QosChannel {
             if self
                 .bindings
                 .lock_checked("QoS bindings")?
-                .consumers
+                .subscribers
                 .get(subscriber)
                 .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
             {
@@ -105,7 +105,7 @@ impl QosChannel {
             {
                 let bindings = self.bindings.lock_checked("QoS bindings")?;
                 if bindings
-                    .consumers
+                    .subscribers
                     .get(subscriber)
                     .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
                 {
@@ -145,7 +145,7 @@ impl QosChannel {
             return Err(backend("output replay configuration is still committing"));
         }
         if bindings
-            .consumers
+            .subscribers
             .get(subscriber)
             .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
         {
@@ -169,7 +169,7 @@ impl QosChannel {
             pending: AtomicBool::new(false),
         });
         bindings
-            .consumers
+            .subscribers
             .insert(subscriber.to_owned(), binding.clone());
         let endpoint = Arc::new(Endpoint {
             channel: self.clone(),

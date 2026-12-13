@@ -287,7 +287,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
         core.current_config().await.unwrap().continuous_models.len(),
         1
     );
-    core.get_query_output_metrics_by_id(&query_id)
+    core.get_continuous_model_output_metrics_by_id(&query_id)
         .await
         .unwrap();
     core.subscribe_source_logs_by_id(&source_id).await.unwrap();
@@ -390,7 +390,7 @@ async fn public_operations_share_the_single_graph_runtime() {
     core.graph_schema().await.unwrap();
     core.current_config().await.unwrap();
     core.snapshot_configuration().await.unwrap();
-    core.get_query_output_metrics_by_name(
+    core.get_continuous_model_output_metrics_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -2941,7 +2941,7 @@ async fn source_retirement_rejects_bound_queries_without_retargeting_by_name() {
 }
 
 #[tokio::test]
-async fn recreated_consumers_release_the_retired_source_and_query_dependencies() {
+async fn recreated_subscribers_release_the_retired_source_and_query_dependencies() {
     let core = builder()
         .with_allow_external_component_ids(true)
         .with_graph_source("a")

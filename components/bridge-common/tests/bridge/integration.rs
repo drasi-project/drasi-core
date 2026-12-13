@@ -15,7 +15,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::contracts::{OutputSnapshot, SnapshotConsumer, SnapshotProvider};
+use drasi_plugin_sdk::contracts::{OutputSnapshot, SnapshotProvider, SnapshotReader};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction, PluginSource};
 use tokio::sync::mpsc;
 
@@ -1548,7 +1548,7 @@ async fn durable_cut_drains_through_journal_progress(link: Link) -> Result<()> {
     reaction.handle(input(original)).await?;
     tokio::time::timeout(DEADLINE, captured.recv())
         .await?
-        .expect("consumer is handling");
+        .expect("subscriber is handling");
     let cut = finish(&reaction, &reaction_config, None).await?;
     assert!(cut.required_subscribers.is_empty());
     let mut observer = observe(&source_config, None).await?;

@@ -20,7 +20,7 @@
 //! names are not yet a stable compatibility promise.
 //!
 //! Server configuration and plugin loading remain the embedding host's
-//! responsibility. Plugins use the ABI 0.3.0 contract and envelope wire
+//! responsibility. Plugins use the ABI 0.1.0 contract and envelope wire
 //! version 1; rebuild plugins against the matching SDK when upgrading.
 //!
 //! [`Graph`] runs owned sources, continuous models and reactions without
@@ -66,7 +66,7 @@
 //! explicit [`DependencyWait`] entries; they are not terminal configuration errors.
 //! The existing controller resumes eligible work when the prerequisites arrive.
 //! [`Graph::start`] exclusively borrows the graph and returns a
-//! caller-polled [`GraphRun`]; constructing it alone runs nothing. Consumers are
+//! caller-polled [`GraphRun`]; constructing it alone runs nothing. Subscribers are
 //! considered before producers, but activation is independent unless a relationship
 //! explicitly requires a running dependency. Every eligible component is attempted.
 //! Each top-level node runs in an independently scheduled, graph-owned Tokio
@@ -123,16 +123,16 @@
 //! Only a component-local seed uses an explicit [`ComponentRole::BootstrapProvider`]
 //! attachment. A declared but unconnected port imposes no startup dependency.
 //!
-//! A consumer opens one session per bootstrap input edge by sending a
+//! A subscriber opens one session per bootstrap input edge by sending a
 //! [`BootstrapRequest`] upstream over the control plane
 //! ([`ControlNotification::BootstrapRequest`]). The producer answers only on
-//! that consumer's edge, never by fanout: `bootstrap/begin`, records,
+//! that subscriber's edge, never by fanout: `bootstrap/begin`, records,
 //! then `bootstrap/complete` with watermarks and optional completion state, or
 //! `bootstrap/failed` with a reason (see [`BootstrapMarker`]). Components
 //! receive their bootstrap pipe ends through
 //! [`Component::bind_bootstrap`].
 //!
-//! - [`PipeBootstrapProvider`] adapts a consumer's bootstrap edges to
+//! - [`PipeBootstrapProvider`] adapts a subscriber's bootstrap edges to
 //!   [`SubscriberBootstrapProvider`] and merges its sessions. Queries use it
 //!   whenever their `bootstrap` input is connected; with a local provider edge
 //!   their data inputs are never asked.
@@ -140,10 +140,10 @@
 //!   instance per session; stopping it fails in-flight sessions.
 //! - [`BootstrapRelay`] lets a source serve each downstream session from its
 //!   provider, completing with the source's own handover watermarks. Every
-//!   session, including one for a consumer that subscribes later, gets its own
+//!   session, including one for a subscriber that subscribes later, gets its own
 //!   snapshot and handover boundary; the live stream is not paused for it, and
-//!   the consumer skips live changes its snapshot covers. Only a source's very
-//!   first start, with no saved position for any consumer, holds its live
+//!   the subscriber skips live changes its snapshot covers. Only a source's very
+//!   first start, with no saved position for any subscriber, holds its live
 //!   stream until the first boundary ([`BootstrapRelay::hold_live`]).
 //! - The graph opens registered output readers on the actual data port and
 //!   distributes batches or retained changes independently of live processing.
@@ -366,7 +366,7 @@ pub use component::contract::{
     ComponentUpdateDirective, ComponentUpdateMode, ComponentUpdatePlan, ContinuousModel,
     EnvelopeMessage, EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, LiveAnswer,
     LiveAssessor, ObserverDelivery, OutputEnvelope, ReactionBatching, ReactionCompletion, Service,
-    SnapshotConsumer, SourceSchemaReader, WakeupSource, WorkerFailures,
+    SnapshotReader, SourceSchemaReader, WakeupSource, WorkerFailures,
 };
 pub use component::hooks::{
     failure_kind, unsupported, ApplyContext, ApplyError, Assessment, CancellationToken,

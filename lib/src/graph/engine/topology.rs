@@ -22,7 +22,7 @@ use std::{
 
 /// A data binding owns its initial-state session; only seed providers have a
 /// separate bootstrap relationship.
-pub const DESIRED_TOPOLOGY_VERSION: u32 = 5;
+pub const DESIRED_TOPOLOGY_VERSION: u32 = 4;
 
 /// Opaque reference to a process-local object, never a component ID or name.
 /// Serializing a token does not make its object reconstructible or grant access.
@@ -281,7 +281,7 @@ pub struct TopologyBindings {
     pub resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
     pub readiness_required: BTreeSet<ComponentId>,
     pub defer_activation: bool,
-    /// Host-managed input connections committed with the consumer declaration.
+    /// Host-managed input connections committed with the subscriber declaration.
     pub subscriptions: Vec<(ComponentId, ComponentId)>,
     /// Semantic admission diagnostics belong to the added node, not its caller.
     pub validation_error: Option<Arc<GraphError>>,
@@ -542,7 +542,7 @@ impl DesiredTopology {
     /// Refuses resetting `component`'s state while a continuous model downstream
     /// of it keeps state built from it, unless that continuous model is
     /// recreated with it (`recreated`, 7.3).
-    pub(crate) fn validate_state_reset_consumers(
+    pub(crate) fn validate_state_reset_subscribers(
         &self,
         component: &ComponentId,
         recreated: &BTreeSet<ComponentId>,
@@ -896,11 +896,11 @@ pub(super) fn selected(
             break;
         }
         let before = selected.len();
-        for (producer, consumer) in snapshot.data_connections() {
+        for (producer, subscriber) in snapshot.data_connections() {
             let (from, to) = if direction < 0 {
-                (consumer, producer)
+                (subscriber, producer)
             } else {
-                (producer, consumer)
+                (producer, subscriber)
             };
             if selected.contains(from) && all.contains(to) {
                 selected.insert(to.clone());
@@ -1016,7 +1016,7 @@ impl GraphSnapshot {
             recovery_requirements: self
                 .recovery_requirements
                 .iter()
-                .filter(|requirement| selected.contains(&requirement.consumer))
+                .filter(|requirement| selected.contains(&requirement.subscriber))
                 .cloned()
                 .collect(),
             boundary_relationships,

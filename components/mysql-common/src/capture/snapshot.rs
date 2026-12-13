@@ -213,7 +213,7 @@ impl MySqlSnapshot {
                 && &self.stream == stream
                 && (self.progress.same_owner(progress) || progress.component_id() == source)
                 && serde_json::to_value(&self.config)? == serde_json::to_value(config)?,
-            "MySQL snapshot does not match its source and actual consumer"
+            "MySQL snapshot does not match its source and actual subscriber"
         );
         Ok(())
     }

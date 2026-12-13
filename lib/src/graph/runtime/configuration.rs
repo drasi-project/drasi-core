@@ -312,7 +312,7 @@ impl Runtime {
                         desired
                             .topology
                             .recovery_requirements
-                            .retain(|requirement| !selected.contains(&requirement.consumer));
+                            .retain(|requirement| !selected.contains(&requirement.subscriber));
                         graph_query::remove_unused_resources(
                             &mut desired.topology,
                             candidates,

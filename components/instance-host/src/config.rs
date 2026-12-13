@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 /// The only accepted manifest version.
-pub const MANIFEST_VERSION: u32 = 4;
+pub const MANIFEST_VERSION: u32 = 2;
 /// At most this many named provider instances.
 pub const MAX_PROVIDERS: usize = 32;
 
@@ -401,22 +401,22 @@ impl HostConfig {
                     .context("every bridge egress needs an explicit local quiesce cut")?;
                 let mut upstream = vec![own.clone()];
                 let mut seen = BTreeSet::new();
-                while let Some(consumer) = upstream.pop() {
-                    if !seen.insert(consumer.clone()) {
+                while let Some(subscriber) = upstream.pop() {
+                    if !seen.insert(subscriber.clone()) {
                         continue;
                     }
                     for producer in desired
                         .topology
                         .relationships
                         .iter()
-                        .filter(|edge| edge.definition.to.component == consumer)
+                        .filter(|edge| edge.definition.to.component == subscriber)
                         .map(|edge| &edge.definition.from.component)
                         .chain(
                             desired
                                 .topology
                                 .subscriptions
                                 .iter()
-                                .filter(|(_, target)| *target == consumer)
+                                .filter(|(_, target)| *target == subscriber)
                                 .map(|(source, _)| source),
                         )
                     {

@@ -337,11 +337,13 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
             .await?,
     );
     let _ = core
-        .get_query_output_metrics_by_name(
+        .get_continuous_model_output_metrics_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
         )
         .await?;
-    let _ = core.get_query_output_metrics_by_id(query.id()).await?;
+    let _ = core
+        .get_continuous_model_output_metrics_by_id(query.id())
+        .await?;
 
     assert_eq!(
         core.get_reaction_status_by_id(reaction.id()).await?,

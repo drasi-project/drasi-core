@@ -103,7 +103,7 @@ pub enum BootstrapCompletionKind {
     /// nothing about retention or whether the producer survives a restart.
     OutputCut,
     /// May complete with source watermarks and completion state, and may
-    /// bind the consumer's source progress.
+    /// bind the subscriber's source progress.
     Durable,
     /// A relay (a source serving its provider's sessions): completes as the
     /// providers on the component's own bootstrap inputs do, or quiescently
@@ -214,7 +214,7 @@ impl BootstrapAcceptance {
 pub struct BootstrapInputDescription {
     /// What initialization the input accepts.
     pub accepts: BootstrapAcceptance,
-    /// The input belongs to a source that relays its consumers' sessions to
+    /// The input belongs to a source that relays its subscribers' sessions to
     /// the provider connected here, so the provider serves that source's
     /// element namespace.
     pub source_relay: bool,
@@ -754,9 +754,9 @@ pub enum DescriptionError {
 /// Why two declarations cannot be connected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Incompatibility {
-    /// The consumer requires a shared input cut the inputs cannot supply.
+    /// The subscriber requires a shared input cut the inputs cannot supply.
     #[error(
-        "the consumer requires a shared input cut; independent input snapshots cannot guarantee it"
+        "the subscriber requires a shared input cut; independent input snapshots cannot guarantee it"
     )]
     SharedInputCutUnavailable,
     /// The output cannot supply the initial state the input requests.
@@ -900,7 +900,7 @@ impl Incompatibility {
     }
 }
 
-/// Checks one edge at binding: what the consumer's input requires of the
+/// Checks one edge at binding: what the subscriber's input requires of the
 /// producer's output and of the connection between them (the pipe), with the
 /// same rule as configuration and creation ([`crate::match_input`]).
 ///
@@ -911,20 +911,20 @@ pub fn check_edge(
     producer: &InstanceClaims,
     output: &PortId,
     pipe: &PipeCapabilities,
-    consumer: &InstanceClaims,
+    subscriber: &InstanceClaims,
     input: &PortId,
 ) -> std::result::Result<(), Incompatibility> {
     let connection = crate::connection_provides(producer, output, pipe);
-    crate::match_input(producer, output, &connection, consumer, input)
+    crate::match_input(producer, output, &connection, subscriber, input)
 }
 
 /// The source whose namespace a provider on one bootstrap edge serves: the
-/// consumer itself when it is a source relay, otherwise the single producer
-/// of the consumer's data inputs (a query-local provider serves the source
+/// subscriber itself when it is a source relay, otherwise the single producer
+/// of the subscriber's data inputs (a query-local provider serves the source
 /// the query reads). The graph supplies it from the edges it binds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServedNamespace<'a> {
-    /// No single source: the consumer reads none, or several.
+    /// No single source: the subscriber reads none, or several.
     Unavailable,
     /// The single source is known but not constructed yet; its declarations
     /// are compared when it is.
@@ -934,7 +934,7 @@ pub enum ServedNamespace<'a> {
 }
 
 /// Checks one bootstrap edge: the provider's bootstrap output against the
-/// consumer's bootstrap input and coordination offer.
+/// subscriber's bootstrap input and coordination offer.
 ///
 /// A `Relayed` output must be resolved by the caller first (see
 /// [`relayed_completion`]); an unresolved relay is treated as undeclared. An
@@ -945,14 +945,14 @@ pub enum ServedNamespace<'a> {
 /// Returns the [`Incompatibility`] that prevents the connection.
 pub fn check_bootstrap_edge(
     output: &BootstrapOutputDescription,
-    consumer: &ComponentDescription,
+    subscriber: &ComponentDescription,
     input: Option<BootstrapInputDescription>,
     served: ServedNamespace<'_>,
 ) -> std::result::Result<(), Incompatibility> {
     // An undeclared input states no acceptance requirement and is no source
     // relay, so it satisfies no provider requirement either.
     let input = input.unwrap_or(BootstrapInputDescription::DURABLE);
-    let offered = consumer
+    let offered = subscriber
         .coordination
         .as_ref()
         .filter(|_| input.source_relay);
@@ -1002,7 +1002,7 @@ pub fn check_bootstrap_edge(
     }
 }
 
-/// Returns the completion a relay's consumers observe, given the completions of the
+/// Returns the completion a relay's subscribers observe, given the completions of the
 /// providers connected to the relay's bootstrap inputs: quiescent with none,
 /// otherwise the weakest guarantee among them (`Undeclared` dominates, then
 /// `Durable`, then `OutputCut`). An unresolved nested relay counts as undeclared.
@@ -1031,7 +1031,7 @@ pub fn relayed_completion(
 /// Returns [`Incompatibility::Resource`] for the first capability the
 /// resource does not provide.
 pub fn check_dependency(
-    consumer: &InstanceClaims,
+    subscriber: &InstanceClaims,
     slot: &str,
     resource: &[Claim],
 ) -> std::result::Result<(), Incompatibility> {
@@ -1040,7 +1040,7 @@ pub fn check_dependency(
         provides: resource.to_vec(),
         requires: Vec::new(),
     };
-    for required in consumer.required_at(&site) {
+    for required in subscriber.required_at(&site) {
         if !provided.provides(required, &Site::Component) {
             return Err(Incompatibility::Resource {
                 slot: slot.to_owned(),

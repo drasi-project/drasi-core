@@ -88,7 +88,7 @@ pub struct SourceRuntime {
 /// Runtime representation of a reaction with execution status
 ///
 /// `ReactionRuntime` combines reaction configuration with runtime state information.
-/// Used for monitoring reaction execution, tracking which queries it subscribes to,
+/// Used for monitoring reaction execution, tracking which components it reads,
 /// and inspecting delivery status.
 ///
 /// # Status Values
@@ -114,7 +114,7 @@ pub struct SourceRuntime {
 ///     reaction_info.reaction_type,
 ///     reaction_info.status
 /// );
-/// println!("Subscribed to queries: {:?}", reaction_info.queries);
+/// println!("Inputs: {:?}", reaction_info.inputs);
 ///
 /// if let Some(error) = reaction_info.error_message {
 ///     eprintln!("Reaction error: {}", error);
@@ -136,8 +136,8 @@ pub struct ReactionRuntime {
     /// while status is Running, or what the component waits for
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
-    /// IDs of queries this reaction subscribes to
-    pub queries: Vec<super::ComponentReference>,
+    /// The sources and continuous models this reaction reads
+    pub inputs: Vec<super::ComponentReference>,
     /// Reaction-specific configuration properties
     pub properties: HashMap<String, serde_json::Value>,
 }

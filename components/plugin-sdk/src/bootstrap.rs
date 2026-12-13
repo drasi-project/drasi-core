@@ -146,7 +146,7 @@ impl BootstrapFactoryMetadata {
         );
         anyhow::ensure!(
             !self.independent_state || (!self.source_progress && self.pairing.is_none()),
-            "independent state reads cannot bind a consumer's progress or paired handover"
+            "independent state reads cannot bind a subscriber's progress or paired handover"
         );
         Ok(())
     }

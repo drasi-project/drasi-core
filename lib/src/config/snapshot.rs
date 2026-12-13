@@ -154,8 +154,8 @@ pub struct ReactionSnapshot {
     pub status: ComponentStatus,
     /// Whether the reaction was configured to auto-start
     pub auto_start: bool,
-    /// Query IDs this reaction subscribes to
-    pub queries: Vec<super::ComponentReference>,
+    /// The sources and continuous models this reaction reads
+    pub inputs: Vec<super::ComponentReference>,
     /// The component's captured configuration, including secrets.
     ///
     /// For a plugin with a known construction contract, this is its

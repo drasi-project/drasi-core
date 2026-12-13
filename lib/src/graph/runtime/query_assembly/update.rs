@@ -167,21 +167,21 @@ impl Runtime {
                 .cloned()
                 .map(DesiredMutation::Bind),
         );
-        for consumer in &replacements {
+        for subscriber in &replacements {
             changes.push(DesiredMutation::SetSubscriptions {
-                consumer: consumer.clone(),
+                subscriber: subscriber.clone(),
                 producers: batch
                     .definition
                     .subscriptions
                     .iter()
-                    .filter(|(_, target)| target == consumer)
+                    .filter(|(_, target)| target == subscriber)
                     .map(|(source, _)| source.clone())
                     .collect(),
             });
         }
         target
             .subscriptions
-            .retain(|(_, consumer)| !selected.contains(consumer));
+            .retain(|(_, subscriber)| !selected.contains(subscriber));
         target
             .subscriptions
             .extend(batch.definition.subscriptions.iter().cloned());

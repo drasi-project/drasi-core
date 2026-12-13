@@ -442,7 +442,7 @@ impl QuerySourceProgress {
             let next = policy.as_ref().map(|policy| policy.key());
             if bound_producer == producer {
                 anyhow::ensure!(previous == next && bound.producer == boundary,
-                    "producer changed its input replay identity without reconstructing its consumer");
+                    "producer changed its input replay identity without reconstructing its subscriber");
             } else {
                 anyhow::ensure!(
                     next.is_none() || previous != next,

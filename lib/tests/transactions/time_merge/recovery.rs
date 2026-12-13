@@ -153,7 +153,7 @@ async fn held_input_survives_restart_and_requires_explicit_loss_acknowledgement(
 fn bindings(journal: uuid::Uuid) -> OutputBindings {
     OutputBindings::try_new([OutputDestination {
         output: port("out"),
-        consumer: component(101),
+        component: component(101),
         input: port("in"),
         journal,
         subscriber: "reaction".into(),

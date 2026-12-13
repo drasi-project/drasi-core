@@ -29,7 +29,7 @@ sdk::export_plugin!(sdk::PluginDefinition::new(
         Arc::new(deprovision_fixture::Factory),
         Arc::new(durable_source_fixture::Factory),
         Arc::new(input_bindings_fixture::Factory),
-        Arc::new(input_bindings_fixture::ConsumerFactory),
+        Arc::new(input_bindings_fixture::SubscriberFactory),
         Arc::new(input_bindings_fixture::TransactionalFactory),
         Arc::new(processing_fixture::Factory),
     ]

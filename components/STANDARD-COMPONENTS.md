@@ -127,7 +127,7 @@ When that host container uses `SharedStorageGroup` and participating QoS pipes,
 both steps' state and the outgoing journal entries share its actual commit.
 Journal acknowledgements still follow consumer handling separately. Existing
 participants need no additional shared-storage capability for this host-owned
-arrangement, but must be built for the host's plugin ABI 0.3. It does not make
+arrangement, but must be built for the host's plugin ABI 0.1. It does not make
 standalone arithmetic persistent.
 
 The component supports serialized state `get/put/remove`, element

@@ -407,7 +407,7 @@ async fn snapshot_live_reopen() -> Result<()> {
             .core
             .graph_control()?
             .recovery_report(RecoveryRequirement {
-                consumer: graph.query.id().clone(),
+                subscriber: graph.query.id().clone(),
                 scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
                 guarantees: [
                     RecoveryGuarantee::Replay,
@@ -546,7 +546,7 @@ async fn library_read_api() -> Result<()> {
         assert_eq!(
             graph
                 .core
-                .get_query_output_metrics_by_name(&component_name()?)
+                .get_continuous_model_output_metrics_by_name(&component_name()?)
                 .await?
                 .outbox_latest_seq,
             0
@@ -585,7 +585,7 @@ async fn library_read_api() -> Result<()> {
         );
         let outbox = graph
             .core
-            .get_query_output_metrics_by_name(&component_name()?)
+            .get_continuous_model_output_metrics_by_name(&component_name()?)
             .await?;
         assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (1, 1));
         let progress = graph.progress.snapshot();

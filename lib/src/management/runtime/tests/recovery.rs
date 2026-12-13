@@ -47,7 +47,7 @@ fn definition(ids: &[(u128, &str)]) -> DesiredTopology {
 
 fn requirement(number: u128) -> RecoveryRequirement {
     RecoveryRequirement {
-        consumer: component(number),
+        subscriber: component(number),
         scope: RecoveryScope::MemoryLifetime,
         guarantees: [RecoveryGuarantee::Acceptance].into(),
     }
@@ -95,13 +95,13 @@ fn relationship(from: u128, to: u128) -> DesiredRelationship {
 fn managed_composition_tracks_edge_ownership_across_binding() {
     let owned = relationship(1, 2);
     let unmanaged = relationship(3, 4);
-    let mut previous = connected_definition(&[(1, "producer"), (2, "consumer")]);
+    let mut previous = connected_definition(&[(1, "producer"), (2, "subscriber")]);
     previous.boundary_relationships.push(owned.clone());
     let mut current = connected_definition(&[
         (1, "producer"),
-        (2, "consumer"),
+        (2, "subscriber"),
         (3, "manual-producer"),
-        (4, "manual-consumer"),
+        (4, "manual-subscriber"),
     ]);
     current.relationships = vec![owned, unmanaged.clone()];
     let mut desired = previous.clone();
@@ -150,7 +150,7 @@ fn managed_composition_retains_pending_edges_and_unmanaged_optional_boundaries()
     let previous = desired.clone();
     desired
         .components
-        .extend(connected_definition(&[(2, "consumer")]).components);
+        .extend(connected_definition(&[(2, "subscriber")]).components);
     let bound = compose_definition(pending, &previous, &desired, &BTreeSet::new()).unwrap();
     assert_eq!(bound.relationships, vec![owned]);
     assert_eq!(bound.boundary_relationships, vec![unmanaged]);

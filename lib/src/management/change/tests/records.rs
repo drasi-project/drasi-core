@@ -174,7 +174,7 @@ fn hand_built(base: &DesiredInstance) -> DesiredInstance {
         BTreeSet::from([RecoveryGuarantee::Acceptance]),
     ] {
         topology.recovery_requirements.push(RecoveryRequirement {
-            consumer: late.clone(),
+            subscriber: late.clone(),
             scope: RecoveryScope::MemoryLifetime,
             guarantees,
         });
@@ -315,7 +315,7 @@ fn a_fact_that_names_nothing_is_refused() {
         .topology
         .recovery_requirements
         .push(RecoveryRequirement {
-            consumer: ComponentId::generate(),
+            subscriber: ComponentId::generate(),
             scope: RecoveryScope::MemoryLifetime,
             guarantees: BTreeSet::new(),
         });

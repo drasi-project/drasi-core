@@ -400,7 +400,7 @@ impl crate::graph::Component for ReplayableSource {
             .admission
             .map_or_else(ComponentRecovery::default, ComponentRecovery::admitted);
         if self.ruled {
-            contract.with_consumer_positions(self.policy.clone())
+            contract.with_subscriber_positions(self.policy.clone())
         } else {
             contract
         }

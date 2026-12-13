@@ -903,7 +903,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             .component(name("source"), source, source_factory)
             .component(name("procedures"), reaction, reaction_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
-    // The consumer reaction requires persistent producer identities.
+    // The subscriber reaction requires persistent producer identities.
     let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(
         path.path().join("queries"),
     ));

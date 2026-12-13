@@ -218,7 +218,7 @@ async fn open(
     let reaction = reaction(
         &plugins.reaction,
         database,
-        &path.join("consumer"),
+        &path.join("subscriber"),
         ComponentBatch::GRAPH_ID,
     )
     .await?;
@@ -593,27 +593,27 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
         port: PortId::try_new("in").unwrap(),
         envelope: outputs[0].envelope.clone(),
     };
-    let path = directory.path().join("consumer");
-    let mut consumer = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
-    consumer.initialize(&lifecycle_ctx::initialize()).await?;
-    consumer.start(&lifecycle_ctx::start()).await?;
-    assert!(consumer.handle(input()).await.is_err());
+    let path = directory.path().join("subscriber");
+    let mut subscriber = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
+    subscriber.initialize(&lifecycle_ctx::initialize()).await?;
+    subscriber.start(&lifecycle_ctx::start()).await?;
+    assert!(subscriber.handle(input()).await.is_err());
     assert_eq!(count(&database).await?, 1);
-    assert_eq!(consumer.progress().await?[0].completed_operations, 1);
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    drop(consumer);
+    assert_eq!(subscriber.progress().await?[0].completed_operations, 1);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    drop(subscriber);
     database
         .client()
         .batch_execute("UPDATE failure_gate SET enabled=false")
         .await?;
-    let mut consumer = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
-    consumer.initialize(&lifecycle_ctx::initialize()).await?;
-    consumer.start(&lifecycle_ctx::start()).await?;
-    consumer.handle(input()).await?;
+    let mut subscriber = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
+    subscriber.initialize(&lifecycle_ctx::initialize()).await?;
+    subscriber.start(&lifecycle_ctx::start()).await?;
+    subscriber.handle(input()).await?;
     assert_eq!(count(&database).await?, 2);
-    assert_eq!(consumer.progress().await?[0].completed_operations, 2);
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    drop(consumer);
+    assert_eq!(subscriber.progress().await?[0].completed_operations, 2);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    drop(subscriber);
 
     // A fresh local receipt owner models recovery after a lost local response;
     // the existing destination receipt remains authoritative and is not deleted.
@@ -691,15 +691,15 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
         "INSERT INTO person VALUES(1, 'retried')",
     )
     .await?;
-    let mut consumer = reaction(
+    let mut subscriber = reaction(
         &plugins.reaction,
         &database,
-        &directory.path().join("consumer"),
+        &directory.path().join("subscriber"),
         "plugin-postgres",
     )
     .await?;
-    consumer.initialize(&lifecycle_ctx::initialize()).await?;
-    consumer.start(&lifecycle_ctx::start()).await?;
+    subscriber.initialize(&lifecycle_ctx::initialize()).await?;
+    subscriber.start(&lifecycle_ctx::start()).await?;
     let input = || InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in").expect("port"),
@@ -708,7 +708,7 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
     // One attempt per delivery: a rolled-back serialization failure is
     // returned as transient across the ABI and the graph retries the input.
     for _ in 0..2 {
-        let error = consumer.handle(input()).await.unwrap_err();
+        let error = subscriber.handle(input()).await.unwrap_err();
         assert!(
             matches!(
                 drasi_lib::graph::delivery_failure_class(&error),
@@ -718,7 +718,7 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
         );
         assert_eq!(count(&database).await?, 0);
     }
-    consumer.handle(input()).await?;
+    subscriber.handle(input()).await?;
     assert_eq!(count(&database).await?, 1);
     let attempts: i64 = database
         .client()
@@ -726,9 +726,9 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
         .await?
         .get(0);
     assert_eq!(attempts, 3, "each retry is one attempt");
-    assert_eq!(consumer.progress().await?[0].completed_operations, 1);
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    drop(consumer);
+    assert_eq!(subscriber.progress().await?[0].completed_operations, 1);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    drop(subscriber);
     query.delivery_completed(&outputs).await?;
     query.stop(&lifecycle_ctx::stop()).await?;
     database.shutdown().await
@@ -764,10 +764,10 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
         port: PortId::try_new("in").unwrap(),
         envelope: outputs[0].envelope.clone(),
     };
-    let path = directory.path().join("consumer");
+    let path = directory.path().join("subscriber");
     let mut settings = reaction_settings(&database);
     settings["commandTimeoutMs"] = json!(1000);
-    let mut consumer = plugins.reaction.factories()[0]
+    let mut subscriber = plugins.reaction.factories()[0]
         .create_delivery_reaction(
             component_id(101),
             settings,
@@ -777,11 +777,11 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
             reaction_inputs()?,
         )
         .await?;
-    consumer.initialize(&lifecycle_ctx::initialize()).await?;
-    consumer.start(&lifecycle_ctx::start()).await?;
+    subscriber.initialize(&lifecycle_ctx::initialize()).await?;
+    subscriber.start(&lifecycle_ctx::start()).await?;
     tokio::time::timeout(TIMEOUT, async {
         tokio::select! {
-            result = consumer.handle(input()) => anyhow::bail!("delivery completed before cancellation: {result:?}"),
+            result = subscriber.handle(input()) => anyhow::bail!("delivery completed before cancellation: {result:?}"),
             observed = async {
                 loop {
                     let sleeping: bool = database.client().query_one(
@@ -800,13 +800,13 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
         0,
         "uncommitted writes must remain invisible"
     );
-    assert_eq!(consumer.progress().await?[0].completed_operations, 0);
+    assert_eq!(subscriber.progress().await?[0].completed_operations, 0);
     assert!(
-        consumer.start(&lifecycle_ctx::start()).await.is_err(),
+        subscriber.start(&lifecycle_ctx::start()).await.is_err(),
         "cancellation must not authorize replacement"
     );
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    drop(consumer);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    drop(subscriber);
     tls::retired(&database).await?;
     assert_eq!(
         count(&database).await?,
@@ -824,13 +824,13 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
          END $$;",
         )
         .await?;
-    let mut consumer = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
-    consumer.initialize(&lifecycle_ctx::initialize()).await?;
-    consumer.start(&lifecycle_ctx::start()).await?;
-    consumer.handle(input()).await?;
+    let mut subscriber = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
+    subscriber.initialize(&lifecycle_ctx::initialize()).await?;
+    subscriber.start(&lifecycle_ctx::start()).await?;
+    subscriber.handle(input()).await?;
     assert_eq!(count(&database).await?, 1);
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    drop(consumer);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    drop(subscriber);
     query.delivery_completed(&outputs).await?;
     query.stop(&lifecycle_ctx::stop()).await?;
     database.shutdown().await

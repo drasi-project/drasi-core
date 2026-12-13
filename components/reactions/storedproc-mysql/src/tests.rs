@@ -64,7 +64,9 @@ fn request(configuration: Value) -> CreateRequest {
     }
 }
 
-fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginDeliveryReaction>> {
+fn subscriber(
+    request: &CreateRequest,
+) -> Result<Box<dyn drasi_plugin_sdk::PluginDeliveryReaction>> {
     match MySqlStoredProcFactory
         .create(
             request,
@@ -73,8 +75,8 @@ fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginD
         )?
         .component
     {
-        Component::DeliveryReaction(consumer) => Ok(consumer),
-        _ => anyhow::bail!("expected the MySQL stored-procedure consumer"),
+        Component::DeliveryReaction(subscriber) => Ok(subscriber),
+        _ => anyhow::bail!("expected the MySQL stored-procedure subscriber"),
     }
 }
 
@@ -127,13 +129,13 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
     full["progressTable"] = json!("custom_progress");
     full["maxStreams"] = json!(8);
     for configuration in [settings(), full] {
-        let exposed = consumer(&request(configuration.clone()))?.configuration()?;
+        let exposed = subscriber(&request(configuration.clone()))?.configuration()?;
         assert!(
             details.equivalent_with_defaults(&metadata.configuration, &configuration, &exposed)?,
             "{configuration} vs {exposed}"
         );
         assert_eq!(
-            consumer(&request(exposed.clone()))?.configuration()?,
+            subscriber(&request(exposed.clone()))?.configuration()?,
             exposed
         );
         assert_eq!(
@@ -161,7 +163,7 @@ fn prefer_is_refused() {
     configuration["host"] = json!("127.0.0.1");
     configuration["allowRemotePlaintext"] = json!(true);
     configuration["sslMode"] = json!("prefer");
-    let error = consumer(&request(configuration))
+    let error = subscriber(&request(configuration))
         .err()
         .expect("prefer is refused");
     assert!(format!("{error:#}").contains("sslMode prefer"), "{error:#}");
@@ -211,12 +213,12 @@ fn construction_rejects_unsafe_templates_and_invalid_settings() {
     ] {
         let mut configuration = settings();
         configuration[field] = value;
-        assert!(consumer(&request(configuration)).is_err(), "{field}");
+        assert!(subscriber(&request(configuration)).is_err(), "{field}");
     }
     let mut no_scope = request(settings());
     no_scope.scope = None;
     assert!(
-        consumer(&no_scope).is_err(),
+        subscriber(&no_scope).is_err(),
         "the owner requires the graph scope"
     );
 }
@@ -277,7 +279,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
                 data,
             },
         });
-        assert_eq!(consumer(&recreate).is_ok(), accepted, "{data:?}");
+        assert_eq!(subscriber(&recreate).is_ok(), accepted, "{data:?}");
     }
     Ok(())
 }
@@ -406,12 +408,12 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
     configuration.as_object_mut().unwrap().remove("user");
     configuration.as_object_mut().unwrap().remove("password");
     let mut request = request(configuration);
-    assert!(consumer(&request).is_err());
+    assert!(subscriber(&request).is_err());
     request.activation_credentials_bound = true;
     let context = endpoint.activation_credential_context(&request)?;
     assert_eq!(context.hostname, "no-connection-at-construction");
     assert_eq!(context.port, 3306);
-    let mut reaction = consumer(&request)?;
+    let mut reaction = subscriber(&request)?;
     let original = reaction.configuration()?;
     assert_eq!(original["user"], "");
     assert_eq!(original["password"], "");
@@ -452,7 +454,7 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
 
 #[tokio::test]
 async fn a_cancelled_start_opens_nothing_and_stays_startable() -> Result<()> {
-    let mut reaction = consumer(&request(settings()))?;
+    let mut reaction = subscriber(&request(settings()))?;
     let mut ctx = contexts::cancelled_start();
     let error = reaction.start(&mut ctx).await.expect_err("cancelled");
     assert!(error.is_retryable());

@@ -37,7 +37,7 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginBatching>(), 16 + pointer);
         assert_eq!(size_of::<crate::ComponentVtable>(), 16 + 5 * pointer);
-        assert_eq!(crate::ABI_VERSION, "0.3.0");
-        assert_eq!(crate::WIRE_VERSION, 2);
+        assert_eq!(crate::ABI_VERSION, "0.1.0");
+        assert_eq!(crate::WIRE_VERSION, 1);
     }
 }

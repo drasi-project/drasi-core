@@ -451,7 +451,11 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
                     accepted_source = channel.progress().await?.producer_sequence.unwrap_or(0);
                 }
                 (
-                    Box::new(definition.pipe(id.clone(), "consumer", SubscriptionStart::Earliest)),
+                    Box::new(definition.pipe(
+                        id.clone(),
+                        "subscriber",
+                        SubscriptionStart::Earliest,
+                    )),
                     channel.resource(),
                 )
             }

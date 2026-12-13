@@ -139,9 +139,9 @@ impl StartContext {
         self
     }
 
-    /// Returns, for a source, `Some(true)` on its very first start, when no consumer
+    /// Returns, for a source, `Some(true)` on its very first start, when no subscriber
     /// has a saved live position or a completed configured bootstrap. The host then holds
-    /// live delivery until the first bootstrap boundary; later consumers
+    /// live delivery until the first bootstrap boundary; later subscribers
     /// bootstrap while live changes continue. `None` when the host does not know.
     pub fn fresh_start(&self) -> Option<bool> {
         self.fresh_start
@@ -152,7 +152,7 @@ impl StartContext {
         self
     }
 
-    /// Returns whether the Host verified that this consumer has no configured
+    /// Returns whether the Host verified that this subscriber has no configured
     /// input or seed.
     /// No producer has been read and no producer position may be advanced.
     pub fn unconnected_inputs(&self) -> bool {

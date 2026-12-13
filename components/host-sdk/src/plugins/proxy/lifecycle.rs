@@ -67,7 +67,7 @@ impl Component for PluginComponentProxy {
             .as_ref()
             .and_then(|binding| binding.policy.clone())
         {
-            Some(policy) => recovery.with_consumer_positions(policy),
+            Some(policy) => recovery.with_subscriber_positions(policy),
             None => recovery,
         };
         match &self.bindings.input_progress {
@@ -700,7 +700,7 @@ impl PluginComponentProxy {
             .as_ref()
             .filter(|source| source.owned)
         {
-            // Each bootstrap session reports its own failure to its consumer; a
+            // Each bootstrap session reports its own failure to its subscriber; a
             // session cut short by the stop must not fail the source's disposal.
             if let Err(error) =
                 drasi_lib::graph::ResourceCleanup::shutdown(source.coordinator.as_ref()).await

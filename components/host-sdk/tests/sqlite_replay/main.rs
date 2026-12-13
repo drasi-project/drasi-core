@@ -459,8 +459,8 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
         let directory = tempfile::tempdir()?;
         let port = free_port();
         let owner = progress();
-        let mut consumer = query(directory.path(), owner.clone()).await?;
-        consumer.start(&hooks::start()).await?;
+        let mut subscriber = query(directory.path(), owner.clone()).await?;
+        subscriber.start(&hooks::start()).await?;
         let mut settings = config(directory.path(), Some(port));
         settings["tables"] = selected.clone();
         let mut producer = source(settings.clone(), owner.clone()).await?;
@@ -473,7 +473,7 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
             ],
         )
         .await?;
-        apply(&mut consumer, next(&mut producer).await?).await?;
+        apply(&mut subscriber, next(&mut producer).await?).await?;
         producer.stop(&hooks::stop()).await?;
         drop(producer);
 
@@ -494,9 +494,9 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
             &["INSERT INTO items(id,value,extra,more) VALUES(2,'second','x','y')"],
         )
         .await?;
-        apply(&mut consumer, next(&mut producer).await?).await?;
+        apply(&mut subscriber, next(&mut producer).await?).await?;
         assert_eq!(
-            rows(&consumer).await,
+            rows(&subscriber).await,
             vec![
                 json!({"id": 1, "value": "first"}),
                 json!({"id": 2, "value": "second"}),
@@ -520,7 +520,7 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
             execute(port, &["DROP TABLE audit"]).await?;
         }
         producer.stop(&hooks::stop()).await?;
-        consumer.stop(&hooks::stop()).await?;
+        subscriber.stop(&hooks::stop()).await?;
     }
     Ok(())
 }
@@ -530,8 +530,8 @@ async fn query_deprovision_cannot_silently_resume_after_sqlite_history_retiremen
     let directory = tempfile::tempdir()?;
     let port = free_port();
     let owner = progress();
-    let mut consumer = query(directory.path(), owner.clone()).await?;
-    consumer.start(&hooks::start()).await?;
+    let mut subscriber = query(directory.path(), owner.clone()).await?;
+    subscriber.start(&hooks::start()).await?;
     let mut producer = source(config(directory.path(), Some(port)), owner).await?;
     producer.start(&hooks::start()).await?;
     execute(
@@ -542,18 +542,18 @@ async fn query_deprovision_cannot_silently_resume_after_sqlite_history_retiremen
         ],
     )
     .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     read(port, "SELECT 1").await?;
     producer.stop(&hooks::stop()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));
-    consumer.stop(&hooks::stop()).await?;
-    consumer.dispose(&hooks::erase()).await?;
-    drop(consumer);
+    subscriber.stop(&hooks::stop()).await?;
+    subscriber.dispose(&hooks::erase()).await?;
+    drop(subscriber);
     drop(producer);
 
     let owner = progress();
-    let mut consumer = query(directory.path(), owner.clone()).await?;
-    consumer.start(&hooks::start()).await?;
+    let mut subscriber = query(directory.path(), owner.clone()).await?;
+    subscriber.start(&hooks::start()).await?;
     let mut producer = source(config(directory.path(), None), owner).await?;
     let error = producer
         .start(&hooks::start())
@@ -564,7 +564,7 @@ async fn query_deprovision_cannot_silently_resume_after_sqlite_history_retiremen
         "{error:#}"
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));
     Ok(())
 }
@@ -576,8 +576,8 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
         let directory = tempfile::tempdir()?;
         let port = free_port();
         let owner = progress();
-        let mut consumer = query(directory.path(), owner.clone()).await?;
-        consumer.start(&hooks::start()).await?;
+        let mut subscriber = query(directory.path(), owner.clone()).await?;
+        subscriber.start(&hooks::start()).await?;
         let mut producer = source(config(directory.path(), Some(port)), owner.clone()).await?;
         producer.start(&hooks::start()).await?;
         execute(
@@ -627,8 +627,8 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
         }
         producer.stop(&hooks::stop()).await?;
         // A stopped plugin query serves no result snapshot.
-        assert!(rows(&consumer).await.is_empty(), "{fault}");
-        consumer.stop(&hooks::stop()).await?;
+        assert!(rows(&subscriber).await.is_empty(), "{fault}");
+        subscriber.stop(&hooks::stop()).await?;
         assert_eq!(journal_state(directory.path())?, before, "{fault}");
     }
     Ok(())

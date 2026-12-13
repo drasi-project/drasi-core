@@ -445,7 +445,7 @@ async fn test_garnet_scoped_primary_and_metadata_outputs_reopen_without_aliasing
     let component_id = drasi_core::ComponentId::generate();
     let auxiliary_component = drasi_core::ComponentId::generate();
     let query_id = &drasi_core::interface::OutputPartition::Component(component_id.clone());
-    let auxiliary_id = &query_id.metadata("consumer");
+    let auxiliary_id = &query_id.metadata("subscriber");
     let outbox = GarnetOutboxWriter::new(&storage_scope, &component_id, connection.clone());
     let live = GarnetLiveResultsWriter::new(&storage_scope, &component_id, connection.clone());
     outbox.append(query_id, 7, b"primary").await.unwrap();
@@ -620,7 +620,7 @@ async fn test_garnet_scoped_provider_binds_output_and_commits_all_resources_toge
     let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033e")
         .expect("fixture UUID");
     let metadata =
-        drasi_core::interface::OutputPartition::Component(query_id.clone()).metadata("consumer");
+        drasi_core::interface::OutputPartition::Component(query_id.clone()).metadata("subscriber");
     {
         let resources = provider
             .create_scoped_indexes(&storage_scope, &query_id)

@@ -986,7 +986,7 @@ impl Operations {
                     if let Some(requirement) = requirement {
                         if expected.as_ref() != Some(&actual) {
                             return Err(GraphError::Recovery(crate::graph::RecoveryValidationError {
-                                consumer: requirement.consumer,
+                                subscriber: requirement.subscriber,
                                 issues: vec![crate::graph::RecoveryIssue {
                                     participant: crate::graph::RecoveryParticipant::Component(
                                         node.descriptor.id().clone(),
@@ -1034,7 +1034,7 @@ impl Operations {
                     recovery?;
                     super::super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     let delivery = lease.slot.delivery.clone();
-                    let positions = lease.slot.recovery_contract()?.consumer_positions;
+                    let positions = lease.slot.recovery_contract()?.subscriber_positions;
                     let port_view = port_view.clone();
                     let declaration = lease.slot.declaration()?;
                     // An output port bound after the component started gets

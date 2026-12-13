@@ -3,9 +3,9 @@
 
 use super::*;
 /// Database-free checks of the actual library: the reaction is an external
-/// consumer that exports activation credentials, refuses unbound empty
+/// subscriber that exports activation credentials, refuses unbound empty
 /// literals and constructs without I/O. Identity bindings are not yet offered
-/// to external consumers by the Host (`"identity"` requires a non-consumer
+/// to external subscribers by the Host (`"identity"` requires a non-subscriber
 /// factory), so provider credentials and Entra ID tokens cannot reach this
 /// reaction until the Host supports them; this test records that refusal.
 async fn public_binding(dynamic: bool) -> Result<()> {
@@ -19,7 +19,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
     );
     ensure!(
         factory.delivery_reaction_mode() == Some(drasi_plugin_sdk::DeliveryReactionMode::External),
-        "actual MSSQL reaction is not an external consumer"
+        "actual MSSQL reaction is not an external subscriber"
     );
     let config = json!({
         "host":"credential-only.invalid","port":1437,"database":"d","user":"","password":"",
@@ -51,7 +51,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
             crate::reaction_inputs::test_identity(json!({"credentials": "token"})).await?,
         )
         .is_err(),
-        "the Host now binds identities to external consumers: replace this check with \
+        "the Host now binds identities to external subscribers: replace this check with \
          provider-credential and token activation tests"
     );
     assert_eq!(
@@ -70,7 +70,7 @@ async fn dynamic_activation_binding_and_host_rejection_without_database() -> Res
 }
 
 /// Live provider refresh is blocked: the Host does not bind identities to
-/// external consumers yet. When it does, restore the real-server refresh
+/// external subscribers yet. When it does, restore the real-server refresh
 /// scenario here: provider SQL credentials overriding deliberately wrong
 /// literals on each start, and (on Azure SQL) a `Token` credential used as a
 /// Microsoft Entra ID access token.

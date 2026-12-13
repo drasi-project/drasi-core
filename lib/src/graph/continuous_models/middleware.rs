@@ -80,7 +80,7 @@ impl MiddlewareModelDefinition {
     }
 
     /// Durable mode requires FIFO/backpressure input and every outgoing branch
-    /// to retain accepted output without loss until explicit consumer acknowledgement.
+    /// to retain accepted output without loss until explicit subscriber acknowledgement.
     pub fn durable_descriptor(&self) -> ComponentDescriptor {
         descriptor(self.id.clone(), true)
     }
@@ -184,7 +184,7 @@ impl MiddlewareSettings {
                 }))
             }
             (true, None, _) => anyhow::bail!(
-                "missing configuration field outboxCapacity: a middleware model on a durable store keeps its accepted outputs until every consumer has acknowledged them"
+                "missing configuration field outboxCapacity: a middleware model on a durable store keeps its accepted outputs until every subscriber has acknowledged them"
             ),
             (true, Some(_), None) => anyhow::bail!("missing configuration field graphId"),
             (false, Some(_), _) => anyhow::bail!(
@@ -919,7 +919,7 @@ fn settings_schema() -> ConfigurationSchema {
                 setting(
                     ConfigurationType::Integer,
                     false,
-                    "How many accepted outputs are kept until every consumer has acknowledged them. Required with a durable store; refused with a volatile one.",
+                    "How many accepted outputs are kept until every subscriber has acknowledged them. Required with a durable store; refused with a volatile one.",
                     serde_json::json!({"minimum": 1}),
                 ),
             ),

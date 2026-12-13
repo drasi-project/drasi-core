@@ -31,7 +31,7 @@ use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ChangeClass, ChangeEnvelope, ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec,
     InputBinding, InputEnvelope, InstanceDeclaration, PermanentFailurePolicy, PortId,
-    ReactionCompletion, SnapshotConsumer,
+    ReactionCompletion, SnapshotReader,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -414,7 +414,7 @@ impl PluginInputBindings for ResultsViewReaction {
 }
 
 #[async_trait]
-impl SnapshotConsumer for ResultsViewReaction {
+impl SnapshotReader for ResultsViewReaction {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> Result<()> {
         anyhow::ensure!(self.running, "the results view is not running");
         let (stream, changes) = Self::changes(&input)?;
@@ -449,8 +449,8 @@ impl PluginReaction for ResultsViewReaction {
         ReactionCompletion::Handled
     }
 
-    fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
-        (port.as_str() == "in").then_some(self as &mut dyn SnapshotConsumer)
+    fn snapshot_reader(&mut self, port: &PortId) -> Option<&mut dyn SnapshotReader> {
+        (port.as_str() == "in").then_some(self as &mut dyn SnapshotReader)
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {

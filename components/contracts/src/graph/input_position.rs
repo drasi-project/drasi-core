@@ -4,7 +4,7 @@
 use crate::{SourceProgressKey, MAX_SOURCE_POSITION_BYTES};
 use std::sync::Arc;
 
-/// Source-defined ordering for an event and a consumer's handled position.
+/// Source-defined ordering for an event and a subscriber's handled position.
 /// This need not be a total order: partitioned sources compare the event's
 /// partition, not unrelated offsets. Both arguments use checkpointable source
 /// positions. Return false only when the event is covered, and fail for invalid

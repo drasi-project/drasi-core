@@ -16,7 +16,7 @@
 //!
 //! # Version rule
 //!
-//! The ABI version is [`ABI_VERSION`] (0.3.0), independent of crate versions.
+//! The ABI version is [`ABI_VERSION`] (0.1.0), independent of crate versions.
 //! Every table starts with a [`Header`]; read and validate it before reading
 //! any other field. While the major is 0 every minor is breaking, so a host
 //! accepts only its own major and exactly its own minor, and the table size
@@ -65,16 +65,16 @@
 use std::{ffi::c_void, fmt, mem::size_of, ptr};
 
 /// The plugin ABI version this crate defines, as `major.minor.patch`.
-pub const ABI_VERSION: &str = "0.3.0";
+pub const ABI_VERSION: &str = "0.1.0";
 /// The major component of [`ABI_VERSION`].
 pub const ABI_MAJOR: u16 = 0;
 /// The minor component of [`ABI_VERSION`].
-pub const ABI_MINOR: u16 = 3;
+pub const ABI_MINOR: u16 = 1;
 /// The family magic every [`Header`] carries (`DRASICG0` in ASCII).
 pub const ABI_MAGIC: u64 = 0x4452_4153_4943_4730; // DRASICG0
 /// The payload wire version a plugin's metadata must declare; other versions
 /// are rejected.
-pub const WIRE_VERSION: u32 = 2;
+pub const WIRE_VERSION: u32 = 1;
 /// The NUL-terminated name of the exported [`MetadataFn`].
 pub const METADATA_SYMBOL: &[u8] = b"drasi_plugin_metadata\0";
 /// The NUL-terminated name of the exported [`EntryFn`].
@@ -653,7 +653,7 @@ pub mod operation {
     pub const WAKE_PENDING: u32 = 11;
     /// Runs the component's wakeup work and returns its outputs.
     pub const ON_WAKEUP: u32 = 12;
-    /// Replaces a snapshot consumer's state with one snapshot envelope.
+    /// Replaces a snapshot reader's state with one snapshot envelope.
     pub const SNAPSHOT: u32 = 13;
     /// Delivers a control message; independent of data and lifecycle calls.
     pub const CONTROL: u32 = 14;
@@ -670,7 +670,7 @@ pub mod operation {
     /// Completes bootstrap and enables live processing and reads.
     pub const BOOTSTRAP_COMPLETE: u32 = 20;
     /// Returns the recovered bootstrap state of a declared durable-bootstrap
-    /// consumer.
+    /// subscriber.
     pub const BOOTSTRAP_STATUS: u32 = 21;
     /// Resets bootstrap under the component's explicit recovery policy.
     pub const BOOTSTRAP_RESET: u32 = 22;
@@ -928,7 +928,7 @@ mod tests {
         for invalid in [
             b"no marker".as_slice(),
             twice.as_slice(),
-            b"drasi-plugin-abi=0.3.0",
+            b"drasi-plugin-abi=0.1.0",
             b"drasi-plugin-abi=\0",
             b"drasi-plugin-abi=\xff\0",
         ] {

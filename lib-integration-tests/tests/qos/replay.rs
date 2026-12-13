@@ -374,13 +374,13 @@ async fn retained_query_output_recovers_partial_separate_store_handoff_without_d
             ),
         ]
         .into_iter()
-        .flat_map(|(channel, consumers)| {
+        .flat_map(|(channel, components)| {
             ["fast", "slow"]
                 .into_iter()
-                .zip(consumers)
-                .map(move |(subscriber, consumer)| OutputDestination {
+                .zip(components)
+                .map(move |(subscriber, component)| OutputDestination {
                     output: PortId::try_new("out").unwrap(),
-                    consumer: ComponentId::try_new(consumer).expect("fixture UUID"),
+                    component: ComponentId::try_new(component).expect("fixture UUID"),
                     input: PortId::try_new("in").unwrap(),
                     journal: channel.output_journal_identity().unwrap(),
                     subscriber: subscriber.into(),
@@ -507,7 +507,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
         let directory = tempfile::tempdir()?;
         let bindings = OutputBindings::try_new([OutputDestination {
             output: PortId::try_new("out")?,
-            consumer: ComponentId::try_new("38ad346b-0dde-5e83-aaed-ce74fd19dacc")?,
+            component: ComponentId::try_new("38ad346b-0dde-5e83-aaed-ce74fd19dacc")?,
             input: PortId::try_new("in")?,
             journal: "00000000-0000-0000-0000-000000000001".parse()?,
             subscriber: "subscriber".into(),
@@ -558,7 +558,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
                 let record = saved.get_mut(&membership).unwrap();
                 let mut content: serde_json::Value =
                     serde_json::from_slice(record.source_position.as_ref().unwrap())?;
-                content["destinations"][0]["consumer"] = "different".into();
+                content["destinations"][0]["component"] = "different".into();
                 record.source_position = Some(serde_json::to_vec(&content)?.into());
             }
             "automatic-reset" => {}

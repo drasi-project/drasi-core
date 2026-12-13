@@ -248,9 +248,9 @@ impl sdk::TransactionalComponent for ContinuousModel {
     }
 }
 
-pub struct ConsumerFactory;
+pub struct SubscriberFactory;
 
-impl sdk::Factory for ConsumerFactory {
+impl sdk::Factory for SubscriberFactory {
     /// Every field described (fixture).
     fn configuration(&self) -> sdk::config::Schema {
         sdk::config::Schema::from_published(
@@ -284,8 +284,11 @@ impl sdk::Factory for ConsumerFactory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/input-binding-consumer", "1")
-                .expect("fixture identity"),
+            implementation: ImplementationIdentity::try_new(
+                "fixture/input-binding-subscriber",
+                "1",
+            )
+            .expect("fixture identity"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([(
@@ -324,7 +327,7 @@ impl sdk::Factory for ConsumerFactory {
             .get("observations")
             .and_then(serde_json::Value::as_str)
             .context("missing observations file")?;
-        Ok(sdk::Component::DeliveryReaction(Box::new(Consumer {
+        Ok(sdk::Component::DeliveryReaction(Box::new(Subscriber {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             observations: PathBuf::from(observations),
@@ -334,7 +337,7 @@ impl sdk::Factory for ConsumerFactory {
     }
 }
 
-struct Consumer {
+struct Subscriber {
     descriptor: ComponentDescriptor,
     configuration: serde_json::Value,
     observations: PathBuf,
@@ -342,7 +345,7 @@ struct Consumer {
 }
 
 #[async_trait]
-impl sdk::PluginComponent for Consumer {
+impl sdk::PluginComponent for Subscriber {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -370,7 +373,7 @@ impl sdk::PluginComponent for Consumer {
 }
 
 #[async_trait]
-impl sdk::PluginInputBindings for Consumer {
+impl sdk::PluginInputBindings for Subscriber {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         std::fs::write(&self.observations, serde_json::to_vec(bindings)?)?;
         self.bound = true;
@@ -379,7 +382,7 @@ impl sdk::PluginInputBindings for Consumer {
 }
 
 #[async_trait]
-impl DeliveryHandler for Consumer {
+impl DeliveryHandler for Subscriber {
     async fn handle(&mut self, _: DeliveryItem<'_>) -> anyhow::Result<()> {
         Ok(())
     }

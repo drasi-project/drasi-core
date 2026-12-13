@@ -101,7 +101,7 @@ async fn graph_mode(
     .component(name("source"), source, source_factory)
     .component(name("procedures"), reaction, reaction_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
-    // The consumer reaction requires persistent producer identities.
+    // The subscriber reaction requires persistent producer identities.
     let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(
         directory.path().join("queries"),
     ));
@@ -677,7 +677,7 @@ async fn manual_keys(dynamic: bool) -> Result<()> {
             .sql("UPDATE items SET value='offline' WHERE code=3")
             .await?;
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
-        // The query indexes are RocksDB (the consumer reaction needs persistent
+        // The query indexes are RocksDB (the subscriber reaction needs persistent
         // producers), so a restart restores the queries instead of taking a
         // new snapshot. The untracked source restarts at the end of the
         // binary log, so the restored rows stay as they were and only later

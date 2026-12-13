@@ -101,17 +101,17 @@ pub(super) fn component(desired: &DesiredInstance, name: &str) -> RecordKey {
     RecordKey::Component(id(desired, name))
 }
 
-/// The key of the connection from `producer.output` to `consumer.input`.
+/// The key of the connection from `producer.output` to `subscriber.input`.
 #[track_caller]
 pub(super) fn connection(
     desired: &DesiredInstance,
     producer: &str,
     output: &str,
-    consumer: &str,
+    subscriber: &str,
     input: &str,
 ) -> RecordKey {
     RecordKey::Connection(drasi_contracts::configuration_change::ConnectionKey {
-        subscriber: id(desired, consumer),
+        subscriber: id(desired, subscriber),
         input_port: PortId::try_new(input).unwrap(),
         producer: id(desired, producer),
         output_port: PortId::try_new(output).unwrap(),

@@ -42,7 +42,7 @@ impl ContinuousQueryModel {
     /// starts a new incarnation at sequence 1.
     ///
     /// The restarted sequence space is published under a newer output
-    /// generation, so a consumer position held for an earlier incarnation can
+    /// generation, so a subscriber position held for an earlier incarnation can
     /// never match it. The wipe is recorded before it starts: an interrupted
     /// deprovision is an incomplete reset that recovery refuses to resume,
     /// never a partially cleared query. Completion leaves a baseline reset

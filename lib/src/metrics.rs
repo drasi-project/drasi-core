@@ -24,5 +24,6 @@
 pub mod query_metrics;
 
 pub use query_metrics::{
-    QueryOutputMetrics, QueryOutputMetricsSnapshot, QueryProgressMetricsSnapshot,
+    ContinuousModelOutputMetricsSnapshot, ContinuousModelProgressMetricsSnapshot,
+    QueryOutputMetrics,
 };

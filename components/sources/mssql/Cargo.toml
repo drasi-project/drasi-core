@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-source-mssql"
-description = "SQL Server CDC source with per-consumer replay"
+description = "SQL Server CDC source with per-subscriber replay"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -20,7 +20,7 @@ rustls = ["drasi-mssql-common/rustls"]
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.3.0"
+abi-version = "0.1.0"
 kind = "source-mssql"
 
 [dependencies]

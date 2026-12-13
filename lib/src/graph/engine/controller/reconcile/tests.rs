@@ -844,7 +844,7 @@ async fn rejected_control_refresh_preserves_the_live_configuration() {
         Command::ControlConnections {
             connections: vec![(id(2), id(1))],
             subscriptions: false,
-            consumer: None,
+            subscriber: None,
             management_access: false,
             reply,
         },

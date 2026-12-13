@@ -383,7 +383,7 @@ impl source::source_service_server::SourceService for SourceService {
                 scope.scope(ingress.admit(vec![change])).await.map_err(admit_status)?;
                 events_processed = next;
                 // The published SourceService reports a cumulative accepted
-                // prefix. Consumers keep the latest total; they do not sum it.
+                // prefix. Subscribers keep the latest total; they do not sum it.
                 yield source::StreamEventResponse {
                     success: true, message: "Event processed successfully".into(), error: String::new(), events_processed,
                 };

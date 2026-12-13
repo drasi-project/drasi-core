@@ -164,7 +164,7 @@ impl GraphInputProgress {
     ) -> anyhow::Result<Self> {
         Self::from_envelope(input)?
             .with_transport(input)
-            .with_consumer_boundary(input, owner)
+            .with_subscriber_boundary(input, owner)
     }
 
     pub fn identity(&self) -> &SourceProgressKey {
@@ -379,7 +379,7 @@ impl GraphInputProgress {
         })
     }
 
-    pub(in crate::graph) fn with_consumer_boundary(
+    pub(in crate::graph) fn with_subscriber_boundary(
         mut self,
         input: &ChangeEnvelope,
         owner: Option<&crate::graph::QuerySourceProgress>,
@@ -931,7 +931,7 @@ mod tests {
                 .expect("validated path");
             let input = GraphInputProgress::from_envelope(&relayed)
                 .expect("transport progress")
-                .with_consumer_boundary(&relayed, Some(&owner))
+                .with_subscriber_boundary(&relayed, Some(&owner))
                 .expect("producer progress");
             // Without an ordering rule the relay path keeps its own entry,
             // numbered by the producer's own logical progress.

@@ -1158,7 +1158,7 @@ fn settings_schema() -> ConfigurationSchema {
                 Arc::from("outboxCapacity"),
                 setting(
                     ConfigurationType::Integer,
-                    "How many accepted outputs are kept until every consumer has acknowledged them.",
+                    "How many accepted outputs are kept until every subscriber has acknowledged them.",
                     serde_json::json!({"minimum": 1}),
                 ),
             ),

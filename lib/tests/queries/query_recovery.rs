@@ -504,7 +504,7 @@ impl EnvelopeReaction for LateBindingReaction {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() -> anyhow::Result<()>
+async fn bootstrapped_query_delivers_live_updates_to_second_batch_subscribers() -> anyhow::Result<()>
 {
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         for start_before_binding in [false, true] {
@@ -561,7 +561,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                     core.graph_control().map(|control| control.observed())
                 )))?;
                 core.component_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name"))?.wait_started().await?;
-                let output = core.get_query_output_metrics_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?;
+                let output = core.get_continuous_model_output_metrics_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?;
                 assert_eq!(results::snapshot(&core, "query").await?.len(), 1);
                 assert_eq!(output.outbox_latest_seq, 0);
             }
@@ -585,7 +585,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                 send_input.send(envelope(sequence, name, true))?;
                 for receiver in [&mut early_receiver, &mut late_receiver] {
                     let output = tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await?
-                        .ok_or_else(|| anyhow::anyhow!("consumer closed after binding"))?;
+                        .ok_or_else(|| anyhow::anyhow!("subscriber closed after binding"))?;
                     assert_eq!(output.system().sequence(), sequence - 1);
                     let decoded = QueryChangeCodec::decode_evaluation(&output)?;
                     let values = match &decoded[..] {

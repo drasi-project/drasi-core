@@ -298,11 +298,11 @@ pub struct SubscriptionPipeEntity {
     /// The producer's observed state, if any.
     pub producer_observed: Option<ObservedComponent>,
     /// The subscriber's observed state, if any.
-    pub consumer_observed: Option<ObservedComponent>,
+    pub subscriber_observed: Option<ObservedComponent>,
     /// Declared readiness gating, not confirmation of current peer readiness.
     pub producer_requires_downstream_ready: bool,
     /// Declared readiness gating of the subscriber.
-    pub consumer_requires_downstream_ready: bool,
+    pub subscriber_requires_downstream_ready: bool,
 }
 
 impl SubscriptionPipeEntity {
@@ -319,8 +319,8 @@ impl SubscriptionPipeEntity {
     }
 
     /// Returns the subscriber's observed generation, if any.
-    pub fn consumer_generation(&self) -> Option<ComponentGeneration> {
-        self.consumer_observed
+    pub fn subscriber_generation(&self) -> Option<ComponentGeneration> {
+        self.subscriber_observed
             .as_ref()
             .map(|state| state.generation)
     }
@@ -333,8 +333,8 @@ impl SubscriptionPipeEntity {
 
     /// Returns whether the subscriber has started, from the published startup
     /// state; current peer readiness is not in the snapshot.
-    pub fn consumer_started(&self) -> Option<bool> {
-        self.consumer_observed.as_ref().map(|state| state.started)
+    pub fn subscriber_started(&self) -> Option<bool> {
+        self.subscriber_observed.as_ref().map(|state| state.started)
     }
 }
 
@@ -377,7 +377,7 @@ pub enum GraphEntityLinkKind {
     DependsOnPlugin,
     /// Plugin version -> unversioned plugin family, without lifecycle coupling.
     VersionOfPlugin,
-    /// Consumer -> pipe -> producer. Descriptive data dependency only; this
+    /// Subscriber -> pipe -> producer. Descriptive data dependency only; this
     /// does not imply required creation, activation or failure coupling.
     DependsOnData,
     /// Host-declared control-only adjacency, not a data subscription or pipe.
@@ -387,14 +387,14 @@ pub enum GraphEntityLinkKind {
         /// The producer's output port.
         port: PortId,
     },
-    /// Pipe -> consumer component, naming the component's input port.
+    /// Pipe -> subscriber component, naming the component's input port.
     PipeOutput {
-        /// The consumer's input port.
+        /// The subscriber's input port.
         port: PortId,
     },
     /// Producer component -> host subscription pipe. No port is declared.
     SubscriptionInput,
-    /// Host subscription pipe -> consumer component. No port is declared.
+    /// Host subscription pipe -> subscriber component. No port is declared.
     SubscriptionOutput,
 }
 
@@ -538,9 +538,9 @@ impl GraphTopology {
                     from: from.clone(),
                     to: to.clone(),
                     producer_observed: observed.components.get(from).cloned(),
-                    consumer_observed: observed.components.get(to).cloned(),
+                    subscriber_observed: observed.components.get(to).cloned(),
                     producer_requires_downstream_ready: desired.readiness_required.contains(from),
-                    consumer_requires_downstream_ready: desired.readiness_required.contains(to),
+                    subscriber_requires_downstream_ready: desired.readiness_required.contains(to),
                 }),
             );
             topology.links.insert(GraphEntityLink {

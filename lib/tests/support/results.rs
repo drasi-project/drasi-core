@@ -107,8 +107,8 @@ pub async fn next(subscription: &mut Subscription) -> Result<Arc<QueryResult>> {
 pub async fn outbox(
     core: &DrasiLib,
     name: &str,
-) -> Result<drasi_lib::metrics::QueryOutputMetricsSnapshot> {
+) -> Result<drasi_lib::metrics::ContinuousModelOutputMetricsSnapshot> {
     Ok(core
-        .get_query_output_metrics_by_name(&query_name(name)?)
+        .get_continuous_model_output_metrics_by_name(&query_name(name)?)
         .await?)
 }

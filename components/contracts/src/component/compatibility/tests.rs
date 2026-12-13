@@ -19,7 +19,7 @@ fn producer(claims: &[Capability]) -> InstanceClaims {
         })
 }
 
-fn consumer(required: Capability) -> InstanceClaims {
+fn subscriber(required: Capability) -> InstanceClaims {
     InstanceClaims::new().requiring(Claim::input(required, port("in")))
 }
 
@@ -77,7 +77,7 @@ fn each_input_requirement_is_matched_with_the_producer_or_the_connection() {
             &producer(&provided),
             &port("out"),
             &connection(&through),
-            &consumer(required),
+            &subscriber(required),
             &port("in"),
         );
         assert_eq!(
@@ -102,7 +102,7 @@ fn an_exactly_once_input_of_a_volatile_producer_names_the_durable_identity() {
         &producer(&[VOLATILE]),
         &port("out"),
         &connection(&[Capability::ExactlyOnceDelivery]),
-        &consumer(Capability::ExactlyOnceDelivery),
+        &subscriber(Capability::ExactlyOnceDelivery),
         &port("in"),
     )
     .unwrap_err();
@@ -149,7 +149,7 @@ fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_chann
     )
     .unwrap();
     let lossy = PipeCapabilities::try_new([DurableAcceptance, Replay], None).unwrap();
-    let persistent_reader = consumer(Capability::RestartableOutput);
+    let persistent_reader = subscriber(Capability::RestartableOutput);
     // A counter-like producer numbers its changes again in each process: a
     // persistent reader can restart only through a persistent lossless
     // channel.
@@ -179,7 +179,7 @@ fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_chann
             matched
         );
     }
-    let starting_state = consumer(Capability::StartingState);
+    let starting_state = subscriber(Capability::StartingState);
     assert_eq!(
         crate::check_edge(
             &counter,

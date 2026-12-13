@@ -13,13 +13,13 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// A consumer's configured delivery guarantee.
+/// A subscriber's configured delivery guarantee.
 ///
 /// `ExactlyOnce` (the default) accepts only producers with a durable output
 /// identity. `AtLeastOnce` additionally accepts producers with a volatile
 /// identity (in-memory queries and volatile graph producers): their delivery
 /// carries an epoch, deduplicates within one producer incarnation, and cannot
-/// resume across a process restart. A consumer declares its guarantee as a
+/// resume across a process restart. A subscriber declares its guarantee as a
 /// requirement of its inputs (`exactlyOnceDelivery`, or a volatile
 /// `outputIdentity` for at least once; [`crate::InstanceClaims::input_guarantee`]),
 /// and the graph checks it against the producer's output claims when the edge
@@ -82,7 +82,7 @@ pub fn cursor_epoch(stored: &str, incoming: &str) -> Result<CursorEpoch, &'stati
 pub struct DeliveryScope {
     construction_scope: String,
     graph: String,
-    consumer: ComponentId,
+    subscriber: ComponentId,
 }
 
 impl DeliveryScope {
@@ -92,18 +92,18 @@ impl DeliveryScope {
     pub fn graph(&self) -> &str {
         &self.graph
     }
-    pub fn consumer(&self) -> &ComponentId {
-        &self.consumer
+    pub fn subscriber(&self) -> &ComponentId {
+        &self.subscriber
     }
     pub fn new(
         construction_scope: String,
         graph: String,
-        consumer: ComponentId,
+        subscriber: ComponentId,
     ) -> anyhow::Result<Self> {
         let scope = Self {
             construction_scope,
             graph,
-            consumer,
+            subscriber,
         };
         scope.validate()?;
         Ok(scope)
@@ -113,7 +113,7 @@ impl DeliveryScope {
         for value in [
             &self.construction_scope,
             &self.graph,
-            self.consumer.as_str(),
+            self.subscriber.as_str(),
         ] {
             bounded_identifier(value)?;
         }
@@ -122,7 +122,7 @@ impl DeliveryScope {
 }
 
 /// Opaque, restart-stable operation key. Destination/configuration generations
-/// are deliberately excluded: a replacement under the same consumer ID inherits
+/// are deliberately excluded: a replacement under the same subscriber ID inherits
 /// its pending obligations.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
@@ -151,7 +151,7 @@ pub struct DeliveryItem<'a> {
     pub content_digest: [u8; 32],
 }
 
-/// A complete batch confirmation, bound to actual content and consumer identity.
+/// A complete batch confirmation, bound to actual content and subscriber identity.
 /// A remote receiver derives this itself; a caller-supplied digest is not proof.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -450,10 +450,10 @@ impl DeliveryBatch {
         Self::assemble(scope, input, candidate)
     }
 
-    /// Derives a batch under the consumer's configured guarantee. Strict
+    /// Derives a batch under the subscriber's configured guarantee. Strict
     /// derivation is always tried first; only its missing-progress rejection of
     /// an output with a volatile producer identity falls back to the
-    /// at-least-once identity, and only for an `AtLeastOnce` consumer.
+    /// at-least-once identity, and only for an `AtLeastOnce` subscriber.
     ///
     /// The graph refuses incompatible producers when the edge is bound
     /// ([`crate::check_edge`]); the permanent

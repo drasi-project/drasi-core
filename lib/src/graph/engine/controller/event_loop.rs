@@ -656,12 +656,12 @@ pub(super) fn handle_command<'a>(
                     };
                     let _ = reply.send(result);
                 }
-                Some(Command::ControlConnections { mut connections, subscriptions, consumer, management_access, reply }) => {
-                    let generation_valid = consumer.as_ref().is_none_or(|(consumer, generation)| {
-                        graph.ids.get(consumer).is_some_and(|index| graph.components[*index].generation == *generation)
+                Some(Command::ControlConnections { mut connections, subscriptions, subscriber, management_access, reply }) => {
+                    let generation_valid = subscriber.as_ref().is_none_or(|(subscriber, generation)| {
+                        graph.ids.get(subscriber).is_some_and(|index| graph.components[*index].generation == *generation)
                     });
-                    if let Some((consumer, _)) = consumer {
-                        connections.extend(graph.snapshot.subscriptions.iter().filter(|(_, to)| to != &consumer).cloned());
+                    if let Some((subscriber, _)) = subscriber {
+                        connections.extend(graph.snapshot.subscriptions.iter().filter(|(_, to)| to != &subscriber).cloned());
                     }
                     let protected = |connections: &[(ComponentId, ComponentId)]| {
                         connections.iter().filter(|(from, to)| {

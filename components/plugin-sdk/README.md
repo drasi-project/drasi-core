@@ -1,7 +1,7 @@
 # Plugin SDK
 
 The SDK for writing Drasi plugins. It uses `drasi-plugin-abi` **0.1.0** with
-**wire version 2**, independent of workspace package versions. While the plugin ABI major is 0, every minor version is breaking, so a host
+**wire version 1**, independent of workspace package versions. While the plugin ABI major is 0, every minor version is breaking, so a host
 accepts only a plugin whose ABI major and minor both equal its own. From
 1.0, a host accepts the same major with an older or equal minor. Hosts reject
 every other ABI version and any unknown wire version.
@@ -375,7 +375,7 @@ crate-type = ["lib", "cdylib"]
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.3.0"
+abi-version = "0.1.0"
 kind = "example-native"
 ```
 
@@ -836,7 +836,7 @@ the metadata schema and enforce their conditional requirements in construction.
 annotation. The separately negotiated versioned creation envelope sets it for
 existing factory callbacks, including progress and coordinated-source creation.
 Ordinary Rust request literals set it to `false`; the base request encoding,
-base ABI 0.3.0 layouts, and wire version 2 remain unchanged.
+base ABI 0.1.0 layouts, and wire version 1 remain unchanged.
 
 A bound instance receives the resolved credentials in `PluginComponent::start`,
 through `StartContext::credentials()` or `take_credentials()`. Credentialed
@@ -1421,7 +1421,7 @@ The same participant also works when the host container uses `SharedStorageGroup
 and shared QoS outputs. Its state, the container's input progress/retained output
 and the selected journal appends then commit together. The host reserves pipe
 capacity before invoking the participant. No new ABI interface or storage handle
-crosses the boundary: ABI 0.3 transaction participants use their existing
+crosses the boundary: ABI 0.1 transaction participants use their existing
 revocable mailbox. This does not give standalone transformers output
 tracking, make separate stores atomic, or deduplicate external effects.
 
@@ -1687,8 +1687,8 @@ service. It has its own exact header, version, reserved fields and read-only
 observation callback. The SDK rejects a base table for a scheduling factory,
 an unexpected scheduling table for an ordinary factory, and malformed or
 unsupported extension versions. Transaction requests still use the same
-revocable mailbox, with no plugin commit method. Base ABI 0.3.0 layouts
-and envelope wire version 2 are unchanged.
+revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts
+and envelope wire version 1 are unchanged.
 
 The stateful delayed-emission transformer in
 [`host-sdk/tests/fixtures/scheduling_fixture.rs`](../host-sdk/tests/fixtures/scheduling_fixture.rs)

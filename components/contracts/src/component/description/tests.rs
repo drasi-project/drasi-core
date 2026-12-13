@@ -44,8 +44,8 @@ fn producer(identity: Option<Capability>, replay: bool) -> InstanceClaims {
     claims
 }
 
-/// A consumer whose input requires `required`, if anything.
-fn consumer(required: Option<Capability>) -> InstanceClaims {
+/// A subscriber whose input requires `required`, if anything.
+fn subscriber(required: Option<Capability>) -> InstanceClaims {
     match required {
         Some(required) => InstanceClaims::new().requiring(Claim::input(required, input_port())),
         None => InstanceClaims::new(),
@@ -55,16 +55,16 @@ fn consumer(required: Option<Capability>) -> InstanceClaims {
 fn edge(
     producer: &InstanceClaims,
     pipe: &PipeCapabilities,
-    consumer: &InstanceClaims,
+    subscriber: &InstanceClaims,
 ) -> std::result::Result<(), Incompatibility> {
-    check_edge(producer, &out(), pipe, consumer, &input_port())
+    check_edge(producer, &out(), pipe, subscriber, &input_port())
 }
 
 #[test]
 fn edges_compare_identity_replay_and_pipe() {
-    let exactly_once = consumer(Some(Capability::ExactlyOnceDelivery));
-    let at_least_once = consumer(Some(VOLATILE));
-    let unkeyed = consumer(None);
+    let exactly_once = subscriber(Some(Capability::ExactlyOnceDelivery));
+    let at_least_once = subscriber(Some(VOLATILE));
+    let unkeyed = subscriber(None);
     let durable = producer(Some(DURABLE), true);
     let volatile = producer(Some(VOLATILE), false);
     let untracked = producer(None, false);
@@ -117,18 +117,18 @@ fn edges_compare_identity_replay_and_pipe() {
 }
 
 /// The edge check as the graph applies it: a relay serves its own
-/// namespace; another consumer here reads no single source.
+/// namespace; another subscriber here reads no single source.
 fn check(
     output: &BootstrapOutputDescription,
-    consumer: &ComponentDescription,
+    subscriber: &ComponentDescription,
     input: Option<BootstrapInputDescription>,
 ) -> std::result::Result<(), Incompatibility> {
     let served = if input.is_some_and(|input| input.source_relay) {
-        ServedNamespace::Source(consumer)
+        ServedNamespace::Source(subscriber)
     } else {
         ServedNamespace::Unavailable
     };
-    check_bootstrap_edge(output, consumer, input, served)
+    check_bootstrap_edge(output, subscriber, input, served)
 }
 
 #[test]
@@ -365,23 +365,27 @@ fn provider_identity_must_equal_the_served_sources() {
 
 #[test]
 fn dependencies_compare_required_and_provided_persistence() {
-    let consumer = InstanceClaims::new().requiring(Claim::slot(Capability::Persistence, "indexes"));
+    let subscriber =
+        InstanceClaims::new().requiring(Claim::slot(Capability::Persistence, "indexes"));
     let persistent = [Claim::component(Capability::Persistence)];
-    assert_eq!(check_dependency(&consumer, "indexes", &persistent), Ok(()));
     assert_eq!(
-        check_dependency(&consumer, "indexes", &[]),
+        check_dependency(&subscriber, "indexes", &persistent),
+        Ok(())
+    );
+    assert_eq!(
+        check_dependency(&subscriber, "indexes", &[]),
         Err(Incompatibility::Resource {
             slot: "indexes".into(),
             required: Capability::Persistence,
         })
     );
     assert!(check_dependency(
-        &consumer,
+        &subscriber,
         "indexes",
         &[Claim::component(Capability::Secrets)]
     )
     .is_err());
-    assert_eq!(check_dependency(&consumer, "other", &[]), Ok(()));
+    assert_eq!(check_dependency(&subscriber, "other", &[]), Ok(()));
     assert_eq!(
         check_dependency(&InstanceClaims::new(), "indexes", &[]),
         Ok(())

@@ -412,15 +412,15 @@ impl Runtime {
                 .cloned()
                 .map(DesiredMutation::Bind),
         );
-        for consumer in &batch.definition.components {
-            let consumer = consumer.descriptor.id();
+        for subscriber in &batch.definition.components {
+            let subscriber = subscriber.descriptor.id();
             changes.push(DesiredMutation::SetSubscriptions {
-                consumer: consumer.clone(),
+                subscriber: subscriber.clone(),
                 producers: batch
                     .definition
                     .subscriptions
                     .iter()
-                    .filter(|(_, to)| to == consumer)
+                    .filter(|(_, to)| to == subscriber)
                     .map(|(from, _)| from.clone())
                     .collect(),
             });

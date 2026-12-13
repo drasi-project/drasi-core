@@ -6,7 +6,7 @@
 #   force-cancels on exit (a crash rehearsal); the guide's tests reopen the same directory.
 # Note: <directory> is the --state argument; the guide's ./state/stockroom is used.
 # Note: one RocksDB provider at <directory>/indexes (archive off, direct I/O off, 128 MiB budget) holds the query's
-#   indexes and source progress, the output journal and the alert consumer's state: the `durable` store.
+#   indexes and source progress, the output journal and the alert subscriber's state: the `durable` store.
 # Note: `inventory` is drasi.sqlite/replay-transactions with coordinatedSnapshot, paired with
 #   drasi.sqlite/coordinated-bootstrap (which takes no settings); the program connects the provider to the source's
 #   bootstrap port with a bounded pipe of 8. initSql is the program's PRODUCT_TABLE statement.
@@ -18,7 +18,7 @@
 #   progress (kept in its RocksDB indexes) as the source's port view; DrasiLib derives it from the query's durable
 #   input. The program passes DrasiLib's query-construction keys outbox_capacity (128) and execution
 #   (source_transactions), here the plugin's outboxCapacity and sourceTransactions.
-# Note: `alerts` is the program's transactional reorder consumer (kind application): durable progress,
+# Note: `alerts` is the program's transactional reorder subscriber (kind application): durable progress,
 #   exactly-once input, completion handled; it saves reorder/<namespace>/<hex id>, `reorders` and `handled`. Its
 #   input pipe is the output journal (a persistent QoS channel with replay recovery, producer low-stock). The
 #   program builds its delivery runner itself in the durable store; its options are the reaction's `delivery`.
@@ -89,7 +89,7 @@ continuousModels:
 reactions:
   alerts:
     kind: application
-    description: Transactional reorder consumer; saves each reorder and a handled count.
+    description: Transactional reorder subscriber; saves each reorder and a handled count.
     inputs:
     - from: low-stock
       pipe:

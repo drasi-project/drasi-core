@@ -136,45 +136,45 @@ async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()>
     let settings = coordinated(directory.path(), port);
     let owner = progress();
     let (mut producer, snapshot) = paired(settings.clone(), owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner)
+    let mut subscriber = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"before"})]
     );
     producer.start(&hooks::start()).await?;
     sql.execute(&["UPDATE items SET oid=9,value='after'"])
         .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"after"})]
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     drop(producer);
-    drop(consumer);
+    drop(subscriber);
     let owner = progress();
     let (mut producer, snapshot) = paired(settings, owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner)
+    let mut subscriber = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     producer.start(&hooks::start()).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"after"})]
     );
     sql.execute(&["DELETE FROM items WHERE oid=9"]).await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert!(
-        rows(&consumer).is_empty(),
+        rows(&subscriber).is_empty(),
         "snapshot and live rowids must name the same element"
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -192,47 +192,47 @@ async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
     settings["tableKeys"] = json!([{"table": "items", "keyColumns": ["code"]}]);
     let owner = progress();
     let (mut producer, snapshot) = paired(settings.clone(), owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner)
+    let mut subscriber = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"before"})]
     );
     producer.start(&hooks::start()).await?;
     sql.execute(&["UPDATE items SET code='changed:key',value='after'"])
         .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"after"})]
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     drop(producer);
-    drop(consumer);
+    drop(subscriber);
 
     let owner = progress();
     let (mut producer, snapshot) = paired(settings, owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner)
+    let mut subscriber = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     producer.start(&hooks::start()).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"after"})]
     );
     sql.execute(&["UPDATE items SET code='final:key',value='reopened'"])
         .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"reopened"})]
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -245,11 +245,11 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
     let owner = progress();
     let (mut producer, snapshot) =
         paired(coordinated(directory.path(), port), owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner.clone())
+    let mut subscriber = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
-    assert!(rows(&consumer).is_empty());
+    subscriber.start(&hooks::start()).await?;
+    assert!(rows(&subscriber).is_empty());
     let checkpoint = &owner.snapshot().checkpoints[&SourceProgressKey::Source(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
             .expect("fixture UUID"),
@@ -265,9 +265,9 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
         "INSERT INTO items VALUES(1,'first')",
     ])
     .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [serde_json::json!({"id":1,"value":"first"})]
     );
     assert_eq!(
@@ -279,7 +279,7 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
         1
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -299,7 +299,7 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
     settings["pageSize"] = json!(2);
     let owner = progress();
     let (mut producer, snapshot) = paired(settings.clone(), owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner.clone())
+    let mut subscriber = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
     {
@@ -314,10 +314,10 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
             sql.query("SELECT 1").await.is_err(),
             "SQL is admitted before initialization"
         );
-        tokio::try_join!(start, consumer.start(held(hooks::start())))?;
+        tokio::try_join!(start, subscriber.start(held(hooks::start())))?;
     }
     assert_eq!(
-        rows(&consumer).len(),
+        rows(&subscriber).len(),
         4,
         "snapshot is streamed, not capped at one transaction's row count"
     );
@@ -335,9 +335,9 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
         "DELETE FROM items WHERE id=2",
     ])
     .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [
             serde_json::json!({"id":1,"value":"final"}),
             serde_json::json!({"id":3,"value":"three"}),
@@ -345,18 +345,18 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
         ]
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     drop(producer);
-    drop(consumer);
+    drop(subscriber);
 
     let owner = progress();
     let (mut producer, snapshot) = paired(settings, owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner)
+    let mut subscriber = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     producer.start(&hooks::start()).await?;
-    assert_eq!(rows(&consumer).len(), 3);
+    assert_eq!(rows(&subscriber).len(), 3);
     assert!(
         timeout(Duration::from_millis(30), producer.next())
             .await
@@ -365,11 +365,11 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
     );
     sql.execute(&["UPDATE items SET value='resumed' WHERE id=3"])
         .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
-    assert_eq!(rows(&consumer).len(), 3);
-    assert!(rows(&consumer).contains(&serde_json::json!({"id":3,"value":"resumed"})));
+    apply(&mut subscriber, next(&mut producer).await?).await?;
+    assert_eq!(rows(&subscriber).len(), 3);
+    assert!(rows(&subscriber).contains(&serde_json::json!({"id":3,"value":"resumed"})));
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -385,28 +385,28 @@ async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result
     let owner = progress();
     let (mut producer, snapshot) =
         paired(coordinated(directory.path(), port), owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner.clone())
+    let mut subscriber = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     producer.start(&hooks::start()).await?;
     sql.execute(&["INSERT INTO items VALUES(2,'live')"]).await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
-    consumer.dispose(&hooks::erase()).await?;
+    subscriber.stop(&hooks::stop()).await?;
+    subscriber.dispose(&hooks::erase()).await?;
     drop(producer);
-    drop(consumer);
+    drop(subscriber);
 
     let owner = progress();
     let (mut producer, snapshot) =
         paired(coordinated(directory.path(), port), owner.clone()).await?;
-    let mut consumer = query(directory.path(), owner.clone())
+    let mut subscriber = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start()).await?;
+    subscriber.start(&hooks::start()).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [
             serde_json::json!({"id":1,"value":"initial"}),
             serde_json::json!({"id":2,"value":"live"}),
@@ -420,16 +420,16 @@ async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result
     producer.start(&hooks::start()).await?;
     sql.execute(&["UPDATE items SET value='resumed' WHERE id=1"])
         .await?;
-    apply(&mut consumer, next(&mut producer).await?).await?;
+    apply(&mut subscriber, next(&mut producer).await?).await?;
     assert_eq!(
-        rows(&consumer),
+        rows(&subscriber),
         [
             serde_json::json!({"id":1,"value":"resumed"}),
             serde_json::json!({"id":2,"value":"live"}),
         ]
     );
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -443,13 +443,13 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
         let owner = progress();
         let (producer, snapshot) =
             paired(coordinated(directory.path(), port), owner.clone()).await?;
-        let mut consumer = query(directory.path(), owner)
+        let mut subscriber = query(directory.path(), owner)
             .await?
             .with_bootstrap(snapshot);
-        consumer.start(&hooks::start()).await?;
-        consumer.stop(&hooks::stop()).await?;
+        subscriber.start(&hooks::start()).await?;
+        subscriber.stop(&hooks::stop()).await?;
         drop(producer);
-        drop(consumer);
+        drop(subscriber);
         match fault {
             "marker" => seed(directory.path(), "DROP TABLE __drasi_journal_bootstrap_v1")?,
             "journal" => seed(directory.path(), "DROP TABLE __drasi_journal_bootstrap_v1; DROP TABLE __drasi_journal_outbox_v1; DROP TABLE __drasi_journal_state_v1")?,
@@ -461,16 +461,16 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
             settings["tables"] = json!(["items"]);
         }
         let (mut producer, snapshot) = paired(settings, owner.clone()).await?;
-        let mut consumer = query(directory.path(), owner.clone())
+        let mut subscriber = query(directory.path(), owner.clone())
             .await?
             .with_bootstrap(snapshot);
         let error = if fault == "binding" {
-            consumer
+            subscriber
                 .start(&hooks::start())
                 .await
                 .expect_err("changed or missing initial source binding")
         } else {
-            consumer.start(&hooks::start()).await?;
+            subscriber.start(&hooks::start()).await?;
             if fault == "plain" {
                 producer = replay_source(config(directory.path(), port), owner).await?;
             }
@@ -481,7 +481,7 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
         };
         let expected = match fault {
             "plain" | "marker" => "initialization mode cannot change",
-            "journal" => "journal is missing for an existing consumer cursor",
+            "journal" => "journal is missing for an existing subscriber cursor",
             _ => "snapshot binding changed",
         };
         assert!(
@@ -489,7 +489,7 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
             "{fault}: {error:#}"
         );
         producer.stop(&hooks::stop()).await?;
-        consumer.stop(&hooks::stop()).await?;
+        subscriber.stop(&hooks::stop()).await?;
         let connection = rusqlite::Connection::open(directory.path().join("source.db"))?;
         assert_eq!(
             connection.query_row("SELECT count(*) FROM items", [], |row| row
@@ -527,14 +527,14 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
         coordinator,
     } = pair(settings.clone(), owner.clone()).await?;
     let started = Arc::new(tokio::sync::Notify::new());
-    let mut consumer = query(directory.path(), owner.clone())
+    let mut subscriber = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(Arc::new(Observed {
             inner: provider,
             observer: Opened(started.clone()),
         }));
     {
-        let start = consumer.start(held(hooks::start()));
+        let start = subscriber.start(held(hooks::start()));
         tokio::pin!(start);
         tokio::select! {
             result = &mut start => anyhow::bail!("snapshot unexpectedly finished while database was locked: {result:?}"),
@@ -542,7 +542,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
         }
     }
     drop(producer);
-    let error = consumer
+    let error = subscriber
         .stop(&hooks::stop())
         .await
         .expect_err("blocking SQLite still owns its worker");
@@ -575,7 +575,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
     drop(blocker);
     timeout(Duration::from_secs(3), async {
         loop {
-            match consumer.stop(&hooks::stop()).await {
+            match subscriber.stop(&hooks::stop()).await {
                 Ok(()) => return Ok(()),
                 Err(error) if format!("{error:#}").contains("ownership is retained") => {}
                 Err(error) => return Err(error),
@@ -632,21 +632,21 @@ async fn retained_old_snapshot_stream_cannot_cancel_read_from_or_join_its_replac
                 release: tokio::sync::Notify::new(),
             },
         });
-        let mut consumer =
+        let mut subscriber =
             query_with_recovery(directory.path(), owner, QueryRecoveryPolicy::AutoReset)
                 .await?
                 .with_bootstrap(provider.clone());
         {
-            let start = consumer.start(held(hooks::start()));
+            let start = subscriber.start(held(hooks::start()));
             tokio::pin!(start);
             tokio::select! {
                 result = &mut start => anyhow::bail!("held initial snapshot unexpectedly completed: {result:?}"),
                 _ = provider.observer.started.notified() => {}
             }
         }
-        consumer.stop(&hooks::stop()).await?;
+        subscriber.stop(&hooks::stop()).await?;
         {
-            let start = consumer.start(held(hooks::start()));
+            let start = subscriber.start(held(hooks::start()));
             tokio::pin!(start);
             tokio::select! {
                 result = &mut start => anyhow::bail!("replacement snapshot unexpectedly completed: {result:?}"),
@@ -673,8 +673,8 @@ async fn retained_old_snapshot_stream_cannot_cancel_read_from_or_join_its_replac
             provider.observer.release.notify_one();
             timeout(Duration::from_secs(5), start).await??;
         }
-        assert_eq!(rows(&consumer).len(), 3);
-        consumer.stop(&hooks::stop()).await?;
+        assert_eq!(rows(&subscriber).len(), 3);
+        subscriber.stop(&hooks::stop()).await?;
     }
     Ok(())
 }

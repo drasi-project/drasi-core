@@ -6,7 +6,7 @@
 use super::*;
 
 /// The producer side of one session: replies travel only on the bootstrap
-/// edge to the requesting consumer.
+/// edge to the requesting subscriber.
 pub(crate) struct BootstrapReply {
     pub(super) session: BootstrapSessionId,
     pub(super) sender: Arc<dyn EnvelopeSender>,
@@ -49,7 +49,7 @@ impl BootstrapReply {
     pub(crate) fn open(ports: &BootstrapPorts, request: &BootstrapRequest) -> anyhow::Result<Self> {
         let edge = BootstrapOutputEdge {
             output_port: request.output_port.clone(),
-            consumer: request.subscriber.clone(),
+            subscriber: request.subscriber.clone(),
             input_port: request.input_port.clone(),
         };
         let (sender, lifetime) = ports.reply_to(&edge, request.session).ok_or_else(|| {
@@ -139,7 +139,7 @@ impl BootstrapReply {
         }
     }
 
-    /// Ask the consumer to retain `state` durably before the session goes on.
+    /// Ask the subscriber to retain `state` durably before the session goes on.
     pub(crate) async fn state(&mut self, state: Bytes) -> anyhow::Result<()> {
         anyhow::ensure!(!self.finished, "bootstrap session already finished");
         self.state_sink().send(state).await

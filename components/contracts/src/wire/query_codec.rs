@@ -15,7 +15,7 @@
 //! Query output on the ordinary graph-change contract.
 //!
 //! A query row is a standard graph node (`ElementImage::Node`) published with
-//! [`GraphChangeCodec`]; generic graph consumers need nothing from this module.
+//! [`GraphChangeCodec`]; generic graph subscribers need nothing from this module.
 //! Query-facing facts that are not node data (row kind, grouping keys, default
 //! flags, ordinals) travel in one projection-context annotation scoped to the
 //! logical change set it was written for. An inherited annotation from an
@@ -442,7 +442,7 @@ impl QueryChangeCodec {
 
     /// Returns whether an envelope carries the explicit progress-only marker.
     ///
-    /// Recovery consumers must also validate the empty change set and their
+    /// Recovery subscribers must also validate the empty change set and their
     /// recovery-decision authorization before checkpointing it.
     pub fn is_progress_only(envelope: &ChangeEnvelope) -> bool {
         Self::current_marker(envelope, PROGRESS_ONLY)
@@ -688,7 +688,7 @@ impl QueryChangeCodec {
     /// their JSON projections.
     ///
     /// Validation uses one decoded row at a time; JSON projection remains
-    /// demand-driven, including for capped consumers. This scans all encoded
+    /// demand-driven, including for capped subscribers. This scans all encoded
     /// rows before exposing the iterator. It retains those same immutable
     /// records and an owned scope, so repeating the deterministic decoder
     /// cannot introduce a new input error.

@@ -186,7 +186,7 @@ pub trait SubscriberBootstrapProvider: Send + Sync {
     ) -> anyhow::Result<Option<crate::graph::OutputCursor>> {
         Ok(None)
     }
-    /// Prepare the first read of a newly connected input for a consumer whose
+    /// Prepare the first read of a newly connected input for a subscriber whose
     /// completed view has never read any input. Same contract as a gap rebuild.
     async fn prepare_first_input_rebuild(
         &self,
@@ -207,7 +207,7 @@ pub trait SubscriberBootstrapProvider: Send + Sync {
     ) -> anyhow::Result<BootstrapSnapshot> {
         self.snapshot().await
     }
-    /// Open a consumer's complete scan. Connectors borrow the checkpoint
+    /// Open a subscriber's complete scan. Connectors borrow the checkpoint
     /// service only while opening their own read. A graph distributor may
     /// need the same service later, when it opens a second input.
     async fn open_snapshot(

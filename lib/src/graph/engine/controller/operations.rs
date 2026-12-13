@@ -119,7 +119,7 @@ impl ReconciliationReservation {
             }
             Command::HandleStop { component, .. } => stoppable(component),
             Command::ControlConnections {
-                consumer: Some((component, generation)),
+                subscriber: Some((component, generation)),
                 connections,
                 subscriptions: true,
                 ..

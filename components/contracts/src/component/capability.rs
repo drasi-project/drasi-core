@@ -67,7 +67,7 @@ pub enum Capability {
     /// The output is published in the same commit as the producer's state and
     /// input progress.
     AtomicCommit,
-    /// Each change reaches the consumer once.
+    /// Each change reaches the subscriber once.
     ExactlyOnceDelivery,
     /// Transport: FIFO for each logical producer stream.
     FifoPerStream,
@@ -383,7 +383,7 @@ pub fn storage_claims(durability: drasi_core_types::interface::StorageDurability
     }
 }
 
-/// What a connection between a producer's output and a consumer's input
+/// What a connection between a producer's output and a subscriber's input
 /// provides, by the connection law: `persistence` and `replay` when its pipe
 /// accepts durably, replays and is lossless (it applies backpressure rather
 /// than dropping entries), and neither otherwise; `exactlyOnceDelivery` when

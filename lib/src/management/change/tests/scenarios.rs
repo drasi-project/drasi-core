@@ -541,7 +541,7 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
                 "/recovery",
                 Value::Null,
                 json!([{
-                    "consumer": id(&base, "late").to_string(),
+                    "subscriber": id(&base, "late").to_string(),
                     "guarantees": ["Replay"],
                     "scope": "MemoryLifetime"
                 }]),
@@ -1213,7 +1213,7 @@ fn inputs_added_removed_and_reordered() {
 }
 
 #[test]
-fn an_input_label_is_a_derived_setting_of_its_consumer() {
+fn an_input_label_is_a_derived_setting_of_its_subscriber() {
     let text = edit(
         BASE,
         "alerts: {kind: test/plain-reaction, inputs: [late]}",

@@ -148,7 +148,11 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     let identity = channel.output_journal_identity();
     assert!(identity.is_some());
     let pipe = definition
-        .pipe(journal.id.clone(), "consumer", SubscriptionStart::Earliest)
+        .pipe(
+            journal.id.clone(),
+            "subscriber",
+            SubscriptionStart::Earliest,
+        )
         .with_shared_storage(group.id.clone());
     pipe.validate_resources(&BTreeMap::from([
         (group.id.clone(), first.clone()),
@@ -303,7 +307,7 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
             .await?;
         let pipe = definition.pipe(
             specification.id.clone(),
-            "consumer",
+            "subscriber",
             SubscriptionStart::Earliest,
         );
         let resources = BTreeMap::from([(specification.id.clone(), handle)]);
@@ -328,7 +332,7 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
     assert!(channel.admission_receipt(&sessions[0], 1).await?.is_some());
     assert!(channel.admission_receipt(&sessions[1], 1).await.is_err());
     assert_eq!(channel.progress().await?.accepted, 1);
-    assert_eq!(channel.progress().await?.processed["consumer"], 0);
+    assert_eq!(channel.progress().await?.processed["subscriber"], 0);
     channel.shutdown().await?;
     let ResourceEntry::Qos { recovery, .. } = &mut recipe else {
         anyhow::bail!("qos entry");

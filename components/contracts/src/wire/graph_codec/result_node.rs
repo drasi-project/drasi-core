@@ -38,7 +38,7 @@ impl From<GraphCodecError> for ResultNodeError {
     }
 }
 
-/// Query-facing facts about one projected operation. Generic graph consumers
+/// Query-facing facts about one projected operation. Generic graph subscribers
 /// never need this; the operation's records are complete without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResultOperationMetadata {
@@ -227,7 +227,7 @@ impl ResultNodeProjector {
         Ok(projection)
     }
 
-    /// Decodes for a row-oriented reader; ordinary graph consumers need only
+    /// Decodes for a row-oriented reader; ordinary graph subscribers need only
     /// `GraphChangeCodec::decode_element`, with no query metadata or this helper.
     pub fn decode_row(&self, record: &Record) -> Result<(Bytes, QueryVariables), ResultNodeError> {
         let ElementImage::Node {

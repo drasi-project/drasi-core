@@ -923,7 +923,7 @@ pub struct RelationshipPolicy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_state: Option<bool>,
     /// Transport for a materialized baseline. Never changes the live pipe or
-    /// the consumer's completion boundary.
+    /// the subscriber's completion boundary.
     #[serde(default)]
     pub state_transfer: crate::graph::StateTransfer,
     #[serde(default)]
@@ -935,7 +935,7 @@ pub struct RelationshipPolicy {
     pub rebind_on_subscriber_replace: bool,
     pub activation: ActivationCoupling,
     pub propagate_failure: bool,
-    /// Stop the graph-owned producer if this consumer fails, for example to
+    /// Stop the graph-owned producer if this subscriber fails, for example to
     /// release an isolated subscription to a shared, borrowed producer.
     #[serde(default)]
     pub fence_producer_on_failure: bool,

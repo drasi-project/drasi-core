@@ -248,15 +248,15 @@ pub trait EnvelopeSender: Send + Sync {
     ) -> std::result::Result<EnqueueReceipt, SendFailure>;
 }
 
-/// A consumer's position in a durable pipe's retained history.
+/// A subscriber's position in a durable pipe's retained history.
 #[async_trait]
 pub trait RetainedInput: Send + Sync {
-    /// Whether every input after the consumer's position is still retained.
+    /// Whether every input after the subscriber's position is still retained.
     async fn retained(&self) -> std::result::Result<bool, PipeError>;
 
-    /// When inputs after the consumer's position are no longer retained,
-    /// move the consumer to the pipe's head and return that cut as the
-    /// watermark of the fresh snapshot the consumer reads next. Only a consumer
+    /// When inputs after the subscriber's position are no longer retained,
+    /// move the subscriber to the pipe's head and return that cut as the
+    /// watermark of the fresh snapshot the subscriber reads next. Only a subscriber
     /// that rebuilds its state from that snapshot may do this.
     async fn skip_unretained(
         &self,
@@ -272,7 +272,7 @@ impl RetainedInputs {
         Self(inputs)
     }
 
-    /// Whether every input still retains what follows its consumer's position.
+    /// Whether every input still retains what follows its subscriber's position.
     pub async fn retained(&self) -> std::result::Result<bool, PipeError> {
         for input in &self.0 {
             if !input.retained().await? {
@@ -306,12 +306,12 @@ impl std::fmt::Debug for RetainedInputs {
     }
 }
 
-/// Single-consumer boundary. The negotiated FIFO guarantee follows producer
+/// Single-subscriber boundary. The negotiated FIFO guarantee follows producer
 /// sequence, never wall-clock timestamps.
 #[async_trait]
 pub trait EnvelopeReceiver: Send + Sync {
-    /// The consumer's position in a durable retained history, when the pipe
-    /// can lose history the consumer has not read.
+    /// The subscriber's position in a durable retained history, when the pipe
+    /// can lose history the subscriber has not read.
     fn retained_input(&self) -> Option<Arc<dyn RetainedInput>> {
         None
     }

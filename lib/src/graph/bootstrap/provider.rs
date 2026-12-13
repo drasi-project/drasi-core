@@ -5,14 +5,14 @@
 
 use super::*;
 
-/// A consumer's bootstrap through its bootstrap edges.
+/// A subscriber's bootstrap through its bootstrap edges.
 ///
 /// Each snapshot opens one session per bound bootstrap input and merges them
 /// in producer order. Records from a producer that is also one of the
-/// consumer's data inputs are attributed to that input; records from a local
-/// [`BootstrapProviderComponent`] are not. A persistent consumer saves each
+/// subscriber's data inputs are attributed to that input; records from a local
+/// [`BootstrapProviderComponent`] are not. A persistent subscriber saves each
 /// producer's completion state and returns it with the next request to that
-/// producer. A completed bootstrap is reused by a persistent consumer and by
+/// producer. A completed bootstrap is reused by a persistent subscriber and by
 /// a restarted volatile one that keeps its own input progress and whose
 /// connections kept everything sent while it was stopped, and rebuilt by any
 /// other volatile one.
@@ -37,7 +37,7 @@ impl PipeBootstrapProvider {
         Self::new_with_labels(graph_id, ports, control, progress, None)
     }
 
-    /// A consumer that declares the labels it reads (a query) asks every
+    /// A subscriber that declares the labels it reads (a query) asks every
     /// producer for only those labels; relays forward them to their providers.
     pub fn new_with_labels(
         graph_id: impl Into<Arc<str>>,
@@ -69,7 +69,7 @@ impl PipeBootstrapProvider {
         }))
     }
 
-    /// Record that the consumer already completed a bootstrap, for a consumer
+    /// Record that the subscriber already completed a bootstrap, for a subscriber
     /// without a source progress owner.
     #[cfg(test)]
     pub(crate) fn mark_completed(&self) {
@@ -83,7 +83,7 @@ impl PipeBootstrapProvider {
         }
     }
 
-    /// A restarted persistent consumer that completed its bootstrap asks each
+    /// A restarted persistent subscriber that completed its bootstrap asks each
     /// producer to restore its own kind of handover without a new snapshot.
     pub(super) async fn resume_producers(
         &self,
@@ -95,7 +95,7 @@ impl PipeBootstrapProvider {
         if saved.len() != edges.len()
             || edges.iter().any(|edge| !saved.contains_key(&edge.producer))
         {
-            // A completed consumer cannot use some other binding's checkpoint,
+            // A completed subscriber cannot use some other binding's checkpoint,
             // including an older snapshot that saved no output owner.
             return Ok(BootstrapPreparation::ResetRequired);
         }
@@ -360,7 +360,7 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
     }
 
     async fn prepare(&self) -> anyhow::Result<BootstrapPreparation> {
-        anyhow::bail!("graph bootstrap requires the consumer's bootstrap state")
+        anyhow::bail!("graph bootstrap requires the subscriber's bootstrap state")
     }
 
     async fn prepare_with_state(
@@ -371,7 +371,7 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
         let persistent = persistent(state);
         let mut saved = saved_handovers(state).await?;
         if self.bootstrap_complete() && !persistent {
-            // A consumer with its own input progress completed its bootstrap
+            // A subscriber with its own input progress completed its bootstrap
             // in that progress, which lives with its volatile view: a restart
             // keeps both, and when its connections kept everything sent
             // while it was stopped they hold what it has not read, so it
@@ -482,7 +482,7 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
     }
 
     async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
-        anyhow::bail!("graph bootstrap requires the consumer's bootstrap state")
+        anyhow::bail!("graph bootstrap requires the subscriber's bootstrap state")
     }
 
     // INVARIANT: a reader was just opened
@@ -511,7 +511,7 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
         );
         // Inputs are drained one after another, and each is requested only
         // when the previous one completes. Holding one producer's session
-        // while waiting for another's would deadlock consumers that share
+        // while waiting for another's would deadlock subscribers that share
         // producers serving one session at a time.
         let mut pending: std::collections::VecDeque<_> = edges.into_iter().collect();
         let first = pending

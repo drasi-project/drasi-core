@@ -26,7 +26,7 @@ use super::{
 };
 use crate::HostProcessingContext;
 
-const RESET_BASELINE: &str = "\0continuous-model:reset-baseline:v2";
+const RESET_BASELINE: &str = "\0continuous-model:reset-baseline:v1";
 
 /// The output position a completed reset left behind.
 #[derive(Debug, Clone, Serialize, Deserialize)]

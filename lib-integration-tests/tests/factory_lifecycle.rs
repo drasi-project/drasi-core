@@ -958,21 +958,25 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
     wait_delivery(&resources, &core, "left", 1).await?;
     assert_eq!(rows(&core).await?, vec![json!({"total":1.0})]);
     let query = drasi_core::ComponentName::try_new("query").expect("fixture component name");
-    let first = core.get_query_output_metrics_by_name(&query).await?;
+    let first = core
+        .get_continuous_model_output_metrics_by_name(&query)
+        .await?;
     assert_eq!(first.outbox_latest_seq, 1);
     let first_rows = rows(&core).await?;
     core.shutdown().await?;
     drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
-    let restored = core.get_query_output_metrics_by_name(&query).await?;
+    let restored = core
+        .get_continuous_model_output_metrics_by_name(&query)
+        .await?;
     assert_eq!(restored.outbox_latest_seq, first.outbox_latest_seq);
     assert_eq!(rows(&core).await?, first_rows);
     resources.append("left", 2).await?;
     wait_delivery(&resources, &core, "left", 2).await?;
     assert_eq!(rows(&core).await?, vec![json!({"total":2.0})]);
     assert_eq!(
-        core.get_query_output_metrics_by_name(&query)
+        core.get_continuous_model_output_metrics_by_name(&query)
             .await?
             .outbox_latest_seq,
         2

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapCompletion, BootstrapStatus, ComponentDescriptor, ComponentId, InputBinding,
     InputEnvelope, InputPositionPolicy, OutputEnvelope, OutputReaders, PortId, ReactionBatching,
-    ReactionCompletion, SnapshotConsumer, SourceCatchUp, SourceProgressView, SourceSchemaReader,
+    ReactionCompletion, SnapshotReader, SourceCatchUp, SourceProgressView, SourceSchemaReader,
     WakeupSource,
 };
 use drasi_core_types::interface::StorageDurability;
@@ -361,8 +361,8 @@ pub trait PluginReaction: PluginComponent {
     /// is fixed at construction: factory metadata lists exactly the input ports
     /// that return a handler, and activation cannot add or remove support. The
     /// handler receives the input's starting state at each start
-    /// ([`SnapshotConsumer`]).
-    fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
+    /// ([`SnapshotReader`]).
+    fn snapshot_reader(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotReader> {
         None
     }
     /// Returns what a successful [`Self::handle`] means.

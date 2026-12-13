@@ -285,8 +285,8 @@ async fn rest_writes_feed_the_actual_persistent_query_and_hide_journals() -> Res
     let directory = tempfile::tempdir()?;
     let port = free_port();
     let owner = progress();
-    let mut consumer = query(directory.path(), owner.clone()).await?;
-    consumer.start(&hooks::start()).await?;
+    let mut subscriber = query(directory.path(), owner.clone()).await?;
+    subscriber.start(&hooks::start()).await?;
     let mut producer = source(config(directory.path(), Some(port)), owner).await?;
     producer.start(&hooks::start()).await?;
     execute(
@@ -316,10 +316,10 @@ async fn rest_writes_feed_the_actual_persistent_query_and_hide_journals() -> Res
             .status(),
         StatusCode::OK
     );
-    apply(&mut consumer, next(&mut producer).await?).await?;
-    assert_eq!(rows(&consumer).await, [json!({"id":1,"value":"durable"})]);
+    apply(&mut subscriber, next(&mut producer).await?).await?;
+    assert_eq!(rows(&subscriber).await, [json!({"id":1,"value":"durable"})]);
     producer.stop(&hooks::stop()).await?;
-    consumer.stop(&hooks::stop()).await?;
+    subscriber.stop(&hooks::stop()).await?;
     Ok(())
 }
 

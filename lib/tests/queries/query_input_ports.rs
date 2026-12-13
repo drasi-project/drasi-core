@@ -435,7 +435,7 @@ fn primary(port_id: &str) -> PortPrimaries {
     PortPrimaries::new(None, Some(port(port_id)))
 }
 
-/// Install `native` with an `audit` consumer and a `data` consumer: every
+/// Install `native` with an `audit` subscriber and a `data` subscriber: every
 /// declared output of the source stays connected, as the architecture requires.
 async fn install(primaries: PortPrimaries) -> Installed {
     let fixture = Fixture::new("plugin");

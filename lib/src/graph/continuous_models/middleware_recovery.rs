@@ -694,7 +694,7 @@ impl TransformStore {
         progress_owner: Option<&crate::graph::QuerySourceProgress>,
     ) -> anyhow::Result<Option<ChangeEnvelope>> {
         let progress = GraphInputProgress::from_envelope(input)?
-            .with_consumer_boundary(input, progress_owner)?;
+            .with_subscriber_boundary(input, progress_owner)?;
         let receipt = InputReceipt::new(&progress, &changes)?;
         let stream = self.output_stream.clone();
         self.process_with(
@@ -736,7 +736,7 @@ impl TransformStore {
         if let Some(owner) = &owner {
             owner.validate(true)?;
         }
-        let progress = progress.with_consumer_boundary(input, progress_owner)?;
+        let progress = progress.with_subscriber_boundary(input, progress_owner)?;
         let receipt = InputReceipt::from_envelope(&progress, input, &self.codec)?;
         self.process_with(progress, receipt, owner, progress_owner, transform)
             .await

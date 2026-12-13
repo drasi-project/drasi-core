@@ -206,13 +206,13 @@ pub(super) fn install_pipe(
         return Err(GraphError::Reported { cause });
     }
     let (lane, capture_live) = match (from.description()?, to.description()?) {
-        (Some(producer), Some(consumer)) => {
+        (Some(producer), Some(subscriber)) => {
             let lane =
-                super::super::state_lane::StateLane::resolve(graph, edge, &producer, &consumer)?;
+                super::super::state_lane::StateLane::resolve(graph, edge, &producer, &subscriber)?;
             let id = &edge.definition.to.component;
             let capture = !graph.snapshot.is_bootstrap_relationship(&edge.definition)
                 && (lane.is_some()
-                    || consumer.local_seed
+                    || subscriber.local_seed
                     || super::super::state_lane::StateLane::has_seed(&graph.snapshot, id)
                     || graph
                         .snapshot
@@ -224,7 +224,7 @@ pub(super) fn install_pipe(
                             && other
                                 .policy
                                 .initial_state
-                                .or(consumer.upstream_initial_state)
+                                .or(subscriber.upstream_initial_state)
                                 != Some(false)
                             && (other.policy.initial_state == Some(true)
                                 || super::super::state_lane::StateLane::for_edge(
@@ -263,7 +263,7 @@ pub(super) fn install_pipe(
         (outgoing.sender, incoming.receiver) = window.endpoints(outgoing.sender, incoming.receiver);
         control = window;
     }
-    // A consumer this change rebuilds, or recreates while it keeps no state
+    // A subscriber this change rebuilds, or recreates while it keeps no state
     // of its own, takes a new starting state, so its producer's rebuild
     // strands nothing it holds (7.3).
     let keeps_state = graph
@@ -306,7 +306,7 @@ pub(super) fn install_pipe(
             index,
             crate::graph::BootstrapOutputEdge {
                 output_port: edge.definition.from.port.clone(),
-                consumer: edge.definition.to.component.clone(),
+                subscriber: edge.definition.to.component.clone(),
                 input_port: edge.definition.to.port.clone(),
             },
             crate::graph::BootstrapInputEdge {

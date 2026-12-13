@@ -202,7 +202,7 @@ pub fn run(
                 _ = control.stop.requested(), if !draining => Wake::Pause,
                 changed = async {
                     match &mut updates {
-                        Some(progress) => progress.changed().await.context("SQLite consumer progress closed"),
+                        Some(progress) => progress.changed().await.context("SQLite subscriber progress closed"),
                         None => std::future::pending().await,
                     }
                 } => Wake::Progress(changed),

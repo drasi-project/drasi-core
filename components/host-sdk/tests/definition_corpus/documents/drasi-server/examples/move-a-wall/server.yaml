@@ -3,7 +3,7 @@
 #   launcher flags (--plugins-dir, --skip-verification)
 # Runtime-only (not in the seed): scene commands through the scene plugin's API on 8423; the browser UI
 # App plugin (built by the demo): move-a-wall/scene
-# Note: the example's explicit connections are written as each consumer's inputs.
+# Note: the example's explicit connections are written as each subscriber's inputs.
 # Note: memoryIndexes/processing resources become `storage: memory`; the geometry
 #   continuous model's `volatile: true` and every `stream` setting follow from that and from names.
 # Note: the example's queryCatalog resource and query-results outlet no longer exist; query

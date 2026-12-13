@@ -67,7 +67,7 @@ pub(super) struct Bridge {
 /// One input whose producer runs in another instance.
 pub(super) struct Crossing<'a> {
     pub(super) producer: usize,
-    pub(super) consumer: usize,
+    pub(super) subscriber: usize,
     pub(super) from_port: &'a g::PortId,
     pub(super) to_port: &'a g::PortId,
     pub(super) location: &'a Location,
@@ -76,10 +76,10 @@ pub(super) struct Crossing<'a> {
 }
 
 impl Compiler<'_, '_> {
-    /// Whether a connection from `producer` to `consumer` crosses an
+    /// Whether a connection from `producer` to `subscriber` crosses an
     /// isolation boundary.
-    pub(super) fn crossing(&self, producer: usize, consumer: usize) -> bool {
-        self.members[producer].isolation != self.members[consumer].isolation
+    pub(super) fn crossing(&self, producer: usize, subscriber: usize) -> bool {
+        self.members[producer].isolation != self.members[subscriber].isolation
             && !self.without_child_instances()
     }
 
@@ -213,13 +213,13 @@ impl Compiler<'_, '_> {
         ids: Option<&mut g::ComponentIds>,
     ) -> Option<Bridge> {
         let producer = &self.members[crossing.producer];
-        let consumer = &self.members[crossing.consumer];
+        let subscriber = &self.members[crossing.subscriber];
         let where_ = format!(
             "`{}` runs in {} and `{}` in {}",
             producer.name,
             group_name(producer.isolation.as_deref()),
-            consumer.name,
-            group_name(consumer.isolation.as_deref()),
+            subscriber.name,
+            group_name(subscriber.isolation.as_deref()),
         );
         let kind = pipe.and_then(|pipe| pipe.kind).unwrap_or(PipeKind::Bounded);
         if matches!(kind, PipeKind::Retained | PipeKind::Qos) {
@@ -245,23 +245,23 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
-        let (Some(producer_id), Some(consumer_id)) = (producer.id.clone(), consumer.id.clone())
+        let (Some(producer_id), Some(subscriber_id)) = (producer.id.clone(), subscriber.id.clone())
         else {
             return None;
         };
         let link = format!("{producer_id}.{}/{}", crossing.from_port, crossing.to_port);
-        let source_name = format!("__internal/{consumer_id}/bridge/{link}/source");
-        let reaction_name = format!("__internal/{consumer_id}/bridge/{link}/reaction");
+        let source_name = format!("__internal/{subscriber_id}/bridge/{link}/source");
+        let reaction_name = format!("__internal/{subscriber_id}/bridge/{link}/reaction");
         let mut ids = ids;
         let source = self.generated_id(
-            &consumer_id,
+            &subscriber_id,
             BRIDGE_FIELD,
             &source_name,
             &format!("bridge-source/{link}"),
             ids.as_deref_mut(),
         );
         let reaction = self.generated_id(
-            &consumer_id,
+            &subscriber_id,
             BRIDGE_FIELD,
             &reaction_name,
             &format!("bridge-reaction/{link}"),
@@ -319,21 +319,21 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        for (consumer, producer, from_port, bridge, policy) in crossings {
-            self.bridge_pair(consumer, producer, &from_port, bridge, policy);
+        for (subscriber, producer, from_port, bridge, policy) in crossings {
+            self.bridge_pair(subscriber, producer, &from_port, bridge, policy);
         }
     }
 
     fn bridge_pair(
         &mut self,
-        consumer: usize,
+        subscriber: usize,
         producer: usize,
         from_port: &g::PortId,
         bridge: Bridge,
         policy: g::RelationshipPolicy,
     ) {
-        let (Some(consumer_id), Some(producer_id)) = (
-            self.members[consumer].id.clone(),
+        let (Some(subscriber_id), Some(producer_id)) = (
+            self.members[subscriber].id.clone(),
             self.members[producer].id.clone(),
         ) else {
             return;
@@ -431,13 +431,13 @@ impl Compiler<'_, '_> {
                 capacity: usize::try_from(self.pipe_capacity()).unwrap_or(usize::MAX),
             },
         });
-        let reader_group = self.members[consumer].isolation.clone();
+        let reader_group = self.members[subscriber].isolation.clone();
         let producer_group = self.members[producer].isolation.clone();
         self.push_generated(
             &bridge.source_name,
             source,
             true,
-            &consumer_id,
+            &subscriber_id,
             BRIDGE_FIELD,
             reader_group,
         );
@@ -449,7 +449,7 @@ impl Compiler<'_, '_> {
             &bridge.reaction_name,
             reaction,
             true,
-            &consumer_id,
+            &subscriber_id,
             BRIDGE_FIELD,
             producer_group,
         );

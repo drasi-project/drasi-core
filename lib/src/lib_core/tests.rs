@@ -413,7 +413,7 @@ mod snapshot_tests {
 
         assert_eq!(reaction.reaction_type, "test-http");
         assert_eq!(
-            reaction.queries,
+            reaction.inputs,
             vec![crate::config::ComponentReference::by_id(
                 core.component_by_name(
                     &drasi_core_types::ComponentName::try_new("q1")

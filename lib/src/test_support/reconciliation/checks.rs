@@ -12,14 +12,14 @@
 //! ([`crate::management::intents::expected_mutations`]) the controller
 //! performs these, each with its reason ([`Internal`]):
 //!
-//! - it binds again an unchanged connection whose producer or consumer it
+//! - it binds again an unchanged connection whose producer or subscriber it
 //!   builds again, updates or restarts, whose pipe uses a rebuilt resource,
 //!   or that was not bound before (`preview.rs`, the rebind rules);
 //! - it restarts an endpoint of a connection it binds again or unbinds when
 //!   the connection's policy cannot replace it in place, and a running
-//!   consumer that receives its first state input;
+//!   subscriber that receives its first state input;
 //! - it builds again the users of a resource it builds again, a component
-//!   whose earlier creation failed (a retry), and a never-built consumer
+//!   whose earlier creation failed (a retry), and a never-built subscriber
 //!   that binds its own inputs when they change;
 //! - it builds again a resource that depends on one it builds again, or one
 //!   that was not created before;
@@ -28,7 +28,7 @@
 //! A directive that has nothing to do is not executed (7.5): a `restart` of
 //! a component that is not running and a `replace` of one never built. A
 //! component built again takes its new name and metadata with it, so its
-//! `RenameComponent` is part of its replacement. A replaced consumer keeps
+//! `RenameComponent` is part of its replacement. A replaced subscriber keeps
 //! its bound inputs: the commit hands them to the new object, and the
 //! controller plans no rebind for them.
 //!
@@ -72,10 +72,10 @@ pub enum Internal {
     /// resource that is rebuilt or restarted, or that was not bound.
     DependentRebind,
     /// An endpoint of a rebound or unbound connection, or a running
-    /// consumer's first state input, restarted.
+    /// subscriber's first state input, restarted.
     DependentRestart,
     /// A user of a rebuilt resource, a retried failed component or a
-    /// never-built consumer whose inputs change, built again.
+    /// never-built subscriber whose inputs change, built again.
     DependentReplace,
     /// A resource depending on a rebuilt one, or one not created before,
     /// built again.
@@ -476,18 +476,18 @@ pub enum Rule {
     /// A resource is constructed after the resources it depends on and
     /// released before them.
     ResourceDependencies,
-    /// Of a producer and its consumer that one commit creates (new or
+    /// Of a producer and its subscriber that one commit creates (new or
     /// replaced), the producer is created first.
-    ProducersBeforeConsumers,
+    ProducersBeforeSubscribers,
     /// A connection a commit plans to bind is bound after each of its
     /// endpoints that is then created.
     BindAfterEndpoints,
     /// Of two connections in a chain that the transition binds, the
     /// upstream one is bound first.
     UpstreamBindsFirst,
-    /// Of a consumer and its producer that one commit removes or replaces,
-    /// the consumer is stopped and disposed first.
-    ConsumersRemovedFirst,
+    /// Of a subscriber and its producer that one commit removes or replaces,
+    /// the subscriber is stopped and disposed first.
+    SubscribersRemovedFirst,
     /// A connection of a component that a commit removes or replaces, and
     /// that the commit unbinds or binds again, is unbound before that
     /// component is stopped and disposed.
@@ -658,24 +658,24 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         }
     }
 
-    // Producers before consumers, and binds after their endpoints.
+    // Producers before subscribers, and binds after their endpoints.
     let built_by = |id: &ComponentId, plan: &CommittedPlan| {
         plan.create.contains(id) || plan.replace.contains(id)
     };
     for relationship in &after.relationships {
         let edge = &relationship.definition;
-        let (producer, consumer) = (&edge.from.component, &edge.to.component);
+        let (producer, subscriber) = (&edge.from.component, &edge.to.component);
         for (at, plan) in &commits {
-            if !built_by(producer, plan) || !built_by(consumer, plan) {
+            if !built_by(producer, plan) || !built_by(subscriber, plan) {
                 continue;
             }
             let first = |id: &ComponentId| creates(steps, id).into_iter().find(|c| c > at);
-            if let (Some(p), Some(c)) = (first(producer), first(consumer)) {
+            if let (Some(p), Some(c)) = (first(producer), first(subscriber)) {
                 if c < p {
                     violate(
-                        Rule::ProducersBeforeConsumers,
+                        Rule::ProducersBeforeSubscribers,
                         format!(
-                            "consumer {consumer} created at {c} before producer {producer} at {p}"
+                            "subscriber {subscriber} created at {c} before producer {producer} at {p}"
                         ),
                     );
                 }
@@ -685,9 +685,9 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         if binds.is_empty() {
             continue;
         }
-        for endpoint in [producer, consumer] {
+        for endpoint in [producer, subscriber] {
             for created in creates(steps, endpoint) {
-                // A replaced consumer keeps its bound inputs: the commit hands
+                // A replaced subscriber keeps its bound inputs: the commit hands
                 // them to the new object, and plans no rebind for them.
                 let planned = commits
                     .iter()
@@ -748,13 +748,13 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         };
         for relationship in &before.relationships {
             let edge = &relationship.definition;
-            let (producer, consumer) = (&edge.from.component, &edge.to.component);
-            if let (Some(p), Some(c)) = (retired(producer), retired(consumer)) {
+            let (producer, subscriber) = (&edge.from.component, &edge.to.component);
+            if let (Some(p), Some(c)) = (retired(producer), retired(subscriber)) {
                 if p < c {
                     violate(
-                        Rule::ConsumersRemovedFirst,
+                        Rule::SubscribersRemovedFirst,
                         format!(
-                            "producer {producer} retired at {p} before consumer {consumer} at {c}"
+                            "producer {producer} retired at {p} before subscriber {subscriber} at {c}"
                         ),
                     );
                 }
@@ -770,7 +770,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
                     .relationships
                     .get(edge)
                     .is_some_and(|state| state.binding == BindingState::Bound);
-            for endpoint in [producer, consumer] {
+            for endpoint in [producer, subscriber] {
                 let Some(retired) = retired(endpoint) else {
                     continue;
                 };

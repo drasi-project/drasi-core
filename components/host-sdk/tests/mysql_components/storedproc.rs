@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live proofs of the MySQL stored-procedure consumer: destination
+//! Live proofs of the MySQL stored-procedure subscriber: destination
 //! cursor, large inputs, replay without duplicate effects, reconnect, Erase
 //! and the per-owner stream capacity. Requires Podman.
 
@@ -28,7 +28,7 @@ fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
-/// Declares the graph-owned delivery resource every consumer reaction needs.
+/// Declares the graph-owned delivery resource every subscriber reaction needs.
 pub(crate) fn declare_delivery(
     builder: ComponentBatchBuilder,
     path: &Path,
@@ -78,14 +78,14 @@ pub(crate) fn reaction_specification(
     Ok(reaction)
 }
 
-pub(crate) async fn consumer(
+pub(crate) async fn subscriber(
     factory: &plugins::PluginComponentFactory,
     component: &str,
     configuration: Value,
     path: &Path,
 ) -> Result<plugins::PluginDeliveryReactionProxy> {
     let inputs = reaction_inputs::inputs_for(&configuration);
-    let mut consumer = factory
+    let mut subscriber = factory
         .create_delivery_reaction(
             id(component),
             configuration,
@@ -95,8 +95,8 @@ pub(crate) async fn consumer(
             inputs,
         )
         .await?;
-    consumer.initialize(&crate::hooks::initialize()).await?;
-    Ok(consumer)
+    subscriber.initialize(&crate::hooks::initialize()).await?;
+    Ok(subscriber)
 }
 
 fn item(id: i64, value: &str) -> SourceChange {
@@ -168,7 +168,7 @@ async fn rows_of(database: &Database, component: &str) -> Result<String> {
         .await
 }
 
-/// Procedure lifecycle through the host consumer proxy: a cancelled CALL is
+/// Procedure lifecycle through the host subscriber proxy: a cancelled CALL is
 /// KILLed and rolled back by Stop, the same input then applies once, and a
 /// failing procedure rolls back with its operation.
 pub(crate) async fn procedure_lifecycle(
@@ -177,7 +177,7 @@ pub(crate) async fn procedure_lifecycle(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let wait = input("left", 1, &[item(900, "held")])?;
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         factory,
         "held-procedure",
         settings(database, "CALL wait_effect({{param output.alias}})"),
@@ -238,7 +238,7 @@ pub(crate) async fn procedure_lifecycle(
             .await?,
         "1"
     );
-    let mut failed = consumer(
+    let mut failed = subscriber(
         factory,
         "failed-procedure",
         settings(database, "CALL fail_effect({{param output.alias}})"),
@@ -268,7 +268,7 @@ async fn large_input(database: &Database, factory: &plugins::PluginComponentFact
     let directory = tempfile::tempdir()?;
     let changes: Vec<_> = (1..=5000).map(|id| item(id, "bulk")).collect();
     let large = input("left", 10, &changes)?;
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         factory,
         "bulk-procedures",
         settings(database, CALL),
@@ -325,7 +325,7 @@ async fn partial_failure_replay(
             .map(|id| item(id, "gated"))
             .collect::<Vec<_>>(),
     )?;
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         factory,
         "gated-procedures",
         settings(database, template),
@@ -352,7 +352,7 @@ async fn partial_failure_replay(
     assert_eq!(database.sql(audited).await?, "5");
     // A fresh local ledger models a crash after the destination commit but
     // before the host recorded completion: the cursor skips every effect.
-    let mut replay = consumer(
+    let mut replay = subscriber(
         factory,
         "gated-procedures",
         settings(database, template),
@@ -373,7 +373,7 @@ async fn reconnect_after_kill(
     factory: &plugins::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         factory,
         "killed-procedures",
         settings(database, CALL),
@@ -411,7 +411,7 @@ async fn reconnect_after_kill(
 async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFactory) -> Result<()> {
     let directory = tempfile::tempdir()?;
     for (component, sequence) in [("erased-procedures", 40), ("kept-procedures", 41)] {
-        let mut reaction = consumer(
+        let mut reaction = subscriber(
             factory,
             component,
             settings(database, CALL),
@@ -435,7 +435,7 @@ async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFact
         }
     }
     assert_eq!(rows_of(database, "erased-procedures").await?, "0");
-    let mut again = consumer(
+    let mut again = subscriber(
         factory,
         "erased-procedures",
         settings(database, CALL),
@@ -456,7 +456,7 @@ async fn stream_capacity(
     let directory = tempfile::tempdir()?;
     let mut configuration = settings(database, CALL);
     configuration["maxStreams"] = json!(1);
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         factory,
         "capped-procedures",
         configuration,
@@ -511,7 +511,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         )?
         .component
     else {
-        anyhow::bail!("expected the consumer");
+        anyhow::bail!("expected the subscriber");
     };
     let delivery_scope = DeliveryScope::new(
         INSTANCE.into(),
@@ -599,7 +599,7 @@ async fn volatile_queries(
     const SECOND: u64 = 1_700_000_000_000_002;
     let directory = tempfile::tempdir()?;
     let audited = "SELECT COUNT(*) FROM audit WHERE id BETWEEN 9701 AND 9703";
-    let mut strict = consumer(
+    let mut strict = subscriber(
         factory,
         "strict-procedures",
         settings(database, CALL),
@@ -628,7 +628,7 @@ async fn volatile_queries(
 
     let mut configuration = settings(database, CALL);
     configuration["deliveryGuarantee"] = json!("atLeastOnce");
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         factory,
         "volatile-procedures",
         configuration,

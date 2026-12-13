@@ -17,7 +17,7 @@
 //! | `graph` | node `Graph` | `graph:<graph ID>` |
 //! | `resource` | node `BundleResource` | `resource:<resource ID>` |
 //! | `component` | node `Component`; relation `HAS_COMPONENT` from its `Graph`; relation `USES_RESOURCE` to each resource bound to it | the component ID |
-//! | `connection` | relation `FLOWS_TO` from producer to consumer | `flows-to:<producer>:<port>:<consumer>:<port>` |
+//! | `connection` | relation `FLOWS_TO` from producer to subscriber | `flows-to:<producer>:<port>:<subscriber>:<port>` |
 //!
 //! Identifiers other than component IDs and revisions are hex-encoded in a
 //! key, so a delimiter in an identifier cannot alias another element.

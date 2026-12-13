@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host consumers of a plugin's output capabilities: per-output reads,
+//! Host subscribers of a plugin's output capabilities: per-output reads,
 //! snapshot follow and output snapshots.
 
 pub(crate) mod follow;

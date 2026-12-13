@@ -161,7 +161,7 @@ pub(super) fn relay_route(
         };
         if let Some(policy) = graph.components[index]
             .recovery_contract()?
-            .consumer_positions
+            .subscriber_positions
         {
             path.push(stream.clone());
             ruled.push(super::edge_delivery::Route {
@@ -203,7 +203,7 @@ pub(super) fn bind_edge(graph: &Graph, edge: &EdgeDefinition) -> GraphResult<()>
         };
         let policy = graph.components[index]
             .recovery_contract()?
-            .consumer_positions;
+            .subscriber_positions;
         let boundary = ProducerBoundary::of(&graph.nodes[index]);
         for (owner, suffix) in &reached {
             let path: Vec<_> = prefix.iter().chain(suffix).cloned().collect();

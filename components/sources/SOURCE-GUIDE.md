@@ -1,7 +1,7 @@
 # Source standard
 
 This guide states what a production source (`PluginComponent` +
-`PluginSource`) must do beyond compiling against the ABI 0.3 SDK. It applies to
+`PluginSource`) must do beyond compiling against the ABI 0.1 SDK. It applies to
 every crate in this directory. The HTTP and gRPC sources are the reference
 implementations. For the SDK contracts themselves, see the
 [plugin SDK guide](../plugin-sdk/README.md).

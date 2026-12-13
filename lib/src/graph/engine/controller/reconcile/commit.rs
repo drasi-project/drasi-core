@@ -28,7 +28,7 @@ pub(in crate::graph::engine::controller) struct Unbound {
 }
 
 /// Unbinds the bound connections to and from the components `plan` removes
-/// or replaces that it unbinds or binds again (a replaced consumer's inputs
+/// or replaces that it unbinds or binds again (a replaced subscriber's inputs
 /// handed to its new object stay), before those components are stopped:
 /// neither end sends or receives on them any more. Every lease is taken before the
 /// first change, so an error changes nothing.

@@ -877,7 +877,7 @@ impl GraphControl {
                     .send(controller::Command::ControlConnections {
                         connections,
                         subscriptions: false,
-                        consumer: None,
+                        subscriber: None,
                         management_access: self.management_access,
                         reply,
                     })
@@ -901,7 +901,7 @@ impl GraphControl {
                     .send(controller::Command::ControlConnections {
                         connections,
                         subscriptions: true,
-                        consumer: None,
+                        subscriber: None,
                         management_access: self.management_access,
                         reply,
                     })

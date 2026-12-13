@@ -211,11 +211,11 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
     let directory = tempfile::tempdir()?;
     let port = drasi_plugin_sdk::testing::network::free_port();
     let progress = owner();
-    let mut consumer = query(directory.path(), progress.clone()).await?;
-    consumer
+    let mut subscriber = query(directory.path(), progress.clone()).await?;
+    subscriber
         .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
-    consumer
+    subscriber
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let mut source = factory.construct(
@@ -260,18 +260,18 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     drop(source);
-    consumer
+    subscriber
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
-    drop(consumer);
+    drop(subscriber);
     drop(progress);
 
     let progress = owner();
-    let mut consumer = query(directory.path(), progress.clone()).await?;
-    consumer
+    let mut subscriber = query(directory.path(), progress.clone()).await?;
+    subscriber
         .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
-    consumer
+    subscriber
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let mut source = factory.construct(
@@ -293,14 +293,14 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         replay.envelope.system().source_position()
     );
     let duplicate = replay.envelope.clone();
-    let output = consumer
+    let output = subscriber
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
             envelope: replay.envelope,
         })
         .await?;
-    consumer.delivery_completed(&output).await?;
+    subscriber.delivery_completed(&output).await?;
     assert_eq!(
         output
             .iter()
@@ -308,9 +308,9 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
             .sum::<usize>(),
         1
     );
-    let rows = super::super::tests::bootstrap_node::query_rows(&consumer).await?;
+    let rows = super::super::tests::bootstrap_node::query_rows(&subscriber).await?;
     assert_eq!(rows, [serde_json::json!({"id":1, "value":"final"})]);
-    assert!(consumer
+    assert!(subscriber
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
@@ -334,18 +334,18 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
     assert_eq!(journal, (1, 1, 0));
-    consumer
+    subscriber
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
-    drop(consumer);
+    drop(subscriber);
     drop(progress);
 
     let progress = owner();
-    let mut consumer = query(directory.path(), progress.clone()).await?;
-    consumer
+    let mut subscriber = query(directory.path(), progress.clone()).await?;
+    subscriber
         .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
-    consumer
+    subscriber
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let mut source = factory.construct(
@@ -371,19 +371,19 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         &["UPDATE items SET value='after-recovery' WHERE id=1"],
     )
     .await?;
-    let output = consumer
+    let output = subscriber
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
             envelope: next(&mut source).await?.envelope,
         })
         .await?;
-    consumer.delivery_completed(&output).await?;
+    subscriber.delivery_completed(&output).await?;
     assert!(!output.is_empty());
     source
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
-    consumer
+    subscriber
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     Ok(())
@@ -474,7 +474,7 @@ async fn recovery_graph_requires_the_sources_own_port_view_not_a_subscribers_pro
         }
         let graph = graph?;
         let report = graph.recovery_report(&RecoveryRequirement {
-            consumer: id(46),
+            subscriber: id(46),
             scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
             guarantees: [RecoveryGuarantee::Replay].into(),
         })?;
@@ -660,7 +660,7 @@ impl sdk::PluginSource for Probe {
         } else {
             Some((
                 StorageDurability::LOCAL_PROCESS_RESTART,
-                id(if self.mode == "wrong-consumer" {
+                id(if self.mode == "wrong-subscriber" {
                     1091
                 } else {
                     46
@@ -762,7 +762,7 @@ async fn recovery_negotiation_rejects_forged_pairing_and_activation_changes() ->
         .dependencies
         .insert("admission".into(), vec![ResourceId::try_new("journal")?]);
     assert!(factory.validate(&specification).is_err());
-    for mode in ["ignored", "substituted", "wrong-consumer"] {
+    for mode in ["ignored", "substituted", "wrong-subscriber"] {
         assert!(
             factory
                 .construct(

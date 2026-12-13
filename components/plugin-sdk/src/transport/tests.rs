@@ -406,7 +406,7 @@ fn producer_buffer_is_released_on_decode_error_and_unwind() {
             assert!(crate::wire::decode::<String>(&received).is_err());
             assert_eq!(released.load(Ordering::SeqCst), 0);
             if unwind {
-                panic!("consumer failed while holding the producer buffer");
+                panic!("subscriber failed while holding the producer buffer");
             }
         }));
         assert_eq!(result.is_err(), unwind);

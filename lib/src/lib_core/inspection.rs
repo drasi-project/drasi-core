@@ -224,7 +224,7 @@ impl InspectionApi {
     /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
     /// println!("Reaction type: {}", reaction_info.reaction_type);
     /// println!("Status: {:?}", reaction_info.status);
-    /// println!("Queries: {:?}", reaction_info.queries);
+    /// println!("Inputs: {:?}", reaction_info.inputs);
     /// # Ok(())
     /// # }
     /// ```
@@ -591,29 +591,31 @@ impl InspectionApi {
     // Metrics Inspection Methods
     // ============================================================================
 
-    /// Get per-query output metrics for a specific query.
-    ///
-    /// # Errors
-    /// Returns `DrasiError::ComponentNotFound` if the query does not exist or
-    /// has no metrics attached.
-    /// Returns `DrasiError::InvalidState` if the system is not initialized.
-    pub(crate) async fn get_query_output_metrics_by_id(
+    /// The output metrics of a continuous model that reports them.
+    pub(crate) async fn get_continuous_model_output_metrics_by_id(
         &self,
-        query_id: &ComponentId,
-    ) -> crate::error::Result<crate::metrics::QueryOutputMetricsSnapshot> {
+        id: &ComponentId,
+    ) -> crate::error::Result<crate::metrics::ContinuousModelOutputMetricsSnapshot> {
         self.state_guard.require_initialized()?;
         self.runtime
-            .query_instance(query_id)
+            .component_status(id, CONTINUOUS_MODEL)
             .await
-            .and_then(|query| {
-                query
-                    .output_metrics()
-                    .map(|metrics| metrics.snapshot())
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("Query '{query_id}' does not expose output metrics")
-                    })
-            })
-            .map_err(|error| component_error(error, CONTINUOUS_MODEL, query_id, "get_metrics"))
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "get_metrics"))?;
+        let unreported = || {
+            crate::DrasiError::invalid_state(format!(
+                "continuous model '{id}' reports no output metrics"
+            ))
+        };
+        if !self.runtime.is_query(id)? {
+            return Err(unreported());
+        }
+        self.runtime
+            .query_instance(id)
+            .await
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "get_metrics"))?
+            .output_metrics()
+            .map(|metrics| metrics.snapshot())
+            .ok_or_else(unreported)
     }
 }
 

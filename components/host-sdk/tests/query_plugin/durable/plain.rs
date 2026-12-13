@@ -281,7 +281,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             .await
             .context("query did not retain its indexed state across restart")?;
         let metrics = core
-            .get_query_output_metrics_by_name(&component_name()?)
+            .get_continuous_model_output_metrics_by_name(&component_name()?)
             .await?;
         assert_eq!(metrics.result_seq_advances, 2);
         assert_eq!(metrics.live_results_count, 1);
@@ -332,7 +332,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         assert!(reset.output_generation > previous.output_generation);
         assert_ne!(reset.config_hash, previous.config_hash);
         assert_eq!(
-            core.get_query_output_metrics_by_name(&component_name()?)
+            core.get_continuous_model_output_metrics_by_name(&component_name()?)
                 .await?
                 .outbox_latest_seq,
             reset.as_of_sequence
@@ -449,7 +449,7 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
         // Wait on the query's output position, not repeated large reads.
         tokio::time::timeout(Duration::from_secs(60), async {
             while core
-                .get_query_output_metrics_by_name(&component_name()?)
+                .get_continuous_model_output_metrics_by_name(&component_name()?)
                 .await?
                 .outbox_latest_seq
                 < u64::try_from(BATCHES)?
@@ -481,7 +481,7 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
         );
         assert!(bytes > drasi_plugin_abi::output_reads::MAX_READ_BYTES);
         assert_eq!(
-            core.get_query_output_metrics_by_name(&component_name()?)
+            core.get_continuous_model_output_metrics_by_name(&component_name()?)
                 .await?
                 .outbox_size,
             BATCHES

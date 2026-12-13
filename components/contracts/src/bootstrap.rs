@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 pub(crate) mod session;
-pub(crate) mod snapshot_consumer;
+pub(crate) mod snapshot_reader;
 
 use crate::{ChangeEnvelope, ComponentId, StreamId};
 use async_trait::async_trait;
@@ -28,7 +28,7 @@ pub const BOOTSTRAP_STATE_CHECKPOINT: &str = "\0computation:query-bootstrap-stat
 /// The checkpoint key that records whether a component's bootstrap completed.
 pub const BOOTSTRAP_COMPLETE_CHECKPOINT: &str = "\0computation:processing-bootstrap-complete:v1";
 
-/// The bootstrap status of a durable-bootstrap consumer, recovered on restart.
+/// The bootstrap status of a durable-bootstrap subscriber, recovered on restart.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapStatus {
@@ -49,7 +49,7 @@ pub struct BootstrapCompletion {
     pub state: Option<Bytes>,
 }
 
-/// The durable bootstrap state a provider keeps in its consumer's storage.
+/// The durable bootstrap state a provider keeps in its subscriber's storage.
 ///
 /// Bounded connector handover metadata in the query's own transaction domain.
 /// Writes finish before external initialization effects may begin. State survives

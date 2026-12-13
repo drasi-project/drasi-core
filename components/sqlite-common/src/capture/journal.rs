@@ -375,7 +375,7 @@ impl Journal {
                     .checkpoints
                     .contains_key(&SourceProgressKey::Source(source.clone())),
                 SourceFailure::PositionUnavailable(
-                    "SQLite journal is missing for an existing consumer cursor".into()
+                    "SQLite journal is missing for an existing subscriber cursor".into()
                 )
             );
             anyhow::ensure!(
@@ -470,7 +470,7 @@ impl Journal {
         anyhow::ensure!(
             stored == binding,
             SourceFailure::SchemaChanged(
-                "SQLite journal belongs to a different source, stream, consumer or table selection"
+                "SQLite journal belongs to a different source, stream, subscriber or table selection"
                     .into()
             )
         );
@@ -528,7 +528,7 @@ impl Journal {
         let resume = match (journal.position(snapshot)?, coordination) {
             (Some(position), _) if position > head => {
                 return Err(SourceFailure::PositionUnavailable(format!(
-                    "SQLite consumer cursor {position} is past the journal head {head}"
+                    "SQLite subscriber cursor {position} is past the journal head {head}"
                 ))
                 .into())
             }
@@ -543,7 +543,7 @@ impl Journal {
                 anyhow::ensure!(
                     retired == 0,
                     SourceFailure::PositionUnavailable(
-                        "SQLite consumer has no cursor for already retired history".into()
+                        "SQLite subscriber has no cursor for already retired history".into()
                     )
                 );
                 0
@@ -558,7 +558,7 @@ impl Journal {
     pub(super) fn position(&self, snapshot: &SourceProgressSnapshot) -> Result<Option<u64>> {
         anyhow::ensure!(
             snapshot.failure.is_none() && snapshot.reset_generation == self.generation,
-            "SQLite consumer progress is fenced or reset"
+            "SQLite subscriber progress is fenced or reset"
         );
         checkpoint(snapshot, &self.source, self.epoch)
     }
@@ -719,7 +719,7 @@ impl Journal {
         if let Some(confirmed) = confirmed {
             anyhow::ensure!(
                 confirmed <= self.head,
-                "SQLite consumer progress moved outside emitted history"
+                "SQLite subscriber progress moved outside emitted history"
             );
             let position = confirmed.min(self.sent).min(floor.unwrap_or(u64::MAX));
             if snapshot.ready && position > self.retired {

@@ -37,12 +37,12 @@ pub(super) fn has_cut_reader(graph: &Graph, source: &Endpoint) -> bool {
 }
 
 impl StateLane {
-    pub(super) fn has_seed(graph: &GraphSnapshot, consumer: &ComponentId) -> bool {
-        let Some(node) = graph.nodes.iter().find(|n| n.descriptor.id() == consumer) else {
+    pub(super) fn has_seed(graph: &GraphSnapshot, subscriber: &ComponentId) -> bool {
+        let Some(node) = graph.nodes.iter().find(|n| n.descriptor.id() == subscriber) else {
             return false;
         };
         let is_seed = |edge: &EdgeDefinition| {
-            &edge.to.component == consumer
+            &edge.to.component == subscriber
                 && node
                     .descriptor
                     .ports()
@@ -102,18 +102,18 @@ impl StateLane {
         runtime: &Graph,
         edge: &EdgeSnapshot,
         producer: &drasi_contracts::ComponentDescription,
-        consumer: &drasi_contracts::ComponentDescription,
+        subscriber: &drasi_contracts::ComponentDescription,
     ) -> GraphResult<Option<Self>> {
         let graph = &runtime.snapshot;
         let requested = edge
             .policy
             .initial_state
-            .or(consumer.upstream_initial_state);
-        if consumer.requires_shared_input_cut && requested != Some(false) {
+            .or(subscriber.upstream_initial_state);
+        if subscriber.requires_shared_input_cut && requested != Some(false) {
             let target = &runtime.nodes[runtime.ids[&edge.definition.to.component]];
             let participates = |def: &EdgeDefinition, policy: &crate::graph::RelationshipPolicy| {
                 def.to.component == edge.definition.to.component
-                    && policy.initial_state.or(consumer.upstream_initial_state) != Some(false)
+                    && policy.initial_state.or(subscriber.upstream_initial_state) != Some(false)
                     && target.descriptor.state_port_for(&def.to.port).is_some()
             };
             if participates(&edge.definition, &edge.policy)
@@ -141,7 +141,7 @@ impl StateLane {
             }
         }
         if requested == Some(false)
-            || consumer.local_seed
+            || subscriber.local_seed
             || graph.is_bootstrap_relationship(&edge.definition)
             || Self::has_seed(graph, &edge.definition.to.component)
         {
@@ -171,7 +171,7 @@ impl StateLane {
         }
         // A producer with no state of its own (no state lane, or a source
         // relaying from a bootstrap provider it does not name) gives an
-        // empty starting state: the consumer starts empty and follows
+        // empty starting state: the subscriber starts empty and follows
         // changes. A producer that cannot answer when asked (not running, or
         // its provider failing) still reports that it is not ready through
         // its lane.
@@ -232,7 +232,7 @@ impl StateLane {
             index,
             BootstrapOutputEdge {
                 output_port: self.output.port.clone(),
-                consumer: self.input.component,
+                subscriber: self.input.component,
                 input_port: self.input.port.clone(),
             },
             BootstrapInputEdge {

@@ -313,7 +313,7 @@ async fn network_commit_case(grpc: bool, before: bool, stop: CommitStop) -> Resu
                 .await?;
                 assert_eq!(outcome["receipts"][0]["position"], 1, "{outcome}");
             }
-            while channel.progress().await?.processed["consumer"] != 1 {
+            while channel.progress().await?.processed["subscriber"] != 1 {
                 tokio::task::yield_now().await;
             }
             assert_eq!(channel.progress().await?.accepted, 1);
@@ -367,7 +367,7 @@ async fn network_graceful_stop_retries_after_boundary_timeout_multi_thread() -> 
     graceful_stop_retries_after_deadline().await
 }
 
-const CONSUMER_ID: &str = "484abdae-6a47-5e92-acbc-64b4bf53fcc2";
+const SUBSCRIBER_ID: &str = "484abdae-6a47-5e92-acbc-64b4bf53fcc2";
 
 fn only(id: &str) -> Result<GraphSelection> {
     Ok(GraphSelection::Exact(vec![ComponentId::try_new(id)?]))
@@ -492,7 +492,7 @@ async fn graceful_stop_answers_in_flight_server_sequenced_commits() -> Result<()
         let seen = harness.seen.clone();
         harness
             .drive(true, |_| async {
-                while channel.progress().await?.processed["consumer"] != 2 {
+                while channel.progress().await?.processed["subscriber"] != 2 {
                     tokio::task::yield_now().await;
                 }
                 assert_eq!(channel.progress().await?.accepted, 2, "grpc={grpc}");
@@ -577,13 +577,13 @@ async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     assert_eq!(channel.progress().await?.accepted, 2);
                     let report = control
-                        .start_components(GraphRevision(1), only(CONSUMER_ID)?)
+                        .start_components(GraphRevision(1), only(SUBSCRIBER_ID)?)
                         .await?;
                     assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
                     Ok(())
                 };
                 tokio::try_join!(send, release)?;
-                while channel.progress().await?.processed["consumer"] != 3 {
+                while channel.progress().await?.processed["subscriber"] != 3 {
                     tokio::task::yield_now().await;
                 }
                 assert_eq!(channel.progress().await?.accepted, 3);
@@ -658,15 +658,15 @@ async fn full_journal_deadline_refuses_standard_batches_with_retry_after() -> Re
             assert_eq!(body["events_processed"], 2, "{body}");
             assert_eq!(channel.progress().await?.accepted, 2);
             let report = control
-                .start_components(GraphRevision(1), only(CONSUMER_ID)?)
+                .start_components(GraphRevision(1), only(SUBSCRIBER_ID)?)
                 .await?;
             assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
-            while channel.progress().await?.processed["consumer"] != 2 {
+            while channel.progress().await?.processed["subscriber"] != 2 {
                 tokio::task::yield_now().await;
             }
             let response = batch(vec![http_event(3)]).await?;
             assert_eq!(response.status(), StatusCode::OK);
-            while channel.progress().await?.processed["consumer"] != 3 {
+            while channel.progress().await?.processed["subscriber"] != 3 {
                 tokio::task::yield_now().await;
             }
             assert_eq!(*seen.lock().expect("capture lock"), [1, 2, 3]);
@@ -903,7 +903,7 @@ async fn durable_webhooks_resume_and_dedupe_explicit_session_retries() -> Result
                     assert_eq!(retry["receipts"], receipts, "{retry}");
                     let (code, implicit) = deliver(port, 3, None).await?;
                     assert_eq!(code, StatusCode::OK, "{implicit}");
-                    while channel.progress().await?.processed["consumer"] != 3 {
+                    while channel.progress().await?.processed["subscriber"] != 3 {
                         tokio::task::yield_now().await;
                     }
                     assert_eq!(channel.progress().await?.accepted, 3);
@@ -991,7 +991,7 @@ async fn both_network_protocols_recover_after_process_exit_without_client_receip
                 let (_, outcome) = post(&client, &base, "events", json!({"session":session,"sequence":1,"event":http_event(1)})).await?;
                 assert_eq!(outcome["receipts"][0]["position"], 1, "{outcome}");
             }
-            while channel.progress().await?.processed["consumer"] != 1 { tokio::task::yield_now().await; }
+            while channel.progress().await?.processed["subscriber"] != 1 { tokio::task::yield_now().await; }
             assert_eq!(channel.progress().await?.accepted, 1);
             assert_eq!(*seen.lock().unwrap(), [1]);
             Ok(())
@@ -1002,10 +1002,10 @@ async fn both_network_protocols_recover_after_process_exit_without_client_receip
     Ok(())
 }
 
-/// A consumer subscribing late to a running durable HTTP or gRPC source reads
+/// A subscriber subscribing late to a running durable HTTP or gRPC source reads
 /// the journal from its own position, and input admitted while it is stopped
 /// is replayed when it starts again. The source is never restarted and the
-/// other consumer's pipe and deliveries are untouched.
+/// other subscriber's pipe and deliveries are untouched.
 #[tokio::test(flavor = "current_thread")]
 async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed() -> Result<()> {
     for grpc in [false, true] {
@@ -1034,7 +1034,7 @@ async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed()
                         .with_context(|| format!("{what} never saw {expected:?}"))
                     };
                     standard_submit_when_active(grpc, port, 1).await?;
-                    wait("the consumer", seen.clone(), vec![1]).await?;
+                    wait("the subscriber", seen.clone(), vec![1]).await?;
                     let untouched = |control: &GraphControl| {
                         let observed = control.observed();
                         let source =
@@ -1095,7 +1095,7 @@ async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed()
                     wait("the late subscriber", late.clone(), vec![1]).await?;
                     handle.stop().await?;
                     standard_submit_when_active(grpc, port, 2).await?;
-                    wait("the consumer", seen.clone(), vec![1, 2]).await?;
+                    wait("the subscriber", seen.clone(), vec![1, 2]).await?;
                     assert_eq!(*late.lock().unwrap(), [1]);
                     assert_eq!(channel.progress().await?.processed["late"], 1);
                     handle.start().await?;
@@ -1294,7 +1294,7 @@ impl Harness {
             .bind_stream(source.clone(), definition.stream.clone())
             .connect(
                 EdgeDefinition::new(source, target),
-                Box::new(definition.pipe(resource, "consumer", SubscriptionStart::Earliest)),
+                Box::new(definition.pipe(resource, "subscriber", SubscriptionStart::Earliest)),
             )
             .build()?;
         Ok(Self {
@@ -1304,7 +1304,7 @@ impl Harness {
             contexts,
         })
     }
-    async fn drive<F, W, T>(&mut self, consumers: bool, work: F) -> Result<T>
+    async fn drive<F, W, T>(&mut self, subscribers: bool, work: F) -> Result<T>
     where
         F: FnOnce(GraphControl) -> W,
         W: Future<Output = Result<T>>,
@@ -1317,7 +1317,7 @@ impl Harness {
                     control.deployment_report().await?.summary,
                     OperationSummary::Completed
                 );
-                let selection = if consumers {
+                let selection = if subscribers {
                     GraphSelection::All
                 } else {
                     GraphSelection::Exact(vec![ComponentId::try_new(SOURCE_ID)?])
@@ -1446,7 +1446,7 @@ async fn standard_routes_commit_through_the_server_sequenced_producer() -> Resul
                     while channel.progress().await?.accepted != expected {
                         tokio::task::yield_now().await;
                     }
-                    // Every committed value reaches the consumer; a reopened
+                    // Every committed value reaches the subscriber; a reopened
                     // journal may also redeliver earlier unacknowledged ones.
                     while !values
                         .iter()
@@ -1528,7 +1528,7 @@ async fn incoming_durable_network_context_survives_admission_callbacks() -> Resu
                     .await?;
                     assert_eq!(status, StatusCode::OK, "{outcome}");
                 }
-                while channel.progress().await?.processed["consumer"] != 2 {
+                while channel.progress().await?.processed["subscriber"] != 2 {
                     tokio::task::yield_now().await;
                 }
                 assert_eq!(
@@ -1616,7 +1616,7 @@ async fn http_durable_receipts_partial_batch_reconstruction_and_retirement() -> 
                 return Ok((session, receipts["receipts"].clone()));
             }
             assert_eq!(session, saved_session);
-            while channel.progress().await?.processed["consumer"] != 2 { tokio::task::yield_now().await; }
+            while channel.progress().await?.processed["subscriber"] != 2 { tokio::task::yield_now().await; }
             let (_, retry) = post(&client, &base, "events/batch",
                 json!({"session":session,"first_sequence":1,"events":[http_event(1),http_event(2)]})).await?;
             assert_eq!(retry["receipts"], saved_receipts);
@@ -1628,7 +1628,7 @@ async fn http_durable_receipts_partial_batch_reconstruction_and_retirement() -> 
             let (code, outcome) = post(&client, &base, "events", json!({"session":session,"sequence":3,"event":http_event(3)})).await?;
             assert_eq!(code, StatusCode::OK, "{outcome}");
             assert_eq!(outcome["receipts"][0]["position"], 3);
-            while channel.progress().await?.processed["consumer"] != 3 { tokio::task::yield_now().await; }
+            while channel.progress().await?.processed["subscriber"] != 3 { tokio::task::yield_now().await; }
             assert_eq!(*seen.lock().unwrap(), [1,2,3]);
             let (_, status) = post(&client, &base, "producers/status", json!({"session":session})).await?;
             assert_eq!(status["next_sequence"], 4);
@@ -1747,7 +1747,7 @@ async fn grpc_durable_stream_reconstruction_receipts_and_retirement() -> Result<
                 return Ok(session);
             }
             assert_eq!(Some(&session), saved.as_ref());
-            while channel.progress().await?.processed["consumer"] != 2 { tokio::task::yield_now().await; }
+            while channel.progress().await?.processed["subscriber"] != 2 { tokio::task::yield_now().await; }
             assert!(matches!(admit(&mut client, request(&session, 2, 20)).await?,
                 proto::admit_response::Result::Error(error) if error.kind == proto::ErrorKind::PayloadConflict as i32));
             let original = admit(&mut client, request(&session, 2, 2)).await?;
@@ -1755,7 +1755,7 @@ async fn grpc_durable_stream_reconstruction_receipts_and_retirement() -> Result<
             let proto::admit_response::Result::Receipt(original) = original else { anyhow::bail!("{original:?}"); };
             assert_eq!(lookup, Some(proto::receipt_response::Result::Receipt(original)));
             assert!(matches!(admit(&mut client, request(&session, 3, 3)).await?, proto::admit_response::Result::Receipt(value) if value.position == 3));
-            while channel.progress().await?.processed["consumer"] != 3 { tokio::task::yield_now().await; }
+            while channel.progress().await?.processed["subscriber"] != 3 { tokio::task::yield_now().await; }
             assert_eq!(*seen.lock().unwrap(), [1,2,3]);
             let status = client.producer_status(proto::SessionRequest { source_id:SOURCE_ID.into(), session:Some(session.clone()) }).await?.into_inner().result;
             assert!(matches!(status, Some(proto::status_response::Result::Status(value)) if value.next_sequence == Some(4) && value.earliest_receipt == Some(2)));

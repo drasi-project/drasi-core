@@ -227,7 +227,7 @@ fn input(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn grpc_stream_totals_preserve_the_consumer_contract_and_failed_prefix() -> Result<()> {
+async fn grpc_stream_totals_preserve_the_subscriber_contract_and_failed_prefix() -> Result<()> {
     for linked in [true, false] {
         let port = free_port();
         let mut source = family_component(

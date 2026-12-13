@@ -323,11 +323,11 @@ pub(super) fn start_contextual_operation(
         transport::export_cancellable_operation(
             scope.scope(async move {
                 let _guard = guard;
-                let consumer = instance
+                let subscriber = instance
                     .delivery_reaction
                     .as_ref()
                     .context("checked delivery reaction")?;
-                consumer
+                subscriber
                     .run(execute_guarded(
                         instance.clone(),
                         call,

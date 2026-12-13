@@ -3,7 +3,7 @@
 
 //! A source that declares a restart-stable, replayable output and emits
 //! nothing itself: hosts inject envelopes carrying a persistent producer
-//! identity, so exactly-once consumers may be connected to it.
+//! identity, so exactly-once subscribers may be connected to it.
 
 use async_trait::async_trait;
 use drasi_contracts::{

@@ -1711,7 +1711,7 @@ async fn a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart
 
 async fn two_paths_meet_a_recovery_assertion(ruled: bool) {
     let requirement = crate::graph::RecoveryRequirement {
-        consumer: id(DURABLE),
+        subscriber: id(DURABLE),
         scope: crate::graph::RecoveryScope::Failure(
             drasi_core::interface::FailureMode::ProcessRestart,
         ),

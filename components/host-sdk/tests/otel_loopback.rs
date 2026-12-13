@@ -440,7 +440,7 @@ mod durable {
             .bind_stream(source.clone(), definition()?.stream)
             .connect(
                 EdgeDefinition::new(source, target),
-                Box::new(definition()?.pipe(resource, "consumer", SubscriptionStart::Earliest)),
+                Box::new(definition()?.pipe(resource, "subscriber", SubscriptionStart::Earliest)),
             )
             .build()?)
     }
@@ -483,7 +483,7 @@ mod durable {
         })
     }
 
-    /// Exports are admitted to the journal while the consumer is down, are
+    /// Exports are admitted to the journal while the subscriber is down, are
     /// replayed to it after a restart, and the restarted source keeps its
     /// projection state: a re-observed service is an update, and an element
     /// admitted before the restart still expires on its TTL.
@@ -510,7 +510,7 @@ mod durable {
                     export_until_accepted(&channel, port, metrics, 1).await?;
                     traces(format!("http://127.0.0.1:{port}")).await?;
                     assert!(channel.progress().await?.accepted >= 2);
-                    assert_eq!(channel.progress().await?.processed["consumer"], 0);
+                    assert_eq!(channel.progress().await?.processed["subscriber"], 0);
                     anyhow::Ok(())
                 }
                 .await;
@@ -526,7 +526,7 @@ mod durable {
         }
         assert!(
             seen.lock().expect("capture").is_empty(),
-            "the consumer was down"
+            "the subscriber was down"
         );
 
         let port = free_port();
@@ -571,7 +571,7 @@ mod durable {
         let replayed = observed
             .iter()
             .position(|change| *change == ("insert", "svc:checkout".into()))
-            .context("the input accepted while the consumer was down is replayed")?;
+            .context("the input accepted while the subscriber was down is replayed")?;
         assert!(observed.contains(&("insert", "dep:svc:checkout:svc:payments".into())));
         let after_restart = &observed[replayed + 1..];
         assert!(

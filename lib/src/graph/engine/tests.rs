@@ -258,7 +258,7 @@ async fn remove_subscriber(control: &GraphControl, erase: bool) {
         .retain(|relationship| relationship.definition.to.component != id(LATE));
     desired
         .subscriptions
-        .retain(|(_, consumer)| consumer != &id(LATE));
+        .retain(|(_, subscriber)| subscriber != &id(LATE));
     desired
         .control_connections
         .retain(|(from, to)| from != &id(LATE) && to != &id(LATE));

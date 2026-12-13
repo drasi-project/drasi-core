@@ -160,7 +160,7 @@ fn graph(
         )
         .build()?;
     let recovery = graph.recovery_report(&RecoveryRequirement {
-        consumer: ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
+        subscriber: ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
         guarantees: [RecoveryGuarantee::Acceptance].into(),
     })?;
@@ -379,7 +379,7 @@ async fn removal_contract() -> Result<()> {
                         )?)?
                         .stop()
                         .await
-                        .context("pausing the consumer before admitting input")?;
+                        .context("pausing the subscriber before admitting input")?;
                 }
                 let receipt = admit(&admission, &session, 1, &event(1)?).await?;
                 if remove {
@@ -397,7 +397,7 @@ async fn removal_contract() -> Result<()> {
                         .stop()
                         .await
                         .context("stopping the admitted source")?;
-                    // The stopped consumer does not hold the connection's
+                    // The stopped subscriber does not hold the connection's
                     // deletion back: what it has not read is erased (7.2).
                     let preview = control
                         .preview(
@@ -804,8 +804,8 @@ fn application_erasing_removal_deletes_its_graph_owned_journal() -> Result<()> {
 }
 
 /// Removing a source with an admitted, undelivered write together with its
-/// stopped consumer commits without waiting for the consumer, and erases
-/// the consumer's cursor and the obligation it held (7.2): nothing in the
+/// stopped subscriber commits without waiting for the subscriber, and erases
+/// the subscriber's cursor and the obligation it held (7.2): nothing in the
 /// borrowed journal is kept for them.
 async fn removed_reader_contract() -> Result<()> {
     let directory = tempfile::tempdir()?;
@@ -817,7 +817,7 @@ async fn removed_reader_contract() -> Result<()> {
         admission.clone(),
     )?;
     let output = source.output();
-    let consumer = ComponentId::try_new("701d75b8-b661-5f75-a091-8e21d0bfa98d")?;
+    let subscriber = ComponentId::try_new("701d75b8-b661-5f75-a091-8e21d0bfa98d")?;
     let journal = ResourceId::try_new("journal")?;
     let (sender, mut delivered) = mpsc::channel(8);
     let batch = ComponentBatch::builder()
@@ -829,7 +829,7 @@ async fn removed_reader_contract() -> Result<()> {
             drasi_lib::graph::ComponentName::try_new("capture")?,
             Box::new(Capture {
                 descriptor: ComponentDescriptor::try_new(
-                    consumer.clone(),
+                    subscriber.clone(),
                     vec![PortDescriptor::new(
                         PortId::try_new("in")?,
                         PortDirection::Input,
@@ -852,7 +852,7 @@ async fn removed_reader_contract() -> Result<()> {
         .connect(
             EdgeDefinition::new(
                 output,
-                Endpoint::new(consumer.clone(), PortId::try_new("in")?),
+                Endpoint::new(subscriber.clone(), PortId::try_new("in")?),
             ),
             Box::new(
                 channel
@@ -869,9 +869,9 @@ async fn removed_reader_contract() -> Result<()> {
         .await?;
     core.start().await?;
     tokio::time::timeout(Duration::from_secs(10), admission.wait_active()).await??;
-    core.stop_reaction_by_id(&consumer)
+    core.stop_reaction_by_id(&subscriber)
         .await
-        .context("stopping the consumer")?;
+        .context("stopping the subscriber")?;
     let session = admission
         .register_producer(ComponentId::try_new(
             "05917d50-b359-5767-9855-c3b33fa5e5e9",
@@ -908,12 +908,12 @@ async fn removed_reader_contract() -> Result<()> {
     assert!(status.converged(), "{status:?}");
     assert!(
         began.elapsed() < drasi_lib::graph::DEFAULT_CLEANUP_TIMEOUT,
-        "the removal waited {:?} for the stopped consumer",
+        "the removal waited {:?} for the stopped subscriber",
         began.elapsed()
     );
     assert!(
         delivered.try_recv().is_err(),
-        "the stopped consumer read nothing"
+        "the stopped subscriber read nothing"
     );
     core.shutdown().await?;
     drop((core, admission));

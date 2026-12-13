@@ -3,7 +3,7 @@
 
 //! Declared component descriptions are compared when the graph binds an
 //! edge or a resource. A mismatch never rejects the graph: both nodes stay,
-//! the edge is failed and unbound, and the consumer carries a terminal
+//! the edge is failed and unbound, and the subscriber carries a terminal
 //! binding failure until either side changes.
 
 use crate::support as fixture_support;
@@ -49,7 +49,7 @@ fn producer_description(descriptor: &ComponentDescriptor, identity: &str) -> Ins
     }
 }
 
-fn consumer_description(descriptor: &ComponentDescriptor, delivery: &str) -> InstanceDeclaration {
+fn subscriber_description(descriptor: &ComponentDescriptor, delivery: &str) -> InstanceDeclaration {
     let declaration =
         InstanceDeclaration::undeclared().providing(Claim::component(Capability::Persistence));
     match delivery {
@@ -90,13 +90,13 @@ impl EnvelopeSource for Producer {
     }
 }
 
-struct Consumer {
+struct Subscriber {
     descriptor: ComponentDescriptor,
     description: InstanceDeclaration,
 }
 
 #[async_trait]
-impl Component for Consumer {
+impl Component for Subscriber {
     fn description(&self) -> ComponentDescription {
         self.description.relations.clone()
     }
@@ -110,7 +110,7 @@ impl Component for Consumer {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Consumer {
+impl EnvelopeReaction for Subscriber {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -169,21 +169,20 @@ impl ComponentFactory for ProducerFactory {
     }
 }
 
-/// Consumers declare their inputs' `delivery`, and optionally require a
+/// Subscribers declare their inputs' `delivery`, and optionally require a
 /// durable `store`.
-struct ConsumerFactory(FactoryDescriptor);
+struct SubscriberFactory(FactoryDescriptor);
 
 #[async_trait]
-impl ComponentFactory for ConsumerFactory {
+impl ComponentFactory for SubscriberFactory {
     fn declare(
         &self,
         context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<InstanceDeclaration> {
         Ok(
-            describe_consumer(context.specification).with_fingerprints(Fingerprints::runtime_only(
-                1,
-                &serde_json::to_value(context.configuration)?,
-            )),
+            describe_subscriber(context.specification).with_fingerprints(
+                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
+            ),
         )
     }
 
@@ -206,15 +205,15 @@ impl ComponentFactory for ConsumerFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::reaction(Box::new(Consumer {
-            description: describe_consumer(&context.specification),
+        Ok(ConstructedComponent::reaction(Box::new(Subscriber {
+            description: describe_subscriber(&context.specification),
             descriptor: context.specification.descriptor.clone(),
         })))
     }
 }
 
-fn describe_consumer(specification: &ComponentSpecification) -> InstanceDeclaration {
-    let description = consumer_description(
+fn describe_subscriber(specification: &ComponentSpecification) -> InstanceDeclaration {
+    let description = subscriber_description(
         &specification.descriptor,
         &configured(specification, "delivery"),
     );
@@ -280,7 +279,7 @@ fn producer_spec(
     }
 }
 
-fn consumer_descriptor(id: u128) -> ComponentDescriptor {
+fn subscriber_descriptor(id: u128) -> ComponentDescriptor {
     ComponentDescriptor::try_new(
         component(id),
         vec![PortDescriptor::new(
@@ -290,17 +289,17 @@ fn consumer_descriptor(id: u128) -> ComponentDescriptor {
             PipeRequirements::default(),
         )],
     )
-    .expect("consumer descriptor")
+    .expect("subscriber descriptor")
 }
 
-fn consumer_spec(
-    factory: &ConsumerFactory,
+fn subscriber_spec(
+    factory: &SubscriberFactory,
     id: u128,
     delivery: &str,
     store: Option<&str>,
 ) -> ComponentSpecification {
     ComponentSpecification {
-        descriptor: consumer_descriptor(id),
+        descriptor: subscriber_descriptor(id),
         role: ComponentRole::Reaction,
         completion: Some(ReactionCompletion::Handled),
         implementation: factory.0.implementation.clone(),
@@ -326,7 +325,7 @@ fn edge(from: u128, to: u128) -> EdgeDefinition {
 
 struct Fixture {
     producers: Arc<ProducerFactory>,
-    consumers: Arc<ConsumerFactory>,
+    subscribers: Arc<SubscriberFactory>,
 }
 
 impl Fixture {
@@ -336,8 +335,8 @@ impl Fixture {
                 "test/described-producer",
                 ComponentRole::Source,
             ))),
-            consumers: Arc::new(ConsumerFactory(factory_descriptor(
-                "test/described-consumer",
+            subscribers: Arc::new(SubscriberFactory(factory_descriptor(
+                "test/described-subscriber",
                 ComponentRole::Reaction,
             ))),
         }
@@ -366,7 +365,7 @@ impl Fixture {
             )
     }
 
-    fn consumer(
+    fn subscriber(
         &self,
         builder: GraphBuilder,
         id: u128,
@@ -374,9 +373,9 @@ impl Fixture {
         store: Option<&str>,
     ) -> GraphBuilder {
         builder.component(
-            name(&format!("consumer-{id}")),
-            consumer_spec(&self.consumers, id, delivery, store),
-            self.consumers.clone(),
+            name(&format!("subscriber-{id}")),
+            subscriber_spec(&self.subscribers, id, delivery, store),
+            self.subscribers.clone(),
         )
     }
 }
@@ -413,8 +412,11 @@ fn assert_incompatible_edge(observed: &ObservedGraph, from: u128, to: u128) {
         BindingState::Failed,
         "{relationship:?}"
     );
-    let consumer = &observed.components[&component(to)];
-    let failure = consumer.failure.as_ref().expect("consumer binding failure");
+    let subscriber = &observed.components[&component(to)];
+    let failure = subscriber
+        .failure
+        .as_ref()
+        .expect("subscriber binding failure");
     assert_eq!(failure.phase, FailurePhase::Binding);
     assert_eq!(failure.disposition, FailureDisposition::Terminal);
     assert!(
@@ -427,7 +429,7 @@ fn assert_incompatible_edge(observed: &ObservedGraph, from: u128, to: u128) {
         ),
         "{failure:?}"
     );
-    assert_eq!(consumer.realization, RealizationState::Blocked);
+    assert_eq!(subscriber.realization, RealizationState::Blocked);
     let producer = &observed.components[&component(from)];
     assert!(producer.failure.is_none(), "{producer:?}");
 }
@@ -442,17 +444,17 @@ fn assert_bound(observed: &ObservedGraph, from: u128, to: u128) {
     assert!(observed.components[&component(to)].failure.is_none());
 }
 
-async fn incompatible_edge_fails_on_its_consumer_while_unrelated_components_bind() {
+async fn incompatible_edge_fails_on_its_subscriber_while_unrelated_components_bind() {
     let fixture = Fixture::new();
     let mut builder = fixture.builder();
     builder = fixture.producer(builder, 1, "volatile", None);
-    builder = fixture.consumer(builder, 2, "exactlyOnce", None);
+    builder = fixture.subscriber(builder, 2, "exactlyOnce", None);
     builder = fixture.producer(builder, 3, "durable", None);
-    builder = fixture.consumer(builder, 4, "exactlyOnce", None);
+    builder = fixture.subscriber(builder, 4, "exactlyOnce", None);
     builder = fixture.producer(builder, 5, "volatile", None);
-    builder = fixture.consumer(builder, 6, "atLeastOnce", None);
+    builder = fixture.subscriber(builder, 6, "atLeastOnce", None);
     builder = fixture.producer(builder, 7, "relay", None);
-    builder = fixture.consumer(builder, 8, "atLeastOnce", None);
+    builder = fixture.subscriber(builder, 8, "atLeastOnce", None);
     for (from, to) in [(1, 2), (3, 4), (5, 6), (7, 8)] {
         builder = connect(builder, from, to);
     }
@@ -475,13 +477,13 @@ async fn incompatible_edge_fails_on_its_consumer_while_unrelated_components_bind
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn incompatible_edge_fails_on_its_consumer_current_thread() {
-    incompatible_edge_fails_on_its_consumer_while_unrelated_components_bind().await;
+async fn incompatible_edge_fails_on_its_subscriber_current_thread() {
+    incompatible_edge_fails_on_its_subscriber_while_unrelated_components_bind().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn incompatible_edge_fails_on_its_consumer_multi_thread() {
-    incompatible_edge_fails_on_its_consumer_while_unrelated_components_bind().await;
+async fn incompatible_edge_fails_on_its_subscriber_multi_thread() {
+    incompatible_edge_fails_on_its_subscriber_while_unrelated_components_bind().await;
 }
 
 async fn reconcile(control: &GraphControl, mutations: Vec<DesiredMutation>) {
@@ -497,7 +499,11 @@ async fn reconcile(control: &GraphControl, mutations: Vec<DesiredMutation>) {
         .expect("committed");
 }
 
-fn desired_consumer(control: &GraphControl, fixture: &Fixture, delivery: &str) -> DesiredComponent {
+fn desired_subscriber(
+    control: &GraphControl,
+    fixture: &Fixture,
+    delivery: &str,
+) -> DesiredComponent {
     let mut desired = control
         .desired_snapshot()
         .select(GraphSelection::All)
@@ -505,16 +511,16 @@ fn desired_consumer(control: &GraphControl, fixture: &Fixture, delivery: &str) -
         .components
         .into_iter()
         .find(|node| node.descriptor.id() == &component(2))
-        .expect("consumer");
+        .expect("subscriber");
     desired.construction =
-        ComponentConstruction::Factory(consumer_spec(&fixture.consumers, 2, delivery, None));
+        ComponentConstruction::Factory(subscriber_spec(&fixture.subscribers, 2, delivery, None));
     desired
 }
 
 async fn changing_either_side_clears_the_failure() {
-    // Fixing the consumer's declaration through a managed replacement.
+    // Fixing the subscriber's declaration through a managed replacement.
     let fixture = Fixture::new();
-    let builder = fixture.consumer(
+    let builder = fixture.subscriber(
         fixture.producer(fixture.builder(), 1, "volatile", None),
         2,
         "exactlyOnce",
@@ -525,7 +531,7 @@ async fn changing_either_side_clears_the_failure() {
         assert_incompatible_edge(&control.observed(), 1, 2);
         reconcile(
             &control,
-            vec![DesiredMutation::ReplaceComponent(desired_consumer(
+            vec![DesiredMutation::ReplaceComponent(desired_subscriber(
                 &control,
                 &fixture,
                 "atLeastOnce",
@@ -538,9 +544,9 @@ async fn changing_either_side_clears_the_failure() {
     })
     .await;
 
-    // Removing the edge clears the consumer's failure too.
+    // Removing the edge clears the subscriber's failure too.
     let fixture = Fixture::new();
-    let builder = fixture.consumer(
+    let builder = fixture.subscriber(
         fixture.producer(fixture.builder(), 1, "volatile", None),
         2,
         "exactlyOnce",
@@ -581,7 +587,7 @@ async fn changing_either_side_clears_the_failure_multi_thread() {
 #[tokio::test(flavor = "current_thread")]
 async fn binding_an_incompatible_edge_later_fails_without_rejecting_the_change() {
     let fixture = Fixture::new();
-    let builder = fixture.consumer(
+    let builder = fixture.subscriber(
         fixture.producer(fixture.builder(), 1, "volatile", None),
         2,
         "exactlyOnce",
@@ -627,7 +633,7 @@ async fn constructed_components_declare_through_their_instance() {
             Endpoint::new(component(1), port("out")),
             StreamId::try_new("constructed/out").expect("stream"),
         );
-    let builder = fixture.consumer(builder, 2, "exactlyOnce", None);
+    let builder = fixture.subscriber(builder, 2, "exactlyOnce", None);
     let graph = connect(builder, 1, 2).build().expect("graph");
     deployed(graph, |control| async move {
         assert_incompatible_edge(&control.observed(), 1, 2);
@@ -641,7 +647,7 @@ async fn resource_bindings_are_checked_against_declared_requirements() {
     let store = ResourceId::try_new("store").expect("resource");
     let build = |claims: Vec<Claim>| {
         fixture
-            .consumer(fixture.builder(), 2, "unkeyed", Some("store"))
+            .subscriber(fixture.builder(), 2, "unkeyed", Some("store"))
             .declare_resource(ResourceSpecification {
                 id: store.clone(),
                 role: ResourceRole::StateStore,
@@ -771,8 +777,8 @@ async fn a_declaration_outside_the_kinds_lists_fails_creation() {
 }
 
 /// A query's outputs follow its index provider's declared durability: an
-/// in-memory query cannot feed an exactly-once consumer, and an
-/// at-least-once consumer accepts it.
+/// in-memory query cannot feed an exactly-once subscriber, and an
+/// at-least-once subscriber accepts it.
 #[tokio::test(flavor = "current_thread")]
 async fn queries_declare_through_their_index_provider() {
     for (delivery, compatible) in [("exactlyOnce", false), ("atLeastOnce", true)] {
@@ -836,7 +842,7 @@ async fn queries_declare_through_their_index_provider() {
                 Endpoint::new(component(10), port("out")),
                 StreamId::try_new("query/out").expect("stream"),
             );
-        let builder = fixture.consumer(builder, 2, delivery, None);
+        let builder = fixture.subscriber(builder, 2, delivery, None);
         let graph = connect(builder, 10, 2).build().expect("graph");
         deployed(graph, move |control| async move {
             let observed = control.observed();
@@ -913,7 +919,7 @@ async fn binding_follows_the_relay_of_starting_state() {
                 InstanceDeclaration::undeclared()
                     .providing(Claim::output(Capability::StartingState, port("out")))
             } else {
-                producer_description(&consumer_descriptor(1), "volatile")
+                producer_description(&subscriber_descriptor(1), "volatile")
             },
         };
         let reader = 100;
@@ -938,13 +944,13 @@ async fn binding_follows_the_relay_of_starting_state() {
             builder = connect(builder, relay - 1, relay);
         }
         let last = 1 + relays;
-        let consumer = consumer_descriptor(reader);
+        let subscriber = subscriber_descriptor(reader);
         builder = builder.reaction(
             name("reader"),
-            Box::new(Consumer {
+            Box::new(Subscriber {
                 description: InstanceDeclaration::undeclared()
-                    .requiring_on_inputs(&consumer, Capability::StartingState),
-                descriptor: consumer,
+                    .requiring_on_inputs(&subscriber, Capability::StartingState),
+                descriptor: subscriber,
             }),
         );
         builder = connect(builder, last, reader);

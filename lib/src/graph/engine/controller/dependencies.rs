@@ -101,7 +101,7 @@ pub(super) fn creation_dependencies(
                 node.realization == RealizationState::Created && node.failure.is_none()
             })
         })
-        // A consumer of a producer whose own inputs failed to bind is not
+        // A subscriber of a producer whose own inputs failed to bind is not
         // built until they bind.
         .chain(
             graph

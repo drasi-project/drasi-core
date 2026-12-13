@@ -658,7 +658,7 @@ async fn output_bindings_requeue_middleware_handoff_and_survive_reconstruction()
     let registry = registry(probe.clone());
     let bindings = OutputBindings::try_new([OutputDestination {
         output: PortId::try_new("out").unwrap(),
-        consumer: id("reaction"),
+        component: id("reaction"),
         input: PortId::try_new("in").unwrap(),
         journal: uuid::Uuid::from_u128(1),
         subscriber: "reaction".into(),

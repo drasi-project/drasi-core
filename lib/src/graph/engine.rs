@@ -310,7 +310,7 @@ impl Graph {
         requirement: &super::RecoveryRequirement,
     ) -> GraphResult<super::RecoveryPathReport> {
         let participants =
-            recovery::participants(&requirement.consumer, snapshot.data_connections());
+            recovery::participants(&requirement.subscriber, snapshot.data_connections());
         let contracts = participants
             .iter()
             .filter_map(|id| self.ids.get(id).map(|index| (id, index)))
@@ -333,9 +333,10 @@ impl Graph {
             self.validate_input_progress(component)?;
         }
         for requirement in &self.snapshot.recovery_requirements {
-            if requirement.guarantees.is_empty() || !self.ids.contains_key(&requirement.consumer) {
+            if requirement.guarantees.is_empty() || !self.ids.contains_key(&requirement.subscriber)
+            {
                 return Err(topology(
-                    "recovery assertion requires a known consumer and at least one guarantee",
+                    "recovery assertion requires a known subscriber and at least one guarantee",
                 ));
             }
             let report = self.recovery_report(requirement)?;
@@ -362,7 +363,7 @@ impl Graph {
         self.validate_input_progress(component)?;
         let mut selected = None;
         for requirement in &self.snapshot.recovery_requirements {
-            if !recovery::participants(&requirement.consumer, self.snapshot.data_connections())
+            if !recovery::participants(&requirement.subscriber, self.snapshot.data_connections())
                 .contains(component)
             {
                 continue;

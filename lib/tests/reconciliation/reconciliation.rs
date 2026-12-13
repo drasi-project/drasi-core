@@ -600,14 +600,14 @@ async fn sustained_multihop_fanout_churn() {
             let old = Arc::new(Calls::default());
             let new = Arc::new(Calls::default());
             let gate = Arc::new(Gate::default());
-            let mut consumer = ReactionVariant::new(old.clone());
-            consumer.gate = Some(gate.clone());
+            let mut subscriber = ReactionVariant::new(old.clone());
+            subscriber.gate = Some(gate.clone());
             let factory = Arc::new(Factory::with_variants(
                 component(1010),
                 ComponentName::try_new("transient").unwrap(),
                 &cycle.to_string(),
                 received.clone(),
-                [("old", consumer), ("new", ReactionVariant::new(new.clone()))],
+                [("old", subscriber), ("new", ReactionVariant::new(new.clone()))],
             ));
             let preview = control
                 .preview(
@@ -1168,14 +1168,14 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
     let (source, input) = source(upstream.clone());
     let (received, mut output_rx) = mpsc::channel(8);
     let gate = Arc::new(Gate::default());
-    let mut consumer = reaction(
+    let mut subscriber = reaction(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
             .expect("fixture UUID"),
         "reaction",
         downstream.clone(),
         received,
     );
-    consumer.gate = Some(gate.clone());
+    subscriber.gate = Some(gate.clone());
     let mut graph = Graph::builder("drain")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
@@ -1183,7 +1183,7 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
         )
         .reaction(
             drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
-            Box::new(consumer),
+            Box::new(subscriber),
         )
         .bind_stream(
             endpoint(
@@ -1282,14 +1282,14 @@ async fn acceptance_only_reaction_rejects_handled_drain_before_any_lifecycle_cha
     let calls = Arc::new(Calls::default());
     let (source, _input) = source(Arc::new(Calls::default()));
     let (received, _output) = mpsc::channel(8);
-    let mut consumer = reaction(
+    let mut subscriber = reaction(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
             .expect("fixture UUID"),
         "reaction",
         calls.clone(),
         received,
     );
-    consumer.accepted = true;
+    subscriber.accepted = true;
     let mut graph = Graph::builder("accepted")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
@@ -1297,7 +1297,7 @@ async fn acceptance_only_reaction_rejects_handled_drain_before_any_lifecycle_cha
         )
         .reaction(
             drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
-            Box::new(consumer),
+            Box::new(subscriber),
         )
         .bind_stream(
             endpoint(
@@ -2748,7 +2748,7 @@ async fn retained_backlog_boundaries() {
         let (source, _input) = source(Arc::new(Calls::default()));
         let (received, mut output_rx) = mpsc::channel(8);
         let gate = Arc::new(Gate::default());
-        let mut consumer = reaction(
+        let mut subscriber = reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             "reaction",
@@ -2756,7 +2756,7 @@ async fn retained_backlog_boundaries() {
             received,
         );
         if remove {
-            consumer.gate = Some(gate.clone());
+            subscriber.gate = Some(gate.clone());
         }
         let mut graph = Graph::builder("retained-boundary")
             .source(
@@ -2765,7 +2765,7 @@ async fn retained_backlog_boundaries() {
             )
             .reaction(
                 drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
-                Box::new(consumer),
+                Box::new(subscriber),
             )
             .bind_stream(
                 endpoint(
@@ -3412,7 +3412,7 @@ impl EnvelopeSource for FiniteSource {
 }
 
 #[tokio::test]
-async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed_pipes() {
+async fn exhausted_source_restart_and_replacement_resume_its_subscriber_and_closed_pipes() {
     let source_calls = Arc::new(Calls::default());
     let reaction_calls = Arc::new(Calls::default());
     let (received, mut output_rx) = mpsc::channel(8);
@@ -3497,7 +3497,7 @@ async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed
         assert_eq!(
             reaction_calls.starts.load(Ordering::SeqCst),
             2,
-            "implicit consumer resumption does not call start again"
+            "implicit subscriber resumption does not call start again"
         );
         let desired = factory.desired("live");
         let preview = control
@@ -4061,7 +4061,7 @@ async fn committed_reconciliation_ignores_disjoint_pending_start() {
         assert_eq!(actual, [("late".into(), 1), ("reaction".into(), 1)]);
 
         // Only the unrelated service is still starting. Both committed
-        // consumers have already received their exact input once.
+        // subscribers have already received their exact input once.
         assert_eq!(
             control.observed().components[&component(450)].lifecycle,
             ComponentLifecycle::Running

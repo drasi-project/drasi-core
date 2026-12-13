@@ -23,7 +23,7 @@ use crate::graph::{ApplyError, Assessment, ComponentDescriptor, PortId};
 pub use drasi_contracts::telemetry::ExecutionContext;
 pub use drasi_contracts::{
     ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, EnvelopeMessage, InputEnvelope,
-    OutputEnvelope, ReactionBatching, ReactionCompletion, SnapshotConsumer, SourceSchemaReader,
+    OutputEnvelope, ReactionBatching, ReactionCompletion, SnapshotReader, SourceSchemaReader,
     WakeupSource,
 };
 
@@ -268,7 +268,7 @@ pub trait Service: Component {
 
 /// A graph node that serves bootstrap sessions on bootstrap output ports. It has
 /// no data ports; requests arrive as control notifications and replies leave on
-/// the requesting consumer's bootstrap edge only.
+/// the requesting subscriber's bootstrap edge only.
 #[async_trait]
 pub trait BootstrapProvider: Component {}
 
@@ -287,9 +287,9 @@ pub trait EnvelopeSource: Component {
         None
     }
 
-    /// The immediate consumer whose committed input permits this source to
+    /// The immediate subscriber whose committed input permits this source to
     /// resume/prune history. The host rejects routing through another component
-    /// (or fanout to another boundary) while using this consumer's checkpoint.
+    /// (or fanout to another boundary) while using this subscriber's checkpoint.
     fn recovery_progress(&self) -> Option<std::sync::Arc<crate::graph::QuerySourceProgress>> {
         None
     }
@@ -368,7 +368,7 @@ pub trait ContinuousModel: Component {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>>;
 }
 
-/// A consumer. Its descriptor has input ports only.
+/// A subscriber. Its descriptor has input ports only.
 #[async_trait]
 pub trait EnvelopeReaction: Component {
     /// Administrative/forwarding outlets can complete their local contract
@@ -392,7 +392,7 @@ pub trait EnvelopeReaction: Component {
     /// construction/operation boundaries: it must perform no I/O and must not
     /// appear or disappear after activation. `None` means snapshots on that
     /// port are unsupported and are rejected, never silently accepted.
-    fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
+    fn snapshot_reader(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotReader> {
         None
     }
     /// Immutable for this component instance. A reaction that only enqueues work

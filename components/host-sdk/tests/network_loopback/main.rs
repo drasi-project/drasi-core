@@ -575,7 +575,7 @@ async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_stream
         }
         Result::<_>::Ok(total)
     };
-    let consumer = async {
+    let subscriber = async {
         for value in 1..=150 {
             let envelope = next(&mut source).await?;
             assert_eq!(source_value(&envelope)?, value);
@@ -584,7 +584,7 @@ async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_stream
         Result::<()>::Ok(())
     };
     let (count, drained) =
-        tokio::time::timeout(DEADLINE, async { tokio::join!(producer, consumer) }).await?;
+        tokio::time::timeout(DEADLINE, async { tokio::join!(producer, subscriber) }).await?;
     assert_eq!(count?, 150);
     drained?;
     assert!(

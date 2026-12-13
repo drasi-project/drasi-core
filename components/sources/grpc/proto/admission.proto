@@ -3,7 +3,7 @@ package drasi.admission.v1;
 
 import "drasi/v1/common.proto";
 
-// Success means committed graph admission, not completed consumer effects.
+// Success means committed graph admission, not completed subscriber effects.
 // After transport loss, retry the same session/sequence and unchanged event.
 // An event the full journal refused is the status RESOURCE_EXHAUSTED, whose
 // details are an AdmissionError of kind ERROR_KIND_CAPACITY_EXHAUSTED.

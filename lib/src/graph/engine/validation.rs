@@ -117,7 +117,7 @@ pub(super) fn validate_edge_contract(
     Ok(())
 }
 
-// INVARIANT: declared producer; declared consumer; declared successor
+// INVARIANT: declared producer; declared subscriber; declared successor
 #[allow(clippy::expect_used)]
 pub(super) fn dependency_order(
     ids: &BTreeMap<ComponentId, usize>,
@@ -139,7 +139,7 @@ pub(super) fn dependency_order(
         })
         .chain(subscriptions.iter().map(|(from, to)| (from, to)));
     for (from, to) in links {
-        let to = *ids.get(to).ok_or_else(|| topology("unknown consumer"))?;
+        let to = *ids.get(to).ok_or_else(|| topology("unknown subscriber"))?;
         // A declared subscription may wait for a producer that has not been added.
         let Some(&from) = ids.get(from) else {
             continue;
@@ -149,7 +149,7 @@ pub(super) fn dependency_order(
             .expect("declared producer")
             .insert(to)
         {
-            *indegree.get_mut(&to).expect("declared consumer") += 1;
+            *indegree.get_mut(&to).expect("declared subscriber") += 1;
         }
     }
     let mut ready: VecDeque<_> = indegree

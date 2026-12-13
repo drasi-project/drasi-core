@@ -84,7 +84,7 @@ impl From<QueryHistoryError> for OutputReadError {
 
 /// Read-only access to a query output's recovery state.
 ///
-/// It does not own an evaluator or consumer cursor.
+/// It does not own an evaluator or subscriber cursor.
 #[async_trait]
 pub trait QueryRecoveryReader: Send + Sync {
     /// Returns the committed head, without transferring rows.

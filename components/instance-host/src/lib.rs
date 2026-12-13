@@ -54,7 +54,7 @@ pub use resources::InstanceResources;
 pub use supervisor::{ChildEnvironment, ChildObservation, ChildPhase, ChildSupervisor};
 
 /// The version of the local control protocol.
-pub const CONTROL_VERSION: u32 = 2;
+pub const CONTROL_VERSION: u32 = 1;
 
 /// Runs the instance host, parsing the process's command line; the same
 /// executable runs at any level of an instance hierarchy.

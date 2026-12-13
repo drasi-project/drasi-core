@@ -134,7 +134,7 @@ impl Profile {
                 (
                     Box::new(definition.pipe(
                         resource.clone(),
-                        "consumer",
+                        "subscriber",
                         SubscriptionStart::Earliest,
                     )),
                     BTreeMap::from([(resource, channel.resource())]),

@@ -5,14 +5,23 @@
 //!
 //! [`LoadedTarget`] drives each component through [`PluginComponentProxy`],
 //! the same proxy a host graph uses, so every hook, envelope and error crosses
-//! the exported C ABI. The sketch is not compiled, because it needs a built
-//! plugin library and a probe:
+//! the exported C ABI. The example is compiled but not run, because it needs
+//! a built plugin library and a probe:
 //!
-//! ```ignore
+//! ```no_run
+//! # use drasi_host_sdk::plugins::conformance::LoadedTarget;
+//! # use drasi_plugin_sdk::testing::{SourceConformance, SourceProbe};
+//! # async fn example(
+//! #     library_path: &std::path::Path,
+//! #     configuration: serde_json::Value,
+//! #     probe: &dyn SourceProbe,
+//! # ) -> anyhow::Result<()> {
 //! let target = LoadedTarget::load(library_path, "drasi.network/http-source")?;
 //! SourceConformance::with_target(target, "orders")?
-//!     .lifecycle(configuration, &probe)
+//!     .lifecycle(configuration, probe)
 //!     .await?;
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! Live update application stays linked-only; assessment, lifecycle, dispose

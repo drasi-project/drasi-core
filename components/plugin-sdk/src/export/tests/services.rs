@@ -400,7 +400,7 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         output_snapshot_reads: true,
         ..Default::default()
     }))
-    .expect("a consumer may also read output snapshots");
+    .expect("a subscriber may also read output snapshots");
     define(reaction(crate::HostServices {
         reaction_batching: true,
         output_snapshot_reads: true,

@@ -1070,14 +1070,14 @@ impl<'d, 'c> Matcher<'d, 'c> {
     /// connection between them (M1.a to M1.e, R4), with `startingState`
     /// required of an input with `initialState: true` (M1.d).
     fn inputs(&mut self, id: &g::ComponentId) {
-        let Some(consumer) = self.known.get(id) else {
+        let Some(subscriber) = self.known.get(id) else {
             return;
         };
-        let Some(declared) = &consumer.declared else {
+        let Some(declared) = &subscriber.declared else {
             return;
         };
         let claims = declared.claims().with_laws();
-        let name = consumer.component.name.to_string();
+        let name = subscriber.component.name.to_string();
         let mut refused = Vec::new();
         for (relationship, location) in self.data_inputs(id) {
             let edge = &relationship.definition;
@@ -1287,13 +1287,13 @@ impl<'d, 'c> Matcher<'d, 'c> {
     /// Each bootstrap provider against the bootstrap input it is connected
     /// to and the source's coordination offer (R2).
     fn bootstraps(&mut self, id: &g::ComponentId) {
-        let Some(consumer) = self.known.get(id) else {
+        let Some(subscriber) = self.known.get(id) else {
             return;
         };
-        let Some(consumer_declared) = &consumer.declared else {
+        let Some(subscriber_declared) = &subscriber.declared else {
             return;
         };
-        let location = consumer.location.clone();
+        let location = subscriber.location.clone();
         let mut refused = Vec::new();
         for relationship in &self.desired.topology.relationships {
             let edge = &relationship.definition;
@@ -1309,9 +1309,9 @@ impl<'d, 'c> Matcher<'d, 'c> {
             let Some(provider_declared) = &provider.declared else {
                 continue;
             };
-            let input = consumer_declared.relations.bootstrap_input(&edge.to.port);
+            let input = subscriber_declared.relations.bootstrap_input(&edge.to.port);
             let served = if input.is_some_and(|input| input.source_relay) {
-                drasi_contracts::ServedNamespace::Source(&consumer_declared.relations)
+                drasi_contracts::ServedNamespace::Source(&subscriber_declared.relations)
             } else {
                 let producers: BTreeSet<&g::ComponentId> = self
                     .data_inputs(id)
@@ -1340,20 +1340,20 @@ impl<'d, 'c> Matcher<'d, 'c> {
             }
             if let Err(incompatibility) = drasi_contracts::check_bootstrap_edge(
                 &output,
-                &consumer_declared.relations,
+                &subscriber_declared.relations,
                 input,
                 served,
             ) {
                 let rule = incompatibility.rule().unwrap_or(Rule::R2);
                 let detail = incompatibility.to_string();
                 let detail = detail.trim_end_matches(&format!(" [{rule}]"));
-                let (consumer, provider) = (&consumer.component.name, &provider.component.name);
+                let (subscriber, provider) = (&subscriber.component.name, &provider.component.name);
                 refused.push((
                     location.key("bootstrap").key("provider"),
                     format!(
-                        "`{consumer}` requires its starting state of `{provider}` [{rule}]; \
+                        "`{subscriber}` requires its starting state of `{provider}` [{rule}]; \
                          `{provider}` does not match it: {detail}: name a bootstrap provider \
-                         that pairs with `{consumer}`, or remove its `bootstrap`"
+                         that pairs with `{subscriber}`, or remove its `bootstrap`"
                     ),
                 ));
             }
@@ -1777,11 +1777,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
             {
                 continue;
             }
-            let Some(consumer) = self.known.get(&requirement.consumer) else {
+            let Some(subscriber) = self.known.get(&requirement.subscriber) else {
                 continue;
             };
-            let consumer_name = consumer.component.name.to_string();
-            let mut pending = vec![requirement.consumer.clone()];
+            let subscriber_name = subscriber.component.name.to_string();
+            let mut pending = vec![requirement.subscriber.clone()];
             let mut seen = BTreeSet::new();
             while let Some(id) = pending.pop() {
                 if !seen.insert(id.clone()) {
@@ -1809,7 +1809,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                             id.clone(),
                             location.key("from"),
                             format!(
-                                "`{consumer_name}` requires `atomicCommit` along its recovery \
+                                "`{subscriber_name}` requires `atomicCommit` along its recovery \
                                  path [M1.e]; `{}`, which it reads through this input, \
                                  publishes outside its commit: remove `publication: nonAtomic`, \
                                  or ask for a weaker guarantee",
@@ -1979,9 +1979,9 @@ pub(crate) fn starts_after_subscribers(
         })
 }
 
-/// A refusal of a consumer's input, in the design's shape.
+/// A refusal of a subscriber's input, in the design's shape.
 fn input_message(
-    consumer: &str,
+    subscriber: &str,
     producer: &str,
     incompatibility: &Incompatibility,
     rule: Rule,
@@ -1997,7 +1997,7 @@ fn input_message(
         ),
         Incompatibility::Connection { required } => {
             return format!(
-                "`{consumer}` requires `{required}` of its connection to `{producer}` [{rule}]; \
+                "`{subscriber}` requires `{required}` of its connection to `{producer}` [{rule}]; \
                  the connection's pipe does not provide it: choose a pipe that provides \
                  `{required}`"
             );
@@ -2007,7 +2007,7 @@ fn input_message(
     let remedy = match rule {
         Rule::M1A => format!(
             ": give `{producer}` `admission` or a persistent output, read it through a \
-             persistent lossless `qos` pipe, or keep `{consumer}` on a volatile store"
+             persistent lossless `qos` pipe, or keep `{subscriber}` on a volatile store"
         ),
         Rule::M1B | Rule::M1C => {
             if claims.requires(Capability::ExactlyOnceDelivery, &Site::AnyInput)
@@ -2033,10 +2033,10 @@ fn input_message(
         _ => String::new(),
     };
     if provided.is_empty() {
-        format!("`{consumer}` cannot read `{producer}` [{rule}]: {required}")
+        format!("`{subscriber}` cannot read `{producer}` [{rule}]: {required}")
     } else {
         format!(
-            "`{consumer}` requires {required} of `{producer}` [{rule}]; `{producer}` provides \
+            "`{subscriber}` requires {required} of `{producer}` [{rule}]; `{producer}` provides \
              {provided}{remedy}"
         )
     }

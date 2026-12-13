@@ -875,7 +875,7 @@ async fn failed_commit_rolls_back_but_cancelled_commit_confirmation_recovers_sav
 fn tracked_output_bindings(journal: u128) -> OutputBindings {
     OutputBindings::try_new([OutputDestination {
         output: port("out"),
-        consumer: id("reaction"),
+        component: id("reaction"),
         input: port("in"),
         journal: uuid::Uuid::from_u128(journal),
         subscriber: "reaction".into(),
@@ -1008,7 +1008,7 @@ async fn output_bindings_cannot_disappear_from_committed_progress() {
                 let record = saved.get_mut(&membership).unwrap();
                 let mut content: serde_json::Value =
                     serde_json::from_slice(record.source_position.as_ref().unwrap()).unwrap();
-                content["destinations"][0]["consumer"] =
+                content["destinations"][0]["subscriber"] =
                     serde_json::to_value(id("different")).unwrap();
                 record.source_position = Some(serde_json::to_vec(&content).unwrap().into());
             }
@@ -1433,7 +1433,7 @@ async fn replay_contract_builder(
         Arc::new(QuerySourceProgress::port_view("transactions", id("source"), None).expect("view"))
     };
     let requirement = RecoveryRequirement {
-        consumer: id("sequence"),
+        subscriber: id("sequence"),
         scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
         guarantees: [RecoveryGuarantee::Replay, RecoveryGuarantee::CommittedProcessing].into(),
     };
@@ -1557,7 +1557,7 @@ async fn reopen_through_stateless_relay() {
         .expect("verified stateless path");
         let publication = graph
             .recovery_report(&RecoveryRequirement {
-                consumer: id("sequence"),
+                subscriber: id("sequence"),
                 scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
                 guarantees: [RecoveryGuarantee::Publication].into(),
             })
@@ -1661,7 +1661,7 @@ async fn publication_assertion_rejects_unbinding_its_output_before_mutation() {
         .expect("journal"),
     );
     let publication = RecoveryRequirement {
-        consumer: id("sequence"),
+        subscriber: id("sequence"),
         scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
         guarantees: [RecoveryGuarantee::Publication].into(),
     };
@@ -1851,7 +1851,7 @@ async fn another_branch_cannot_borrow_the_transaction_owners_checkpoint() {
     .expect("transaction branch remains supported");
     let report = graph
         .recovery_report(&RecoveryRequirement {
-            consumer: id("reaction"),
+            subscriber: id("reaction"),
             scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
             guarantees: [RecoveryGuarantee::Replay].into(),
         })

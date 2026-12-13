@@ -3,10 +3,10 @@
 
 //! Bootstrap providers declare their pairing protocol, element namespace,
 //! element identity and completion; sources declare their coordination offer
-//! and identities, and consumers what initialization they accept. The graph
+//! and identities, and subscribers what initialization they accept. The graph
 //! compares them when a bootstrap edge binds: a mismatch leaves both nodes in
 //! the graph, fails and unbinds the edge, and records the terminal binding
-//! failure on the consumer, before any session starts.
+//! failure on the subscriber, before any session starts.
 
 #![cfg(test)]
 
@@ -41,7 +41,7 @@ fn graph_port(name: &str, direction: PortDirection, bootstrap: bool) -> PortDesc
 
 const PROVIDER: u128 = 101;
 const SOURCE: u128 = 102;
-const CONSUMER: u128 = 103;
+const SUBSCRIBER: u128 = 103;
 
 fn protocol(name: &str) -> BootstrapProtocol {
     BootstrapProtocol::new(name, 1)
@@ -79,7 +79,7 @@ fn output(
     }
 }
 
-/// A source relaying its consumers' sessions, with the given offer and
+/// A source relaying its subscribers' sessions, with the given offer and
 /// identities.
 struct Source {
     descriptor: ComponentDescriptor,
@@ -130,34 +130,34 @@ impl EnvelopeSource for Source {
     }
 }
 
-/// A consumer accepting `input` initialization on its bootstrap input.
-struct Consumer {
+/// A subscriber accepting `input` initialization on its bootstrap input.
+struct Subscriber {
     descriptor: ComponentDescriptor,
     description: ComponentDescription,
 }
 
-fn consumer(input: BootstrapInputDescription) -> Consumer {
+fn subscriber(input: BootstrapInputDescription) -> Subscriber {
     let descriptor = ComponentDescriptor::try_new(
-        id(CONSUMER),
+        id(SUBSCRIBER),
         vec![
             graph_port("in", PortDirection::Input, false),
             graph_port("bootstrap", PortDirection::Input, true),
         ],
     )
-    .expect("consumer descriptor");
+    .expect("subscriber descriptor");
     let description = ComponentDescription::undeclared().with_bootstrap_ports(
         &descriptor,
         input,
         BootstrapOutputDescription::UNDECLARED,
     );
-    Consumer {
+    Subscriber {
         descriptor,
         description,
     }
 }
 
 #[async_trait]
-impl Component for Consumer {
+impl Component for Subscriber {
     fn description(&self) -> ComponentDescription {
         self.description.clone()
     }
@@ -168,7 +168,7 @@ impl Component for Consumer {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Consumer {
+impl EnvelopeReaction for Subscriber {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -184,17 +184,17 @@ fn provider_to_source() -> EdgeDefinition {
     )
 }
 
-fn source_to_consumer() -> EdgeDefinition {
-    EdgeDefinition::new(endpoint(SOURCE, "out"), endpoint(CONSUMER, "in"))
+fn source_to_subscriber() -> EdgeDefinition {
+    EdgeDefinition::new(endpoint(SOURCE, "out"), endpoint(SUBSCRIBER, "in"))
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn shared_cut_refuses_independent_reads_but_not_an_unused_or_live_only_input() {
-    let first = source_to_consumer();
-    let second = EdgeDefinition::new(endpoint(SOURCE + 10, "out"), endpoint(CONSUMER, "other"));
+    let first = source_to_subscriber();
+    let second = EdgeDefinition::new(endpoint(SOURCE + 10, "out"), endpoint(SUBSCRIBER, "other"));
     for (connect_second, live_only) in [(true, false), (true, true), (false, false)] {
         let desc = ComponentDescriptor::try_new(
-            id(CONSUMER),
+            id(SUBSCRIBER),
             vec![
                 graph_port("in", PortDirection::Input, false),
                 graph_port("bootstrap", PortDirection::Input, true).for_data_port(port("in")),
@@ -203,7 +203,7 @@ async fn shared_cut_refuses_independent_reads_but_not_an_unused_or_live_only_inp
             ],
         )
         .unwrap();
-        let mut builder = Graph::builder("shared-cut").fixture_reaction(Box::new(Consumer {
+        let mut builder = Graph::builder("shared-cut").fixture_reaction(Box::new(Subscriber {
             description: ComponentDescription::undeclared()
                 .with_bootstrap_ports(
                     &desc,
@@ -260,10 +260,10 @@ async fn shared_cut_refuses_independent_reads_but_not_an_unused_or_live_only_inp
     }
 }
 
-fn provider_to_consumer() -> EdgeDefinition {
+fn provider_to_subscriber() -> EdgeDefinition {
     EdgeDefinition::new(
         endpoint(PROVIDER, "snapshot"),
-        endpoint(CONSUMER, "bootstrap"),
+        endpoint(SUBSCRIBER, "bootstrap"),
     )
 }
 
@@ -313,7 +313,7 @@ fn assert_bound(observed: &ObservedGraph, edge: &EdgeDefinition) {
     assert!(observed.components[&edge.to.component].failure.is_none());
 }
 
-/// The edge is failed and unbound, both nodes stay, and the consumer carries
+/// The edge is failed and unbound, both nodes stay, and the subscriber carries
 /// the terminal binding failure `expected` matches.
 fn assert_refused(
     observed: &ObservedGraph,
@@ -326,15 +326,18 @@ fn assert_refused(
         BindingState::Failed,
         "{relationship:?}"
     );
-    let consumer = &observed.components[&edge.to.component];
-    let failure = consumer.failure.as_ref().expect("consumer binding failure");
+    let subscriber = &observed.components[&edge.to.component];
+    let failure = subscriber
+        .failure
+        .as_ref()
+        .expect("subscriber binding failure");
     assert_eq!(failure.phase, FailurePhase::Binding);
     assert_eq!(failure.disposition, FailureDisposition::Terminal);
     match failure.cause.underlying() {
         GraphError::Incompatible { source, .. } => assert!(expected(source), "{source:?}"),
         other => panic!("expected an incompatible edge, got {other:?}"),
     }
-    assert_eq!(consumer.realization, RealizationState::Blocked);
+    assert_eq!(subscriber.realization, RealizationState::Blocked);
     assert!(observed.components[&edge.from.component].failure.is_none());
 }
 
@@ -464,7 +467,7 @@ async fn a_snapshot_with_other_element_identities_than_its_source_is_refused() {
     .await;
 }
 
-fn provider_and_consumer(
+fn provider_and_subscriber(
     provider_output: BootstrapOutputDescription,
     input: BootstrapInputDescription,
 ) -> Graph {
@@ -473,8 +476,8 @@ fn provider_and_consumer(
             fixture_support::component_name(),
             Box::new(provider(provider_output)),
         )
-        .fixture_reaction(Box::new(consumer(input)))
-        .connect(provider_to_consumer(), pipe())
+        .fixture_reaction(Box::new(subscriber(input)))
+        .connect(provider_to_subscriber(), pipe())
         .build()
         .expect("a mismatch never rejects the graph")
 }
@@ -488,9 +491,9 @@ async fn a_provider_serving_a_sources_namespace_needs_a_source_relation() {
         None,
     );
     observe(
-        provider_and_consumer(served, BootstrapInputDescription::DURABLE),
+        provider_and_subscriber(served, BootstrapInputDescription::DURABLE),
         |observed| {
-            assert_refused(observed, &provider_to_consumer(), |error| {
+            assert_refused(observed, &provider_to_subscriber(), |error| {
                 matches!(error, Incompatibility::BootstrapNamespace)
             })
         },
@@ -499,7 +502,7 @@ async fn a_provider_serving_a_sources_namespace_needs_a_source_relation() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_query_local_provider_serves_the_single_source_its_consumer_reads() {
+async fn a_query_local_provider_serves_the_single_source_its_subscriber_reads() {
     let file = |binding: &str| {
         output(
             BootstrapCompletionKind::Quiescent,
@@ -515,27 +518,27 @@ async fn a_query_local_provider_serves_the_single_source_its_consumer_reads() {
                 Box::new(provider(file(binding))),
             )
             .fixture_source(Box::new(source(None, Some(identity("items:code")))))
-            .fixture_reaction(Box::new(consumer(BootstrapInputDescription::DURABLE)))
+            .fixture_reaction(Box::new(subscriber(BootstrapInputDescription::DURABLE)))
             .bind_stream(
                 endpoint(SOURCE, "out"),
                 StreamId::try_new("source/out").expect("stream"),
             )
             .connect(
-                EdgeDefinition::new(endpoint(SOURCE, "out"), endpoint(CONSUMER, "in")),
+                EdgeDefinition::new(endpoint(SOURCE, "out"), endpoint(SUBSCRIBER, "in")),
                 pipe(),
             )
-            .connect(provider_to_consumer(), pipe())
+            .connect(provider_to_subscriber(), pipe())
             .build()
             .expect("a mismatch never rejects the graph")
     };
-    // The consumer's single data input names the source whose namespace and
+    // The subscriber's single data input names the source whose namespace and
     // identities the local provider must match.
     observe(graph("items:code"), |observed| {
-        assert_bound(observed, &provider_to_consumer())
+        assert_bound(observed, &provider_to_subscriber())
     })
     .await;
     observe(graph("items:rowid"), |observed| {
-        assert_refused(observed, &provider_to_consumer(), |error| {
+        assert_refused(observed, &provider_to_subscriber(), |error| {
             matches!(error, Incompatibility::BootstrapIdentity { .. })
         })
     })
@@ -568,7 +571,7 @@ fn the_served_source_is_the_relay_or_the_single_data_producer() {
         &[("out", "source/out")],
     );
     let reader = node(
-        id(CONSUMER),
+        id(SUBSCRIBER),
         vec![
             graph_port("in", PortDirection::Input, false),
             graph_port("bootstrap", PortDirection::Input, true),
@@ -577,8 +580,8 @@ fn the_served_source_is_the_relay_or_the_single_data_producer() {
     );
     // The reader's own scheduled-notification helper has no namespace to
     // serve.
-    let helper_id =
-        ComponentId::derive_owned(&id(CONSUMER), QUERY_SCHEDULED_HELPER).expect("helper identity");
+    let helper_id = ComponentId::derive_owned(&id(SUBSCRIBER), QUERY_SCHEDULED_HELPER)
+        .expect("helper identity");
     let helper = node(
         helper_id.clone(),
         vec![graph_port("out", PortDirection::Output, false)],
@@ -587,7 +590,7 @@ fn the_served_source_is_the_relay_or_the_single_data_producer() {
     let nodes = [relay, reader, helper];
     let lookup =
         |component: &ComponentId| nodes.iter().find(|node| node.descriptor.id() == component);
-    let data = EdgeDefinition::new(endpoint(SOURCE, "out"), endpoint(CONSUMER, "in"));
+    let data = EdgeDefinition::new(endpoint(SOURCE, "out"), endpoint(SUBSCRIBER, "in"));
     let stream = StreamId::try_new("source/out").expect("stream");
     assert_eq!(
         served_source(&id(SOURCE), lookup, []),
@@ -596,15 +599,15 @@ fn the_served_source_is_the_relay_or_the_single_data_producer() {
     );
     let scheduled = EdgeDefinition::new(
         Endpoint::new(helper_id.clone(), port("out")),
-        endpoint(CONSUMER, "in"),
+        endpoint(SUBSCRIBER, "in"),
     );
     assert_eq!(
-        served_source(&id(CONSUMER), lookup, [&data, &scheduled]),
+        served_source(&id(SUBSCRIBER), lookup, [&data, &scheduled]),
         Some((id(SOURCE), stream)),
         "a reader is served the source it reads"
     );
     assert_eq!(
-        served_source(&id(CONSUMER), lookup, []),
+        served_source(&id(SUBSCRIBER), lookup, []),
         None,
         "a reader of no source has no served namespace"
     );
@@ -614,12 +617,12 @@ fn the_served_source_is_the_relay_or_the_single_data_producer() {
 async fn a_quiescent_input_refuses_a_durable_provider_before_any_snapshot() {
     let own = |completion| output(completion, None, ElementNamespace::Own, None);
     observe(
-        provider_and_consumer(
+        provider_and_subscriber(
             own(BootstrapCompletionKind::Durable),
             BootstrapInputDescription::QUIESCENT,
         ),
         |observed| {
-            assert_refused(observed, &provider_to_consumer(), |error| {
+            assert_refused(observed, &provider_to_subscriber(), |error| {
                 matches!(
                     error,
                     Incompatibility::BootstrapCompletion {
@@ -632,11 +635,11 @@ async fn a_quiescent_input_refuses_a_durable_provider_before_any_snapshot() {
     )
     .await;
     observe(
-        provider_and_consumer(
+        provider_and_subscriber(
             own(BootstrapCompletionKind::Quiescent),
             BootstrapInputDescription::QUIESCENT,
         ),
-        |observed| assert_bound(observed, &provider_to_consumer()),
+        |observed| assert_bound(observed, &provider_to_subscriber()),
     )
     .await;
 }
@@ -655,28 +658,31 @@ async fn a_source_relaying_a_durable_provider_to_a_quiescent_input_is_refused() 
             Box::new(provider(durable)),
         )
         .fixture_source(Box::new(source(None, None)))
-        .fixture_reaction(Box::new(consumer(BootstrapInputDescription::QUIESCENT)))
+        .fixture_reaction(Box::new(subscriber(BootstrapInputDescription::QUIESCENT)))
         .bind_stream(
             endpoint(SOURCE, "out"),
             StreamId::try_new("source/out").expect("stream"),
         )
         .connect(provider_to_source(), pipe())
-        .connect(source_to_consumer(), pipe())
+        .connect(source_to_subscriber(), pipe())
         .build()
         .expect("a mismatch never rejects the graph");
     observe(graph, |observed| {
         // The relay's completion is its provider's, so the mismatch is found
-        // through the relay from either edge: the quiescent consumer refuses
+        // through the relay from either edge: the quiescent subscriber refuses
         // the source's output, and the source refuses a provider whose
-        // completion one of its consumers cannot accept.
-        let failed: Vec<_> = [provider_to_source(), source_to_consumer()]
+        // completion one of its subscribers cannot accept.
+        let failed: Vec<_> = [provider_to_source(), source_to_subscriber()]
             .into_iter()
             .filter(|edge| observed.relationships[edge].binding == BindingState::Failed)
             .collect();
         assert!(!failed.is_empty(), "{:#?}", observed.relationships);
         for edge in &failed {
-            let consumer = &observed.components[&edge.to.component];
-            let failure = consumer.failure.as_ref().expect("consumer binding failure");
+            let subscriber = &observed.components[&edge.to.component];
+            let failure = subscriber
+                .failure
+                .as_ref()
+                .expect("subscriber binding failure");
             assert_eq!(failure.phase, FailurePhase::Binding);
             assert!(
                 matches!(

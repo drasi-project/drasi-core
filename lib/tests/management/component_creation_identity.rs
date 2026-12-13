@@ -709,7 +709,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
             )
             .await?;
         let (reaction, mut results) =
-            fixture_support::add_application_reaction(&core, "consumer", &["view"], true).await?;
+            fixture_support::add_application_reaction(&core, "subscriber", &["view"], true).await?;
         core.start().await?;
         query.wait_started().await?;
         reaction.wait_started().await?;
@@ -780,7 +780,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
         assert_eq!(
             reaction.id(),
             core.component_by_name(
-                &drasi_core_types::ComponentName::try_new("consumer")
+                &drasi_core_types::ComponentName::try_new("subscriber")
                     .expect("fixture component name")
             )?
             .id()

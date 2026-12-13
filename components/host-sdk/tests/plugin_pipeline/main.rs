@@ -153,7 +153,7 @@ fn id(name: &str) -> ComponentId {
     // Explicit fixture identities stay stable across reconstruction and crash children.
     let uuid = match name {
         "capture" => "00000000-0000-4000-8000-000000000001",
-        "consumer" => "00000000-0000-4000-8000-000000000002",
+        "subscriber" => "00000000-0000-4000-8000-000000000002",
         "counter" => "00000000-0000-4000-8000-000000000003",
         "delivery" => "00000000-0000-4000-8000-000000000004",
         "failed" => "00000000-0000-4000-8000-000000000005",

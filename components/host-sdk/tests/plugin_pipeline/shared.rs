@@ -386,17 +386,17 @@ fn multi_operation_input() -> Result<ChangeEnvelope> {
         seed.system().sequence(),
     )?)
 }
-async fn consumer_state(
+async fn subscriber_state(
     root: &Path,
-    consumer: &drasi_core_types::ComponentId,
+    subscriber: &drasi_core_types::ComponentId,
 ) -> Result<Option<ElementValue>> {
     let transaction = drasi_core::graph::Transaction::try_new(
         storage(root)
-            .create_indexes("plugin-transactions", consumer)
+            .create_indexes("plugin-transactions", subscriber)
             .await?,
     )?;
     // Transaction state encodes the canonical UUID text, not its raw UUID bytes.
-    let prefix: String = consumer
+    let prefix: String = subscriber
         .as_str()
         .bytes()
         .map(|byte| format!("{byte:02x}"))
@@ -415,17 +415,17 @@ async fn consumer_state(
     let result = match element.as_deref() {
         Some(Element::Node { properties, .. }) => properties.get("value").cloned(),
         None => None,
-        _ => anyhow::bail!("invalid consumer state"),
+        _ => anyhow::bail!("invalid subscriber state"),
     };
     transaction.shutdown().await?;
     Ok(result)
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> Result<()> {
+async fn subscribers_resume_partial_fanout_with_shared_and_separate_journals() -> Result<()> {
     use drasi_plugin_sdk::{wire::Scope, DeliveryReactionMode};
     let producer = plugin()?;
-    let consumer = delivery_reaction_plugin()?;
+    let subscriber = delivery_reaction_plugin()?;
     for shared in [false, true] {
         for mode in [
             DeliveryReactionMode::External,
@@ -433,11 +433,11 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
         ] {
             let directory = directory()?;
             let root = directory.path();
-            let factory = consumer
+            let factory = subscriber
                 .factories()
                 .iter()
                 .find(|factory| factory.delivery_reaction_mode() == Some(mode))
-                .context("missing consumer fixture factory")?;
+                .context("missing subscriber fixture factory")?;
             for (generation, fail) in [(1, true), (2, false)] {
                 let (storage, channels) =
                     delivery_channels(&root.join("processing"), shared).await?;
@@ -456,7 +456,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                                 graph_id: "plugin-transactions".into(),
                                 generation,
                             },
-                            super::storage(&root.join("consumers")),
+                            super::storage(&root.join("subscribers")),
                             DeliveryOptions {
                                 scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
                                 max_streams: NonZeroUsize::new(2).unwrap(),
@@ -475,7 +475,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                     None,
                     reactions
                         .try_into()
-                        .map_err(|_| anyhow::anyhow!("expected two consumers"))?,
+                        .map_err(|_| anyhow::anyhow!("expected two subscribers"))?,
                     shared,
                 )?;
                 if fail {
@@ -526,7 +526,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
             for name in ["left", "right"] {
                 if mode == DeliveryReactionMode::Transactional {
                     assert_eq!(
-                        consumer_state(&root.join("consumers"), &id(name)).await?,
+                        subscriber_state(&root.join("subscribers"), &id(name)).await?,
                         Some(ElementValue::Integer(3))
                     );
                 } else {

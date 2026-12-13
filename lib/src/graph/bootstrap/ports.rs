@@ -5,9 +5,9 @@
 //!
 //! Bootstrap edges are ordinary graph edges with their own pipes, but the graph
 //! does not fan them out or feed them through the data runner. Instead it binds
-//! each component's bootstrap pipe ends here: a consumer reads the reply pipe of
+//! each component's bootstrap pipe ends here: a subscriber reads the reply pipe of
 //! one producer, and a producer sends a session reply only on the pipe to the
-//! consumer that requested it.
+//! subscriber that requested it.
 
 use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
@@ -22,7 +22,7 @@ use crate::graph::{
 };
 use tokio::sync::watch;
 
-/// The producer side of one bootstrap edge, as seen by its consumer.
+/// The producer side of one bootstrap edge, as seen by its subscriber.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BootstrapInputEdge {
     /// The producer's bootstrap output.
@@ -34,12 +34,12 @@ pub struct BootstrapInputEdge {
     pub local: bool,
 }
 
-/// The consumer side of one bootstrap edge, as seen by its producer.
+/// The subscriber side of one bootstrap edge, as seen by its producer.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BootstrapOutputEdge {
     /// This component's bootstrap output port.
     pub output_port: PortId,
-    pub consumer: ComponentId,
+    pub subscriber: ComponentId,
     pub input_port: PortId,
 }
 
@@ -137,7 +137,7 @@ struct BoundOutput {
     reader: Option<crate::graph::CurrentStateOptions>,
     current: watch::Receiver<Option<ReadProgress>>,
     served: Option<crate::graph::BootstrapSessionId>,
-    /// The consumer is rebuilt and takes a new starting state: until it
+    /// The subscriber is rebuilt and takes a new starting state: until it
     /// reads one, it holds nothing of this output that a reset strands.
     awaiting: bool,
 }
@@ -256,7 +256,7 @@ impl BootstrapPorts {
         self.table().inputs.keys().cloned().collect()
     }
 
-    /// Bound bootstrap outputs, ordered by output port then consumer.
+    /// Bound bootstrap outputs, ordered by output port then subscriber.
     pub fn outputs(&self) -> Vec<BootstrapOutputEdge> {
         self.table().outputs.keys().cloned().collect()
     }
@@ -274,7 +274,7 @@ impl BootstrapPorts {
             return Err(
                 crate::graph::OutputBindingError::ResetRequiresDownstreamRecovery {
                     output: edge.output_port.clone(),
-                    consumer: edge.consumer.clone(),
+                    subscriber: edge.subscriber.clone(),
                     input: edge.input_port.clone(),
                 },
             );
@@ -429,7 +429,7 @@ impl BootstrapPorts {
 
     pub(in crate::graph) fn bind_session_pipe(
         &self,
-        consumer: &Self,
+        subscriber: &Self,
         index: usize,
         output: BootstrapOutputEdge,
         input: BootstrapInputEdge,
@@ -443,7 +443,7 @@ impl BootstrapPorts {
             receiver: tokio::sync::Mutex::new(receiver),
             current: tx,
         });
-        consumer
+        subscriber
             .table()
             .inputs
             .insert(input, BoundInput { index, binding });

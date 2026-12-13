@@ -652,7 +652,7 @@ async fn wait_started(control: &GraphControl, names: &[&str]) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_sessions() {
+async fn two_subscribers_bootstrap_through_one_source_relay_with_their_own_sessions() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
@@ -682,15 +682,15 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
         let requests = handle.requests();
         assert_eq!(requests.len(), 2);
         assert_ne!(requests[0].session, requests[1].session);
-        let mut consumers: Vec<_> = requests.iter().map(|r| r.subscriber.clone()).collect();
-        consumers.sort();
-        assert_eq!(consumers, vec![id("left"), id("right")]);
+        let mut subscribers: Vec<_> = requests.iter().map(|r| r.subscriber.clone()).collect();
+        subscribers.sort();
+        assert_eq!(subscribers, vec![id("left"), id("right")]);
         // Each downstream session maps to its own upstream provider session.
         let upstream = seeded.sessions.lock().unwrap().clone();
         assert_eq!(upstream.len(), 2);
         assert!(upstream.iter().all(|r| r.subscriber == id("source")));
         assert_ne!(upstream[0].session, upstream[1].session);
-        // The provider sees the consumer each relayed session serves.
+        // The provider sees the subscriber each relayed session serves.
         let mut origins: Vec<_> = upstream.iter().map(|r| r.origin().clone()).collect();
         origins.sort();
         assert_eq!(origins, vec![id("left"), id("right")]);
@@ -706,7 +706,7 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
         for request in &requests {
             assert!(handovers
                 .iter()
-                .any(|(consumer, session, _)| consumer == &request.subscriber
+                .any(|(subscriber, session, _)| subscriber == &request.subscriber
                     && session == &request.session));
         }
 
@@ -896,19 +896,19 @@ async fn source_relay_and_upstream_query_snapshot_merge() {
             rows(&control, &left_results).await,
             [serde_json::json!({ "total": 2 })]
         );
-        let consumers: Vec<_> = handle
+        let subscribers: Vec<_> = handle
             .requests()
             .into_iter()
             .map(|r| r.subscriber)
             .collect();
-        assert!(consumers.contains(&id("upstream")) && consumers.contains(&id("left")));
+        assert!(subscribers.contains(&id("upstream")) && subscribers.contains(&id("left")));
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_restarted_consumer_keeps_its_view_and_follows_live_changes() {
+async fn a_restarted_subscriber_keeps_its_view_and_follows_live_changes() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
@@ -954,7 +954,7 @@ async fn a_restarted_consumer_keeps_its_view_and_follows_live_changes() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_failing_provider_fails_the_consumer_bootstrap_with_its_reason() {
+async fn a_failing_provider_fails_the_subscriber_bootstrap_with_its_reason() {
     let (source, _handle) = relay_source();
     let (seed, _seeded) = provider("provider", Vec::new(), Some("snapshot store unavailable"));
     let (left, _left_results) = query("left", PEOPLE).await;
@@ -982,7 +982,7 @@ async fn a_failing_provider_fails_the_consumer_bootstrap_with_its_reason() {
         )
         .await
         .expect("bootstrap failure must not hang")
-        .expect_err("bootstrap failure must fail the consumer");
+        .expect_err("bootstrap failure must fail the subscriber");
         let rendered = format!("{error:#} {error:?}");
         assert!(
             rendered.contains("snapshot store unavailable"),
@@ -994,7 +994,7 @@ async fn a_failing_provider_fails_the_consumer_bootstrap_with_its_reason() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_late_consumer_gets_its_own_snapshot_while_live_changes_continue() {
+async fn a_late_subscriber_gets_its_own_snapshot_while_live_changes_continue() {
     late_subscription_during_scan(false).await;
 }
 
@@ -1122,7 +1122,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
         started.unwrap();
         wait_started(&control, &["right"]).await;
 
-        // The late consumer's snapshot covers the live changes emitted before
+        // The late subscriber's snapshot covers the live changes emitted before
         // it subscribed; its handover boundary is its own.
         let handovers = handle.handovers();
         assert_eq!(handovers.len(), 2);
@@ -1136,7 +1136,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
             rows(&control, &right_results).await == names(&["Alice", "Dan", "Eve", "Finn"])
         );
         handle.live.send(person("g", "Gail", 7)).unwrap();
-        eventually!("live change for both consumers after handoff", {
+        eventually!("live change for both subscribers after handoff", {
             rows(&control, &left_results).await
                 == names(&["Alice", "Bob", "Carol", "Dan", "Eve", "Finn", "Gail"])
                 && rows(&control, &right_results).await
@@ -1208,7 +1208,7 @@ async fn graph_validation_rejects_invalid_bootstrap_wiring() {
         "provider attachment",
     );
 
-    // A consumer bootstraps only from producers whose data it consumes.
+    // A subscriber bootstraps only from producers whose data it consumes.
     let (upstream, _) = query("upstream", PEOPLE).await;
     rejected(
         with_query(base().await, "upstream", upstream).connect(
@@ -1410,7 +1410,7 @@ async fn bootstrap_replies_are_delivered_only_on_the_requesting_edge() {
                 tokio::time::timeout(Duration::from_millis(100), ports.receive(&edge))
                     .await
                     .is_err(),
-                "another consumer's session reached this edge"
+                "another subscriber's session reached this edge"
             );
         }
         let sessions: Vec<_> = probes
@@ -1429,7 +1429,7 @@ async fn a_first_start_holds_live_changes_until_the_first_boundary() {
     source.hold = true;
     let (seed, _seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
-    // Sent before any consumer bootstrapped: held until the first boundary.
+    // Sent before any subscriber bootstrapped: held until the first boundary.
     handle.live.send(person("b", "Bob", 2)).unwrap();
     let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
@@ -1460,7 +1460,7 @@ async fn a_first_start_holds_live_changes_until_the_first_boundary() {
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
-/// Persistent consumer state recording every write.
+/// Persistent subscriber state recording every write.
 #[derive(Default)]
 struct DurableState {
     writes: Mutex<Vec<bytes::Bytes>>,
@@ -1492,7 +1492,7 @@ impl BootstrapState for DurableState {
         if let Some(gate) = second {
             gate.entered.notify_one();
             gate.release.notified().await;
-            anyhow::ensure!(!gate.reject, "injected consumer checkpoint failure");
+            anyhow::ensure!(!gate.reject, "injected subscriber checkpoint failure");
         }
         self.writes.lock().unwrap().push(state);
         if let Some(gate) = second {
@@ -1534,7 +1534,7 @@ impl SubscriberBootstrapProvider for Handover {
             gate.effects.fetch_add(1, Ordering::SeqCst);
             anyhow::ensure!(
                 gate.committed.load(Ordering::SeqCst),
-                "external effect before consumer commit"
+                "external effect before subscriber commit"
             );
         }
         Ok(BootstrapSnapshot {
@@ -1552,7 +1552,7 @@ impl SubscriberBootstrapProvider for Handover {
     }
 }
 
-/// A reaction that bootstraps a persistent consumer through its bootstrap edge.
+/// A reaction that bootstraps a persistent subscriber through its bootstrap edge.
 struct DurableProbe {
     descriptor: ComponentDescriptor,
     control: Option<ComponentControl>,
@@ -1626,7 +1626,7 @@ impl EnvelopeReaction for DurableProbe {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn provider_state_is_retained_by_a_persistent_consumer_and_replayed() {
+async fn provider_state_is_retained_by_a_persistent_subscriber_and_replayed() {
     let (source, _handle) = relay_source();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let durable = BootstrapProviderComponent::new(id("provider"), {
@@ -1642,7 +1642,7 @@ async fn provider_state_is_retained_by_a_persistent_consumer_and_replayed() {
     .unwrap();
     let state = Arc::new(DurableState::default());
     let before = Arc::new(Mutex::new(None));
-    let consumer = DurableProbe {
+    let subscriber = DurableProbe {
         descriptor: ComponentDescriptor::try_new(
             id("durable"),
             vec![
@@ -1661,7 +1661,7 @@ async fn provider_state_is_retained_by_a_persistent_consumer_and_replayed() {
     let mut graph = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(durable))
-        .fixture_reaction(Box::new(consumer))
+        .fixture_reaction(Box::new(subscriber))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
         .connect(
             EdgeDefinition::new(endpoint("source", "out"), endpoint("durable", "in")),
@@ -1780,7 +1780,7 @@ async fn second_provider_intent(transfer: StateTransfer, reject: bool) -> anyhow
             if reject {
                 let failure = started.expect_err("failed checkpoint must fail bootstrap");
                 anyhow::ensure!(
-                    format!("{failure:#}").contains("injected consumer checkpoint failure"),
+                    format!("{failure:#}").contains("injected subscriber checkpoint failure"),
                     "{failure:#}"
                 );
                 assert_eq!(gate.effects.load(Ordering::SeqCst), 0);
@@ -1894,7 +1894,7 @@ async fn a_request_before_the_provider_starts_waits_for_it() {
     let run = graph.start().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
-        // The source relays the consumer's request before the provider runs.
+        // The source relays the subscriber's request before the provider runs.
         eventually!("relayed request", !handle.requests().is_empty());
         tokio::time::sleep(Duration::from_millis(50)).await;
         // The waiting query has not started, so it serves no rows yet.

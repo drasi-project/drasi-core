@@ -135,7 +135,7 @@ impl CommittedPlan {
             let recovery: Vec<_> = topology
                 .recovery_requirements
                 .iter()
-                .filter(|requirement| &requirement.consumer == id)
+                .filter(|requirement| &requirement.subscriber == id)
                 .collect();
             (
                 control,

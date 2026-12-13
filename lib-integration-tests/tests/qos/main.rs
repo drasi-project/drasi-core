@@ -712,7 +712,7 @@ fn descriptor(id: ComponentId, port: &str, direction: PortDirection) -> Componen
 }
 
 #[tokio::test]
-async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> Result<()> {
+async fn graph_fanout_appends_once_and_both_subscribers_complete_every_event() -> Result<()> {
     let definition = definition(false, RetentionPolicy::Backpressure, 1);
     let channel = QosChannel::volatile(definition.clone())?;
     let resource = ResourceId::try_new("journal")?;
@@ -796,7 +796,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
     Ok(())
 }
 
-struct ModelConsumer {
+struct ModelSubscriber {
     id: String,
     connection: ProvidedPipe,
     receiver: Box<dyn EnvelopeReceiver>,
@@ -818,13 +818,16 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
         };
         let definition = definition(false, retention, (seed % 4 + 1) as usize);
         let channel = QosChannel::volatile(definition.clone())?;
-        let mut consumers = Vec::new();
-        for (index, id) in (0..4).map(|index| format!("consumer-{index}")).enumerate() {
+        let mut subscribers = Vec::new();
+        for (index, id) in (0..4)
+            .map(|index| format!("subscriber-{index}"))
+            .enumerate()
+        {
             channel.subscribe(&id, SubscriptionStart::Earliest).await?;
             let skip = retention == RetentionPolicy::PruneOldest && index % 2 == 0;
             let mut connection = endpoint(&channel, &definition, &id, skip)?;
             let receiver = connection.pipe.take_receiver()?;
-            consumers.push(ModelConsumer {
+            subscribers.push(ModelSubscriber {
                 id,
                 connection,
                 receiver,
@@ -841,7 +844,7 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
                 schedule = schedule
                     .wrapping_mul(6364136223846793005)
                     .wrapping_add(1442695040888963407);
-                let index = ((schedule >> 32) % consumers.len() as u64) as usize;
+                let index = ((schedule >> 32) % subscribers.len() as u64) as usize;
                 let action = ((schedule >> 40) % 8) as usize;
                 let head = accepted.len() as u64;
                 let oldest = head
@@ -851,9 +854,9 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
                     let next = event(head * 3)?;
                     let blocked = retention == RetentionPolicy::Backpressure
                         && head >= definition.capacity.get() as u64
-                        && consumers
+                        && subscribers
                             .iter()
-                            .any(|consumer| !consumer.retired && consumer.cursor < oldest);
+                            .any(|subscriber| !subscriber.retired && subscriber.cursor < oldest);
                     if blocked {
                         assert!(
                             futures::poll!(Box::pin(channel.publish(&next))).is_pending(),
@@ -875,24 +878,24 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
                     }
                     exercised[7] += 1;
                 } else {
-                    let consumer = &mut consumers[index];
-                    if consumer.retired {
+                    let subscriber = &mut subscribers[index];
+                    if subscriber.retired {
                         continue;
                     }
                     match action {
                         2 => {
-                            if consumer.pending.is_some() || consumer.cursor == head {
-                                assert!(futures::poll!(consumer.receiver.receive()).is_pending());
-                            } else if consumer.cursor + 1 < oldest && !consumer.skip {
-                                assert!(matches!(consumer.receiver.receive().await,
+                            if subscriber.pending.is_some() || subscriber.cursor == head {
+                                assert!(futures::poll!(subscriber.receiver.receive()).is_pending());
+                            } else if subscriber.cursor + 1 < oldest && !subscriber.skip {
+                                assert!(matches!(subscriber.receiver.receive().await,
                                     Err(PipeError::PositionUnavailable { requested, oldest: found })
-                                        if requested == consumer.cursor && found == oldest));
+                                        if requested == subscriber.cursor && found == oldest));
                             } else {
-                                if consumer.cursor + 1 < oldest {
-                                    consumer.cursor = oldest - 1;
+                                if subscriber.cursor + 1 < oldest {
+                                    subscriber.cursor = oldest - 1;
                                 }
-                                let position = consumer.cursor + 1;
-                                let delivery = consumer
+                                let position = subscriber.cursor + 1;
+                                let delivery = subscriber
                                     .receiver
                                     .receive()
                                     .await?
@@ -903,40 +906,40 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
                                     envelope.system().source_position(),
                                     accepted[position as usize - 1].system().source_position()
                                 );
-                                consumer.pending =
+                                subscriber.pending =
                                     Some((position, acknowledgement.expect("handled completion")));
                                 exercised[2] += 1;
                             }
                         }
                         3 => {
-                            if let Some((position, acknowledgement)) = consumer.pending.take() {
+                            if let Some((position, acknowledgement)) = subscriber.pending.take() {
                                 acknowledgement.complete(HandlingOutcome::Handled).await?;
-                                consumer.cursor = position;
+                                subscriber.cursor = position;
                                 exercised[3] += 1;
                             }
                         }
                         4 => {
-                            exercised[4] += usize::from(consumer.pending.take().is_some());
+                            exercised[4] += usize::from(subscriber.pending.take().is_some());
                         }
                         5 => {
-                            consumer.connection.control.cancel();
-                            if let Some((_, acknowledgement)) = consumer.pending.take() {
+                            subscriber.connection.control.cancel();
+                            if let Some((_, acknowledgement)) = subscriber.pending.take() {
                                 assert!(matches!(
                                     acknowledgement.complete(HandlingOutcome::Handled).await,
                                     Err(PipeError::Closed)
                                 ));
                             }
                             let mut connection =
-                                endpoint(&channel, &definition, &consumer.id, consumer.skip)?;
-                            consumer.receiver = connection.pipe.take_receiver()?;
-                            consumer.connection = connection;
+                                endpoint(&channel, &definition, &subscriber.id, subscriber.skip)?;
+                            subscriber.receiver = connection.pipe.take_receiver()?;
+                            subscriber.connection = connection;
                             exercised[5] += 1;
                         }
                         6 => {
-                            consumer.connection.control.cancel();
-                            consumer.pending.take();
-                            channel.retire(&consumer.id).await?;
-                            consumer.retired = true;
+                            subscriber.connection.control.cancel();
+                            subscriber.pending.take();
+                            channel.retire(&subscriber.id).await?;
+                            subscriber.retired = true;
                             exercised[6] += 1;
                         }
                         _ => {}
@@ -960,13 +963,16 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
                         )
                     }
                 );
-                for consumer in &consumers {
+                for subscriber in &subscribers {
                     assert_eq!(
-                        progress.processed[&consumer.id], consumer.cursor,
-                        "seed={seed}, step={step}, consumer={}",
-                        consumer.id
+                        progress.processed[&subscriber.id], subscriber.cursor,
+                        "seed={seed}, step={step}, subscriber={}",
+                        subscriber.id
                     );
-                    assert_eq!(progress.retired.contains(&consumer.id), consumer.retired);
+                    assert_eq!(
+                        progress.retired.contains(&subscriber.id),
+                        subscriber.retired
+                    );
                 }
                 assert_eq!(
                     progress.producer_sequence,
@@ -2346,7 +2352,7 @@ async fn graph_admission_validates_before_one_shared_commit_and_rebinds_after_st
     let slow = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut graph = admission_graph(&admission, fast.clone(), slow.clone(), false)?;
     let recovery = graph.recovery_report(&RecoveryRequirement {
-        consumer: ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?,
+        subscriber: ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?,
         scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
         guarantees: std::collections::BTreeSet::from([RecoveryGuarantee::Acceptance]),
     })?;

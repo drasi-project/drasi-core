@@ -1,7 +1,7 @@
 # SQL Server CDC source
 
 `drasi-source-mssql` streams SQL Server change data capture into a
-ComputationGraph (plugin ABI 0.3). It exports one factory,
+ComputationGraph (plugin ABI 0.1). It exports one factory,
 `drasi.mssql/changes`, at implementation and configuration version `1`: one
 envelope per row change, replayed from the oldest committed cursor of its
 running subscribers, through its port view (`source_progress`). Any number of

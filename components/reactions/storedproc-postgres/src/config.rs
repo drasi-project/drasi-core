@@ -156,10 +156,10 @@ pub struct PostgresStoredProcConfig {
     pub default_template: Option<CommandRoute>,
     /// Destination cursor table, as table (in schema public) or schema.table, lowercase
     /// identifiers. Its dead-letter table `<table>_dead_letter` sits beside it. Shared by several
-    /// consumers; each owns only its rows. Changing it is unsupported in place.
+    /// subscribers; each owns only its rows. Changing it is unsupported in place.
     #[serde(default = "default_progress_table")]
     pub progress_table: String,
-    /// Destination cursor rows (producer streams) this consumer may own.
+    /// Destination cursor rows (producer streams) this subscriber may own.
     #[serde(default = "default_max_streams")]
     pub max_streams: u32,
     /// `exactlyOnce` (default) accepts only producers with persistent
@@ -212,8 +212,8 @@ impl PostgresStoredProcConfig {
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. An unaliased output is named after its producing component. The alias selects the route and appears in the template context.").default(json!({})).constraint(Constraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches the full alias or its last dotted segment.").default(json!({})).try_constraint(Constraint::input_label_keys(command_schema())),
             Field::new("defaultTemplate", Object, false, "Commands used when no route supplies the operation: {added?, updated?, deleted?: {template}}.").try_constraint(Constraint::try_new(command_schema())),
-            Field::new("progressTable", String, false, "Destination cursor table, as table (in schema public) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Shared by several consumers; each owns only its rows. Changing it is unsupported in place.").default(DEFAULT_PROGRESS_TABLE),
-            Field::new("maxStreams", Integer, false, "Destination cursor rows (producer streams) this consumer may own.").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_STREAMS_LIMIT as u64),
+            Field::new("progressTable", String, false, "Destination cursor table, as table (in schema public) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Shared by several subscribers; each owns only its rows. Changing it is unsupported in place.").default(DEFAULT_PROGRESS_TABLE),
+            Field::new("maxStreams", Integer, false, "Destination cursor rows (producer streams) this subscriber may own.").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_STREAMS_LIMIT as u64),
             Field::new("deliveryGuarantee", String, false, "exactlyOnce accepts only producers with a durable output identity (for example persistent queries). atLeastOnce also accepts producers with a volatile identity (for example in-memory queries): their outputs are delivered at least once, deduplicated within one producer run, and not resumed across a process restart. An incompatible producer is refused when the edge is configured.").default(json!(DeliveryGuarantee::ExactlyOnce)).allowed([json!(DeliveryGuarantee::ExactlyOnce), json!(DeliveryGuarantee::AtLeastOnce)]),
             Field::on_permanent_failure(),
             Field::new("commandTimeoutMs", Integer, false, "Server statement_timeout for each command; the client waits this long plus a 5 second grace before discarding the connection.").default(DEFAULT_COMMAND_TIMEOUT_MS).minimum(1).maximum(MAX_COMMAND_TIMEOUT_MS),

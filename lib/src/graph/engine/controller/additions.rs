@@ -94,8 +94,8 @@ impl Operations {
             } else {
                 BTreeMap::new()
             };
-        // Producers are created before their consumers (7.7): in data order,
-        // a consumer stays pending, waiting for them, while producers it reads
+        // Producers are created before their subscribers (7.7): in data order,
+        // a subscriber stays pending, waiting for them, while producers it reads
         // are being created, so it is built against them. A producer waiting
         // for a dependency of its own does not hold it.
         let mut creating: BTreeSet<ComponentId> = self

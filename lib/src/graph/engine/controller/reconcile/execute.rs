@@ -226,12 +226,12 @@ pub(super) async fn execute_reserved(
     let changing_edges: BTreeSet<_> = plan.rebind.union(&plan.unbind).cloned().collect();
     let boundary = async {
         for index in graph.order.clone() {
-            let consumer = graph.nodes[index].descriptor.id().clone();
-            // Drain incoming work while this consumer is still active, then
-            // park it before advancing to its downstream consumers.
+            let subscriber = graph.nodes[index].descriptor.id().clone();
+            // Drain incoming work while this subscriber is still active, then
+            // park it before advancing to its downstream subscribers.
             for edge in changing_edges
                 .iter()
-                .filter(|edge| edge.to.component == consumer)
+                .filter(|edge| edge.to.component == subscriber)
             {
                 // Retirement already proved drain and fenced these exact owners.
                 // Asking their now-closed journal to drain would block cleanup.
@@ -255,7 +255,7 @@ pub(super) async fn execute_reserved(
                     .iter()
                     .find(|output| output.edge == edge_index)
                     .map(|output| output.progress.clone());
-                // A running consumer reads what its producer published
+                // A running subscriber reads what its producer published
                 // before the connection changes; one that is not processing
                 // does not hold the change back, and what it has not read on
                 // a deleted connection is erased with it (7.2).
@@ -740,7 +740,7 @@ pub(super) fn verify_recovery(
 ) {
     for requirement in &graph.snapshot.recovery_requirements {
         let participants =
-            recovery::participants(&requirement.consumer, graph.snapshot.data_connections());
+            recovery::participants(&requirement.subscriber, graph.snapshot.data_connections());
         if participants.is_disjoint(&plan.pause)
             && participants.is_disjoint(&plan.create)
             && participants.is_disjoint(&plan.replace)

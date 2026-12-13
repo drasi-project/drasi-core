@@ -1,7 +1,7 @@
 # SQL Server source: design
 
 `drasi-source-mssql` streams SQL Server change data capture
-(CDC) into a ComputationGraph. It is a plugin (ABI 0.3) with one
+(CDC) into a ComputationGraph. It is a plugin (ABI 0.1) with one
 factory, `drasi.mssql/changes`, at implementation and configuration version
 `1`. The CDC engine (settings, catalog and binding, value mapping, paging,
 snapshots and owned markers) lives in `drasi-mssql-common::cdc`, shared

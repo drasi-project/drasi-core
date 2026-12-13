@@ -378,7 +378,7 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         "create",
         ComponentDefinition {
             section: drasi_lib::definition::RoleSection::Services,
-            name: name("consumer"),
+            name: name("subscriber"),
             entry: drasi_lib::definition::ComponentEntry {
                 kind: factory.0.implementation.name.to_string(),
                 version: Some(factory.0.implementation.version.to_string()),
@@ -390,7 +390,7 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
     )
     .await?;
     settle(&core).await?;
-    let reaction = core.component_by_name(&name("consumer"))?.id().clone();
+    let reaction = core.component_by_name(&name("subscriber"))?.id().clone();
     let mut described = core.desired_configuration()?;
     described.desired.configuration.components.insert(
         reaction.clone(),
@@ -422,12 +422,12 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
     assert_eq!(load(&file.0)?.current().revision, committed.revision);
 
     let removal = ComponentRemoval {
-        request_id: Some("remove-consumer".into()),
+        request_id: Some("remove-subscriber".into()),
         expected_revision: Some(committed.revision),
     };
     let receipt = core.remove_component(&reaction, removal.clone()).await?;
     settle(&core).await?;
-    assert!(core.component_by_name(&name("consumer")).is_err());
+    assert!(core.component_by_name(&name("subscriber")).is_err());
     assert!(core
         .desired_configuration()?
         .desired

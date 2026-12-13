@@ -1787,7 +1787,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             }
             if let Some(recovery) = &entry.recovery {
                 topology.recovery_requirements.push(g::RecoveryRequirement {
-                    consumer: id.clone(),
+                    subscriber: id.clone(),
                     scope: match recovery.failure_scope {
                         Some(scope) => g::RecoveryScope::Failure(failure_mode(scope)),
                         None => g::RecoveryScope::MemoryLifetime,

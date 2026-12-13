@@ -510,7 +510,7 @@ fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() 
     let credentials = parent.client()?.credentials;
     let operation_id = Uuid::new_v4();
     let request = serde_json::to_vec(&json!({
-        "version":2, "instance_id":credentials.instance_id, "generation":credentials.generation,
+        "version":1, "instance_id":credentials.instance_id, "generation":credentials.generation,
         "token":credentials.token, "request_id":operation_id,
         "command":{"kind":"stop_child", "group":group, "generation":generation}
     }))?;

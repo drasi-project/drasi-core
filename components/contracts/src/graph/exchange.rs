@@ -187,7 +187,7 @@ impl SourceEventWrapper {
 ///
 /// Each non-`Noop` variant carries a `row_signature` stamped by the core engine:
 /// the path-solver binding hash for non-aggregating rows, and the grouping-key hash
-/// for aggregations. Downstream consumers use it as the row identity in place of
+/// for aggregations. Downstream subscribers use it as the row identity in place of
 /// JSON-equality matching.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]

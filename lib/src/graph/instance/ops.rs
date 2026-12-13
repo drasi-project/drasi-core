@@ -346,51 +346,6 @@ impl DrasiLib {
             .map_err(DrasiError::from)
     }
 
-    /// Returns an inspector over the internal graph of the query with this UUID.
-    ///
-    /// The graph includes the query's concrete index, bootstrap and pipe
-    /// resources. An unrealized query exposes its declaration so its
-    /// construction failure remains inspectable.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized, or an
-    /// [`OperationFailed`](DrasiError::OperationFailed) error if no query has
-    /// this UUID.
-    pub async fn inspect_query_graph_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<crate::graph::GraphInspector> {
-        self.state_guard.require_initialized()?;
-        self.graph_runtime
-            .query_inspector(id)
-            .await
-            .map_err(|error| {
-                DrasiError::operation_failed(
-                    "query",
-                    OperationSubject::Id(id.clone()),
-                    "inspect_query_graph",
-                    error.to_string(),
-                )
-                .with_cause(error)
-            })
-    }
-
-    /// Returns an inspector over the internal graph of the query with this name.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`] if no query has this name, and
-    /// otherwise the errors of
-    /// [`inspect_query_graph_by_id`](Self::inspect_query_graph_by_id).
-    pub async fn inspect_query_graph_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<crate::graph::GraphInspector> {
-        let id = self.resolve_component_name(name, "continuousModel")?;
-        self.inspect_query_graph_by_id(&id).await
-    }
-
     /// Adds one component (an owned object or a factory declaration) and
     /// returns its handle once it is declared.
     ///

@@ -588,7 +588,9 @@ async fn bootstrap_rows_reach_the_snapshot_but_not_the_outbox() -> Result<()> {
         snapshot.to_vec(),
         vec![serde_json::json!({"name": "Alice"})]
     );
-    let outbox = core.get_query_output_metrics_by_name(&gated()).await?;
+    let outbox = core
+        .get_continuous_model_output_metrics_by_name(&gated())
+        .await?;
     assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (0, 0));
     core.shutdown().await?;
     Ok(())

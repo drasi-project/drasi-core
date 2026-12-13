@@ -298,7 +298,7 @@ pub(super) async fn realize(
     defer_creation: bool,
 ) -> GraphResult<()> {
     // Create and Connect (7.7), in data-dependency order: each component
-    // after its producers, and each consumer's planned input connections as
+    // after its producers, and each subscriber's planned input connections as
     // soon as it and its producers exist, upstream connections first.
     let position: BTreeMap<usize, usize> = graph
         .order
@@ -324,10 +324,10 @@ pub(super) async fn realize(
         });
     }
     let mut deferred = BTreeSet::new();
-    for consumer in graph.order.clone() {
-        let id = graph.nodes[consumer].descriptor.id().clone();
+    for subscriber in graph.order.clone() {
+        let id = graph.nodes[subscriber].descriptor.id().clone();
         if plan.create.contains(&id) || plan.replace.contains(&id) || plan.update.contains(&id) {
-            // A consumer waits for a producer whose creation is deferred, so
+            // A subscriber waits for a producer whose creation is deferred, so
             // that it is checked against the producer it reads.
             let producer_deferred = graph
                 .snapshot
@@ -348,12 +348,12 @@ pub(super) async fn realize(
                 )
                 .any(|(from, to)| to == &id && deferred.contains(from));
             if defer_creation
-                && graph.components[consumer].damage().is_none()
+                && graph.components[subscriber].damage().is_none()
                 && (plan.create.contains(&id) || plan.replace.contains(&id) && producer_deferred)
             {
                 operations
                     .pending_creation
-                    .insert(consumer, Operation::Create);
+                    .insert(subscriber, Operation::Create);
                 report
                     .creation
                     .insert(id.clone(), CreationOutcome::NotAttempted);
@@ -365,13 +365,13 @@ pub(super) async fn realize(
                     Operation::Create
                 };
                 let outcome = realize_component(
-                    graph, operations, controls, cancel, consumer, operation, commands,
+                    graph, operations, controls, cancel, subscriber, operation, commands,
                 )
                 .await?;
                 report.creation.insert(id, outcome);
             }
         }
-        for (index, edge) in inputs.remove(&consumer).unwrap_or_default() {
+        for (index, edge) in inputs.remove(&subscriber).unwrap_or_default() {
             if edge
                 .resources
                 .keys()
@@ -388,7 +388,7 @@ pub(super) async fn realize(
                 continue;
             }
             // Neither end failed to build, and the producer's own inputs
-            // bound: a consumer of a producer whose inputs failed to bind
+            // bound: a subscriber of a producer whose inputs failed to bind
             // is not connected.
             if [from, to].iter().any(|index| {
                 graph.observed().components[graph.nodes[*index].descriptor.id()]

@@ -21,7 +21,7 @@ pub(super) type BootstrapHandover =
 /// A source starting for the very first time, with no saved live position,
 /// calls [`Self::hold_live`] and delivers live changes only after
 /// [`Self::live_released`]: the first relayed session's boundary, so it waits
-/// for its first bootstrap. Later consumers get their own session
+/// for its first bootstrap. Later subscribers get their own session
 /// and handover boundary while live changes continue, and skip the live
 /// changes their snapshot covers.
 pub struct BootstrapRelay {
@@ -134,9 +134,9 @@ impl BootstrapRelay {
 
     /// Defer bootstrap requests until the next [`Self::begin_activation`].
     ///
-    /// A consumer can start before its source does. Its request must not be
+    /// A subscriber can start before its source does. Its request must not be
     /// answered before the source's activation binds the provider input, or
-    /// the consumer would complete an empty bootstrap.
+    /// the subscriber would complete an empty bootstrap.
     pub fn end_activation(&self) {
         self.active.send_replace(false);
     }
@@ -145,7 +145,7 @@ impl BootstrapRelay {
         *lock(&self.ports) = ports;
     }
 
-    /// Whether a provider is connected and at least one consumer bootstraps
+    /// Whether a provider is connected and at least one subscriber bootstraps
     /// from the source's bootstrap output, so a first boundary will come.
     pub fn relays_sessions(&self) -> bool {
         let ports = lock(&self.ports);
@@ -153,7 +153,7 @@ impl BootstrapRelay {
     }
 
     /// Hold live delivery until the first relayed session of this activation
-    /// completes. Without a connected provider and bootstrap consumer there is
+    /// completes. Without a connected provider and bootstrap subscriber there is
     /// no boundary to wait for, and once a session has completed there is
     /// nothing left to hold.
     pub fn hold_live(&self) {
@@ -249,7 +249,7 @@ impl BootstrapRelay {
                         reply.state(intent.state().clone()).await?;
                         intent.acknowledge()?;
                     }
-                    // A resumed consumer keeps its live position; there is no
+                    // A resumed subscriber keeps its live position; there is no
                     // new handover boundary.
                     BootstrapSessionItem::Complete { state, .. } if request.resume => {
                         return Ok((Vec::new(), state))

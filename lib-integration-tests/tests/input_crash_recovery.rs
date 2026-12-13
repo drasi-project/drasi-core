@@ -1212,10 +1212,10 @@ async fn verify_committed_crash_state(path: &Path, plan: Plan) -> Result<()> {
                     journal: drasi_core::interface::OutputPartition::Journal(
                         "processor-output".to_owned(),
                     ),
-                    key: "computation-pipe-consumer".to_owned(),
+                    key: "computation-pipe-subscriber".to_owned(),
                 })
                 .await?
-                .context("retained consumer cursor")?
+                .context("retained subscriber cursor")?
                 .sequence,
             PREFIX
         );

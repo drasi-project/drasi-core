@@ -900,7 +900,7 @@ async fn the_catalogue_on_a_stopped_instance() -> anyhow::Result<()> {
 }
 
 /// Chains added to and removed from a running instance, with IDs that sort
-/// each consumer before its producer, so neither ID nor storage order can
+/// each subscriber before its producer, so neither ID nor storage order can
 /// produce the order of 7.7: removing a query reading a running source and
 /// a second query reading the first, and a source with two such queries,
 /// unbinds their connections first, then disposes readers before their
@@ -1005,7 +1005,7 @@ continuousModels:
             .position(|step| step == wanted)
             .unwrap_or_else(|| panic!("{wanted} missing from {steps:?}"))
     };
-    // Created producers first, each consumer bound as soon as it and its
+    // Created producers first, each subscriber bound as soon as it and its
     // producer exist, and started only once both connections are bound.
     for (source, first, second) in [("orders", "late", "later"), ("returns", "refunds", "refunded")]
     {

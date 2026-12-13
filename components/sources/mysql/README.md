@@ -1,7 +1,7 @@
 # MySQL sources
 
 `drasi-source-mysql` streams MySQL row-based binary logs into a
-ComputationGraph (plugin ABI 0.3). Four factories, each at implementation and
+ComputationGraph (plugin ABI 0.1). Four factories, each at implementation and
 configuration version `1`:
 
 | Factory | Output |

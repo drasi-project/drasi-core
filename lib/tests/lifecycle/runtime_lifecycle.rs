@@ -520,7 +520,7 @@ async fn startup_failures() {
         assert!(matches!(result, Err(GraphError::Cancelled)));
         let mut started = signals.starts.lock().expect("start log lock").clone();
         let mut stopped = signals.stops.lock().expect("stop log lock").clone();
-        // The controller considers consumers first; autonomous tasks may enter
+        // The controller considers subscribers first; autonomous tasks may enter
         // independent hooks in either order. Every attempted owner must stop once.
         started.sort();
         stopped.sort();

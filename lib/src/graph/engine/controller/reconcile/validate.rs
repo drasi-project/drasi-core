@@ -35,10 +35,10 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
         .map(|resource| &resource.id)
         .collect();
     if desired.recovery_requirements.iter().any(|requirement| {
-        requirement.guarantees.is_empty() || !ids.contains(&requirement.consumer)
+        requirement.guarantees.is_empty() || !ids.contains(&requirement.subscriber)
     }) {
         return Err(topology(
-            "recovery assertion requires a known consumer and at least one guarantee",
+            "recovery assertion requires a known subscriber and at least one guarantee",
         ));
     }
     if desired
@@ -107,25 +107,25 @@ pub(in crate::graph) fn validate_bootstrap_relationships(
                     && port.kind() == crate::graph::engine::PortKind::Bootstrap
             })
     };
-    let mut consumers: BTreeMap<&ComponentId, Vec<&EdgeSnapshot>> = BTreeMap::new();
+    let mut subscribers: BTreeMap<&ComponentId, Vec<&EdgeSnapshot>> = BTreeMap::new();
     for edge in edges.iter().filter(|edge| is_bootstrap(edge)) {
-        consumers
+        subscribers
             .entry(&edge.definition.to.component)
             .or_default()
             .push(edge);
     }
-    for (consumer, incoming) in consumers {
+    for (subscriber, incoming) in subscribers {
         if incoming.iter().any(|edge| {
             nodes[ids[&edge.definition.from.component]].role
                 != crate::graph::engine::ComponentRole::BootstrapProvider
         }) {
             return Err(topology(format!(
-                "{consumer}: an explicit bootstrap edge must be a provider attachment; connect the data ports to initialize from upstream"
+                "{subscriber}: an explicit bootstrap edge must be a provider attachment; connect the data ports to initialize from upstream"
             )));
         }
         if incoming.len() != 1 {
             return Err(topology(format!(
-                "{consumer} can have only one startup provider"
+                "{subscriber} can have only one startup provider"
             )));
         }
     }

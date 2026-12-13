@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host consumer of the snapshot-follow extension. A lease is a producer-owned
+//! Host subscriber of the snapshot-follow extension. A lease is a producer-owned
 //! handle, released exactly once when its follow is dropped. Each `next` is one
 //! independent cancellable operation carrying the last item this follow actually
 //! returned, so the producer resends anything a cancelled or rejected reply

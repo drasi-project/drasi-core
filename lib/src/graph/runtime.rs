@@ -880,9 +880,9 @@ impl Runtime {
     ) -> anyhow::Result<Arc<dyn QueryTrait>> {
         Ok(self.query(id).await?)
     }
-    pub(crate) fn query_progress_metrics(
+    pub(crate) fn continuous_model_progress_metrics(
         &self,
-    ) -> anyhow::Result<Vec<crate::metrics::QueryProgressMetricsSnapshot>> {
+    ) -> anyhow::Result<Vec<crate::metrics::ContinuousModelProgressMetricsSnapshot>> {
         let control = self.control()?;
         anyhow::ensure!(
             !matches!(
@@ -892,7 +892,7 @@ impl Runtime {
                     | GraphState::Failed
                     | GraphState::CleanupRequired
             ),
-            "query progress is unavailable while the graph is {:?}",
+            "continuous model progress is unavailable while the graph is {:?}",
             control.state()
         );
         let publication = control.registry_snapshot();

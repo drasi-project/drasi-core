@@ -6,7 +6,7 @@
 //! Every bootstrap factory a plugin publishes is registered as a
 //! [`ComponentRole::BootstrapProvider`] component factory. The node has one
 //! bootstrap output, [`BOOTSTRAP_PROVIDER_OUTPUT_PORT`], connected to a
-//! source's bootstrap input (the source relays its consumers' sessions) or
+//! source's bootstrap input (the source relays its subscribers' sessions) or
 //! directly to a continuous model or query as its exclusive local provider.
 //!
 //! The node's description is the plugin's pure declaration of the provider's
@@ -18,7 +18,7 @@
 //! Each session creates its own provider for the requesting
 //! component, `BootstrapRequest::origin`, with that request's declared labels.
 //! A provider serving a source's namespace serves the source that relays its
-//! sessions (`BootstrapRequest::consumer`), or, connected to a query, the
+//! sessions (`BootstrapRequest::subscriber`), or, connected to a query, the
 //! single source that query reads, with that source's output stream: the
 //! graph relation, never a configuration key. A paired factory's provider
 //! is opened from that source's coordinator, bound to the origin's actual
@@ -288,7 +288,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
             } else {
                 None
             };
-            // The source the consumer relays for, or the single source it
+            // The source the subscriber relays for, or the single source it
             // reads: the rule the graph applied when it bound this edge.
             let served = if serves_source {
                 Some(served(&running, &request.subscriber)?)
@@ -326,18 +326,18 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
     }
 }
 
-/// The source whose namespace a provider connected to `consumer` serves, and
+/// The source whose namespace a provider connected to `subscriber` serves, and
 /// its stream, from the running graph's declared relations.
-fn served(running: &OutputCatalogue, consumer: &ComponentId) -> anyhow::Result<ServedSource> {
+fn served(running: &OutputCatalogue, subscriber: &ComponentId) -> anyhow::Result<ServedSource> {
     let graph = running.desired_graph();
     let (source, stream) = served_source(
-        consumer,
+        subscriber,
         |id| graph.nodes.iter().find(|node| node.descriptor.id() == id),
         graph.edges.iter().map(|edge| &edge.definition),
     )
     .ok_or_else(|| {
         anyhow::anyhow!(
-            "bootstrap subscriber '{consumer}' neither relays for a source nor reads a single \
+            "bootstrap subscriber '{subscriber}' neither relays for a source nor reads a single \
              source stream"
         )
     })?;

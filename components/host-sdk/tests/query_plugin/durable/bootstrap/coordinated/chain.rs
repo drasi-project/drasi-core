@@ -20,10 +20,10 @@ enum BootstrapInput {
     Unconnected,
 }
 
-fn upstream_edge(graph: &Graph, consumer: &ComponentHandle) -> Result<EdgeDefinition> {
+fn upstream_edge(graph: &Graph, subscriber: &ComponentHandle) -> Result<EdgeDefinition> {
     Ok(EdgeDefinition::new(
         Endpoint::new(graph.query.id().clone(), PortId::try_new("out")?),
-        Endpoint::new(consumer.id().clone(), PortId::try_new("in")?),
+        Endpoint::new(subscriber.id().clone(), PortId::try_new("in")?),
     ))
 }
 
@@ -1063,7 +1063,7 @@ async fn indexed_edge_restart_recovers_missed_update_and_delete_before_live() ->
         child.output(0).await?;
         child.handle.stop().await?;
 
-        // Drop the data edge while the consumer is down. Neither change
+        // Drop the data edge while the subscriber is down. Neither change
         // can be waiting in its volatile queue; rebind before restarting.
         let live = upstream_edge(&graph, &child.handle)?;
         let committed = graph.core.desired_configuration()?;
@@ -1076,7 +1076,7 @@ async fn indexed_edge_restart_recovers_missed_update_and_delete_before_live() ->
         relationships.remove(index);
         graph
             .core
-            .apply_desired_state(committed.revision, "disconnect-offline-consumer", desired)
+            .apply_desired_state(committed.revision, "disconnect-offline-subscriber", desired)
             .await?;
         let report = graph.core.reconcile_desired_state().await?;
         anyhow::ensure!(report.applied && report.error.is_none(), "{report:?}");

@@ -26,7 +26,7 @@ impl SubscriberBootstrapProvider for HeldScan {
 
 async fn interrupt_provider(replace: bool) -> anyhow::Result<()> {
     let producer = crate::test_fixtures::component_id(1);
-    let consumer = crate::test_fixtures::component_id(2);
+    let subscriber = crate::test_fixtures::component_id(2);
     let scan = Arc::new(HeldScan::default());
     let node = BootstrapProviderComponent::shared(producer.clone(), scan.clone())?;
     let ports = lock(&node.server.ports).clone();
@@ -41,7 +41,7 @@ async fn interrupt_provider(replace: bool) -> anyhow::Result<()> {
         0,
         BootstrapOutputEdge {
             output_port: input.producer.port.clone(),
-            consumer: consumer.clone(),
+            subscriber: subscriber.clone(),
             input_port: input.input_port.clone(),
         },
         input.clone(),
@@ -52,7 +52,7 @@ async fn interrupt_provider(replace: bool) -> anyhow::Result<()> {
     let mut reader = BootstrapSessionReader::new(ports.clone(), input.clone());
     let request = BootstrapRequest {
         session: reader.session(),
-        subscriber: consumer,
+        subscriber,
         input_port: input.input_port,
         output_port: input.producer.port,
         persistent: false,
@@ -127,7 +127,7 @@ async fn abandoned_session_cannot_consume_a_replacement_bindings_reply() -> anyh
             0,
             BootstrapOutputEdge {
                 output_port: edge.producer.port.clone(),
-                consumer: crate::test_fixtures::component_id(2),
+                subscriber: crate::test_fixtures::component_id(2),
                 input_port: edge.input_port.clone(),
             },
             edge.clone(),
@@ -178,7 +178,7 @@ struct ExpiredHistory(OutputCursor);
 #[async_trait]
 impl SnapshotProvider for ExpiredHistory {
     async fn snapshot(&self) -> std::result::Result<OutputSnapshot, OutputReadError> {
-        panic!("a completed consumer must not rescan")
+        panic!("a completed subscriber must not rescan")
     }
 }
 
@@ -204,7 +204,7 @@ impl ReplayProvider for ExpiredHistory {
 #[tokio::test]
 async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> anyhow::Result<()> {
     let producer = crate::test_fixtures::component_id(1);
-    let consumer = crate::test_fixtures::component_id(2);
+    let subscriber = crate::test_fixtures::component_id(2);
     let cursor = |epoch, sequence| -> anyhow::Result<_> {
         Ok(OutputCursor::try_new(
             GraphProducerIdentity::new(
@@ -233,7 +233,7 @@ async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> a
         0,
         BootstrapOutputEdge {
             output_port: input.producer.port.clone(),
-            consumer: consumer.clone(),
+            subscriber: subscriber.clone(),
             input_port: input.input_port.clone(),
         },
         input.clone(),
@@ -247,7 +247,7 @@ async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> a
         let mut reader = BootstrapSessionReader::new(ports.clone(), input.clone());
         let request = BootstrapRequest {
             session: reader.session(),
-            subscriber: consumer.clone(),
+            subscriber: subscriber.clone(),
             input_port: input.input_port.clone(),
             output_port: input.producer.port.clone(),
             persistent: true,
@@ -303,11 +303,11 @@ impl BootstrapState for VolatileView {
 
 #[tokio::test]
 async fn a_restarted_volatile_view_with_its_own_progress_resumes() -> anyhow::Result<()> {
-    let consumer = crate::test_fixtures::component_id(2);
+    let subscriber = crate::test_fixtures::component_id(2);
     let plane = crate::graph::control::ControlPlane::new(4)?;
     let (control, _mailbox) =
-        plane.attach(consumer.clone(), crate::graph::ComponentGeneration(1))?;
-    let progress = Arc::new(QuerySourceProgress::new("graph", consumer)?);
+        plane.attach(subscriber.clone(), crate::graph::ComponentGeneration(1))?;
+    let progress = Arc::new(QuerySourceProgress::new("graph", subscriber)?);
     progress.publish(crate::graph::SourceProgressSnapshot {
         bootstrap_complete: true,
         ..Default::default()
@@ -348,7 +348,7 @@ async fn a_restarted_volatile_view_with_its_own_progress_resumes() -> anyhow::Re
 #[test]
 fn a_rebuilt_subscriber_does_not_hold_back_its_producers_reset() -> anyhow::Result<()> {
     let ports = BootstrapPorts::default();
-    let bind = |consumer: u128, awaiting: bool| -> anyhow::Result<()> {
+    let bind = |subscriber: u128, awaiting: bool| -> anyhow::Result<()> {
         let input = BootstrapInputEdge {
             producer: OutputEndpoint::new(
                 crate::test_fixtures::component_id(1),
@@ -360,10 +360,10 @@ fn a_rebuilt_subscriber_does_not_hold_back_its_producers_reset() -> anyhow::Resu
         let mut pipe = BoundedPipe::new(2)?;
         ports.bind_session_pipe(
             &ports,
-            usize::try_from(consumer)?,
+            usize::try_from(subscriber)?,
             BootstrapOutputEdge {
                 output_port: input.producer.port.clone(),
-                consumer: crate::test_fixtures::component_id(consumer),
+                subscriber: crate::test_fixtures::component_id(subscriber),
                 input_port: input.input_port.clone(),
             },
             input,

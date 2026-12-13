@@ -478,7 +478,7 @@ pub(super) fn prepare(
             .desired
             .recovery_requirements
             .iter()
-            .flat_map(|requirement| recovery_participants(&plan.desired, &requirement.consumer))
+            .flat_map(|requirement| recovery_participants(&plan.desired, &requirement.subscriber))
             .collect();
         let mut contracts = BTreeMap::new();
         let mut pending = BTreeSet::new();

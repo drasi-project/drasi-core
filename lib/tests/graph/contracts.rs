@@ -861,7 +861,7 @@ fn capability_claims_reject_missing_prerequisites() {
     }
 }
 
-// Consumer fixtures implement actual state transitions; no default lifecycle stubs.
+// Subscriber fixtures implement actual state transitions; no default lifecycle stubs.
 struct Lifecycle {
     descriptor: ComponentDescriptor,
     running: bool,

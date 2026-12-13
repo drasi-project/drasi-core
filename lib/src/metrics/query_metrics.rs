@@ -34,26 +34,27 @@ impl Drop for QueryOperationTimer {
     }
 }
 
-/// Progress read from a running query's actual input and output publications.
+/// Progress read from a running continuous model's actual input and output
+/// publications.
 ///
 /// Input sequences describe committed logical input, not transport receipts.
 /// Output is at least as recent as the reported input, but may have advanced
 /// further. Neither sequence proves destination delivery or that future
-/// scheduled work is finished. Missing/unready queries must not be represented
-/// as zero progress.
+/// scheduled work is finished. Missing/unready continuous models must not be
+/// represented as zero progress.
 #[derive(Debug, Clone)]
-pub struct QueryProgressMetricsSnapshot {
-    /// The query's UUID.
-    pub query_id: crate::ComponentId,
-    /// The query component's generation; it changes when the query is replaced.
+pub struct ContinuousModelProgressMetricsSnapshot {
+    /// The continuous model's UUID.
+    pub component_id: crate::ComponentId,
+    /// The component's generation; it changes when it is replaced.
     pub component_generation: u64,
     /// The lifecycle operation epoch within the generation.
     pub component_operation: u64,
-    /// The output generation; it changes when the query's output is reset.
+    /// The output generation; it changes when its output is reset.
     pub output_generation: u64,
-    /// A hash of the query's configuration.
+    /// A hash of its configuration.
     pub config_hash: u64,
-    /// Whether the query keeps its state in persistent storage.
+    /// Whether it keeps its state in persistent storage.
     pub persistent: bool,
     /// The last committed input sequence per input path.
     pub input_sequences: std::collections::BTreeMap<crate::graph::SourceProgressKey, u64>,
@@ -140,8 +141,8 @@ impl QueryOutputMetrics {
     }
 
     /// Returns a point-in-time snapshot of all metrics.
-    pub fn snapshot(&self) -> QueryOutputMetricsSnapshot {
-        QueryOutputMetricsSnapshot {
+    pub fn snapshot(&self) -> ContinuousModelOutputMetricsSnapshot {
+        ContinuousModelOutputMetricsSnapshot {
             outbox_size: self.outbox_size.load(Ordering::Relaxed),
             outbox_earliest_seq: self.outbox_earliest_seq.load(Ordering::Relaxed),
             outbox_latest_seq: self.outbox_latest_seq.load(Ordering::Relaxed),
@@ -163,9 +164,10 @@ impl Default for QueryOutputMetrics {
     }
 }
 
-/// Point-in-time snapshot of [`QueryOutputMetrics`].
+/// Point-in-time output metrics of a continuous model: a Continuous Query's
+/// outbox and results ([`QueryOutputMetrics`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QueryOutputMetricsSnapshot {
+pub struct ContinuousModelOutputMetricsSnapshot {
     /// Current number of entries in the outbox ring buffer.
     pub outbox_size: usize,
     /// Sequence of the oldest entry in the outbox (0 if empty).

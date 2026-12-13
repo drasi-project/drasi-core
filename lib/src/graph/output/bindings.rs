@@ -20,13 +20,14 @@ pub(in crate::graph) const MAX_DESTINATIONS: usize = 256;
 const MAX_BYTES: usize = 1024 * 1024;
 
 /// A logical destination and the durable journal retaining its obligation.
-/// Consumer configuration/generation is deliberately not part of this identity:
+/// Subscriber configuration/generation is deliberately not part of this identity:
 /// pending output follows a replacement with the same component and input port.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputDestination {
     pub output: PortId,
-    pub consumer: ComponentId,
+    /// The subscribing component.
+    pub component: ComponentId,
     pub input: PortId,
     pub journal: uuid::Uuid,
     pub subscriber: String,
@@ -95,10 +96,10 @@ pub enum OutputBindingError {
         "complete pending output and unbind its durable destinations before resetting query state"
     )]
     ResetRequiresUnboundDestinations,
-    #[error("cannot replace output '{output}': downstream state at '{consumer}:{input}' requires reconciliation")]
+    #[error("cannot replace output '{output}': downstream state at '{subscriber}:{input}' requires reconciliation")]
     ResetRequiresDownstreamRecovery {
         output: PortId,
-        consumer: ComponentId,
+        subscriber: ComponentId,
         input: PortId,
     },
     #[error("invalid output bindings: {0}")]
@@ -241,7 +242,7 @@ impl OutputBindings {
             if !subscribers.insert((destination.journal, &destination.subscriber))
                 || !endpoints.insert((
                     &destination.output,
-                    &destination.consumer,
+                    &destination.component,
                     &destination.input,
                 ))
             {
@@ -251,7 +252,7 @@ impl OutputBindings {
             }
             for id in [
                 destination.output.as_str(),
-                destination.consumer.as_str(),
+                destination.component.as_str(),
                 destination.input.as_str(),
                 destination.subscriber.as_str(),
             ] {
@@ -592,7 +593,7 @@ mod tests {
     fn destination(index: usize) -> OutputDestination {
         OutputDestination {
             output: PortId::try_new("out").unwrap(),
-            consumer: crate::test_fixtures::component_id(index as u128 + 1),
+            component: crate::test_fixtures::component_id(index as u128 + 1),
             input: PortId::try_new("in").unwrap(),
             journal: uuid::Uuid::from_u128(1),
             subscriber: format!("subscriber-{index:03}"),
@@ -608,7 +609,7 @@ mod tests {
             let mut changed = destination(0);
             match field {
                 0 => changed.output = PortId::try_new("different").unwrap(),
-                1 => changed.consumer = crate::test_fixtures::component_id(766),
+                1 => changed.component = crate::test_fixtures::component_id(766),
                 2 => changed.input = PortId::try_new("different").unwrap(),
                 3 => changed.journal = uuid::Uuid::from_u128(2),
                 4 => changed.subscriber = "different".into(),
@@ -666,7 +667,7 @@ mod tests {
         assert!(OutputBindings::try_new((0..=MAX_DESTINATIONS).map(destination)).is_err());
         let mut longest = destination(0);
         longest.output = PortId::try_new("x".repeat(256)).unwrap();
-        longest.consumer = crate::test_fixtures::component_id(767);
+        longest.component = crate::test_fixtures::component_id(767);
         longest.input = PortId::try_new("x".repeat(256)).unwrap();
         longest.subscriber = "x".repeat(256);
         OutputBindings::try_new([longest.clone()])
@@ -684,7 +685,7 @@ mod tests {
                 3 => record.destinations[0].subscriber = String::new(),
                 4 => record.destinations[1] = record.destinations[0].clone(),
                 5 => record.destinations[1].subscriber = record.destinations[0].subscriber.clone(),
-                6 => record.destinations[1].consumer = record.destinations[0].consumer.clone(),
+                6 => record.destinations[1].subscriber = record.destinations[0].subscriber.clone(),
                 _ => unreachable!(),
             }
             let saved = SourceCheckpoint::new(1, Some(serde_json::to_vec(&record).unwrap().into()));

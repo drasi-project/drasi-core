@@ -189,7 +189,7 @@ impl ComponentFactory for PairedProviderNode {
             .context("source coordinator is not registered")?;
             let owner = source
                 .owner_for(&origin)
-                .context("source has no progress for the consumer")?;
+                .context("source has no progress for the subscriber")?;
             if supersede_stopped {
                 let previous = bootstrap.create_paired_subscriber_provider(
                     origin.clone(),
@@ -1049,7 +1049,7 @@ async fn expect_failed_initialization(graph: &Graph, partial: usize) -> Result<(
         &drasi_core_types::ComponentName::try_new(graph.names[partial])
             .expect("fixture component name"),
     )?;
-    // The paired source keeps starting while it waits for every consumer, so
+    // The paired source keeps starting while it waits for every subscriber, so
     // the refusing query can report its failure before the instance start.
     let failure: anyhow::Error = tokio::select! {
         started = graph.core.start() => match started {
@@ -1186,7 +1186,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
                     .owners
                     .iter()
                     .all(|owner| owner.snapshot().bootstrap_complete),
-                "explicit reconstruction did not complete real consumer state"
+                "explicit reconstruction did not complete real subscriber state"
             );
             Ok::<_, anyhow::Error>(())
         }

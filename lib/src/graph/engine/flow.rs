@@ -178,16 +178,16 @@ pub(super) async fn assign_output_incarnations(
     Ok(())
 }
 
-/// The output streams of the producers whose connection to `consumer`
+/// The output streams of the producers whose connection to `subscriber`
 /// provides `persistence`.
 pub(super) fn persistent_connections(
     snapshot: &GraphSnapshot,
-    consumer: &ComponentId,
+    subscriber: &ComponentId,
 ) -> BTreeSet<StreamId> {
     snapshot
         .edges
         .iter()
-        .filter(|edge| &edge.definition.to.component == consumer)
+        .filter(|edge| &edge.definition.to.component == subscriber)
         .filter(|edge| {
             drasi_contracts::connection_provides(
                 &drasi_contracts::InstanceClaims::default(),
@@ -224,7 +224,7 @@ pub(super) fn output_destination(
     };
     Ok(Some(Arc::new(super::super::OutputDestination {
         output: edge.from.port.clone(),
-        consumer: edge.to.component.clone(),
+        component: edge.to.component.clone(),
         input: edge.to.port.clone(),
         journal,
         subscriber: config.subscriber.clone(),

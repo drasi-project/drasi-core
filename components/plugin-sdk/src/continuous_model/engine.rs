@@ -29,13 +29,13 @@ use super::{
 };
 use crate::{wire::CreateRequest, HostProcessing, HostProcessingContext};
 
-pub(super) const CONFIGURATION: &str = "\0continuous-model:configuration:v2";
-pub(super) const UPDATE_OPERATION: &str = "\0continuous-model:update-operation:v2";
-pub(super) const PRODUCER: &str = "\0continuous-model:producer:v2";
-pub(super) const EMISSION: &str = "\0continuous-model:emission:v2";
-pub(super) const ROW_COUNT: &str = "\0continuous-model:live-row-count:v2";
-pub(super) const VOLATILE_DELIVERED: &str = "\0continuous-model:volatile-delivered:v2";
-pub(super) const AWAITING_FIRST_INPUT: &str = "\0continuous-model:awaiting-first-input:v2";
+pub(super) const CONFIGURATION: &str = "\0continuous-model:configuration:v1";
+pub(super) const UPDATE_OPERATION: &str = "\0continuous-model:update-operation:v1";
+pub(super) const PRODUCER: &str = "\0continuous-model:producer:v1";
+pub(super) const EMISSION: &str = "\0continuous-model:emission:v1";
+pub(super) const ROW_COUNT: &str = "\0continuous-model:live-row-count:v1";
+pub(super) const VOLATILE_DELIVERED: &str = "\0continuous-model:volatile-delivered:v1";
+pub(super) const AWAITING_FIRST_INPUT: &str = "\0continuous-model:awaiting-first-input:v1";
 
 #[derive(serde::Serialize, serde::Deserialize)]
 enum RecoveryAttempt {

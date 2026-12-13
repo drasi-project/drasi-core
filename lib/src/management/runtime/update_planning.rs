@@ -1132,7 +1132,7 @@ impl Driver {
             if update.plan.data != ComponentUpdateData::Preserve {
                 desired
                     .topology
-                    .validate_state_reset_consumers(&update.component_id, &recreated)?;
+                    .validate_state_reset_subscribers(&update.component_id, &recreated)?;
             }
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));

@@ -18,7 +18,7 @@ A minimal manifest is:
 
 ```json
 {
-  "version": 4,
+  "version": 2,
   "instanceId": "orders",
   "stateDir": "/absolute/private/orders",
   "plugins": [],
@@ -38,7 +38,7 @@ a Unix socket (`stateDir/c.sock`, at most 100 bytes). A process-exclusive file
 lock prevents overlapping instance owners. `identity.json` permanently binds
 the directory to `instanceId`; a new generation never deletes or resets it.
 
-The manifest version is `4`; any other version is refused. Manifest keys and
+The manifest version is `2`; any other version is refused. Manifest keys and
 enum values are camelCase, and unknown keys are refused. `definition` is the
 instance's graph definition and is required.
 

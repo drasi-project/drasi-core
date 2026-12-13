@@ -619,7 +619,7 @@ async fn add_continuous_model(
     handle
 }
 
-/// The one consumer used for every kind of output. It knows nothing about
+/// The one subscriber used for every kind of output. It knows nothing about
 /// queries, sources or continuous models: only the common read interfaces.
 async fn consume(handle: &OutputHandle) -> ReadResult<(usize, u64, usize)> {
     let caught_up = handle.catch_up().await?;

@@ -3,13 +3,13 @@
 
 //! Bootstrap sessions over the graph's bootstrap edges.
 //!
-//! A consumer asks each producer connected to its bootstrap input for one
+//! A subscriber asks each producer connected to its bootstrap input for one
 //! snapshot by sending a [`BootstrapRequest`] upstream over the control plane.
-//! The producer answers only on the bootstrap pipe to that consumer (see
+//! The producer answers only on the bootstrap pipe to that subscriber (see
 //! [`BootstrapPorts`]), framing the reply as `begin`, tagged records, and one
 //! `complete` or `failed` marker.
 //!
-//! - [`PipeBootstrapProvider`] is the consumer side. It implements
+//! - [`PipeBootstrapProvider`] is the subscriber side. It implements
 //!   [`SubscriberBootstrapProvider`], so a query or continuous model bootstraps
 //!   from its bootstrap edges exactly as it would from a local provider.
 //! - [`BootstrapProviderComponent`] is a [`BootstrapProvider`] graph node
@@ -19,7 +19,7 @@
 //!   with the source's live handover boundary.
 //! - [`BootstrapSnapshotServer`] serves a component's committed output
 //!   snapshot or retained suffix through its bootstrap output. A persistent
-//!   consumer saves the producer at the snapshot cut and supplies its own
+//!   subscriber saves the producer at the snapshot cut and supplies its own
 //!   applied logical position on restart; replay completion advances no cursor.
 
 pub(in crate::graph) mod composite;
@@ -98,24 +98,24 @@ pub const BOOTSTRAP_PROVIDER_OUTPUT_PORT: &str = "snapshot";
 /// (`ComponentId::derive_owned(query, QUERY_SCHEDULED_HELPER)`).
 pub const QUERY_SCHEDULED_HELPER: &str = "query-scheduled";
 
-/// The source whose element namespace a provider connected to `consumer`'s
+/// The source whose element namespace a provider connected to `subscriber`'s
 /// bootstrap input serves, and the stream its records belong to.
 ///
-/// A consumer with no data input is a source relaying its consumers'
+/// A subscriber with no data input is a source relaying its subscribers'
 /// sessions: the provider serves the source itself and its single output
-/// stream. Any other consumer (a query or continuous model with a local provider)
+/// stream. Any other subscriber (a query or continuous model with a local provider)
 /// is served the namespace of the single producer of its data inputs (its own
 /// scheduled-notification helper aside). `None`
 /// when that is ambiguous (no single source or stream). The graph applies
 /// the same rule when it binds the provider's edge, so a provider never
 /// names the source it serves.
 pub fn served_source<'a>(
-    consumer: &ComponentId,
+    subscriber: &ComponentId,
     node: impl Fn(&ComponentId) -> Option<&'a NodeSnapshot>,
     edges: impl IntoIterator<Item = &'a EdgeDefinition>,
 ) -> Option<(ComponentId, StreamId)> {
-    let consumer_node = node(consumer)?;
-    let data_inputs: std::collections::BTreeSet<&PortId> = consumer_node
+    let subscriber_node = node(subscriber)?;
+    let data_inputs: std::collections::BTreeSet<&PortId> = subscriber_node
         .descriptor
         .ports()
         .iter()
@@ -124,19 +124,19 @@ pub fn served_source<'a>(
         .collect();
     if data_inputs.is_empty() {
         let streams: std::collections::BTreeSet<&StreamId> =
-            consumer_node.output_streams.values().collect();
+            subscriber_node.output_streams.values().collect();
         let mut streams = streams.into_iter();
         return match (streams.next(), streams.next()) {
-            (Some(stream), None) => Some((consumer.clone(), stream.clone())),
+            (Some(stream), None) => Some((subscriber.clone(), stream.clone())),
             _ => None,
         };
     }
-    // The consumer's own scheduled-notification helper produces no source
+    // The subscriber's own scheduled-notification helper produces no source
     // elements, so it has no namespace to serve.
-    let scheduled = ComponentId::derive_owned(consumer, QUERY_SCHEDULED_HELPER).ok();
+    let scheduled = ComponentId::derive_owned(subscriber, QUERY_SCHEDULED_HELPER).ok();
     let producers: std::collections::BTreeSet<&Endpoint> = edges
         .into_iter()
-        .filter(|edge| &edge.to.component == consumer && data_inputs.contains(&edge.to.port))
+        .filter(|edge| &edge.to.component == subscriber && data_inputs.contains(&edge.to.port))
         .map(|edge| &edge.from)
         .filter(|endpoint| scheduled.as_ref() != Some(&endpoint.component))
         .collect();

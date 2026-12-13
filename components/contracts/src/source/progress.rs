@@ -43,7 +43,7 @@ pub struct SourceProgressSnapshot {
     pub recovered: bool,
     /// The owner's configured bootstrap committed its completion. An owner
     /// without a configured bootstrap never reports one, even when ready, so a
-    /// source can tell a consumer that has read a snapshot from one that has not.
+    /// source can tell a subscriber that has read a snapshot from one that has not.
     pub bootstrap_complete: bool,
     /// The owner keeps its progress durably.
     pub persistent: bool,

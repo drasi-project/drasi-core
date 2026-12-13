@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host consumer of the per-output read extension. Each declared provider is a
+//! Host subscriber of the per-output read extension. Each declared provider is a
 //! real shared `SnapshotProvider`/`ReplayProvider` over one producer-owned
 //! handle. Reads never use the component's data-operation slot, so they are
 //! independent of pending `next`/`transform` work. A provider keeps no reference

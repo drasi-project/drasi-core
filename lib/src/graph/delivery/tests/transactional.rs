@@ -68,7 +68,7 @@ impl TransactionalDeliveryHandler for Stateful {
 
 async fn state(delivery: &DeliveryRunner) -> anyhow::Result<Option<ElementValue>> {
     let context = TransactionContext::new(
-        delivery.scope.consumer(),
+        delivery.scope.subscriber(),
         delivery
             .transaction
             .resources()
@@ -90,7 +90,7 @@ async fn state(delivery: &DeliveryRunner) -> anyhow::Result<Option<ElementValue>
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn committed_state_reader_uses_the_consumer_owner_and_reopens() -> anyhow::Result<()> {
+async fn committed_state_reader_uses_the_subscriber_owner_and_reopens() -> anyhow::Result<()> {
     let path = tempfile::tempdir()?;
     let mut delivery = state_runner(path.path()).await?;
     assert_eq!(delivery.read_state("count").await?, None);
@@ -485,7 +485,7 @@ async fn connected_qos_reconstructs_state_before_acknowledging_the_whole_batch(
         stateful_reaction(path.path(), handler.clone()).await?,
     )
     .await?;
-    stop_after_consumer_failure(&mut running).await?;
+    stop_after_subscriber_failure(&mut running).await?;
     assert_eq!(channel.progress().await?.processed["target"], 0);
     running.shutdown().await?;
     channel.shutdown().await?;
@@ -638,7 +638,7 @@ async fn transactional_state_survives_process_exit_at_commit() -> anyhow::Result
     Ok(())
 }
 
-/// A reset erases the consumer's business state and keeps its progress, so
+/// A reset erases the subscriber's business state and keeps its progress, so
 /// a replayed input stays a duplicate; a deletion erases both (7.3).
 #[tokio::test(flavor = "current_thread")]
 async fn a_reset_erases_business_state_and_keeps_delivery_progress() -> anyhow::Result<()> {
@@ -668,7 +668,7 @@ async fn a_reset_erases_business_state_and_keeps_delivery_progress() -> anyhow::
     assert_eq!(
         delivery.read_state("count").await?,
         Some(ElementValue::Integer(1)),
-        "the consumer counts from none"
+        "the subscriber counts from none"
     );
     delivery.erase().await?;
     assert!(delivery.progress().await?.is_empty());

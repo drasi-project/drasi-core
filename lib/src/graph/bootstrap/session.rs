@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bootstrap sessions as consumers read them, and the intents that record their state.
+//! Bootstrap sessions as subscribers read them, and the intents that record their state.
 
 use super::*;
 
@@ -20,7 +20,7 @@ pub enum BootstrapSessionItem {
 }
 
 /// An opaque provider intent, acknowledged only after it has been durably
-/// written by the consumer (or that write has been confirmed through a relay).
+/// written by the subscriber (or that write has been confirmed through a relay).
 pub struct BootstrapStateIntent {
     pub(super) state: Bytes,
     pub(super) session: BootstrapSessionId,
@@ -42,7 +42,7 @@ impl BootstrapStateIntent {
         &self.state
     }
 
-    /// Confirm the consumer's successful checkpoint write, never receipt of the marker.
+    /// Confirm the subscriber's successful checkpoint write, never receipt of the marker.
     pub fn acknowledge(mut self) -> anyhow::Result<()> {
         self.binding
             .take()
@@ -59,7 +59,7 @@ impl Drop for BootstrapStateIntent {
     }
 }
 
-/// The consumer side of one session on one bootstrap input edge. Envelopes of
+/// The subscriber side of one session on one bootstrap input edge. Envelopes of
 /// other (earlier, abandoned) sessions on the edge are discarded.
 pub struct BootstrapSessionReader {
     pub(super) ports: BootstrapPorts,
@@ -114,7 +114,7 @@ impl BootstrapSessionReader {
     }
 
     /// Ask the producer to restore the handover its saved `state` describes
-    /// for a persistent consumer that already completed its bootstrap. The
+    /// for a persistent subscriber that already completed its bootstrap. The
     /// session completes without records.
     pub async fn resume(
         &self,

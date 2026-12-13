@@ -51,7 +51,7 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginManagement>(), 16 + 2 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
-        assert_eq!(ABI_VERSION, "0.3.0");
-        assert_eq!(WIRE_VERSION, 2);
+        assert_eq!(ABI_VERSION, "0.1.0");
+        assert_eq!(WIRE_VERSION, 1);
     }
 }

@@ -112,7 +112,7 @@ impl IndependentStateProvider for ProviderServer {
                     _ = rows.closed() => Ok(()),
                     _ = state.wait_for(|s| *s != ProviderState::Running) => Err(OutputReadError::Retired),
                     result = async {
-                        anyhow::ensure!(provider.recovery_reader().is_none(), "independent scan cannot bind consumer progress");
+                        anyhow::ensure!(provider.recovery_reader().is_none(), "independent scan cannot bind subscriber progress");
                         anyhow::ensure!(provider.prepare().await? == BootstrapPreparation::Ready, "independent scan requires fresh read-only preparation");
                         let mut view = provider.snapshot().await?;
                         anyhow::ensure!(view.watermarks.is_empty(), "independent scan attempted a handover");
@@ -273,7 +273,7 @@ pub struct BootstrapProviderComponent {
 impl BootstrapProviderComponent {
     /// The default provider node description: the node keeps no progress of
     /// its own, its bootstrap outputs declare no producer identity (each
-    /// serves a requesting consumer's own session), and its bootstrap facts
+    /// serves a requesting subscriber's own session), and its bootstrap facts
     /// are undeclared. Providers that know their facts declare them with
     /// [`Self::with_description`] (see [`Self::declared_description`]).
     pub fn provider_description() -> crate::graph::ComponentDescription {

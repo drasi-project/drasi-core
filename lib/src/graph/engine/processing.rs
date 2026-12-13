@@ -506,7 +506,7 @@ pub(super) async fn run_node(
                     },
                 )?;
                 let context = publication.context().clone();
-                // A stop abandons a send that a consumer which is not
+                // A stop abandons a send that a subscriber which is not
                 // processing, or not reading (a stalled observer), cannot
                 // accept; the emission stays unconfirmed and is published
                 // again at the next start (drain.rs release_blocked_sends).

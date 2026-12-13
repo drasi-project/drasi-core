@@ -34,7 +34,7 @@ enforced by the receiver's admission journal and the sender's exactly-once
 input description. The reaction completes an input as `Handled` in both profiles
 (see below). Neither factory declares management, so every configuration
 change reconstructs the endpoint. The independently versioned bridge wire is
-**5** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
+**3** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
 **1**.
 
 ## Configuration and registration

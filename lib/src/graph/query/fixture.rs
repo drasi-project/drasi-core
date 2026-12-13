@@ -1079,9 +1079,10 @@ impl ContinuousQueryModel {
                         })
                         .transpose()?;
                     let mut progress = input_progress(&input.envelope)?;
-                    progress.graph = progress
-                        .graph
-                        .with_consumer_boundary(&input.envelope, self.source_progress.as_deref())?;
+                    progress.graph = progress.graph.with_subscriber_boundary(
+                        &input.envelope,
+                        self.source_progress.as_deref(),
+                    )?;
                     if let Some(source) = &prepared_input.source_id {
                         progress.input_origin =
                             drasi_contracts::QueryInputOrigin::Source(source.clone());

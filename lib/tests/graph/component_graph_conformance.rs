@@ -333,15 +333,15 @@ reactions:
                 ComponentStatus::Added
             );
         }
-        for (source, consumer) in [
+        for (source, subscriber) in [
             ("source-1", "query-1"),
             ("source-2", "query-1"),
             ("source-1", "query-2"),
             ("query-1", "reaction-1"),
             ("query-2", "reaction-1"),
         ] {
-            expected.insert(format!("{source}:Feeds:{consumer}"));
-            expected.insert(format!("{consumer}:SubscribesTo:{source}"));
+            expected.insert(format!("{source}:Feeds:{subscriber}"));
+            expected.insert(format!("{subscriber}:SubscribesTo:{source}"));
         }
         assert_eq!(snapshot.edges.len(), 20, "no duplicate edges");
         assert_eq!(edges, expected);

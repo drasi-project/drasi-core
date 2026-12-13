@@ -4,7 +4,7 @@ name = "drasi-reaction-http"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ComputationGraph HTTP reaction and batch-confirming HTTP delivery consumer"
+description = "ComputationGraph HTTP reaction and batch-confirming HTTP delivery subscriber"
 readme = "README.md"
 
 [lib]
@@ -16,7 +16,7 @@ dynamic-plugin = []
 delivery-receiver = ["dep:drasi-lib", "dep:tokio-util"]
 
 [package.metadata.drasi-plugin]
-abi-version = "0.3.0"
+abi-version = "0.1.0"
 kind = "reaction-http"
 
 [dependencies]

@@ -4,9 +4,9 @@
 use super::*;
 /// The plugin still declares activation credentials (its Start consumes
 /// them; see the crate's unit tests), but the Host does not yet bind an
-/// identity to an external consumer: the consumer creation paths take no
-/// identity and the ordinary identity path refuses a consumer factory.
-/// Until the Host forwards activation credentials to consumers, a consumer
+/// identity to an external subscriber: the subscriber creation paths take no
+/// identity and the ordinary identity path refuses a subscriber factory.
+/// Until the Host forwards activation credentials to subscribers, a subscriber
 /// reaction uses literal credentials.
 pub(super) async fn rotation(factory: &plugins::PluginComponentFactory) -> Result<()> {
     assert!(factory.supports_activation_credentials());
@@ -26,7 +26,7 @@ pub(super) async fn rotation(factory: &plugins::PluginComponentFactory) -> Resul
             identity,
         )
         .is_err(),
-        "the Host consumer path does not bind activation identities yet"
+        "the Host subscriber path does not bind activation identities yet"
     );
     Ok(())
 }

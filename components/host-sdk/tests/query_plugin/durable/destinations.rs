@@ -39,7 +39,7 @@ impl SessionControl for HeldCommit {
         let output = !self.gate.require_output
             || self
                 .checkpoints
-                .read_checkpoint(&metadata_checkpoint("\0continuous-model:live-row-count:v2"))
+                .read_checkpoint(&metadata_checkpoint("\0continuous-model:live-row-count:v1"))
                 .await?
                 .is_some_and(|checkpoint| checkpoint.sequence > 0);
         let selected = match &self.gate.checkpoint {
@@ -356,11 +356,11 @@ async fn actual_destinations() -> Result<()> {
     )?;
     assert_eq!(bindings.destinations().len(), 2);
     assert_eq!(
-        bindings.destinations()[0].consumer,
+        bindings.destinations()[0].component,
         ComponentId::try_new("00000000-0000-0000-0000-0000000001d1")?
     );
     assert_eq!(
-        bindings.destinations()[1].consumer,
+        bindings.destinations()[1].component,
         ComponentId::try_new("00000000-0000-0000-0000-0000000002e7")?
     );
     assert_ne!(

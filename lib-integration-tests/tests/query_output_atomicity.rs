@@ -386,7 +386,9 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
             drasi_core::ComponentName::try_new("people-query").expect("fixture component name");
         let snapshot =
             results::query_results_by_name(&core, "people-query", Duration::from_secs(10)).await?;
-        let outbox = core.get_query_output_metrics_by_name(&people).await?;
+        let outbox = core
+            .get_continuous_model_output_metrics_by_name(&people)
+            .await?;
         assert_eq!(snapshot.as_of_sequence, 1);
         assert_eq!(snapshot.to_vec().len(), 1);
         assert!(

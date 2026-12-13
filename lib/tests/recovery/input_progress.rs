@@ -888,7 +888,7 @@ mod query_row_provenance {
             self.positions
                 .as_ref()
                 .map_or_else(ComponentRecovery::default, |policy| {
-                    ComponentRecovery::default().with_consumer_positions(policy.clone())
+                    ComponentRecovery::default().with_subscriber_positions(policy.clone())
                 })
         }
         drasi_lib::passive_component_lifecycle!();
@@ -1159,7 +1159,7 @@ mod query_row_provenance {
             &self.descriptor
         }
         fn recovery_contract(&self) -> ComponentRecovery {
-            ComponentRecovery::default().with_consumer_positions(self.positions.clone())
+            ComponentRecovery::default().with_subscriber_positions(self.positions.clone())
         }
         drasi_lib::passive_component_lifecycle!();
     }

@@ -968,12 +968,7 @@ async fn query_component_ownership() {
             &drasi_core_types::ComponentName::try_new("right").expect("fixture component name"),
         )
         .unwrap();
-    let right_graph = core
-        .inspect_query_graph_by_name(
-            &crate::ComponentName::try_new("right").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let right_graph = core.inspect_graph().unwrap();
     let before = right_graph.snapshot();
     let right_members =
         crate::graph::runtime::graph_query::query_members(&root.registry_snapshot(), right.id());
@@ -1269,12 +1264,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
         query.wait_created().await.unwrap();
         let root = core.graph_control().unwrap();
         let root_id = root.desired_snapshot().id.clone();
-        let query_graph = core
-            .inspect_query_graph_by_name(
-                &crate::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query_graph = core.inspect_graph().unwrap();
         let before = query_graph.snapshot();
         let starts = Arc::new(AtomicUsize::new(0));
         let stops = Arc::new(AtomicUsize::new(0));

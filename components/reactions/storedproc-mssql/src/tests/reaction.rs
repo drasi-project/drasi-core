@@ -74,11 +74,11 @@ fn creation_needs_a_graph_scope_and_does_no_io() -> Result<()> {
         ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
     )?;
-    let Component::DeliveryReaction(consumer) = created.component else {
-        anyhow::bail!("the factory must create an external consumer");
+    let Component::DeliveryReaction(subscriber) = created.component else {
+        anyhow::bail!("the factory must create an external subscriber");
     };
     assert_eq!(
-        consumer.configuration()?["host"],
+        subscriber.configuration()?["host"],
         "no-network-at-construction"
     );
     let mut unscoped = request(config(), false);

@@ -194,7 +194,7 @@ fn source_specification(
     ))
 }
 
-fn consumer_options() -> DeliveryOptions {
+fn subscriber_options() -> DeliveryOptions {
     DeliveryOptions {
         scope: RecoveryScope::MemoryLifetime,
         max_streams: NonZeroUsize::new(8).expect("positive stream limit"),
@@ -202,7 +202,7 @@ fn consumer_options() -> DeliveryOptions {
     }
 }
 
-/// The reaction through its actual consumer path: the host DeliveryRunner owns
+/// The reaction through its actual subscriber path: the host DeliveryRunner owns
 /// input progress (in the returned directory, which must outlive the proxy),
 /// the reaction owns the destination cursor.
 async fn create_reaction(
@@ -212,7 +212,7 @@ async fn create_reaction(
 ) -> Result<(plugins::PluginDeliveryReactionProxy, tempfile::TempDir)> {
     let inputs = reaction_inputs::inputs_for(&configuration);
     let state = tempfile::Builder::new()
-        .prefix("plugin-mssql-consumer-")
+        .prefix("plugin-mssql-subscriber-")
         .tempdir()?;
     let provider = Arc::new(
         drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
@@ -220,7 +220,7 @@ async fn create_reaction(
             drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
     );
-    let consumer = factory
+    let subscriber = factory
         .create_delivery_reaction(
             id,
             configuration,
@@ -230,11 +230,11 @@ async fn create_reaction(
                 generation: 1,
             },
             provider,
-            consumer_options(),
+            subscriber_options(),
             inputs,
         )
         .await?;
-    Ok((consumer, state))
+    Ok((subscriber, state))
 }
 
 struct Settings(BTreeMap<String, Value>);

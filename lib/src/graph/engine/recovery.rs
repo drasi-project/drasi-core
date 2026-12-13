@@ -20,7 +20,7 @@ struct Coverage {
 }
 
 pub(super) fn participants<'a>(
-    consumer: &ComponentId,
+    subscriber: &ComponentId,
     connections: impl Iterator<Item = (&'a ComponentId, &'a ComponentId)>,
 ) -> BTreeSet<ComponentId> {
     let mut incoming: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -28,7 +28,7 @@ pub(super) fn participants<'a>(
         incoming.entry(to).or_default().push(from);
     }
     let mut participants = BTreeSet::new();
-    let mut pending = vec![consumer.clone()];
+    let mut pending = vec![subscriber.clone()];
     while let Some(id) = pending.pop() {
         if participants.insert(id.clone()) {
             pending.extend(
@@ -221,7 +221,7 @@ pub(super) fn assess(
         graph_id: snapshot.id.clone(),
         revision: snapshot.revision,
         requirement: requirement.clone(),
-        participants: participants(&requirement.consumer, snapshot.data_connections()),
+        participants: participants(&requirement.subscriber, snapshot.data_connections()),
         issues: Vec::new(),
     };
     let nodes: BTreeMap<_, _> = snapshot
@@ -238,7 +238,7 @@ pub(super) fn assess(
     if requirement.guarantees.is_empty() {
         issue(
             &mut report,
-            RecoveryParticipant::Component(requirement.consumer.clone()),
+            RecoveryParticipant::Component(requirement.subscriber.clone()),
             RecoveryGuarantee::Acceptance,
             RecoveryIncompatibility::EmptyRequirement,
         );
@@ -270,7 +270,7 @@ pub(super) fn assess(
         if order.len() != report.participants.len() {
             issue(
                 &mut report,
-                RecoveryParticipant::Component(requirement.consumer.clone()),
+                RecoveryParticipant::Component(requirement.subscriber.clone()),
                 *guarantee,
                 RecoveryIncompatibility::CyclicPath,
             );
@@ -311,7 +311,7 @@ pub(super) fn assess(
                     covered.insert(id.clone(), coverage);
                     continue;
                 }
-                if id == &requirement.consumer {
+                if id == &requirement.subscriber {
                     issue(
                         &mut report,
                         participant.clone(),
@@ -361,7 +361,7 @@ pub(super) fn assess(
                                 coverage.until.insert(candidate.clone());
                             } else if !unambiguous
                                 && count > 1
-                                && candidate == &requirement.consumer
+                                && candidate == &requirement.subscriber
                             {
                                 issue(
                                     &mut report,
@@ -393,8 +393,8 @@ pub(super) fn assess(
             let mut all_inputs = true;
             for producer in predecessors.into_iter().flatten() {
                 let mut previous = covered.get(producer).cloned().unwrap_or_default();
-                previous.until.retain(|consumer| {
-                    let mut upstream = vec![consumer.clone()];
+                previous.until.retain(|subscriber| {
+                    let mut upstream = vec![subscriber.clone()];
                     let mut seen = BTreeSet::new();
                     while let Some(candidate) = upstream.pop() {
                         if &candidate == id {
@@ -431,7 +431,7 @@ pub(super) fn assess(
                         &mut report,
                         RecoveryParticipant::Subscription {
                             producer: producer.clone(),
-                            consumer: id.clone(),
+                            subscriber: id.clone(),
                         },
                         *guarantee,
                         RecoveryIncompatibility::UnknownSubscription,
@@ -484,7 +484,7 @@ pub(super) fn assess(
                             &mut report,
                             participant.clone(),
                             *guarantee,
-                            RecoveryIncompatibility::ReplayConsumerWithoutAtomicProgress,
+                            RecoveryIncompatibility::ReplaySubscriberWithoutAtomicProgress,
                         );
                         continuation.clear();
                     }
@@ -515,7 +515,7 @@ pub(super) fn assess(
                     false
                 }
             };
-            if id == &requirement.consumer {
+            if id == &requirement.subscriber {
                 let reason = match guarantee {
                     RecoveryGuarantee::CommittedProcessing
                         if !matches!(contract.processing, ProcessingRecovery::Atomic(_)) =>
@@ -565,7 +565,7 @@ pub(super) fn assess(
                             Err(reason) => issue(&mut report, participant, *guarantee, reason),
                         }
                     }
-                    for (producer, consumer) in snapshot
+                    for (producer, subscriber) in snapshot
                         .subscriptions
                         .iter()
                         .filter(|(producer, _)| producer == id)
@@ -574,7 +574,7 @@ pub(super) fn assess(
                             &mut report,
                             RecoveryParticipant::Subscription {
                                 producer: producer.clone(),
-                                consumer: consumer.clone(),
+                                subscriber: subscriber.clone(),
                             },
                             *guarantee,
                             RecoveryIncompatibility::UnknownSubscription,

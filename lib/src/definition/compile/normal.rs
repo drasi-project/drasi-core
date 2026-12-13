@@ -247,7 +247,7 @@ impl Compiler<'_, '_> {
     }
 
     /// The `config` of one input, against the item schema of the
-    /// consumer's derived `inputs` setting.
+    /// subscriber's derived `inputs` setting.
     fn normal_input_config(
         &self,
         member: &Member<'_>,

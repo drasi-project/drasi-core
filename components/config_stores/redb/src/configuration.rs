@@ -40,10 +40,10 @@ const CHANGES: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.config
 /// its configuration journal's change output.
 const JOURNAL_INCARNATION: &str = "journal-incarnation";
 const MAX_RECORD_BYTES: usize = 64 * 1024 * 1024;
-// Formats 11 and 12 store desired instances with a journal of their
+// Formats 9 and 10 store desired instances with a journal of their
 // changes; databases in other formats are refused.
-const UUID_CONFIGURATION_FORMAT: u32 = 11;
-const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 12;
+const UUID_CONFIGURATION_FORMAT: u32 = 9;
+const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 10;
 
 mod housekeeping;
 pub use housekeeping::ConfigurationStoreOptions;

@@ -567,7 +567,7 @@ async fn every_variant_there_and_back_shard_9() {
     shard(9).await;
 }
 
-/// A consumer of a producer whose own inputs failed to bind is neither
+/// A subscriber of a producer whose own inputs failed to bind is neither
 /// connected nor built, at seeding and when a change replaces it, whatever
 /// the timing: in `coverage/components.yaml` the query `late-orders` cannot
 /// catch up with its inputs, so the reaction `dashboard` reading it stays

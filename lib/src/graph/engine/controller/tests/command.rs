@@ -156,8 +156,8 @@ fn recovery_inspection_and_activation_ignore_unrelated_poisoned_contracts() {
     };
     let selected = ComponentId::generate();
     let unrelated = ComponentId::generate();
-    let request = |consumer| RecoveryRequirement {
-        consumer,
+    let request = |subscriber| RecoveryRequirement {
+        subscriber,
         scope: RecoveryScope::MemoryLifetime,
         guarantees: [RecoveryGuarantee::Acceptance].into(),
     };

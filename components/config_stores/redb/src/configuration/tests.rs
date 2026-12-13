@@ -252,7 +252,7 @@ async fn batch_receipt_preserves_all_assignments_after_removal_and_reopen() -> R
 
 #[tokio::test]
 async fn previous_configuration_formats_are_rejected_without_rewriting_records() -> Result<()> {
-    for version in [1u32, 2, 3, 4, 5, 6, 7, 8, 9, 10] {
+    for version in [1u32, 2, 3, 4, 5, 6, 7, 8] {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("old-format.redb");
         let (marker, current_bytes) = {
@@ -281,7 +281,7 @@ async fn previous_configuration_formats_are_rejected_without_rewriting_records()
             .err()
             .expect("old identity format must reject");
         assert!(error.to_string().contains(&format!(
-            "unsupported configuration database format {version}; this release reads formats 11 and 12"
+            "unsupported configuration database format {version}; this release reads formats 9 and 10"
         )));
         assert!(error.to_string().contains("use a fresh database"));
         let database = Database::create(&path)?;

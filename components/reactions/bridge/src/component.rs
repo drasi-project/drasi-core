@@ -21,7 +21,7 @@ use drasi_bridge_common::{
 use drasi_plugin_sdk::contracts::{
     runtime::workers::{join_owned_worker_gracefully, spawn_component_worker},
     ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope, PortId,
-    ProducerSession, ReactionCompletion, SnapshotConsumer,
+    ProducerSession, ReactionCompletion, SnapshotReader,
 };
 use drasi_plugin_sdk::{
     continuous_model::{apply_operations, Rows},
@@ -528,7 +528,7 @@ impl PluginComponent for BridgeReaction {
 }
 
 #[async_trait]
-impl SnapshotConsumer for BridgeReaction {
+impl SnapshotReader for BridgeReaction {
     /// Takes part of the producer's current contents: the first part of an
     /// activation begins them, later ones add to them.
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -570,8 +570,8 @@ impl PluginReaction for BridgeReaction {
         self.config.completion()
     }
 
-    fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
-        (port.as_str() == "in").then_some(self as &mut dyn SnapshotConsumer)
+    fn snapshot_reader(&mut self, port: &PortId) -> Option<&mut dyn SnapshotReader> {
+        (port.as_str() == "in").then_some(self as &mut dyn SnapshotReader)
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {

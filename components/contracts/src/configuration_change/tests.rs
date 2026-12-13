@@ -279,9 +279,9 @@ fn only_a_component_update_takes_a_plan() {
 #[test]
 fn keys_order_instance_graph_resources_components_connections() {
     let resource = |name: &str| RecordKey::Resource(ResourceId::try_new(name).unwrap());
-    let connection = |consumer: &str, input: &str, producer: &str| {
+    let connection = |subscriber: &str, input: &str, producer: &str| {
         RecordKey::Connection(ConnectionKey {
-            subscriber: id(consumer),
+            subscriber: id(subscriber),
             input_port: port(input),
             producer: id(producer),
             output_port: port("out"),

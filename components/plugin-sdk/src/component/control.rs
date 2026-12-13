@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 /// The direction a control message travelled.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ControlDirection {
-    /// From a consumer towards its producers.
+    /// From a subscriber towards its producers.
     Upstream,
-    /// From a producer towards its consumers.
+    /// From a producer towards its subscribers.
     Downstream,
 }
 /// Where to send a control message.
@@ -25,7 +25,7 @@ pub enum ControlDirection {
 pub enum ControlTarget {
     /// To the component's producers.
     Upstream,
-    /// To the component's consumers.
+    /// To the component's subscribers.
     Downstream,
     /// To one connected component.
     Neighbor(ComponentId),

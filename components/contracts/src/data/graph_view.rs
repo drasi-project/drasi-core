@@ -55,7 +55,7 @@ use crate::{
 pub enum GraphViewError {
     #[error(transparent)]
     Graph(Box<GraphCodecError>),
-    #[error("graph scheduling control is not data and is not supported by this consumer")]
+    #[error("graph scheduling control is not data and is not supported by this subscriber")]
     Control,
     #[error("query snapshot and progress frames are recovery controls, not plain graph data")]
     RecoveryFrame,
@@ -635,7 +635,7 @@ impl GraphChangeBatch {
         Ok(())
     }
 
-    /// Returns the notification for one operation of a checked envelope, for consumers
+    /// Returns the notification for one operation of a checked envelope, for subscribers
     /// that deliver operations individually.
     pub fn operation_notification(
         envelope: &ChangeEnvelope,

@@ -65,7 +65,7 @@ pub struct StoredEnvelope {
     pub execution_context: ExecutionContext,
 }
 
-/// One bounded journal and consumer-progress boundary. Sharing one journal
+/// One bounded journal and subscriber-progress boundary. Sharing one journal
 /// between simultaneously active bindings is rejected by generation leases.
 #[async_trait]
 pub trait RetainedEnvelopeStore: ResourceCleanup + Send + Sync {
@@ -375,7 +375,7 @@ impl ResourceCleanup for MemoryEnvelopeStore {
 }
 
 /// Durable envelope storage over a complete index/output bundle.
-/// The store exclusively owns this bundle's journal and consumer checkpoint.
+/// The store exclusively owns this bundle's journal and subscriber checkpoint.
 /// Committed bytes and progress are loaded once and updated only after commit.
 /// A smaller reopened capacity retains old obligations until they can be pruned.
 pub struct IndexedEnvelopeStore {
@@ -510,10 +510,10 @@ impl IndexedEnvelopeStore {
         }
     }
 
-    fn consumer_key(&self) -> drasi_core::interface::CheckpointKey {
+    fn subscriber_key(&self) -> drasi_core::interface::CheckpointKey {
         drasi_core::interface::CheckpointKey::Journal {
             journal: self.key.clone(),
-            key: "computation-pipe-consumer".into(),
+            key: "computation-pipe-subscriber".into(),
         }
     }
 
@@ -523,7 +523,7 @@ impl IndexedEnvelopeStore {
             .checkpoint_store()
             .context("validated checkpoint")?;
         let progress = checkpoints
-            .read_checkpoint(&self.consumer_key())
+            .read_checkpoint(&self.subscriber_key())
             .await
             .map_err(|error| PipeError::Backend(error.into()))?
             .map(|checkpoint| checkpoint.sequence)
@@ -596,7 +596,7 @@ impl IndexedEnvelopeStore {
         }
         if previous.unwrap_or(0) != head || progress > head {
             return Err(PipeError::Backend(anyhow::anyhow!(
-                "retained journal head or consumer progress is inconsistent"
+                "retained journal head or subscriber progress is inconsistent"
             )));
         }
         Ok(IndexedState {
@@ -948,7 +948,7 @@ impl RetainedEnvelopeStore for IndexedEnvelopeStore {
             .map_err(|error| PipeError::Backend(error.into()))?;
         let staged = async {
             checkpoint
-                .stage_checkpoint(&self.consumer_key(), position, None)
+                .stage_checkpoint(&self.subscriber_key(), position, None)
                 .await
                 .map_err(|error| PipeError::Backend(error.into()))?;
             check_generation(&self.generation, generation)

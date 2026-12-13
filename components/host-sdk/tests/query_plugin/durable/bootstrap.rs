@@ -285,7 +285,7 @@ async fn missing_sqlite_file_is_an_error_and_cleanup_allows_retry() -> Result<()
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn failed_consumer_cancels_and_stops_the_real_sqlite_stream() -> Result<()> {
+async fn failed_subscriber_cancels_and_stops_the_real_sqlite_stream() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("invalid-value.db");
     sqlite::create_database(&path)?;

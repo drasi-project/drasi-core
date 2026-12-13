@@ -102,7 +102,7 @@ impl InputProgress {
         Ok(())
     }
 
-    /// The consumer's starting state was read at `cuts`: each producer
+    /// The subscriber's starting state was read at `cuts`: each producer
     /// output's handled progress starts at its cut, so the changes the read
     /// covered are duplicates and the next one follows it.
     pub(super) fn start_at(&mut self, cuts: Vec<crate::graph::OutputCursor>) -> anyhow::Result<()> {
@@ -160,7 +160,7 @@ impl InputProgress {
         let (progress, query_owner) =
             GraphInputProgress::from_processing_input(input, Some(&self.progress), Some(producer))?;
         let progress = progress
-            .with_consumer_boundary(input, Some(&self.progress))?
+            .with_subscriber_boundary(input, Some(&self.progress))?
             .with_transport(input);
         anyhow::ensure!(
             progress.position.as_ref().is_none_or(|position| {

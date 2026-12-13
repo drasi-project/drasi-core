@@ -193,10 +193,10 @@ impl sdk::PluginReaction for Reaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
-    fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
+    fn snapshot_reader(&mut self, port: &PortId) -> Option<&mut dyn SnapshotReader> {
         // A misbehaving plugin cannot add an undeclared capability after creation.
         (port.as_str() == "a" || (port.as_str() == "b" && self.snapshots > 0))
-            .then_some(self as &mut dyn SnapshotConsumer)
+            .then_some(self as &mut dyn SnapshotReader)
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         self.handled += 1;
@@ -204,7 +204,7 @@ impl sdk::PluginReaction for Reaction {
     }
 }
 #[async_trait]
-impl SnapshotConsumer for Reaction {
+impl SnapshotReader for Reaction {
     async fn replace_snapshot(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         self.snapshots += 1;
         Ok(())
@@ -248,19 +248,17 @@ async fn snapshot_replacement_is_registered_per_input_and_reaches_the_handler() 
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let (a, b) = (PortId::try_new("a")?, PortId::try_new("b")?);
-    assert!(reaction.snapshot_consumer(&b).is_none());
+    assert!(reaction.snapshot_reader(&b).is_none());
     reaction
-        .snapshot_consumer(&a)
+        .snapshot_reader(&a)
         .expect("input a registered a handler")
         .replace_snapshot(input("a")?)
         .await?;
     assert_eq!(reaction.configuration()?["snapshots"], 1);
 
-    assert!(
-        SnapshotConsumer::replace_snapshot(&mut reaction, input("b")?)
-            .await
-            .is_err()
-    );
+    assert!(SnapshotReader::replace_snapshot(&mut reaction, input("b")?)
+        .await
+        .is_err());
     let bytes = sdk::wire::encode(&sdk::wire::Envelope::input(&input("b")?, &reaction.codec)?)?;
     assert!(
         reaction
@@ -290,9 +288,7 @@ async fn reaction_without_snapshot_handlers_has_no_snapshot_capability() -> anyh
         ComponentId::try_new("1382bb01-9c2a-53a8-8e00-5dae3c7f3e3f")?,
         json!({}),
     )?;
-    assert!(reaction
-        .snapshot_consumer(&PortId::try_new("in")?)
-        .is_none());
+    assert!(reaction.snapshot_reader(&PortId::try_new("in")?).is_none());
     let bytes = sdk::wire::encode(&sdk::wire::Envelope::input(&input("in")?, &reaction.codec)?)?;
     assert!(reaction
         .inner

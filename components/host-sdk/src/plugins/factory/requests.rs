@@ -395,7 +395,7 @@ impl PluginComponentFactory {
         Ok(declaration)
     }
     /// The Host owns the bootstrap ports it adds to every instance, so it
-    /// declares their facts: a source relays its consumers' sessions to the
+    /// declares their facts: a source relays its subscribers' sessions to the
     /// provider on its bootstrap input (whose namespace it is) and completes
     /// them as that provider does; a continuous model accepts the initialization
     /// its capability names and serves committed output snapshots. Plugins

@@ -327,7 +327,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
     for requirement in &topology.recovery_requirements {
         owner(
             &mut components,
-            &requirement.consumer,
+            &requirement.subscriber,
             "a recovery requirement",
         )?
         .recovery
@@ -336,13 +336,13 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
     for id in &topology.readiness_required {
         owner(&mut components, id, "waitForSubscribers")?.wait_for_subscribers = true;
     }
-    for (producer, consumer) in &topology.control_connections {
-        owner(&mut components, consumer, "a control connection")?
+    for (producer, subscriber) in &topology.control_connections {
+        owner(&mut components, subscriber, "a control connection")?
             .control_inputs
             .push(producer.clone());
     }
-    for (producer, consumer) in &topology.subscriptions {
-        owner(&mut components, consumer, "a subscription")?
+    for (producer, subscriber) in &topology.subscriptions {
+        owner(&mut components, subscriber, "a subscription")?
             .subscriptions
             .push(producer.clone());
     }
@@ -810,9 +810,9 @@ fn compose_component(
     for requirement in &record.recovery {
         let requirement: RecoveryRequirement = read(requirement, "recovery requirement")?;
         anyhow::ensure!(
-            requirement.consumer == id,
+            requirement.subscriber == id,
             "its recovery requirement is for component {}",
-            requirement.consumer
+            requirement.subscriber
         );
         topology.recovery_requirements.push(requirement);
     }

@@ -183,7 +183,7 @@ impl WakeupSource for QueryControlWakeup {
     }
 }
 
-/// Independent, non-destructive source of due-work notifications. The consumer
+/// Independent, non-destructive source of due-work notifications. The subscriber
 /// completes actual scheduled work in its processing transaction.
 pub struct QueryScheduledSource {
     descriptor: ComponentDescriptor,

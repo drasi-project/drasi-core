@@ -136,7 +136,7 @@ impl Fixture {
         .await
         .unwrap();
         channel
-            .subscribe("consumer", SubscriptionStart::Earliest)
+            .subscribe("subscriber", SubscriptionStart::Earliest)
             .await
             .unwrap();
         channel
@@ -146,7 +146,7 @@ impl Fixture {
         let mut pipe = self
             .service
             .channel
-            .bind("consumer", ReplayGapPolicy::Strict)
+            .bind("subscriber", ReplayGapPolicy::Strict)
             .unwrap();
         pipe.pipe
             .take_receiver()
@@ -253,7 +253,10 @@ async fn feedback_fence_preserves_submitted_external_request_and_uncertain_resul
                 .position,
             1
         );
-        assert_eq!(reopened.progress().await.unwrap().processed["consumer"], 0);
+        assert_eq!(
+            reopened.progress().await.unwrap().processed["subscriber"],
+            0
+        );
         reopened.shutdown().await.unwrap();
     }
 }
@@ -941,7 +944,7 @@ async fn sustained_submissions_are_acknowledged_or_refused_and_never_dropped() {
     const WRITES: u64 = 40;
     let fixture = Fixture::new().await;
     let channel = fixture.service.channel.clone();
-    let mut pipe = channel.bind("consumer", ReplayGapPolicy::Strict).unwrap();
+    let mut pipe = channel.bind("subscriber", ReplayGapPolicy::Strict).unwrap();
     let mut receiver = pipe.pipe.take_receiver().unwrap();
     let reader = tokio::spawn(async move {
         let mut read = Vec::new();
@@ -1017,7 +1020,7 @@ async fn sustained_submissions_are_acknowledged_or_refused_and_never_dropped() {
     );
     let progress = channel.progress().await.unwrap();
     assert_eq!(progress.accepted, WRITES);
-    assert_eq!(progress.processed["consumer"], WRITES);
+    assert_eq!(progress.processed["subscriber"], WRITES);
     pipe.control.cancel();
     channel.shutdown().await.unwrap();
 }

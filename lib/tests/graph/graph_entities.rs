@@ -734,13 +734,13 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
         cause: cause.clone(),
         timestamp: Utc::now(),
     });
-    let consumer = observed
+    let subscriber = observed
         .components
         .get_mut(&component(736))
-        .expect("consumer");
-    consumer.generation = ComponentGeneration(42);
-    consumer.started = false;
-    consumer.lifecycle = ComponentLifecycle::Starting;
+        .expect("subscriber");
+    subscriber.generation = ComponentGeneration(42);
+    subscriber.started = false;
+    subscriber.lifecycle = ComponentLifecycle::Starting;
     let topology = inspection.topology();
     assert_eq!(
         kind_count(&topology, GraphEntityKind::Pipe),
@@ -752,9 +752,9 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
     assert_eq!(pipe.representation(), PipeRepresentation::HostSubscription);
     assert_eq!((&pipe.from, &pipe.to), (&component(735), &component(736)));
     assert_eq!(pipe.producer_generation(), Some(ComponentGeneration(41)));
-    assert_eq!(pipe.consumer_generation(), Some(ComponentGeneration(42)));
+    assert_eq!(pipe.subscriber_generation(), Some(ComponentGeneration(42)));
     assert_eq!(pipe.producer_started(), Some(true));
-    assert_eq!(pipe.consumer_started(), Some(false));
+    assert_eq!(pipe.subscriber_started(), Some(false));
     assert_eq!(
         pipe.producer_observed.as_ref().expect("producer").lifecycle,
         ComponentLifecycle::Failed
@@ -771,15 +771,17 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
         &cause,
     ));
     assert!(pipe.producer_requires_downstream_ready);
-    assert!(pipe.consumer_requires_downstream_ready);
+    assert!(pipe.subscriber_requires_downstream_ready);
     assert!(inspected_subscription(&topology, &query_reaction).producer_requires_downstream_ready);
-    assert!(!inspected_subscription(&topology, &query_reaction).consumer_requires_downstream_ready);
+    assert!(
+        !inspected_subscription(&topology, &query_reaction).subscriber_requires_downstream_ready
+    );
     assert_eq!(
-        inspected_subscription(&topology, &boundary).consumer_generation(),
+        inspected_subscription(&topology, &boundary).subscriber_generation(),
         None
     );
     assert_eq!(
-        inspected_subscription(&topology, &boundary).consumer_started(),
+        inspected_subscription(&topology, &boundary).subscriber_started(),
         None
     );
     assert!(!topology
@@ -812,12 +814,12 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
     Arc::make_mut(&mut inspection.observed)
         .components
         .get_mut(&component(736))
-        .expect("consumer")
+        .expect("subscriber")
         .generation = ComponentGeneration(100);
     let updated = inspection.topology();
     assert_eq!(updated.nodes.keys().cloned().collect::<BTreeSet<_>>(), keys);
     assert_eq!(
-        inspected_subscription(&updated, &source_query).consumer_generation(),
+        inspected_subscription(&updated, &source_query).subscriber_generation(),
         Some(ComponentGeneration(100))
     );
     assert_eq!(
@@ -917,9 +919,9 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
                 )
             );
             assert_eq!(
-                node.get_property("consumerGeneration"),
+                node.get_property("subscriberGeneration"),
                 &ElementValue::Integer(
-                    i64::try_from(pipe.consumer_generation().expect("consumer").0)
+                    i64::try_from(pipe.subscriber_generation().expect("subscriber").0)
                         .expect("generation")
                 )
             );
@@ -930,9 +932,9 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
                     pipe.producer_requires_downstream_ready,
                 ),
                 (
-                    "consumerReadiness",
-                    pipe.consumer_started(),
-                    pipe.consumer_requires_downstream_ready,
+                    "subscriberReadiness",
+                    pipe.subscriber_started(),
+                    pipe.subscriber_requires_downstream_ready,
                 ),
             ] {
                 let ElementValue::Object(readiness) = node.get_property(name) else {
@@ -1615,14 +1617,14 @@ fn semantic_kinds_follow_declared_execution_roles() {
                 .expect("fixture UUID"),
             None,
         ));
-    for (producer, consumer) in [("source", "model"), ("model", "query"), ("query", "output")] {
+    for (producer, subscriber) in [("source", "model"), ("model", "query"), ("query", "output")] {
         builder = builder
             .bind_stream(
                 endpoint(&named_component(producer), "out"),
                 stream(producer),
             )
             .connect(
-                edge(&named_component(producer), &named_component(consumer)),
+                edge(&named_component(producer), &named_component(subscriber)),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
     }

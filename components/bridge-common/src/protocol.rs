@@ -12,7 +12,7 @@ use crate::{
     IngressDrainStatus, Profile, Result,
 };
 
-pub const PROTOCOL_VERSION: u16 = 5;
+pub const PROTOCOL_VERSION: u16 = 3;
 pub const CONTROL_BYTES: usize = 16 * 1024;
 const MAGIC: &[u8; 4] = b"DRBG";
 

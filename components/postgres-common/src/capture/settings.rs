@@ -115,7 +115,7 @@ impl SlotScope {
 
     fn digest(&self, parts: &[&str]) -> String {
         let mut hash = Sha256::new();
-        hash.update(b"drasi.postgres/slot/v2\0");
+        hash.update(b"drasi.postgres/slot/v1\0");
         for part in [self.instance.as_str(), self.graph.as_str()]
             .into_iter()
             .chain(parts.iter().copied())

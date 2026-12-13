@@ -1767,7 +1767,7 @@ mod durable {
                 .stage_checkpoint(
                     &CheckpointKey::Journal {
                         journal: OutputPartition::Journal("edge".into()),
-                        key: "computation-pipe-consumer".into(),
+                        key: "computation-pipe-subscriber".into(),
                     },
                     progress,
                     None,
@@ -1852,7 +1852,7 @@ mod durable {
                     .checkpoints()
                     .read_checkpoint(&CheckpointKey::Journal {
                         journal: OutputPartition::Journal("edge".into()),
-                        key: "computation-pipe-consumer".into(),
+                        key: "computation-pipe-subscriber".into(),
                     })
                     .await
                     .expect("progress")

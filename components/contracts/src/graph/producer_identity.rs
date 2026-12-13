@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 const PROGRESS: &str = "drasi.graph-producer-progress.v1";
 /// Version 2: the incarnation is the graph-assigned `u64`.
-const PROGRESS_VERSION: u32 = 2;
+const PROGRESS_VERSION: u32 = 1;
 
 /// The owner of a graph-change producer's logical output sequence.
 ///
@@ -32,7 +32,7 @@ pub struct GraphProducerIdentity {
 impl GraphProducerIdentity {
     /// Returns an identity whose numbering is lost on reconstruction.
     ///
-    /// Persistent consumers must not treat this as a restart-stable stream.
+    /// Persistent subscribers must not treat this as a restart-stable stream.
     ///
     /// # Errors
     ///

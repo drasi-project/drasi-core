@@ -247,7 +247,7 @@ async fn separately_loaded_continuous_model_receives_live_input_bindings_case() 
     Ok(())
 }
 
-async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()> {
+async fn separately_loaded_subscriber_receives_input_bindings_case() -> Result<()> {
     use drasi_core::interface::FailureMode;
     use drasi_plugin_sdk::wire::Scope;
 
@@ -256,21 +256,21 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "fixture/input-binding-consumer"
+            factory.metadata().implementation.name.as_ref() == "fixture/input-binding-subscriber"
         })
-        .context("missing input-binding consumer in recovery fixture")?;
+        .context("missing input-binding subscriber in recovery fixture")?;
     let directory = directory()?;
-    let path = directory.path().join("consumer-bindings.json");
-    let mut consumer = factory
+    let path = directory.path().join("subscriber-bindings.json");
+    let mut subscriber = factory
         .create_delivery_reaction(
-            id("consumer"),
+            id("subscriber"),
             json!({"observations":path}),
             Scope {
                 instance_id: "input-bindings".into(),
                 graph_id: "input-bindings".into(),
                 generation: 1,
             },
-            storage(&directory.path().join("consumer-state")),
+            storage(&directory.path().join("subscriber-state")),
             DeliveryOptions {
                 scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
                 max_streams: NonZeroUsize::new(2).expect("nonzero stream limit"),
@@ -279,8 +279,8 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
             Vec::new(),
         )
         .await?;
-    consumer.initialize(&crate::hooks::initialize()).await?;
-    assert!(consumer.binds_inputs());
+    subscriber.initialize(&crate::hooks::initialize()).await?;
+    assert!(subscriber.binds_inputs());
     for (producer, stream_name, before_start) in
         [("left", "left/out", true), ("right", "right/out", false)]
     {
@@ -289,14 +289,14 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
             output: OutputEndpoint::new(id(producer), PortId::try_new("out")?),
             stream: stream(stream_name),
         }];
-        consumer.bind_inputs(&bindings).await?;
+        subscriber.bind_inputs(&bindings).await?;
         let actual: Vec<InputBinding> = serde_json::from_slice(&std::fs::read(&path)?)?;
         assert_eq!(actual, bindings);
         if before_start {
-            consumer.start(&crate::hooks::start()).await?;
+            subscriber.start(&crate::hooks::start()).await?;
         }
     }
-    consumer.stop(&crate::hooks::stop()).await?;
+    subscriber.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -343,11 +343,11 @@ async fn separately_loaded_continuous_model_receives_live_input_bindings_multi_t
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn separately_loaded_consumer_receives_input_bindings_current_thread() -> Result<()> {
-    separately_loaded_consumer_receives_input_bindings_case().await
+async fn separately_loaded_subscriber_receives_input_bindings_current_thread() -> Result<()> {
+    separately_loaded_subscriber_receives_input_bindings_case().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn separately_loaded_consumer_receives_input_bindings_multi_thread() -> Result<()> {
-    separately_loaded_consumer_receives_input_bindings_case().await
+async fn separately_loaded_subscriber_receives_input_bindings_multi_thread() -> Result<()> {
+    separately_loaded_subscriber_receives_input_bindings_case().await
 }

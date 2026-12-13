@@ -132,7 +132,7 @@ pub(super) async fn deploy(
     let unconstructed = unavailable.clone();
     let mut binding_failures = BTreeMap::new();
     // Connections are made in data order (7.7), so that a producer's inputs
-    // are bound before its outputs, and a consumer of a producer whose own
+    // are bound before its outputs, and a subscriber of a producer whose own
     // inputs failed to bind is not connected.
     let position: BTreeMap<usize, usize> = graph
         .order

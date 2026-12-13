@@ -158,8 +158,8 @@
 //!   contents.
 //! - [`DrasiLib::component_graph`] returns a read-only
 //!   [`ComponentGraphView`]; [`DrasiLib::graph`] returns its [`GraphSnapshot`].
-//!   [`DrasiLib::inspect_graph`], [`DrasiLib::inspect_inventory`] and
-//!   [`DrasiLib::inspect_query_graph_by_name`] inspect the graph runtime itself.
+//!   [`DrasiLib::inspect_graph`] and [`DrasiLib::inspect_inventory`] inspect
+//!   the graph runtime itself, every continuous model's internals included.
 //! - [`DrasiLib::subscribe_all_component_events`] streams every
 //!   [`ComponentEvent`]; the `get_*_events_*` and `subscribe_*_events_*`
 //!   methods read one component's bounded history.
@@ -179,8 +179,8 @@
 //! [`DrasiLibBuilder::with_component_logging`]. The `subscribe_*_logs_*`
 //! methods stream a component's captured logs. Traces and metrics are
 //! configured separately with [`DrasiLibBuilder::with_telemetry`];
-//! [`DrasiLib::query_progress_metrics`] and
-//! [`DrasiLib::get_query_output_metrics_by_name`] read query metrics.
+//! [`DrasiLib::continuous_model_progress_metrics`] and
+//! [`DrasiLib::get_continuous_model_output_metrics_by_name`] read query metrics.
 //!
 //! ## Selecting components
 //!

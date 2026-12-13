@@ -70,7 +70,7 @@ pub(in crate::graph::engine) enum Command {
     ControlConnections {
         connections: Vec<(ComponentId, ComponentId)>,
         subscriptions: bool,
-        consumer: Option<(ComponentId, ComponentGeneration)>,
+        subscriber: Option<(ComponentId, ComponentGeneration)>,
         management_access: bool,
         reply: oneshot::Sender<GraphResult<()>>,
     },

@@ -192,10 +192,10 @@ pub fn takes_starting_state(
             .iter()
             .find(|node| node.descriptor.id() == id)
     };
-    let Some(consumer) = node(component) else {
+    let Some(subscriber) = node(component) else {
         return false;
     };
-    if let ComponentConstruction::Factory(specification) = &consumer.construction {
+    if let ComponentConstruction::Factory(specification) = &subscriber.construction {
         if specification
             .dependencies
             .get("bootstrap")
@@ -217,7 +217,7 @@ pub fn takes_starting_state(
         .chain(&topology.boundary_relationships)
         .filter(|edge| &edge.definition.to.component == component)
         .any(|edge| {
-            let seed = consumer.descriptor.ports().iter().any(|port| {
+            let seed = subscriber.descriptor.ports().iter().any(|port| {
                 port.id() == &edge.definition.to.port && port.kind() == PortKind::Bootstrap
             });
             seed || edge.policy.initial_state == Some(true)
@@ -230,7 +230,7 @@ pub fn takes_starting_state(
                         )
                     })
                     && lane(
-                        &consumer.descriptor,
+                        &subscriber.descriptor,
                         &edge.definition.to.port,
                         PortDirection::Input,
                     )

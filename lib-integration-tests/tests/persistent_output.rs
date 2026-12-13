@@ -292,7 +292,7 @@ async fn configured_persistent_query_reopens_snapshot_and_trimmed_outbox_without
     assert_eq!(reopened.output_generation, generation);
     assert_eq!(keyed(reopened).await, keyed(before).await);
     let retained = core
-        .get_query_output_metrics_by_name(
+        .get_continuous_model_output_metrics_by_name(
             &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
         )
         .await?;

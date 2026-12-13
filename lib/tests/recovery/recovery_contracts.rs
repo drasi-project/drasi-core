@@ -111,12 +111,12 @@ impl EnvelopeReaction for Reaction {
 }
 
 fn request(
-    consumer: &str,
+    subscriber: &str,
     scope: RecoveryScope,
     guarantee: RecoveryGuarantee,
 ) -> RecoveryRequirement {
     RecoveryRequirement {
-        consumer: named_component(consumer),
+        subscriber: named_component(subscriber),
         scope,
         guarantees: BTreeSet::from([guarantee]),
     }
@@ -148,13 +148,13 @@ fn memory_source() -> ComponentRecovery {
 fn retained(
     builder: GraphBuilder,
     producer: &drasi_core_types::ComponentId,
-    consumer: &drasi_core_types::ComponentId,
+    subscriber: &drasi_core_types::ComponentId,
     port: &str,
 ) -> GraphResult<GraphBuilder> {
     retained_policy(
         builder,
         producer,
-        consumer,
+        subscriber,
         port,
         RetentionPolicy::Backpressure,
         ReplayGapPolicy::Strict,
@@ -164,12 +164,12 @@ fn retained(
 fn retained_policy(
     builder: GraphBuilder,
     producer: &drasi_core_types::ComponentId,
-    consumer: &drasi_core_types::ComponentId,
+    subscriber: &drasi_core_types::ComponentId,
     port: &str,
     policy: RetentionPolicy,
     gaps: ReplayGapPolicy,
 ) -> GraphResult<GraphBuilder> {
-    let resource = ResourceId::try_new(format!("{producer}-{consumer}"))?;
+    let resource = ResourceId::try_new(format!("{producer}-{subscriber}"))?;
     let capacity = NonZeroUsize::new(2).expect("capacity");
     let store = Arc::new(RetainedStoreResource(Arc::new(MemoryEnvelopeStore::new(
         capacity, policy,
@@ -188,7 +188,7 @@ fn retained_policy(
         .connect(
             EdgeDefinition {
                 from: endpoint(producer, "out"),
-                to: endpoint(consumer, port),
+                to: endpoint(subscriber, port),
             },
             Box::new(RetainedPipeConfig {
                 resource,
@@ -297,7 +297,7 @@ fn memory_replay_and_process_restart_are_different_requirements() -> GraphResult
 }
 
 #[test]
-fn an_unrelated_lossy_monitor_does_not_weaken_the_required_consumer() -> GraphResult<()> {
+fn an_unrelated_lossy_monitor_does_not_weaken_the_required_subscriber() -> GraphResult<()> {
     let graph = simple()?
         .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b6")
@@ -737,18 +737,18 @@ async fn overlapping_assertions_pause_their_whole_closure_regardless_of_order() 
                     stream("source"),
                 ),
         );
-        for consumer in order {
-            let consumer_id = named_component(consumer);
+        for subscriber in order {
+            let subscriber_id = named_component(subscriber);
             builder = retained(
                 builder,
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
-                &consumer_id,
+                &subscriber_id,
                 "in",
             )
             .expect("retained branch")
             .require_recovery(request(
-                consumer,
+                subscriber,
                 RecoveryScope::MemoryLifetime,
                 RecoveryGuarantee::Replay,
             ));
@@ -787,16 +787,16 @@ async fn overlapping_assertions_pause_their_whole_closure_regardless_of_order() 
 #[tokio::test]
 async fn adding_an_assertion_does_not_pause_an_independent_asserted_path() {
     let mut builder = Graph::builder("independent-assertions");
-    for (producer, consumer) in [("left-source", "left"), ("right-source", "right")] {
+    for (producer, subscriber) in [("left-source", "left"), ("right-source", "right")] {
         let producer_id = named_component(producer);
-        let consumer_id = named_component(consumer);
+        let subscriber_id = named_component(subscriber);
         builder = retained(
             builder
                 .fixture_source(source(&producer_id, memory_source()))
-                .fixture_reaction(reaction(&consumer_id, &["in"]))
+                .fixture_reaction(reaction(&subscriber_id, &["in"]))
                 .bind_stream(endpoint(&producer_id, "out"), stream(producer)),
             &producer_id,
-            &consumer_id,
+            &subscriber_id,
             "in",
         )
         .expect("retained branch");
@@ -1325,7 +1325,7 @@ async fn activation_cannot_change_a_validated_contract_before_processing() {
 }
 
 #[tokio::test]
-async fn replacement_checks_actual_contract_before_resuming_existing_consumers() {
+async fn replacement_checks_actual_contract_before_resuming_existing_subscribers() {
     let requirement = request(
         "reaction",
         RecoveryScope::MemoryLifetime,

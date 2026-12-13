@@ -158,7 +158,7 @@ pub(super) fn canonical_graph(graph: &mut DesiredTopology) {
     graph.subscriptions.sort();
     graph
         .recovery_requirements
-        .sort_by(|left, right| left.consumer.cmp(&right.consumer));
+        .sort_by(|left, right| left.subscriber.cmp(&right.subscriber));
     graph
         .component_resources
         .retain(|_, resources| !resources.is_empty());

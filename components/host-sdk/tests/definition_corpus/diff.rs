@@ -127,7 +127,7 @@ fn changed(operation: &ConfigurationOperation) -> Vec<(String, Value, Value)> {
 }
 
 /// The component a generated resource or component was generated for, or
-/// the consumer of the connection a retained history keeps.
+/// the subscriber of the connection a retained history keeps.
 fn owner(record: &ChangeRecord) -> Option<&ComponentId> {
     match record {
         ChangeRecord::Resource(record) => match record.origin.as_ref()? {
@@ -458,8 +458,8 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                     |operation| {
                         if kind(operation) == "deleted" {
                             component_key(operation).is_some_and(|id| gone.contains(&id))
-                                || connection(operation).is_some_and(|(producer, consumer)| {
-                                    gone.contains(&producer) || gone.contains(&consumer)
+                                || connection(operation).is_some_and(|(producer, subscriber)| {
+                                    gone.contains(&producer) || gone.contains(&subscriber)
                                 })
                                 || owner(image(operation)).is_some_and(|id| gone.contains(id))
                                 || matches!(image(operation), ChangeRecord::Resource(record) if matches!(record.origin, Some(ResourceOrigin::Channel { .. } | ResourceOrigin::Graph)))
@@ -536,8 +536,8 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                             });
                         }
                         component_key(operation).is_some_and(|id| ours(&id))
-                            || connection(operation).is_some_and(|(producer, consumer)| {
-                                ours(&producer) || ours(&consumer)
+                            || connection(operation).is_some_and(|(producer, subscriber)| {
+                                ours(&producer) || ours(&subscriber)
                             })
                             || owner(image(operation)).is_some_and(ours)
                     },
@@ -580,7 +580,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                             all_under(operation, &["/name", "/authoredIds"])
                         } else {
                             // An input label written by default is the
-                            // producer's name, a value the consumer's plugin
+                            // producer's name, a value the subscriber's plugin
                             // receives; it follows the name.
                             component_key(operation).is_some()
                                 && changed(operation).iter().all(|(path, ..)| {
@@ -721,7 +721,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
     }
 
     // Inputs: add, remove and reorder, and change a pipe or a policy.
-    let consumers: Vec<(RoleSection, String)> = components
+    let subscribers: Vec<(RoleSection, String)> = components
         .iter()
         .filter(|(section, name)| {
             let entry = &definition.section(*section)[name];
@@ -733,8 +733,8 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
         })
         .cloned()
         .collect();
-    for (section, name) in ends(consumers) {
-        let Some(consumer) = id(stored, &name) else {
+    for (section, name) in ends(subscribers) {
+        let Some(subscriber) = id(stored, &name) else {
             continue;
         };
         let entry = &definition.section(section)[&name];
@@ -748,7 +748,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             entry_mut(&mut edited, section, &name)
                 .inputs
                 .push(InputEntry::Name(source.clone()));
-            let (source, consumer) = (source.clone(), consumer.clone());
+            let (source, subscriber) = (source.clone(), subscriber.clone());
             variants.push(Variant {
                 operator: "add an input",
                 target: format!("{name} <- {source}"),
@@ -757,7 +757,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                     let producer = id(after, &source).ok_or("no producer")?;
                     let added = operations.iter().any(|operation| {
                         kind(operation) == "added"
-                            && connection(operation) == Some((producer.clone(), consumer.clone()))
+                            && connection(operation) == Some((producer.clone(), subscriber.clone()))
                     });
                     if !added {
                         return Err("no connection is added".into());
@@ -765,13 +765,13 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                     expect(operations, &[], |operation| {
                         (kind(operation) == "added"
                             && (connection(operation)
-                                == Some((producer.clone(), consumer.clone()))
-                                || owner(image(operation)) == Some(&consumer)
+                                == Some((producer.clone(), subscriber.clone()))
+                                || owner(image(operation)) == Some(&subscriber)
                                 || owner(image(operation)) == Some(&producer)))
-                            || (component_key(operation) == Some(consumer.clone())
+                            || (component_key(operation) == Some(subscriber.clone())
                                 && all_under(operation, &["/config", "/inputOrder"]))
                             || (kind(operation) == "updated"
-                                && owner(image(operation)) == Some(&consumer))
+                                && owner(image(operation)) == Some(&subscriber))
                             || store_use(operation)
                     })
                 }),
@@ -780,19 +780,19 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
         if entry.inputs.len() > 1 {
             let mut edited = definition.clone();
             entry_mut(&mut edited, section, &name).inputs.pop();
-            let consumer_removed = consumer.clone();
+            let subscriber_removed = subscriber.clone();
             variants.push(Variant {
                 operator: "remove an input",
                 target: name.clone(),
                 definition: edited,
                 check: Box::new(move |_, _, operations| {
-                    let consumer = &consumer_removed;
+                    let subscriber = &subscriber_removed;
                     let deleted = operations
                         .iter()
                         .filter(|operation| {
                             kind(operation) == "deleted"
                                 && connection(operation)
-                                    .is_some_and(|(_, into)| &into == consumer)
+                                    .is_some_and(|(_, into)| &into == subscriber)
                         })
                         .count();
                     if deleted != 1 {
@@ -800,13 +800,13 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                     }
                     expect(operations, &[], |operation| {
                         (kind(operation) == "deleted"
-                            && (connection(operation).is_some_and(|(_, into)| &into == consumer)
-                                || owner(image(operation)) == Some(consumer)
+                            && (connection(operation).is_some_and(|(_, into)| &into == subscriber)
+                                || owner(image(operation)) == Some(subscriber)
                                 || matches!(image(operation), ChangeRecord::Resource(record) if matches!(record.origin, Some(ResourceOrigin::Channel { .. } | ResourceOrigin::Graph)))))
-                            || (component_key(operation).as_ref() == Some(consumer)
+                            || (component_key(operation).as_ref() == Some(subscriber)
                                 && all_under(operation, &["/config", "/inputOrder"]))
                             || (kind(operation) == "updated"
-                                && owner(image(operation)) == Some(consumer))
+                                && owner(image(operation)) == Some(subscriber))
                             || store_use(operation)
                     })
                 }),
@@ -814,29 +814,29 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
 
             let mut edited = definition.clone();
             entry_mut(&mut edited, section, &name).inputs.reverse();
-            let consumer_reordered = consumer.clone();
+            let subscriber_reordered = subscriber.clone();
             variants.push(Variant {
                 operator: "reorder inputs",
                 target: name.clone(),
                 definition: edited,
                 check: Box::new(move |_, _, operations| {
-                    let consumer = &consumer_reordered;
+                    let subscriber = &subscriber_reordered;
                     expect(
                         operations,
-                        &[("updated", RecordKey::Component(consumer.clone()))],
+                        &[("updated", RecordKey::Component(subscriber.clone()))],
                         |operation| {
                             kind(operation) == "updated"
-                                && owner(image(operation)) == Some(consumer)
+                                && owner(image(operation)) == Some(subscriber)
                         },
                     )?;
                     let component = operations
                         .iter()
-                        .find(|operation| component_key(operation).as_ref() == Some(consumer))
+                        .find(|operation| component_key(operation).as_ref() == Some(subscriber))
                         .expect("required");
                     if all_under(component, &["/config", "/inputOrder"]) {
                         Ok(())
                     } else {
-                        Err(format!("the consumer changes {:?}", changed(component)))
+                        Err(format!("the subscriber changes {:?}", changed(component)))
                     }
                 }),
             });
@@ -894,7 +894,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             }
             let mut edited = definition.clone();
             entry_mut(&mut edited, section, &name).inputs[0] = InputEntry::Map(input);
-            let consumer = consumer.clone();
+            let subscriber = subscriber.clone();
             let from = from.clone();
             variants.push(Variant {
                 operator,
@@ -903,7 +903,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                 check: Box::new(move |before, _, operations| {
                     let producer = id(before, &from).ok_or("no producer")?;
                     let edge = |operation: &ConfigurationOperation| {
-                        connection(operation) == Some((producer.clone(), consumer.clone()))
+                        connection(operation) == Some((producer.clone(), subscriber.clone()))
                     };
                     if !operations.iter().any(&edge) {
                         return Err("the connection is not updated".into());

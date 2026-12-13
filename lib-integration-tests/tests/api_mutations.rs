@@ -125,7 +125,7 @@ async fn accept_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> 
         .retain(|(from, to)| !components.contains(from) && !components.contains(to));
     topology
         .recovery_requirements
-        .retain(|requirement| !components.contains(&requirement.consumer));
+        .retain(|requirement| !components.contains(&requirement.subscriber));
     topology
         .readiness_required
         .retain(|component| !components.contains(component));

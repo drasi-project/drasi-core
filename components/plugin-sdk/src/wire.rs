@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The payloads that cross the plugin ABI, wire version 2
+//! The payloads that cross the plugin ABI, wire version 1
 //! ([`abi::WIRE_VERSION`]). Discovery and configuration use JSON; operation
 //! payloads use bounded named MessagePack with binary buffers and binary
 //! envelopes.
@@ -761,7 +761,7 @@ pub struct LifecycleRequest {
     /// factories.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<crate::Credentials>,
-    /// START only, for sources: `Some(true)` when no consumer has a saved
+    /// START only, for sources: `Some(true)` when no subscriber has a saved
     /// live position or a completed configured bootstrap, so this is the source's very
     /// first start; `Some(false)` when one does; `None` when the host does not
     /// know yet.

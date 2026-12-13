@@ -439,7 +439,7 @@ impl RelationConfig {
 
 /// Whether a configuration change can apply in place, keeping the state.
 ///
-/// * Refused: the output `stream`; consumers bind to it.
+/// * Refused: the output `stream`; subscribers bind to it.
 /// * In place: `limits` (checked against the retained state) and switching
 ///   `invalidGeometry` between `fail` and `skip`. Neither changes an already
 ///   emitted record.

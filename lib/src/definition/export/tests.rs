@@ -476,7 +476,7 @@ continuousModels:
         slot_store("other")
     );
     let capacity = |name: &str| {
-        let consumer = stored
+        let subscriber = stored
             .topology
             .components
             .iter()
@@ -489,7 +489,7 @@ continuousModels:
             .topology
             .relationships
             .iter()
-            .find(|relationship| relationship.definition.to.component == consumer)
+            .find(|relationship| relationship.definition.to.component == subscriber)
             .unwrap();
         match &relationship.pipe {
             DesiredPipe::Bounded { capacity } => *capacity,

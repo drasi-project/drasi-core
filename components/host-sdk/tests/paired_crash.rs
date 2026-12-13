@@ -571,7 +571,7 @@ impl ComponentFactory for ProviderNode {
             .context("source coordinator is not registered")?;
             let owner = source
                 .owner_for(&origin)
-                .context("source has no progress for the consumer")?;
+                .context("source has no progress for the subscriber")?;
             let inner = bootstrap.create_paired_subscriber_provider(
                 origin,
                 configuration.clone(),

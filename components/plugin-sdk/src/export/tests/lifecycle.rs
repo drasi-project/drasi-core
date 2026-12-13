@@ -119,7 +119,7 @@ struct Options {
     apply: bool,
     plan: ComponentUpdatePlan,
     defaults: bool,
-    consumer: bool,
+    subscriber: bool,
     control: bool,
     reads: bool,
     wakeups: bool,
@@ -139,7 +139,7 @@ impl Default for Options {
                 data: ComponentUpdateData::Preserve,
             },
             defaults: false,
-            consumer: false,
+            subscriber: false,
             control: false,
             reads: false,
             wakeups: false,
@@ -237,7 +237,7 @@ impl Factory for ProbeFactory {
                     activation_credentials: self.options.credentials,
                     delivery_reaction: self
                         .options
-                        .consumer
+                        .subscriber
                         .then_some(crate::DeliveryReactionMode::External),
                     ..Default::default()
                 },
@@ -294,7 +294,7 @@ impl Factory for ProbeFactory {
             instance_resource: None,
             worker: None,
         });
-        let component = if self.options.consumer {
+        let component = if self.options.subscriber {
             Component::DeliveryReaction(component)
         } else if self.options.transactional {
             Component::Transactional(component)
@@ -648,7 +648,7 @@ struct Harness {
     factory: abi::FactoryHandle,
     request: CreateRequest,
     state: Arc<ProbeState>,
-    consumer: bool,
+    subscriber: bool,
     /// The plan the Host derives for the fixture's changes.
     plan: ComponentUpdatePlan,
 }
@@ -656,7 +656,7 @@ struct Harness {
 impl Harness {
     fn new(options: Options) -> anyhow::Result<Self> {
         let state = Arc::new(ProbeState::default());
-        let consumer = options.consumer;
+        let subscriber = options.subscriber;
         let plan = options.plan;
         let exported = ExportedPlugin::new(PluginDefinition::new(
             "fixture/plugin-lifecycle",
@@ -700,7 +700,7 @@ impl Harness {
             factory,
             request,
             state,
-            consumer,
+            subscriber,
             plan,
         })
     }
@@ -724,7 +724,7 @@ impl Harness {
         let mut component = abi::ComponentHandle::null();
         unsafe {
             let bindings = abi::services::ServiceBindings {
-                delivery_reaction: u32::from(self.consumer),
+                delivery_reaction: u32::from(self.subscriber),
                 ..abi::services::ServiceBindings::none()
             };
             let status = (*self.factory.vtable).create.unwrap()(
@@ -1503,11 +1503,11 @@ async fn failed_cancelled_and_panicked_initialization_requires_disposal() -> any
 #[tokio::test]
 async fn partial_start_and_cleanup_failures_keep_the_worker_owned_until_retry() -> anyhow::Result<()>
 {
-    for consumer in [false, true] {
+    for subscriber in [false, true] {
         for fault in [Fault::Error, Fault::Pending] {
             let harness = Harness::new(Options {
-                consumer,
-                role: if consumer {
+                subscriber,
+                role: if subscriber {
                     ComponentRole::Reaction
                 } else {
                     ComponentRole::Source

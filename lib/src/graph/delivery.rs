@@ -113,7 +113,7 @@ pub enum DeliveryError {
     InvalidLedger(String),
     #[error("delivery ledger cannot be decoded: {0}")]
     Decode(#[source] serde_json::Error),
-    #[error("delivery ledger belongs to another consumer")]
+    #[error("delivery ledger belongs to another subscriber")]
     ScopeMismatch,
     #[error("delivery handling mode differs from the runner or persisted progress")]
     ModeMismatch,
@@ -385,7 +385,7 @@ impl DeliveryRunner {
         self.transaction.recovery_required()
     }
 
-    /// Read one committed business-state value in this transactional consumer's
+    /// Read one committed business-state value in this transactional subscriber's
     /// namespace. Uses the runner's actual storage owner and transaction gate;
     /// no independent writer or commit capability escapes to the caller.
     ///
@@ -406,12 +406,12 @@ impl DeliveryRunner {
             .indexes()
             .element_index
             .as_ref();
-        let consumer = self.scope.consumer();
+        let subscriber = self.scope.subscriber();
         Ok(self
             .transaction
             .run(async {
                 Ok(
-                    crate::graph::component::transaction::read_value(index, consumer, key)
+                    crate::graph::component::transaction::read_value(index, subscriber, key)
                         .await
                         .map_err(|error| IndexError::Other(error.into_boxed_dyn_error()))?,
                 )
@@ -420,7 +420,7 @@ impl DeliveryRunner {
     }
 
     fn metadata_key(&self) -> drasi_core::interface::OutputPartition {
-        drasi_core::interface::OutputPartition::Component(self.scope.consumer().clone())
+        drasi_core::interface::OutputPartition::Component(self.scope.subscriber().clone())
             .metadata(METADATA_KEY)
     }
 
@@ -525,7 +525,7 @@ impl DeliveryRunner {
         let bytes = self.encode_ledger(ledger)?;
         let resources = self.transaction.resources();
         let context = TransactionContext::new(
-            self.scope.consumer(),
+            self.scope.subscriber(),
             resources.indexes().element_index.as_ref(),
             StreamId::try_new(item.position.stream())?,
             item.position.sequence(),
@@ -668,8 +668,8 @@ impl DeliveryRunner {
             .collect())
     }
 
-    /// Erases this consumer's progress ledger and its transactional business
-    /// state in one commit, for the deletion of the consumer. Idempotent: a
+    /// Erases this subscriber's progress ledger and its transactional business
+    /// state in one commit, for the deletion of the subscriber. Idempotent: a
     /// retried disposal erases again.
     pub async fn erase(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -691,8 +691,8 @@ impl DeliveryRunner {
         Ok(())
     }
 
-    /// Erases this consumer's transactional business state and keeps its
-    /// progress ledger, for a reset that builds the consumer as a new one
+    /// Erases this subscriber's transactional business state and keeps its
+    /// progress ledger, for a reset that builds the subscriber as a new one
     /// while it reads on from where it was (7.3). Idempotent.
     pub async fn erase_business_state(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(

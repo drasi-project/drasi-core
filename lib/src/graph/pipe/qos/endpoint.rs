@@ -41,7 +41,7 @@ impl Endpoint {
         let bindings = self.channel.bindings.lock_checked("QoS bindings")?;
         if self.binding.cancelled.load(Ordering::Acquire)
             || bindings
-                .consumers
+                .subscribers
                 .get(&self.subscriber)
                 .is_none_or(|current| current.generation != self.binding.generation)
         {

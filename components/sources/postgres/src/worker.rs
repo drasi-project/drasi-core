@@ -141,11 +141,11 @@ impl Worker {
         let snapshot = self.progress.updates.snapshot()?;
         anyhow::ensure!(
             snapshot.failure.is_none(),
-            "PostgreSQL consumer progress is fenced"
+            "PostgreSQL subscriber progress is fenced"
         );
         anyhow::ensure!(
             snapshot.reset_generation == self.progress.generation,
-            "PostgreSQL consumer was reset; explicit source reconstruction is required"
+            "PostgreSQL subscriber was reset; explicit source reconstruction is required"
         );
         let next = if snapshot.ready {
             match &self.emission {

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live tests of the PostgreSQL stored-procedure reaction's per-consumer
+//! Live tests of the PostgreSQL stored-procedure reaction's per-subscriber
 //! cursor, recovery and least-privilege behaviour. Build the three PostgreSQL
 //! packages with dynamic-plugin before running (see `libraries.rs`).
 
@@ -18,7 +18,7 @@ const PROGRESS: &str = "public.drasi_delivery_progress";
 const FAKE_STREAM: &str =
     "drasi-delivery-stream-v1-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
-async fn consumer(
+async fn subscriber(
     plugins: &Plugins,
     path: &Path,
     graph: &str,
@@ -44,10 +44,10 @@ async fn started(
     component: u128,
     settings: Value,
 ) -> Result<PluginDeliveryReactionProxy> {
-    let mut consumer = consumer(plugins, path, graph, component, settings).await?;
-    consumer.initialize(&lifecycle_ctx::initialize()).await?;
-    consumer.start(&lifecycle_ctx::start()).await?;
-    Ok(consumer)
+    let mut subscriber = subscriber(plugins, path, graph, component, settings).await?;
+    subscriber.initialize(&lifecycle_ctx::initialize()).await?;
+    subscriber.start(&lifecycle_ctx::start()).await?;
+    Ok(subscriber)
 }
 
 fn input(output: &OutputEnvelope) -> InputEnvelope {
@@ -222,7 +222,7 @@ async fn storedproc_erase_removes_only_its_owner_rows_and_repeats() -> Result<()
     assert_eq!(owned_rows(&database, PROGRESS, &other).await?, 1);
     // Erasing again (a retried dispose or a second object of the same
     // owner) is idempotent and still leaves the other owner untouched.
-    let mut again = consumer(
+    let mut again = subscriber(
         &plugins,
         &directory.path().join("a"),
         graph,
@@ -266,11 +266,11 @@ async fn storedproc_stream_capacity_is_per_owner_and_recovers_without_restart() 
     let graph = "capacity-graph";
     let mut settings = reaction_settings(&database);
     settings["maxStreams"] = json!(1);
-    let mut consumer =
-        Linked::start(&directory.path().join("consumer"), graph, 101, settings).await?;
+    let mut subscriber =
+        Linked::start(&directory.path().join("subscriber"), graph, 101, settings).await?;
     // Another owner's streams do not count against this owner's limit.
     let foreign = owner(&database, graph, 103).await?;
-    consumer.handle(input(&outputs[0])).await?;
+    subscriber.handle(input(&outputs[0])).await?;
     insert_row(&database, &foreign, FAKE_STREAM).await?;
     let mine = owner(&database, graph, 101).await?;
     assert_eq!(owned_rows(&database, PROGRESS, &mine).await?, 1);
@@ -283,7 +283,7 @@ async fn storedproc_stream_capacity_is_per_owner_and_recovers_without_restart() 
             &[&mine, &FAKE_STREAM],
         )
         .await?;
-    let error = consumer.handle(input(&outputs[1])).await.unwrap_err();
+    let error = subscriber.handle(input(&outputs[1])).await.unwrap_err();
     assert!(
         format!("{error:#}").contains("stream capacity (1) is exhausted"),
         "{error:#}"
@@ -296,10 +296,10 @@ async fn storedproc_stream_capacity_is_per_owner_and_recovers_without_restart() 
             &[&mine],
         )
         .await?;
-    consumer.handle(input(&outputs[1])).await?;
+    subscriber.handle(input(&outputs[1])).await?;
     assert_eq!(count(&database).await?, 2);
     assert_eq!(owned_rows(&database, PROGRESS, &foreign).await?, 1);
-    consumer.stop().await?;
+    subscriber.stop().await?;
     finish(query, &outputs, database).await
 }
 
@@ -319,15 +319,15 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         ],
     )
     .await?;
-    let mut consumer = started(
+    let mut subscriber = started(
         &plugins,
-        &directory.path().join("consumer"),
+        &directory.path().join("subscriber"),
         "reconnect-graph",
         101,
         reaction_settings(&database),
     )
     .await?;
-    consumer.handle(input(&outputs[0])).await?;
+    subscriber.handle(input(&outputs[0])).await?;
     let terminated: i64 = database
         .client()
         .query_one(
@@ -338,7 +338,7 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         .await?
         .get(0);
     assert_eq!(terminated, 1);
-    consumer.handle(input(&outputs[1])).await?;
+    subscriber.handle(input(&outputs[1])).await?;
     assert_eq!(count(&database).await?, 2);
     let sessions: i64 = database
         .client()
@@ -353,8 +353,8 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         sessions, 1,
         "the reaction replaced its terminated connection"
     );
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    drop(consumer);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    drop(subscriber);
     tls::retired(&database).await?;
     finish(query, &outputs, database).await
 }
@@ -375,27 +375,27 @@ async fn storedproc_recovers_after_a_failed_delivery_without_restart() -> Result
         .client()
         .batch_execute("UPDATE failure_gate SET enabled = true, failed_id = 2")
         .await?;
-    let mut consumer = Linked::start(
-        &directory.path().join("consumer"),
+    let mut subscriber = Linked::start(
+        &directory.path().join("subscriber"),
         "recovery-graph",
         101,
         reaction_settings(&database),
     )
     .await?;
     for _ in 0..2 {
-        assert!(consumer.handle(input(&outputs[0])).await.is_err());
+        assert!(subscriber.handle(input(&outputs[0])).await.is_err());
         assert_eq!(count(&database).await?, 0);
     }
     database
         .client()
         .batch_execute("UPDATE failure_gate SET enabled = false")
         .await?;
-    consumer.handle(input(&outputs[0])).await?;
+    subscriber.handle(input(&outputs[0])).await?;
     assert_eq!(count(&database).await?, 1);
     // A repeated delivery of the completed input has no further effect.
-    consumer.handle(input(&outputs[0])).await?;
+    subscriber.handle(input(&outputs[0])).await?;
     assert_eq!(count(&database).await?, 1);
-    consumer.stop().await?;
+    subscriber.stop().await?;
     finish(query, &outputs, database).await
 }
 
@@ -445,7 +445,7 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
             "lacks INSERT, UPDATE, DELETE on table drasi.readonly",
         ),
     ] {
-        let mut refused = consumer(
+        let mut refused = subscriber(
             &plugins,
             &directory.path().join(progress),
             "privilege-graph",
@@ -462,7 +462,7 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
         refused.stop(&lifecycle_ctx::stop()).await?;
         drop(refused);
     }
-    let mut consumer = started(
+    let mut subscriber = started(
         &plugins,
         &directory.path().join("granted"),
         "privilege-graph",
@@ -470,7 +470,7 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
         settings("drasi.progress"),
     )
     .await?;
-    consumer.handle(input(&outputs[0])).await?;
+    subscriber.handle(input(&outputs[0])).await?;
     assert_eq!(count(&database).await?, 1);
     let mine = owner(&database, "privilege-graph", 101).await?;
     assert_eq!(owned_rows(&database, "drasi.progress", &mine).await?, 1);
@@ -486,9 +486,9 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
         public, 0,
         "nothing was created outside the configured table"
     );
-    consumer.stop(&lifecycle_ctx::stop()).await?;
-    consumer.dispose(&lifecycle_ctx::erase()).await?;
-    drop(consumer);
+    subscriber.stop(&lifecycle_ctx::stop()).await?;
+    subscriber.dispose(&lifecycle_ctx::erase()).await?;
+    drop(subscriber);
     assert_eq!(owned_rows(&database, "drasi.progress", &mine).await?, 0);
     finish(query, &outputs, database).await
 }
@@ -512,7 +512,7 @@ async fn storedproc_rejects_template_injection_at_construction() -> Result<()> {
             "sslMode": "disable",
             "defaultTemplate": {"added": {"template": template}}
         });
-        let result = consumer(&plugins, directory.path(), "injection-graph", 101, settings).await;
+        let result = subscriber(&plugins, directory.path(), "injection-graph", 101, settings).await;
         assert!(result.is_err(), "{template} was accepted");
     }
     Ok(())
@@ -573,7 +573,7 @@ async fn storedproc_delivers_in_memory_queries_only_at_least_once_by_opt_in() ->
     const SECOND: u64 = 1_700_000_000_000_002;
     let first = volatile_output(FIRST, 1, 1, "volatile")?;
 
-    // Without opt-in the consumer refuses the volatile producer permanently,
+    // Without opt-in the subscriber refuses the volatile producer permanently,
     // naming the fix, and applies nothing.
     let mut strict = started(
         &plugins,

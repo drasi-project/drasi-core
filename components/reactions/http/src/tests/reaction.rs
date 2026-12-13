@@ -77,7 +77,7 @@ fn metadata_is_valid() -> Result<()> {
     }
     let headers = &reaction.configuration.fields["secretHeaders"];
     assert!(!headers.secret && headers.items.as_ref().is_some_and(|value| value.secret));
-    let consumer = HttpDeliveryReactionFactory.metadata();
+    let subscriber = HttpDeliveryReactionFactory.metadata();
     assert_eq!(
         HttpDeliveryReactionFactory
             .metadata()
@@ -86,8 +86,8 @@ fn metadata_is_valid() -> Result<()> {
             .delivery_reaction,
         Some(DeliveryReactionMode::External)
     );
-    DeliveryReactionMode::External.validate_factory(&consumer)?;
-    assert!(consumer.capabilities.management && consumer.capabilities.erases_owned_state);
+    DeliveryReactionMode::External.validate_factory(&subscriber)?;
+    assert!(subscriber.capabilities.management && subscriber.capabilities.erases_owned_state);
     Ok(())
 }
 

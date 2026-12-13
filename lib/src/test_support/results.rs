@@ -609,9 +609,9 @@ pub async fn query_results_by_name(
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         let snapshot = query_snapshot(&core.graph_control()?, &id, remaining).await?;
         let progress = core
-            .query_progress_metrics()?
+            .continuous_model_progress_metrics()?
             .into_iter()
-            .find(|progress| progress.query_id == id);
+            .find(|progress| progress.component_id == id);
         if let Some(progress) = progress {
             if progress.output_sequence == snapshot.cursor().sequence() {
                 return Ok(QueryResults {

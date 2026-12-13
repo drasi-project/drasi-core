@@ -598,7 +598,7 @@ impl Drop for Receiver {
     }
 }
 
-/// Retained, one-consumer delivery. Dropped/failed acknowledgements remain
+/// Retained, one-subscriber delivery. Dropped/failed acknowledgements remain
 /// replayable. Close drains through the declared local handling boundary;
 /// cancellation retains stored work and revokes this generation's handles.
 /// Accepted durable sends survive the configured storage's documented boundary.

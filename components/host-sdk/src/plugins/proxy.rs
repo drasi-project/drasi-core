@@ -263,7 +263,7 @@ mod position_policy_tests {
                 );
                 assert_eq!(
                     proxy.recovery_contract(),
-                    ComponentRecovery::default().with_consumer_positions(policy.clone())
+                    ComponentRecovery::default().with_subscriber_positions(policy.clone())
                 );
                 proxy
                     .start(&drasi_lib::test_support::lifecycle_contexts::start())

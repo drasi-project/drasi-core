@@ -144,7 +144,7 @@ impl Operations {
         }
     }
 
-    /// A quiescing producer can stay blocked on a consumer that no longer
+    /// A quiescing producer can stay blocked on a subscriber that no longer
     /// processes, such as a query stopped before shutdown. A stop waits only
     /// for readers that are processing: a send to a reader that is not, or
     /// that waits on an observer that is not reading (an application that
@@ -155,13 +155,13 @@ impl Operations {
             return;
         };
         let stalled = graph.edges.values().any(|edge| {
-            let consumer = graph.ids[&edge.definition.to.component];
+            let subscriber = graph.ids[&edge.definition.to.component];
             graph.ids[&edge.definition.from.component] == index
-                && (graph.components[consumer].observers_stalled()
+                && (graph.components[subscriber].observers_stalled()
                     || !self
                         .active
-                        .get(&consumer)
-                        .is_some_and(|consumer| consumer.operation == Operation::Process))
+                        .get(&subscriber)
+                        .is_some_and(|subscriber| subscriber.operation == Operation::Process))
         });
         if stalled
             && !active
@@ -280,7 +280,7 @@ impl Operations {
         controls: &PipeGuard,
     ) -> GraphResult<()> {
         for mut group in std::mem::take(&mut self.draining) {
-            // A failed consumer cannot satisfy an already installed handled
+            // A failed subscriber cannot satisfy an already installed handled
             // drain. Retain its actual cause instead of waiting for the deadline.
             // A rejected control notification that did not damage the
             // generation only degrades the component; it does not prevent the
@@ -398,7 +398,7 @@ impl Operations {
                     return Ok(());
                 }
                 // Stable registration indices need not follow dependencies.
-                // Removing an upstream must unblock its consumers in this pass.
+                // Removing an upstream must unblock its subscribers in this pass.
                 for index in graph.order.iter().copied() {
                     if !group.pending.contains(&index) {
                         continue;

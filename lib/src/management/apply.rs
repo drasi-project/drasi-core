@@ -300,18 +300,18 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
     for relationships in [&mut topology.relationships, &mut topology.boundary_relationships] {
         relationships.retain(|edge| !connected(&edge.definition));
     }
-    let linked = |producer: &ComponentId, consumer: &ComponentId| {
-        replaced.contains(consumer) || removed && replaced.contains(producer)
+    let linked = |producer: &ComponentId, subscriber: &ComponentId| {
+        replaced.contains(subscriber) || removed && replaced.contains(producer)
     };
     topology
         .control_connections
-        .retain(|(producer, consumer)| !linked(producer, consumer));
+        .retain(|(producer, subscriber)| !linked(producer, subscriber));
     topology
         .subscriptions
-        .retain(|(producer, consumer)| !linked(producer, consumer));
+        .retain(|(producer, subscriber)| !linked(producer, subscriber));
     topology
         .recovery_requirements
-        .retain(|requirement| !replaced.contains(&requirement.consumer));
+        .retain(|requirement| !replaced.contains(&requirement.subscriber));
     topology
         .readiness_required
         .retain(|id| !replaced.contains(id));

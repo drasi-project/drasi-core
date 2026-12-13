@@ -649,7 +649,7 @@ mod runtime_tests {
             reaction_type: "http".to_string(),
             status: ComponentStatus::Running,
             error_message: None,
-            queries: vec![
+            inputs: vec![
                 crate::config::ComponentReference::by_name(
                     drasi_core_types::ComponentName::try_new("query1")
                         .expect("fixture component name"),
@@ -669,7 +669,7 @@ mod runtime_tests {
                 .expect("fixture component name")
         );
         assert_eq!(reaction_runtime.reaction_type, "http");
-        assert_eq!(reaction_runtime.queries.len(), 2);
+        assert_eq!(reaction_runtime.inputs.len(), 2);
         assert!(matches!(reaction_runtime.status, ComponentStatus::Running));
     }
 
@@ -682,7 +682,7 @@ mod runtime_tests {
             reaction_type: "grpc".to_string(),
             status: ComponentStatus::Error,
             error_message: Some("Failed to connect to endpoint".to_string()),
-            queries: vec![crate::config::ComponentReference::by_name(
+            inputs: vec![crate::config::ComponentReference::by_name(
                 drasi_core_types::ComponentName::try_new("query1").expect("fixture component name"),
             )],
             properties: HashMap::new(),
@@ -707,7 +707,7 @@ mod runtime_tests {
             reaction_type: "http".to_string(),
             status: ComponentStatus::Stopped,
             error_message: None,
-            queries: vec![crate::config::ComponentReference::by_name(
+            inputs: vec![crate::config::ComponentReference::by_name(
                 drasi_core_types::ComponentName::try_new("orders_query")
                     .expect("fixture component name"),
             )],
@@ -729,7 +729,7 @@ mod runtime_tests {
             "name": "test_reaction",
             "reaction_type": "log",
             "status": "Stopped",
-            "queries": ["q1", "q2"],
+            "inputs": ["q1", "q2"],
             "properties": {}
         }"#;
 
@@ -745,7 +745,7 @@ mod runtime_tests {
                 .expect("fixture component name")
         );
         assert_eq!(reaction_runtime.reaction_type, "log");
-        assert_eq!(reaction_runtime.queries.len(), 2);
+        assert_eq!(reaction_runtime.inputs.len(), 2);
     }
 
     fn continuous_model_runtime() -> crate::config::ContinuousModelRuntime {
@@ -870,7 +870,7 @@ mod runtime_tests {
             reaction_type: "log".to_string(),
             status: ComponentStatus::Stopped,
             error_message: None,
-            queries: vec![crate::config::ComponentReference::by_name(
+            inputs: vec![crate::config::ComponentReference::by_name(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )],
             properties: HashMap::new(),
@@ -878,7 +878,7 @@ mod runtime_tests {
 
         let cloned = reaction_runtime.clone();
         assert_eq!(cloned.id, reaction_runtime.id);
-        assert_eq!(cloned.queries, reaction_runtime.queries);
+        assert_eq!(cloned.inputs, reaction_runtime.inputs);
     }
 
     #[test]

@@ -162,7 +162,7 @@ fn durable_query_generations_share_one_stream_and_carry_their_generation() {
 }
 
 #[test]
-fn exactly_once_consumers_refuse_volatile_output_permanently() {
+fn exactly_once_subscribers_refuse_volatile_output_permanently() {
     let error = DeliveryBatch::new_with_guarantee(
         scope(),
         input(volatile(1, 0)),

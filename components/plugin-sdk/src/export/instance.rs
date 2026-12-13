@@ -49,9 +49,9 @@ pub(super) fn source_recovery(
         "source must use its actual negotiated progress reader"
     );
     let retention = match source.replay_retention() {
-        Some((retention, consumer)) => {
+        Some((retention, subscriber)) => {
             anyhow::ensure!(
-                &consumer == progress.component_id(),
+                &subscriber == progress.component_id(),
                 "replay retention names a different progress owner"
             );
             Some(retention)
@@ -92,8 +92,7 @@ pub(super) fn validate_snapshot_inputs(
     }
     let mut actual = std::collections::BTreeSet::new();
     for port in &metadata.ports {
-        if port.direction() == PortDirection::Input
-            && reaction.snapshot_consumer(port.id()).is_some()
+        if port.direction() == PortDirection::Input && reaction.snapshot_reader(port.id()).is_some()
         {
             actual.insert(port.id());
         }

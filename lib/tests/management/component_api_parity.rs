@@ -358,7 +358,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
         let direct =
             drasi_core_types::ComponentName::try_new("direct").expect("fixture component name");
         assert_eq!(
-            core.get_query_output_metrics_by_name(&direct)
+            core.get_continuous_model_output_metrics_by_name(&direct)
                 .await?
                 .outbox_size,
             1

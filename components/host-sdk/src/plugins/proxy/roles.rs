@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Source, continuous model, reaction, snapshot consumer and service roles of a plugin component.
+//! Source, continuous model, reaction, snapshot reader and service roles of a plugin component.
 
 use super::*;
 
@@ -258,7 +258,7 @@ impl EnvelopeReaction for PluginComponentProxy {
     }
     /// Exposed only for the input ports the factory metadata lists, which the
     /// plugin validated against its actual handlers at construction.
-    fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
+    fn snapshot_reader(&mut self, port: &PortId) -> Option<&mut dyn SnapshotReader> {
         if self.metadata.capabilities.snapshot_inputs.contains(port) {
             Some(self)
         } else {
@@ -303,7 +303,7 @@ pub(super) fn delivery_cause(error: anyhow::Error) -> anyhow::Error {
     }
 }
 #[async_trait]
-impl SnapshotConsumer for PluginComponentProxy {
+impl SnapshotReader for PluginComponentProxy {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.metadata

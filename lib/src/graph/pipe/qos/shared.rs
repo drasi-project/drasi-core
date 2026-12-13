@@ -346,7 +346,7 @@ impl SharedMutation {
             Action::Retire { subscriber, .. } => {
                 let bindings = channel.bindings.lock_checked("QoS bindings")?;
                 if bindings
-                    .consumers
+                    .subscribers
                     .get(subscriber)
                     .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
                 {
@@ -414,7 +414,7 @@ impl QosChannel {
         self.check()?;
         let shared = self.shared.as_ref().ok_or(PipeError::Closed)?;
         let bindings = self.bindings.lock_checked("QoS bindings")?;
-        let current = bindings.consumers.get(subscriber);
+        let current = bindings.subscribers.get(subscriber);
         match owner {
             Some(owner)
                 if owner.cancelled.load(Ordering::Acquire)

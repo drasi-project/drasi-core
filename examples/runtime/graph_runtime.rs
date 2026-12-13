@@ -137,7 +137,7 @@ async fn main() -> anyhow::Result<()> {
         println!(
             "Query metrics: {:?}",
             drasi
-                .get_query_output_metrics_by_name(
+                .get_continuous_model_output_metrics_by_name(
                     &drasi_core_types::ComponentName::try_new("orders-query")
                         .expect("fixture component name")
                 )

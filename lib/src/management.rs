@@ -117,15 +117,15 @@ pub struct ComponentDefinition {
 
 /// The stored format of [`DesiredInstance`] this release reads and writes.
 ///
-/// Earlier formats, which held separate source, query and reaction records,
-/// are refused, not migrated.
-pub const DESIRED_INSTANCE_VERSION: u32 = 5;
+/// Earlier formats, which held separate source and reaction records, are
+/// refused, not migrated.
+pub const DESIRED_INSTANCE_VERSION: u32 = 3;
 
 /// A stored desired configuration uses a format this release does not read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
     "unsupported desired instance version {}; this release reads version {DESIRED_INSTANCE_VERSION}. \
-     Configuration written by earlier releases, including their source, query and reaction records, \
+     Configuration written by earlier releases, including their source and reaction records, \
      is not migrated: use fresh configuration and state without deleting the old data",
     found.map_or_else(|| "(missing)".to_owned(), |version| version.to_string())
 )]
@@ -368,7 +368,7 @@ pub trait ManagementResourceResolver: Send + Sync {
     /// Assesses an explicit provider recipe change that replaces live users.
     ///
     /// This is the provider owner's pure configuration assessment, not permission
-    /// from its consumers. Both topologies include the provider's prerequisites.
+    /// from its subscribers. Both topologies include the provider's prerequisites.
     /// Currently only `Recreate` with `Preserve` is supported: reconciliation
     /// retires old users and ownership before constructing the accepted target.
     /// Borrowed providers cannot be updated through this contract. The separate
@@ -1183,7 +1183,7 @@ mod tests {
         let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
         assert!(
             error.to_string().starts_with(
-                "unsupported desired instance version 2; this release reads version 5"
+                "unsupported desired instance version 2; this release reads version 3"
             ),
             "{error}"
         );
@@ -1197,26 +1197,6 @@ mod tests {
             error
                 .to_string()
                 .contains("unsupported desired instance version 2"),
-            "{error}"
-        );
-        record["version"] = 3.into();
-        record.as_object_mut().unwrap().remove("plain");
-        record["queries"] = serde_json::json!([]);
-        let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
-        assert!(
-            error.to_string().starts_with(
-                "unsupported desired instance version 3; this release reads version 5"
-            ),
-            "{error}"
-        );
-        record.as_object_mut().unwrap().remove("queries");
-        // Version 4 named the role `transformer` and its section `transformers`.
-        record["version"] = 4.into();
-        let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
-        assert!(
-            error.to_string().starts_with(
-                "unsupported desired instance version 4; this release reads version 5"
-            ),
             "{error}"
         );
         record.as_object_mut().unwrap().remove("version");

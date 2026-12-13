@@ -37,7 +37,7 @@ fn exhausted_delivery_budget_cannot_be_reset_by_graph_failure_classification() {
         id: batch.item(0).expect("operation").id,
         source: drasi_core::interface::IndexError::IoError.into(),
     })
-    .context("consumer");
+    .context("subscriber");
     assert_eq!(
         crate::graph::component::lifecycle::operation_failure_disposition(&error),
         crate::graph::FailureDisposition::Terminal
@@ -123,10 +123,10 @@ fn input(producer: &GraphProducerIdentity, sequence: u64, count: usize) -> Input
 }
 
 async fn indexes(path: &Path) -> IndexBundle {
-    let consumer_id = crate::test_fixtures::component_id(423);
+    let subscriber_id = crate::test_fixtures::component_id(423);
     // Crash-test inputs and effects must stay outside the versioned database directory.
     crate::test_fixtures::rocks_provider(path.join("indexes"))
-        .create_indexes("delivery", &consumer_id)
+        .create_indexes("delivery", &subscriber_id)
         .await
         .expect("indexes")
 }
@@ -309,10 +309,10 @@ async fn retirement_requires_loaded_completion_and_excludes_reopening() -> anyho
             crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
         let foreign: Arc<dyn IndexProvider> =
             crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
-        let consumer_id = crate::test_fixtures::component_id(423);
+        let subscriber_id = crate::test_fixtures::component_id(423);
         let mut delivery = DeliveryRunner::new(
             scope(),
-            provider.create_indexes("delivery", &consumer_id).await?,
+            provider.create_indexes("delivery", &subscriber_id).await?,
             codec(),
             options(),
         )?;
@@ -589,8 +589,8 @@ async fn uncertain_progress_commits_reconstruct_without_skipping_unfinished_effe
         let directory = tempfile::tempdir()?;
         let provider: Arc<dyn IndexProvider> =
             crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
-        let consumer_id = crate::test_fixtures::component_id(423);
-        let original = provider.create_indexes("delivery", &consumer_id).await?;
+        let subscriber_id = crate::test_fixtures::component_id(423);
+        let original = provider.create_indexes("delivery", &subscriber_id).await?;
         let armed = Arc::new(AtomicBool::new(false));
         let control = Arc::new(CommitFailure {
             inner: original.indexes().session_control.clone(),
@@ -665,7 +665,7 @@ async fn scope_and_damaged_progress_reject_before_destination_handling() -> anyh
                     serde_json::from_slice(&records[0].1).expect("metadata");
                 match corruption {
                     0 => value["version"] = 2.into(),
-                    1 => value["scope"]["consumer"] = "other".into(),
+                    1 => value["scope"]["subscriber"] = "other".into(),
                     2 => value["streams"][0]["receipts"][0]["completed"] = 2.into(),
                     3 => value["streams"][0]["receipts"][0]["sequence"] = 0.into(),
                     4 => value["streams"][0]["handled"] = 42.into(),
@@ -843,7 +843,7 @@ async fn graph(
     Ok((graph, channel))
 }
 
-async fn stop_after_consumer_failure(graph: &mut Graph) -> anyhow::Result<()> {
+async fn stop_after_subscriber_failure(graph: &mut Graph) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let run = graph.start()?;
         let control = run.control();
@@ -858,7 +858,7 @@ async fn stop_after_consumer_failure(graph: &mut Graph) -> anyhow::Result<()> {
                         .is_some_and(|failure| failure.phase == FailurePhase::Processing)
                 })
                 .await
-                .expect("controller retains the failed consumer");
+                .expect("controller retains the failed subscriber");
             let failure = control.observed().components[&reaction]
                 .failure
                 .clone()
@@ -895,7 +895,7 @@ async fn connected_qos_waits_for_every_operation_and_replays_only_unfinished_del
         external_reaction(directory.path(), handler.clone()).await?,
     )
     .await?;
-    stop_after_consumer_failure(&mut running).await?;
+    stop_after_subscriber_failure(&mut running).await?;
     assert_eq!(channel.progress().await?.processed["target"], 0);
     assert_eq!(handler.lock().await.effects.len(), 1);
     running.shutdown().await?;
@@ -1198,7 +1198,7 @@ async fn delivery_positions_use_vector_indexes_and_stay_stable_across_transport_
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn delivery_stream_keys_separate_consumer_scope_port_and_persistent_producer(
+async fn delivery_stream_keys_separate_subscriber_scope_port_and_persistent_producer(
 ) -> anyhow::Result<()> {
     let identity = producer("out");
     let original = input(&identity, 9, 1);
@@ -1345,10 +1345,10 @@ async fn a_partially_delivered_batch_is_unconfirmed_in_storage() -> anyhow::Resu
     assert!(delivery.deliver(&batch, &mut handler).await.is_err());
     delivery.shutdown().await?;
     drop(delivery);
-    let consumer = scope().consumer().clone();
+    let subscriber = scope().subscriber().clone();
     let transaction =
         drasi_core::graph::Transaction::for_processing(indexes(directory.path()).await);
-    assert!(super::holds_unconfirmed_deliveries(&transaction, &consumer).await?);
+    assert!(super::holds_unconfirmed_deliveries(&transaction, &subscriber).await?);
     transaction.shutdown().await?;
     Ok(())
 }

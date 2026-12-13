@@ -95,12 +95,6 @@ impl Runtime {
         }
     }
 
-    pub(crate) async fn query_inspector(&self, id: &ComponentId) -> anyhow::Result<GraphInspector> {
-        let publication = self.control()?.registry_snapshot();
-        self.query_observation_at(&publication, id)?;
-        self.inspector()
-    }
-
     pub(super) fn is_query_node(node: &NodeSnapshot) -> bool {
         node.descriptor
             .semantic_kind()
@@ -108,8 +102,10 @@ impl Runtime {
             == ComponentSemanticKind::ContinuousQuery
     }
 
-    /// The queries that feed `id` directly through graph data edges.
-    fn query_dependencies_at(
+    /// The sources and continuous models that feed `id` directly through
+    /// graph data edges; a Continuous Query's own helpers are part of it, not
+    /// inputs.
+    fn public_inputs_at(
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
     ) -> BTreeSet<ComponentId> {
@@ -118,11 +114,10 @@ impl Runtime {
             .data_dependencies(id)
             .into_iter()
             .filter(|dependency| {
-                publication
-                    .desired
-                    .nodes
-                    .iter()
-                    .any(|node| node.descriptor.id() == dependency && Self::is_query_node(node))
+                publication.desired.nodes.iter().any(|node| {
+                    node.descriptor.id() == dependency
+                        && Self::public_semantic_kind(&publication.desired, node).is_some()
+                })
             })
             .collect()
     }
@@ -437,17 +432,8 @@ impl Runtime {
             .ok_or(GraphError::StaleGeneration)?;
         let (model_type, properties) =
             self.graph_component_properties(publication, id, "continuousModel")?;
-        // A query's own helpers are part of it, not inputs.
-        let inputs = publication
-            .desired
-            .data_dependencies(id)
+        let inputs = Self::public_inputs_at(publication, id)
             .into_iter()
-            .filter(|input| {
-                publication.desired.nodes.iter().any(|node| {
-                    node.descriptor.id() == input
-                        && Self::public_semantic_kind(&publication.desired, node).is_some()
-                })
-            })
             .map(crate::config::ComponentReference::by_id)
             .collect();
         Ok(ContinuousModelRuntime {
@@ -531,7 +517,7 @@ impl Runtime {
         let state = self.component_observation_at(publication, id, "reaction")?;
         let (reaction_type, properties) =
             self.graph_component_properties(publication, id, "reaction")?;
-        let queries = Self::query_dependencies_at(publication, id)
+        let inputs = Self::public_inputs_at(publication, id)
             .into_iter()
             .map(crate::config::ComponentReference::by_id)
             .collect();
@@ -545,7 +531,7 @@ impl Runtime {
                 .clone(),
             reaction_type,
             properties,
-            queries,
+            inputs,
             status: events::observed_status(state, ComponentStatus::Added),
             error_message: state
                 .failure
@@ -963,30 +949,30 @@ impl Runtime {
                         auto_start: publication.desired.lifecycle_policies[node.descriptor.id()]
                             .auto_start,
                         properties: info.properties,
-                        queries: info.queries,
+                        inputs: info.inputs,
                     });
                     snapshot.edges.extend(super::snapshot::ownership_edges(
                         &self.config.id,
                         &GraphEntityId::Component(id.clone()),
                     ));
-                    // A graph reaction reads its queries through data edges; a
+                    // A graph reaction reads its inputs through data edges; a
                     // subscription between the same pair already has its Feeds edge.
-                    for query in Self::query_dependencies_at(&publication, id) {
+                    for input in Self::public_inputs_at(&publication, id) {
                         if !publication
                             .desired
                             .subscriptions
                             .iter()
-                            .any(|(from, to)| from == &query && to == id)
+                            .any(|(from, to)| from == &input && to == id)
                         {
                             snapshot.edges.push(GraphEdge {
-                                from: GraphEntityId::Component(query.clone()),
+                                from: GraphEntityId::Component(input.clone()),
                                 to: GraphEntityId::Component(id.clone()),
                                 relationship: RelationshipKind::Feeds,
                             });
                         }
                         snapshot.edges.push(GraphEdge {
                             from: GraphEntityId::Component(id.clone()),
-                            to: GraphEntityId::Component(query),
+                            to: GraphEntityId::Component(input),
                             relationship: RelationshipKind::SubscribesTo,
                         });
                     }

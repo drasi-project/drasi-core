@@ -68,7 +68,7 @@ fn addressed(
 )> {
     let mut lane = file_lane(4, quota(bytes), GraphChangeCodec::schema())?;
     let ports = BootstrapPorts::default();
-    let consumer = crate::test_fixtures::component_id(2);
+    let subscriber = crate::test_fixtures::component_id(2);
     let input = BootstrapInputEdge {
         producer: OutputEndpoint::new(
             crate::test_fixtures::component_id(1),
@@ -82,7 +82,7 @@ fn addressed(
         0,
         BootstrapOutputEdge {
             output_port: input.producer.port.clone(),
-            consumer: consumer.clone(),
+            subscriber: subscriber.clone(),
             input_port: input.input_port.clone(),
         },
         input.clone(),
@@ -93,7 +93,7 @@ fn addressed(
     let reader = BootstrapSessionReader::new(ports.clone(), input.clone());
     let request = BootstrapRequest {
         session: reader.session(),
-        subscriber: consumer,
+        subscriber,
         input_port: input.input_port,
         output_port: input.producer.port,
         persistent: true,

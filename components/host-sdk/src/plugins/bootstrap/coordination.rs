@@ -57,13 +57,13 @@ impl PluginSourceBootstrapProgress {
         Ok(())
     }
 
-    /// The actual progress owner of `consumer`.
-    fn owner_for(&self, consumer: &ComponentId) -> Option<Arc<QuerySourceProgress>> {
+    /// The actual progress owner of `subscriber`.
+    fn owner_for(&self, subscriber: &ComponentId) -> Option<Arc<QuerySourceProgress>> {
         let Self::Single(owner) = self;
         if owner.is_port_view() {
-            owner.subscriber_progress(consumer)
+            owner.subscriber_progress(subscriber)
         } else {
-            (owner.component_id() == consumer).then(|| owner.clone())
+            (owner.component_id() == subscriber).then(|| owner.clone())
         }
     }
 
@@ -115,7 +115,7 @@ struct Lifecycle {
 ///
 /// A coordination-capable source creates it from its own progress owners
 /// and keeps it for its lifetime: the source coordinates every bootstrap its
-/// consumers request through its bootstrap ports. Only the source library owns
+/// subscribers request through its bootstrap ports. Only the source library owns
 /// the engine. The host retains real progress owners and fences construction and
 /// open against final retirement. A paired bootstrap provider node, connected to
 /// the source's bootstrap input, binds the coordinator of the source that relays
@@ -677,9 +677,9 @@ impl PluginSourceBootstrapResource {
         &self.protocol
     }
 
-    /// The actual progress owner of `consumer`, one of the source's bootstrap
-    /// consumers.
-    pub fn owner_for(&self, consumer: &ComponentId) -> Option<Arc<QuerySourceProgress>> {
-        self.owners.owner_for(consumer)
+    /// The actual progress owner of `subscriber`, one of the source's bootstrap
+    /// subscribers.
+    pub fn owner_for(&self, subscriber: &ComponentId) -> Option<Arc<QuerySourceProgress>> {
+        self.owners.owner_for(subscriber)
     }
 }

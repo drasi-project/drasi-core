@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! A process dies between the destination effect and the graph's
-//! acknowledgement of a loaded stored-procedure consumer.
+//! acknowledgement of a loaded stored-procedure subscriber.
 //!
 //! A child process loads the real `storedproc-{mysql,postgres}` library and
 //! exits at a deterministic boundary while it delivers one three-operation
@@ -219,14 +219,14 @@ fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
         .iter()
         .find(|factory| factory.delivery_reaction_mode().is_some())
         .cloned()
-        .context("stored-procedure consumer factory")
+        .context("stored-procedure subscriber factory")
 }
 
-async fn consumer(
+async fn subscriber(
     case: &Case,
     provider: Arc<dyn IndexProvider>,
 ) -> Result<PluginDeliveryReactionProxy> {
-    let mut consumer = factory(case.kind)?
+    let mut subscriber = factory(case.kind)?
         .create_delivery_reaction(
             case.component(),
             case.configuration.clone(),
@@ -240,9 +240,9 @@ async fn consumer(
             reaction_inputs::inputs_for(&case.configuration),
         )
         .await?;
-    consumer.initialize(&hooks::initialize()).await?;
-    consumer.start(&hooks::start()).await?;
-    Ok(consumer)
+    subscriber.initialize(&hooks::initialize()).await?;
+    subscriber.start(&hooks::start()).await?;
+    Ok(subscriber)
 }
 
 /// Exits the process at the `at`-th ledger commit after it is armed,
@@ -357,7 +357,7 @@ async fn storedproc_crash_child() -> Result<()> {
         after: case.point == Point::BeforeAcknowledgement,
         code: case.exit_code(),
     });
-    let mut reaction = consumer(
+    let mut reaction = subscriber(
         &case,
         Arc::new(ExitProvider {
             inner: rocks(&case.ledger)?,
@@ -642,7 +642,7 @@ async fn qualify(
     if producer == Producer::Volatile {
         case.incarnation = fresh_incarnation();
     }
-    let mut reaction = consumer(&case, rocks(&case.ledger)?).await?;
+    let mut reaction = subscriber(&case, rocks(&case.ledger)?).await?;
     reaction.handle(case.input()?).await?;
     // A repeat after acknowledgement changes nothing.
     reaction.handle(case.input()?).await?;

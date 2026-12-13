@@ -26,7 +26,7 @@ fn component_id(value: u128) -> ComponentId {
 fn topology_component_id(name: &str) -> ComponentId {
     component_id(match name {
         "producer" => 422,
-        "consumer" => 423,
+        "subscriber" => 423,
         "mirror" => 424,
         "heartbeat" => 425,
         "observer" => 426,
@@ -104,10 +104,10 @@ impl ManagementResourceResolver for Journals {
             specification.id.as_str(),
         )
         .await?;
-        // The journal's consumer holds its input from the first open, whether
+        // The journal's subscriber holds its input from the first open, whether
         // or not its edge is bound yet.
         channel
-            .subscribe("consumer", SubscriptionStart::Earliest)
+            .subscribe("subscriber", SubscriptionStart::Earliest)
             .await?;
         if self.crash.load(Ordering::Acquire) == 2 {
             std::process::exit(82);
@@ -209,11 +209,11 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
     let new = resolver.channel()?;
     assert!(!Arc::ptr_eq(&old, &new));
     assert_eq!(new.progress().await?.accepted, 2);
-    assert_eq!(new.progress().await?.processed["consumer"], 0);
+    assert_eq!(new.progress().await?.processed["subscriber"], 0);
     new.publish(&event(3)?).await?;
     let id = ResourceId::try_new("journal")?;
     let mut pipe = definition(4)
-        .pipe(id.clone(), "consumer", SubscriptionStart::Earliest)
+        .pipe(id.clone(), "subscriber", SubscriptionStart::Earliest)
         .bind(&BTreeMap::from([(id, new.resource())]))
         .await?;
     let mut receiver = pipe.pipe.take_receiver()?;
@@ -227,7 +227,7 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
             .complete(HandlingOutcome::Handled)
             .await?;
     }
-    assert_eq!(new.progress().await?.processed["consumer"], 3);
+    assert_eq!(new.progress().await?.processed["subscriber"], 3);
     core.shutdown().await?;
     Ok(())
 }
@@ -257,7 +257,7 @@ async fn failed_resource_replacement_leaves_an_explicit_retryable_target_and_kee
     assert!(recovered.converged(), "{recovered:?}");
     assert_eq!(resolver.channel()?.progress().await?.accepted, 1);
     assert_eq!(
-        resolver.channel()?.progress().await?.processed["consumer"],
+        resolver.channel()?.progress().await?.processed["subscriber"],
         0
     );
     core.shutdown().await?;
@@ -318,10 +318,10 @@ async fn process_crashes_during_resource_handover_restore_target_and_pending_dat
         assert!(core.reconcile_desired_state().await?.converged());
         let channel = resolver.channel()?;
         assert_eq!(channel.progress().await?.accepted, 2);
-        assert_eq!(channel.progress().await?.processed["consumer"], 0);
+        assert_eq!(channel.progress().await?.processed["subscriber"], 0);
         let resource = ResourceId::try_new("journal")?;
         let mut connection = definition(4)
-            .pipe(resource.clone(), "consumer", SubscriptionStart::Earliest)
+            .pipe(resource.clone(), "subscriber", SubscriptionStart::Earliest)
             .bind(&BTreeMap::from([(resource, channel.resource())]))
             .await?;
         let mut receiver = connection.pipe.take_receiver()?;
@@ -334,7 +334,7 @@ async fn process_crashes_during_resource_handover_restore_target_and_pending_dat
                 .complete(HandlingOutcome::Handled)
                 .await?;
         }
-        assert_eq!(channel.progress().await?.processed["consumer"], 2);
+        assert_eq!(channel.progress().await?.processed["subscriber"], 2);
         core.shutdown().await?;
     }
     Ok(())
@@ -748,18 +748,19 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
         assert!(core.configuration_receipt(request).await?.is_none());
     }
     *resolver.update_plan.lock().unwrap() = None;
-    let ComponentConstruction::Factory(consumer) = &mut desired.topology.components[0].construction
+    let ComponentConstruction::Factory(subscriber) =
+        &mut desired.topology.components[0].construction
     else {
         anyhow::bail!("listener user has no factory recipe");
     };
-    consumer.configuration.insert(
-        "consumer-change".into(),
+    subscriber.configuration.insert(
+        "subscriber-change".into(),
         ConfigurationValue::Literal(serde_json::json!(true)),
     );
-    // The consumer's fingerprints (DrasiLib's fallback) make its change a
+    // The subscriber's fingerprints (DrasiLib's fallback) make its change a
     // state change, which resets its data: a provider update cannot carry it.
     let error = core
-        .apply_desired_state(1, "consumer-change", desired)
+        .apply_desired_state(1, "subscriber-change", desired)
         .await
         .unwrap_err();
     assert!(
@@ -768,7 +769,7 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
         "{error:#}"
     );
     assert!(core
-        .configuration_receipt("consumer-change")
+        .configuration_receipt("subscriber-change")
         .await?
         .is_none());
     assert_eq!(core.desired_configuration()?, before);
@@ -865,7 +866,7 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn resource_owner_update_preserves_stopped_consumer_intent() -> Result<()> {
+async fn resource_owner_update_preserves_stopped_subscriber_intent() -> Result<()> {
     let (core, resolver, mut desired) = listeners().await?;
     let changed = core.component_by_name(&ComponentName::try_new("changed-user")?)?;
     changed.stop().await?;
@@ -880,7 +881,7 @@ async fn resource_owner_update_preserves_stopped_consumer_intent() -> Result<()>
         .await?;
     assert!(
         receipt.updates()?.is_empty(),
-        "unchanged consumers are not configuration updates"
+        "unchanged subscribers are not configuration updates"
     );
     let status = core.reconcile_desired_state().await?;
     assert!(status.converged(), "{status:?}");
@@ -1485,7 +1486,7 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
     );
     for (id, source) in [
         ("producer", true),
-        ("consumer", false),
+        ("subscriber", false),
         ("mirror", false),
         ("heartbeat", true),
         ("observer", false),
@@ -1539,7 +1540,7 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
                 configuration_version: 1,
                 configuration: BTreeMap::from([(
                     Arc::from("version"),
-                    ConfigurationValue::Literal(serde_json::json!(if id == "consumer" {
+                    ConfigurationValue::Literal(serde_json::json!(if id == "subscriber" {
                         version
                     } else {
                         0
@@ -1550,7 +1551,7 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
         });
     }
     for (source, reaction) in [
-        ("producer", "consumer"),
+        ("producer", "subscriber"),
         ("producer", "mirror"),
         ("heartbeat", "observer"),
     ] {
@@ -1600,7 +1601,7 @@ struct Traffic {
 
 async fn open_traffic(directory: &std::path::Path) -> Result<Traffic> {
     let resolver = Journals::new(directory);
-    let probes: BTreeMap<_, _> = ["producer", "consumer", "mirror", "heartbeat", "observer"]
+    let probes: BTreeMap<_, _> = ["producer", "subscriber", "mirror", "heartbeat", "observer"]
         .into_iter()
         .map(|id| (id.to_owned(), TrafficProbe::new()))
         .collect();
@@ -1654,8 +1655,8 @@ async fn live_traffic_transition(
         let first = iteration * 4 + 1;
         let old = resolver.channel()?;
         let gate = Arc::new(Gate::default());
-        *probes["consumer"].gate.lock().expect("handler gate") = Some(gate.clone());
-        probes["consumer"]
+        *probes["subscriber"].gate.lock().expect("handler gate") = Some(gate.clone());
+        probes["subscriber"]
             .fail_handling
             .store(fail_handling, Ordering::Release);
         for sequence in first..=first + capacity as u64 {
@@ -1672,7 +1673,7 @@ async fn live_traffic_transition(
         .await??;
         let full = old.progress().await?;
         assert_eq!(full.accepted, first + capacity as u64 - 1);
-        assert_eq!(full.processed["consumer"], first - 1);
+        assert_eq!(full.processed["subscriber"], first - 1);
         let new_capacity = if replace_journal {
             if capacity == 2 {
                 3
@@ -1694,7 +1695,7 @@ async fn live_traffic_transition(
         let paused = topology_component_id(if replace_journal {
             "producer"
         } else {
-            "consumer"
+            "subscriber"
         });
         tokio::time::timeout(
             std::time::Duration::from_secs(3),
@@ -1705,7 +1706,7 @@ async fn live_traffic_transition(
         .await??;
         assert!(!core.management_status().await?.converged());
         assert_eq!(
-            probes["consumer"].stops.load(Ordering::Acquire),
+            probes["subscriber"].stops.load(Ordering::Acquire),
             iteration as usize
         );
         if !fail_construction {
@@ -1806,15 +1807,17 @@ async fn live_traffic_transition(
             assert_eq!(probes[id].stops.load(Ordering::Acquire), 0, "{id}");
         }
         assert_eq!(
-            probes["consumer"].created.load(Ordering::Acquire),
+            probes["subscriber"].created.load(Ordering::Acquire),
             iteration as usize + 2
         );
         assert_eq!(
-            probes["consumer"].drops.load(Ordering::Acquire),
+            probes["subscriber"].drops.load(Ordering::Acquire),
             iteration as usize + 1
         );
         assert_eq!(
-            probes["consumer"].handling_failures.load(Ordering::Acquire),
+            probes["subscriber"]
+                .handling_failures
+                .load(Ordering::Acquire),
             if fail_handling {
                 iteration as usize + 1
             } else {
@@ -1822,7 +1825,7 @@ async fn live_traffic_transition(
             }
         );
     }
-    for id in ["consumer", "mirror"] {
+    for id in ["subscriber", "mirror"] {
         let seen = probes[id].handled.borrow();
         assert_eq!(seen.len(), (CYCLES * 4) as usize, "{id}");
         for (index, (version, envelope)) in seen.iter().enumerate() {
@@ -1832,7 +1835,7 @@ async fn live_traffic_transition(
                 GraphChangeCodec::decode_changes(envelope)?,
                 GraphChangeCodec::decode_changes(&expected)?
             );
-            if id == "consumer" {
+            if id == "subscriber" {
                 assert_eq!(
                     *version, expected_versions[index],
                     "wrong handler at {index}"
@@ -1917,7 +1920,7 @@ async fn active_handover_crash_worker() -> Result<()> {
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     let gate = Arc::new(Gate::default());
-    *probes["consumer"].gate.lock().expect("handler gate") = Some(gate.clone());
+    *probes["subscriber"].gate.lock().expect("handler gate") = Some(gate.clone());
     for sequence in 1..=3 {
         probes["producer"].send.send(event(sequence)?).await?;
     }
@@ -1926,7 +1929,7 @@ async fn active_handover_crash_worker() -> Result<()> {
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             let progress = resolver.channel()?.progress().await?;
-            assert_eq!(progress.processed["consumer"], 0);
+            assert_eq!(progress.processed["subscriber"], 0);
             if progress.accepted == 2 && progress.processed["mirror"] == 2 {
                 break;
             }
@@ -1994,7 +1997,7 @@ async fn crash_during_full_queue_handover_preserves_each_subscribers_exact_oblig
     assert_eq!(restored.accepted, 2);
     assert_eq!(
         restored.processed,
-        BTreeMap::from([("consumer".into(), 0), ("mirror".into(), 2)])
+        BTreeMap::from([("subscriber".into(), 0), ("mirror".into(), 2)])
     );
     core.start().await?;
     wait_journal(&channel, 2, 2).await?;
@@ -2002,9 +2005,9 @@ async fn crash_during_full_queue_handover_preserves_each_subscribers_exact_oblig
     probes["producer"].send.send(event(3)?).await?;
     wait_journal(&channel, 3, 3).await?;
     core.shutdown().await?;
-    let consumer = probes["consumer"].handled.borrow();
-    assert_eq!(consumer.len(), 3);
-    for (index, (version, envelope)) in consumer.iter().enumerate() {
+    let subscriber = probes["subscriber"].handled.borrow();
+    assert_eq!(subscriber.len(), 3);
+    for (index, (version, envelope)) in subscriber.iter().enumerate() {
         assert_eq!(*version, 1);
         assert_eq!(envelope.id(), event(index as u64 + 1)?.id());
         assert_eq!(

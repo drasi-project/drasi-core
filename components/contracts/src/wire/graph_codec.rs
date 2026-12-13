@@ -301,7 +301,7 @@ impl GraphChangeCodec {
 
     /// Returns a source's progress-only record: an empty change set carrying the
     /// source metadata (source ID, source sequence and position) that keys a
-    /// consumer's checkpoint to that source. A consumer commits it like any
+    /// subscriber's checkpoint to that source. A subscriber commits it like any
     /// other source event, so a per-change source can persist a position that
     /// carries no change, such as its starting point or a range it proved
     /// holds no selected change. Whole-transaction outputs use an empty

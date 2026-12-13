@@ -189,7 +189,7 @@ async fn deliver(
     if identity != batch.identity {
         return failure(
             StatusCode::CONFLICT,
-            anyhow::anyhow!("delivery identity does not match actual content and consumer scope"),
+            anyhow::anyhow!("delivery identity does not match actual content and subscriber scope"),
         );
     }
     match runner.deliver(&input, handler.as_mut()).await {

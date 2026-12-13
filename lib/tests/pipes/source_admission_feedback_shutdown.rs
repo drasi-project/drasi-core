@@ -618,7 +618,7 @@ async fn self_capacity_cycle_preserves_input_multithread() {
 }
 
 #[tokio::test]
-async fn drain_reports_failed_consumer_without_timeout() {
+async fn drain_reports_failed_subscriber_without_timeout() {
     assert!(tokio::time::timeout(DEADLINE, scenario(true, false, 4))
         .await
         .expect("bounded failure")
@@ -626,14 +626,14 @@ async fn drain_reports_failed_consumer_without_timeout() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn drain_reports_failed_consumer_without_timeout_multithread() {
+async fn drain_reports_failed_subscriber_without_timeout_multithread() {
     assert!(tokio::time::timeout(DEADLINE, scenario(true, false, 4))
         .await
         .expect("bounded failure")
         .is_some());
 }
 
-async fn full_journal_with_independent_consumer(batched: bool) {
+async fn full_journal_with_independent_subscriber(batched: bool) {
     const OTHER_SOURCE: &str = "c1bdd13a-ea50-473c-9787-4014e312f139";
     const OTHER_REACTION: &str = "c8eea040-8be0-48df-9000-3286402977b1";
     const RELAY: &str = "4fc23f79-3c5a-4dde-a836-6a291a9e401b";
@@ -684,7 +684,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
     let (events, mut receive) = mpsc::unbounded_channel();
     let (handled, mut acknowledgements) = mpsc::unbounded_channel();
     let callback_release = Arc::new(Semaphore::new(0));
-    let consumer_release = Arc::new(Semaphore::new(0));
+    let subscriber_release = Arc::new(Semaphore::new(0));
     let mut batch = ComponentBatch::builder()
         .continuous_model(
             ComponentName::try_new("scheduled-relay").expect("name"),
@@ -740,7 +740,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
             Box::new(AcknowledgingReaction {
                 descriptor: descriptor(REACTION, PortDirection::Input),
                 entered: handled,
-                release: consumer_release.clone(),
+                release: subscriber_release.clone(),
                 batched,
             }),
         )
@@ -830,7 +830,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
     timer.pending.add_permits(1);
     callback_release.add_permits(1);
     let event = tokio::select! {
-        result = &mut shutdown => panic!("consumer still held {result:?}"),
+        result = &mut shutdown => panic!("subscriber still held {result:?}"),
         event = receive.recv() => event,
     };
     assert!(matches!(event, Some(Event::FeedbackAttempt)));
@@ -843,8 +843,10 @@ async fn full_journal_with_independent_consumer(batched: bool) {
         .await
         .expect("not accepted yet")
         .is_none());
-    consumer_release.add_permits(1);
-    shutdown.await.expect("independent consumer frees capacity");
+    subscriber_release.add_permits(1);
+    shutdown
+        .await
+        .expect("independent subscriber frees capacity");
     if batched {
         assert_eq!(acknowledgements.recv().await, Some(1));
     }
@@ -882,29 +884,29 @@ async fn full_journal_with_independent_consumer(batched: bool) {
 }
 
 #[tokio::test]
-async fn full_journal_drains_with_independent_consumer() {
-    tokio::time::timeout(DEADLINE, full_journal_with_independent_consumer(false))
+async fn full_journal_drains_with_independent_subscriber() {
+    tokio::time::timeout(DEADLINE, full_journal_with_independent_subscriber(false))
         .await
         .expect("bounded drain");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn full_journal_drains_with_independent_consumer_multithread() {
-    tokio::time::timeout(DEADLINE, full_journal_with_independent_consumer(false))
+async fn full_journal_drains_with_independent_subscriber_multithread() {
+    tokio::time::timeout(DEADLINE, full_journal_with_independent_subscriber(false))
         .await
         .expect("bounded drain");
 }
 
 #[tokio::test]
 async fn partial_batches_flush_at_feedback_fence_without_waiting_for_batch_timer() {
-    tokio::time::timeout(DEADLINE, full_journal_with_independent_consumer(true))
+    tokio::time::timeout(DEADLINE, full_journal_with_independent_subscriber(true))
         .await
         .expect("bounded batch drain");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn partial_batches_flush_at_feedback_fence_without_waiting_for_batch_timer_multithread() {
-    tokio::time::timeout(DEADLINE, full_journal_with_independent_consumer(true))
+    tokio::time::timeout(DEADLINE, full_journal_with_independent_subscriber(true))
         .await
         .expect("bounded batch drain");
 }

@@ -124,7 +124,7 @@ pub(super) struct Active {
     pub(super) abort: AbortHandle,
     pub(super) quiesce: watch::Sender<bool>,
     pub(super) pause_component: Arc<std::sync::atomic::AtomicBool>,
-    /// Set by a terminal stop to abandon sends that a stopped consumer cannot accept.
+    /// Set by a terminal stop to abandon sends that a stopped subscriber cannot accept.
     pub(super) released_sends: Arc<std::sync::atomic::AtomicBool>,
     pub(super) outputs: Vec<(usize, Arc<super::super::FlowProgress>)>,
     pub(super) reply: Option<oneshot::Sender<GraphResult<()>>>,

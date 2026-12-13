@@ -368,7 +368,7 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
     assert!(cursors
         .iter()
         .all(|cursor| cursor.is_open() && cursor.feedback_lsn() == 0));
-    // A consumer may commit a streamed row before its commit arrives.
+    // A subscriber may commit a streamed row before its commit arrives.
     let mut streamed = SourceProgressSnapshot::default();
     streamed.checkpoints.insert(
         SourceProgressKey::Source(ComponentId::try_new(SOURCE_ID)?),
@@ -1000,7 +1000,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
                 .is_err(),
             "nothing new to commit"
         );
-        // The consumer commits the record; standby feedback reports it.
+        // The subscriber commits the record; standby feedback reports it.
         let mut committed = SourceProgressSnapshot {
             ready: true,
             persistent: true,

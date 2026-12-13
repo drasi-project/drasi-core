@@ -957,7 +957,7 @@ async fn independent_activation() {
         let result = received
             .recv()
             .await
-            .expect("existing consumers receive after source recovers");
+            .expect("existing subscribers receive after source recovers");
         assert_eq!(values(&result), [7]);
         assert_eq!(
             reaction_calls.start.load(Ordering::SeqCst),
@@ -1631,18 +1631,18 @@ impl Component for FailingModel {
 #[async_trait]
 impl ContinuousModel for FailingModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("the consumer cannot process its input")
+        anyhow::bail!("the subscriber cannot process its input")
     }
 }
 
 #[tokio::test]
-async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
+async fn a_failed_subscriber_fences_only_the_producer_that_requested_it() {
     let producer = Arc::new(Calls::default());
     let independent = Arc::new(Calls::default());
     let (received, mut receiver) = mpsc::channel(4);
-    let (producer_id, consumer_id) = (component(1793), component(1794));
+    let (producer_id, subscriber_id) = (component(1793), component(1794));
     let (other_id, other_reaction_id) = (component(1795), component(1796));
-    let fenced = edge(&producer_id, &consumer_id);
+    let fenced = edge(&producer_id, &subscriber_id);
     let mut graph = Graph::builder("fencing")
         .fixture_source(source(
             &producer_id,
@@ -1650,7 +1650,7 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
             vec![output(root(&producer_id, "fenced", 1, &[7]))],
         ))
         .fixture_model(Box::new(FailingModel {
-            descriptor: descriptor(&consumer_id, &["in"], &["out"]),
+            descriptor: descriptor(&subscriber_id, &["in"], &["out"]),
         }))
         .fixture_source(source(&other_id, Arc::new(Calls::default()), vec![]))
         .fixture_reaction(reaction(&other_reaction_id, independent.clone(), received))
@@ -1677,17 +1677,17 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
         let mut observed = control.subscribe_observed();
         observed
             .wait_for(|state| {
-                state.components[&consumer_id].lifecycle == ComponentLifecycle::Failed
+                state.components[&subscriber_id].lifecycle == ComponentLifecycle::Failed
                     && state.components[&producer_id].lifecycle == ComponentLifecycle::Failed
             })
             .await
-            .expect("consumer failure fenced its producer");
+            .expect("subscriber failure fenced its producer");
         let observed = control.observed();
         assert_eq!(
-            observed.components[&consumer_id]
+            observed.components[&subscriber_id]
                 .failure
                 .as_ref()
-                .expect("consumer failure")
+                .expect("subscriber failure")
                 .phase,
             FailurePhase::Processing
         );

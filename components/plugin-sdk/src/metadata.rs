@@ -29,7 +29,7 @@ pub const TARGET: &str = env!("DRASI_PLUGIN_TARGET");
 /// do not introduce a query execution role or expose host runtime objects.
 ///
 /// `snapshot_inputs` lists the reaction input ports whose registered handler can
-/// replace consumer state from a snapshot. It must match the constructed reaction's
+/// replace subscriber state from a snapshot. It must match the constructed reaction's
 /// actual per-port handlers exactly; an empty list means no input supports it.
 /// Each such port gets a bootstrap input ([`FactoryMetadata::bootstrap_ports`]),
 /// so the graph connects it to its producers' current contents like a
@@ -81,7 +81,7 @@ pub struct Capabilities {
     pub startup_continuation: bool,
     /// The component asks to be woken for work outside its inputs.
     pub wakeups: bool,
-    /// The reaction inputs whose handler can replace consumer state from a
+    /// The reaction inputs whose handler can replace subscriber state from a
     /// snapshot.
     pub snapshot_inputs: Vec<PortId>,
     /// The outputs with a registered snapshot provider.
@@ -771,12 +771,12 @@ impl FactoryMetadata {
     }
 
     /// Returns the graph bootstrap ports the host adds to every instance. A source
-    /// relays its consumers' sessions from an optional provider on
+    /// relays its subscribers' sessions from an optional provider on
     /// [`BOOTSTRAP_INPUT_PORT`] and serves them on [`BOOTSTRAP_OUTPUT_PORT`]. A
     /// continuous model declaring provider bootstrap reads its snapshot from its
     /// inputs' bootstrap outputs, or from a local provider, on
     /// [`BOOTSTRAP_INPUT_PORT`]. A continuous model serving output snapshots serves
-    /// its committed output to downstream consumers' sessions on
+    /// its committed output to downstream subscribers' sessions on
     /// [`BOOTSTRAP_OUTPUT_PORT`]. A reaction reads the starting state of each
     /// of its `snapshot_inputs` on a bootstrap input for that port
     /// ([`BOOTSTRAP_INPUT_PORT`] when it declares one, else
@@ -1477,11 +1477,11 @@ mod abi_version_tests {
     #[test]
     fn accepts_only_this_pre_release_version() {
         assert!(super::accepts_abi_version(super::abi::ABI_VERSION));
-        assert!(super::accepts_abi_version("0.3.7"));
+        assert!(super::accepts_abi_version("0.1.7"));
         assert!(!super::accepts_abi_version("0.0.1"));
         assert!(!super::accepts_abi_version("0.2.0"));
-        assert!(!super::accepts_abi_version("0.4.0"));
-        assert!(!super::accepts_abi_version("0.3"));
+        assert!(!super::accepts_abi_version("0.3.0"));
+        assert!(!super::accepts_abi_version("0.1"));
         assert!(!super::accepts_abi_version("5.0.0"));
     }
 }

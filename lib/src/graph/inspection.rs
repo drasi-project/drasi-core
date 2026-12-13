@@ -223,7 +223,7 @@ fn state_name(value: impl serde::Serialize) -> serde_json::Value {
 /// `Relationship` nodes remain available as summaries.
 /// `CONTROL_CONNECTION` links describe control-only host wiring and never create
 /// pipe nodes. `USES_RESOURCE` includes factory and attached-provider dependencies.
-/// `DEPENDS_ON_DATA` normalizes consumer -> pipe -> producer dependencies; these
+/// `DEPENDS_ON_DATA` normalizes subscriber -> pipe -> producer dependencies; these
 /// links describe the existing path, not another delivery or activation policy.
 pub struct TopologySource {
     descriptor: ComponentDescriptor,
@@ -446,24 +446,24 @@ impl TopologySource {
                 }
                 GraphEntity::SubscriptionPipe(pipe) => {
                     let producer = pipe.producer_observed.as_ref();
-                    let consumer = pipe.consumer_observed.as_ref();
+                    let subscriber = pipe.subscriber_observed.as_ref();
                     elements.insert(key.clone(), self.node(&key, "Pipe", serde_json::json!({
                         "representation": pipe.representation(),
                         "fromComponent": pipe.from.as_str(), "toComponent": pipe.to.as_str(),
                         "producerGeneration": pipe.producer_generation().map(|generation| generation.0),
-                        "consumerGeneration": pipe.consumer_generation().map(|generation| generation.0),
+                        "subscriberGeneration": pipe.subscriber_generation().map(|generation| generation.0),
                         "producerReadiness": {
                             "started": pipe.producer_started(),
                             "lifecycle": producer.map(|state| state_name(state.lifecycle)),
                             "requiresDownstreamReady": pipe.producer_requires_downstream_ready,
                         },
-                        "consumerReadiness": {
-                            "started": pipe.consumer_started(),
-                            "lifecycle": consumer.map(|state| state_name(state.lifecycle)),
-                            "requiresDownstreamReady": pipe.consumer_requires_downstream_ready,
+                        "subscriberReadiness": {
+                            "started": pipe.subscriber_started(),
+                            "lifecycle": subscriber.map(|state| state_name(state.lifecycle)),
+                            "requiresDownstreamReady": pipe.subscriber_requires_downstream_ready,
                         },
                         "producerFailurePhase": producer.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
-                        "consumerFailurePhase": consumer.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
+                        "subscriberFailurePhase": subscriber.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
                     })));
                     let relation = format!("v1:owns:{key}");
                     elements.insert(

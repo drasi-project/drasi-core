@@ -71,10 +71,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             .wait_created()
             .await
             .unwrap();
-        let query_graph = core
-            .inspect_query_graph_by_name(&name("plain"))
-            .await
-            .unwrap();
+        let query_graph = core.inspect_graph().unwrap();
         let before = query_graph.snapshot();
         for id in ["first", "second"] {
             let pipeline = core.pipeline().unwrap();

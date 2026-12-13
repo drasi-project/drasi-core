@@ -26,8 +26,8 @@
 //! identities are the planned updates of those entries; they survive receipt
 //! expiry and are complete once an exact, revision-checked completion
 //! acknowledgment marks them. Completion does not rewrite journal entries,
-//! retry receipts or saved snapshots. Configuration formats 11 (indefinite
-//! receipts) and 12 (opt-in receipt expiry) include this journal; other formats
+//! retry receipts or saved snapshots. Configuration formats 9 (indefinite
+//! receipts) and 10 (opt-in receipt expiry) include this journal; other formats
 //! are rejected without migration or deletion of existing records.
 //!
 //! ```no_run

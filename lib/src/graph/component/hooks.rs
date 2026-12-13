@@ -183,7 +183,7 @@ impl StartContext {
     }
 
     /// The data inputs whose pipes can lose history this component has not
-    /// read. A restarted consumer that must rebuild when an input lost history
+    /// read. A restarted subscriber that must rebuild when an input lost history
     /// checks them before it resumes.
     pub fn retained_inputs(&self) -> &crate::graph::RetainedInputs {
         &self.retained_inputs

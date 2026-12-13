@@ -99,11 +99,11 @@ mod tests {
             .await
             .unwrap();
             channel
-                .subscribe("consumer", SubscriptionStart::Earliest)
+                .subscribe("subscriber", SubscriptionStart::Earliest)
                 .await
                 .unwrap();
             let frozen = channel.freeze_for_retirement(false).await.unwrap();
-            let mut pipe = channel.bind("consumer", ReplayGapPolicy::Strict).unwrap();
+            let mut pipe = channel.bind("subscriber", ReplayGapPolicy::Strict).unwrap();
             let mut receiver = pipe.pipe.take_receiver().unwrap();
             let mut read = Box::pin(receiver.receive());
             assert!(futures::poll!(&mut read).is_pending());
@@ -132,7 +132,7 @@ mod tests {
                     .complete(HandlingOutcome::Handled)
                     .await
                     .unwrap();
-                assert_eq!(channel.progress().await.unwrap().processed["consumer"], 1);
+                assert_eq!(channel.progress().await.unwrap().processed["subscriber"], 1);
             } else {
                 assert!(written.is_err());
                 assert!(received.is_err());

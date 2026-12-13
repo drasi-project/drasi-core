@@ -263,7 +263,7 @@ across accepted-definition restart.
 
 ## Desired-state API
 
-`management::DesiredInstance` (stored version 4) contains a `topology`
+`management::DesiredInstance` (stored version 3) contains a `topology`
 describing managed components, their connections and resource recipes, and the
 authored `providers`, `defaults` and `instance` settings. Each component has
 its own `lifecycle.auto_start` policy. Facts only configuration needs, such as a
@@ -525,7 +525,7 @@ definition, its journal entry and the request receipt commit together.
 Snapshots are atomic immutable copies of committed configuration.
 Request/snapshot records and journal entries are retained; there is no
 automatic history pruning unless receipt expiry is explicitly enabled, which
-expires receipts only. Databases in formats other than 11 and 12 are refused.
+expires receipts only. Databases in formats other than 9 and 10 are refused.
 
 All definition, journal, receipt and snapshot values use authenticated XChaCha20-Poly1305
 encryption. The host supplies a 32-byte key; no key or plaintext fallback is

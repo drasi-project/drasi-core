@@ -175,7 +175,7 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
     assert_eq!(
         desired.topology.recovery_requirements,
         vec![RecoveryRequirement {
-            consumer: late.clone(),
+            subscriber: late.clone(),
             scope: RecoveryScope::Failure(drasi_core_types::interface::FailureMode::ProcessRestart),
             guarantees: [RecoveryGuarantee::Replay].into(),
         }]
@@ -295,14 +295,14 @@ continuousModels:
 "#,
     )
     .unwrap();
-    for (producer, consumer, activation) in [
+    for (producer, subscriber, activation) in [
         ("orders", "paired", ActivationCoupling::Independent),
         ("returns", "unpaired", ActivationCoupling::RequiresRunning),
         ("orders", "authored", ActivationCoupling::RequiresRunning),
     ] {
-        let input = relationship(&desired, producer, consumer);
-        assert_eq!(input.policy.initial_state, Some(true), "{consumer}");
-        assert_eq!(input.policy.activation, activation, "{consumer}");
+        let input = relationship(&desired, producer, subscriber);
+        assert_eq!(input.policy.initial_state, Some(true), "{subscriber}");
+        assert_eq!(input.policy.activation, activation, "{subscriber}");
     }
 }
 
@@ -325,13 +325,13 @@ continuousModels:
 "#,
     )
     .unwrap();
-    for (producer, consumer, activation) in [
+    for (producer, subscriber, activation) in [
         ("volatile", "first", ActivationCoupling::Independent),
         ("kept", "second", ActivationCoupling::RequiresRunning),
     ] {
-        let input = relationship(&desired, producer, consumer);
-        assert_eq!(input.policy.initial_state, Some(true), "{consumer}");
-        assert_eq!(input.policy.activation, activation, "{consumer}");
+        let input = relationship(&desired, producer, subscriber);
+        assert_eq!(input.policy.initial_state, Some(true), "{subscriber}");
+        assert_eq!(input.policy.activation, activation, "{subscriber}");
     }
 }
 

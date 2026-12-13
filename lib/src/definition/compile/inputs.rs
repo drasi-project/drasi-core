@@ -55,7 +55,7 @@ pub(super) struct InputFacts {
     pub(super) to_port: g::PortId,
     /// Whether `from_port` is the producer's primary output port.
     pub(super) primary_from: bool,
-    /// Whether `to_port` is the consumer's primary input port.
+    /// Whether `to_port` is the subscriber's primary input port.
     pub(super) primary_to: bool,
     /// Whether the input asks for starting state.
     pub(super) requested: bool,
@@ -174,16 +174,16 @@ impl Compiler<'_, '_> {
                     );
                     let gives = self.gives_starting_state(producer, &port, &mut BTreeSet::new());
                     if let Err(why) = gives {
-                        let (consumer, name) =
+                        let (subscriber, name) =
                             (self.members[index].name, self.members[producer].name);
                         self.issue(
                             &at,
                             match why {
                                 None => format!(
-                                    "`{consumer}` requires `startingState` of `{name}` [M1.d]; `{name}` gives no starting state on this output: remove `initialState: true`, or read a producer that gives starting state"
+                                    "`{subscriber}` requires `startingState` of `{name}` [M1.d]; `{name}` gives no starting state on this output: remove `initialState: true`, or read a producer that gives starting state"
                                 ),
                                 Some(why) => format!(
-                                    "`{consumer}` requires `startingState` of `{name}` [M1.d]; `{name}` relays its input's starting state, but {why}: remove `initialState: true`, or connect `{name}` to a producer that gives starting state"
+                                    "`{subscriber}` requires `startingState` of `{name}` [M1.d]; `{name}` relays its input's starting state, but {why}: remove `initialState: true`, or connect `{name}` to a producer that gives starting state"
                                 ),
                             },
                         );
@@ -273,12 +273,12 @@ impl Compiler<'_, '_> {
         Ok(())
     }
 
-    /// The producers, with their output ports, that the member `consumer`,
+    /// The producers, with their output ports, that the member `subscriber`,
     /// which the change keeps, reads into its input `input` in the current
     /// state: by their names, so a producer the change rewrites is read as
     /// rewritten.
-    fn kept_reads(&self, consumer: usize, input: &g::PortId) -> Vec<(usize, g::PortId)> {
-        let name = self.members[consumer].name;
+    fn kept_reads(&self, subscriber: usize, input: &g::PortId) -> Vec<(usize, g::PortId)> {
+        let name = self.members[subscriber].name;
         let Some(kept) = self.kept.iter().find(|kept| kept.name == name) else {
             return Vec::new();
         };
@@ -413,7 +413,7 @@ impl Compiler<'_, '_> {
         let member = &self.members[index];
         let entry = member.entry;
         let location = member.location.key("inputs");
-        let consumer_kind = entry.kind.clone();
+        let subscriber_kind = entry.kind.clone();
         let takes_labels = member.takes(DerivedSetting::InputLabels);
         let takes_inputs = member.takes(DerivedSetting::Inputs);
         let input_position_field = member.factory.as_ref().and_then(|factory| {
@@ -447,7 +447,7 @@ impl Compiler<'_, '_> {
         {
             self.issue(
                 &location,
-                format!("kind `{consumer_kind}` has no input port, so it reads no inputs"),
+                format!("kind `{subscriber_kind}` has no input port, so it reads no inputs"),
             );
             return Vec::new();
         }
@@ -520,7 +520,7 @@ impl Compiler<'_, '_> {
                 }
                 RoleSection::Sources | RoleSection::ContinuousModels => {}
             }
-            // A producer or consumer whose `config` was refused has no known
+            // A producer or subscriber whose `config` was refused has no known
             // ports: the input's own settings are still checked.
             let source_described = source.valid && source.descriptor.is_some();
             let primary = source_described
@@ -560,31 +560,31 @@ impl Compiler<'_, '_> {
                     }
                 },
             };
-            let consumer = &self.members[index];
+            let subscriber = &self.members[index];
             let to_port = match (&settings.to_port, described) {
                 (port, false) => port
                     .as_deref()
                     .and_then(|port| g::PortId::try_new(port).ok()),
                 (Some(port), true) => {
-                    match data_port(consumer.ports(), g::PortDirection::Input, port) {
+                    match data_port(subscriber.ports(), g::PortDirection::Input, port) {
                         Some(port) => Some(port),
                         None => {
                             let message =
-                                format!("kind `{consumer_kind}` has no data input port `{port}`");
+                                format!("kind `{subscriber_kind}` has no data input port `{port}`");
                             self.issue(&field("toPort"), message);
                             continue;
                         }
                     }
                 }
-                (None, true) => match consumer.primaries().resolve(
-                    consumer.ports(),
+                (None, true) => match subscriber.primaries().resolve(
+                    subscriber.ports(),
                     g::PortDirection::Input,
                     None,
                 ) {
                     Ok(port) => Some(port),
                     Err(error) => {
                         let message =
-                            format!("kind `{consumer_kind}` has no primary input port: {error}");
+                            format!("kind `{subscriber_kind}` has no primary input port: {error}");
                         self.issue(&at, message);
                         continue;
                     }
@@ -623,7 +623,7 @@ impl Compiler<'_, '_> {
                 self.issue(
                     &field("as"),
                     format!(
-                        "kind `{consumer_kind}` takes no input labels, so nothing would read `as`"
+                        "kind `{subscriber_kind}` takes no input labels, so nothing would read `as`"
                     ),
                 );
             }
@@ -644,7 +644,7 @@ impl Compiler<'_, '_> {
                 Some(_) if !takes_inputs => {
                     self.issue(
                         &field("config"),
-                        format!("kind `{consumer_kind}` takes no per-input settings"),
+                        format!("kind `{subscriber_kind}` takes no per-input settings"),
                     );
                     (None, Vec::new())
                 }
@@ -673,7 +673,7 @@ impl Compiler<'_, '_> {
                 true => {
                     let crossing = super::isolation::Crossing {
                         producer,
-                        consumer: index,
+                        subscriber: index,
                         from_port: &from_port,
                         to_port: &to_port,
                         location: &at,
@@ -685,14 +685,14 @@ impl Compiler<'_, '_> {
                     }
                 }
             };
-            let (source, consumer) = (&self.members[producer], &self.members[index]);
+            let (source, subscriber) = (&self.members[producer], &self.members[index]);
             // Starting state crosses an isolation boundary: the bridge pair
             // carries the producer's current contents (4.6).
             let lane = source
                 .descriptor
                 .as_ref()
                 .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
-                && consumer
+                && subscriber
                     .descriptor
                     .as_ref()
                     .is_some_and(|descriptor| descriptor.state_port_for(&to_port).is_some());
@@ -708,7 +708,7 @@ impl Compiler<'_, '_> {
             let requested = settings
                 .initial_state
                 .unwrap_or(mode == BootstrapMode::Inputs);
-            let consumer = &self.members[index];
+            let subscriber = &self.members[index];
             let supplies = requested && lane;
             // The default activation waits for a producer that supplies
             // starting state, unless the producer starts only after its
@@ -720,12 +720,12 @@ impl Compiler<'_, '_> {
                 .policy
                 .as_ref()
                 .is_some_and(|policy| policy.activation.is_some());
-            let Some(consumer_id) = consumer.id.clone() else {
+            let Some(subscriber_id) = subscriber.id.clone() else {
                 continue;
             };
             let edge = g::EdgeDefinition::new(
                 from.clone(),
-                g::Endpoint::new(consumer_id.clone(), to_port.clone()),
+                g::Endpoint::new(subscriber_id.clone(), to_port.clone()),
             );
             for (written, authored) in [
                 (settings.label.is_some(), InputField::Label),
@@ -768,10 +768,10 @@ impl Compiler<'_, '_> {
             let Some(pipe) = pipe else {
                 continue;
             };
-            let consumer = &self.members[index];
-            let consumer_primary = consumer
+            let subscriber = &self.members[index];
+            let subscriber_primary = subscriber
                 .primaries()
-                .resolve(consumer.ports(), g::PortDirection::Input, None)
+                .resolve(subscriber.ports(), g::PortDirection::Input, None)
                 .ok();
             facts.push(InputFacts {
                 position,
@@ -779,7 +779,7 @@ impl Compiler<'_, '_> {
                 from_port: from_port.clone(),
                 to_port: to_port.clone(),
                 primary_from: primary.as_ref() == Some(&from_port),
-                primary_to: consumer_primary.as_ref() == Some(&to_port),
+                primary_to: subscriber_primary.as_ref() == Some(&to_port),
                 requested,
                 requires_running,
                 activation_written,
@@ -811,7 +811,7 @@ impl Compiler<'_, '_> {
     }
 
     /// Checks the pipe and policy of an input that is not connected because
-    /// its producer's or consumer's ports are unknown (its `config` was
+    /// its producer's or subscriber's ports are unknown (its `config` was
     /// refused), over the ports it names, else `out` and `in`.
     fn unconnected_input(
         &mut self,
@@ -824,7 +824,7 @@ impl Compiler<'_, '_> {
         let port = |name: Option<&String>, default: &str| {
             g::PortId::try_new(name.map_or(default, String::as_str)).ok()
         };
-        let (Some(from), Some(to), Some(producer_id), Some(consumer_id)) = (
+        let (Some(from), Some(to), Some(producer_id), Some(subscriber_id)) = (
             port(settings.port.as_ref(), "out"),
             port(settings.to_port.as_ref(), "in"),
             self.members[producer].id.clone(),
@@ -834,7 +834,7 @@ impl Compiler<'_, '_> {
         };
         let edge = g::EdgeDefinition::new(
             g::Endpoint::new(producer_id, from),
-            g::Endpoint::new(consumer_id, to),
+            g::Endpoint::new(subscriber_id, to),
         );
         self.policy(settings.policy.as_ref(), None, false, policy, &edge);
         match self.members[producer].journal.clone() {
@@ -1223,7 +1223,7 @@ impl Compiler<'_, '_> {
         edge: &g::EdgeDefinition,
         location: &Location,
     ) -> Option<g::DesiredPipe> {
-        let consumer = &edge.to.component;
+        let subscriber = &edge.to.component;
         let Some(storage) = entry.storage.clone() else {
             self.issue(&location.key("storage"), "a qos pipe names its `storage`");
             return None;
@@ -1360,7 +1360,7 @@ impl Compiler<'_, '_> {
             }
         };
         // One owner per subscriber of a channel (R6).
-        let subscriber = lit(&entry.subscriber).unwrap_or_else(|| consumer.to_string());
+        let subscriber = lit(&entry.subscriber).unwrap_or_else(|| subscriber.to_string());
         if let Some(channel) = self.channels.get_mut(&key) {
             if let Some(first) = channel.subscribers.get(&subscriber).cloned() {
                 self.issue(

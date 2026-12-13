@@ -5,7 +5,7 @@
 //! definition chooses. These are the engine's own rules
 //! (`graph/engine/recovery.rs`) that do not depend on what a constructed
 //! component declares: a lossy connection on a recovery path, a channel or
-//! store that does not survive the failure, a consumer with no data input,
+//! store that does not survive the failure, a subscriber with no data input,
 //! and a guarantee no component offers. The rest is asserted when the graph
 //! is built.
 
@@ -127,11 +127,11 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// The components whose output reaches `consumer` through data
-    /// connections, `consumer` included.
-    fn participants(&self, consumer: &g::ComponentId) -> BTreeSet<g::ComponentId> {
+    /// The components whose output reaches `subscriber` through data
+    /// connections, `subscriber` included.
+    fn participants(&self, subscriber: &g::ComponentId) -> BTreeSet<g::ComponentId> {
         let mut participants = BTreeSet::new();
-        let mut pending = vec![consumer.clone()];
+        let mut pending = vec![subscriber.clone()];
         while let Some(id) = pending.pop() {
             if participants.insert(id.clone()) {
                 pending.extend(

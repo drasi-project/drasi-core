@@ -67,33 +67,33 @@ pub(super) fn declared_description(
 }
 
 /// Compare one edge's declarations: the producer's output, the pipe and the
-/// consumer's input. Endpoints that are not constructed yet are not checked
+/// subscriber's input. Endpoints that are not constructed yet are not checked
 /// (the edge is not bound either).
 pub(in crate::graph::engine) fn check_edge_compatibility(
     graph: &Graph,
     edge: &EdgeSnapshot,
 ) -> GraphResult<()> {
     let declaration = |id: &ComponentId| graph.components[graph.ids[id]].declaration();
-    let (Some(producer_declaration), Some(consumer_declaration)) = (
+    let (Some(producer_declaration), Some(subscriber_declaration)) = (
         declaration(&edge.definition.from.component)?,
         declaration(&edge.definition.to.component)?,
     ) else {
         return Ok(());
     };
-    let (producer, consumer) = (
+    let (producer, subscriber) = (
         &producer_declaration.relations,
-        &consumer_declaration.relations,
+        &subscriber_declaration.relations,
     );
     if is_bootstrap_port(graph, &edge.definition.from) {
         return check_bootstrap_edge_compatibility(
             graph,
             edge,
             producer.bootstrap_output(&edge.definition.from.port),
-            consumer,
+            subscriber,
         );
     }
     if let Some(lane) =
-        super::super::state_lane::StateLane::resolve(graph, edge, producer, consumer)?
+        super::super::state_lane::StateLane::resolve(graph, edge, producer, subscriber)?
     {
         let offered = if lane.reader.is_some() {
             drasi_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT
@@ -104,7 +104,7 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
             definition: super::super::EdgeDefinition::new(lane.output, lane.input),
             ..edge.clone()
         };
-        check_bootstrap_edge_compatibility(graph, &state, offered, consumer)?;
+        check_bootstrap_edge_compatibility(graph, &state, offered, subscriber)?;
     }
     if let Err(source) = graph.check_catch_up(
         &edge.definition.from.component,
@@ -131,7 +131,7 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
         ),
         &edge.definition.from.port,
         &edge.capabilities,
-        &with_requested_state(&consumer_declaration, &producer_declaration, edge),
+        &with_requested_state(&subscriber_declaration, &producer_declaration, edge),
         &edge.definition.to.port,
     )
     .map_err(|source| GraphError::Incompatible {
@@ -177,16 +177,16 @@ fn relayed_claims(
     claims
 }
 
-/// The consumer's claims, with `startingState` required on its input when
+/// The subscriber's claims, with `startingState` required on its input when
 /// the edge asks for starting state of an output that relays its input's:
 /// the requirement configuration matched (M1.d), which only a relay can
 /// break after it was configured.
 fn with_requested_state(
-    consumer: &drasi_contracts::InstanceDeclaration,
+    subscriber: &drasi_contracts::InstanceDeclaration,
     producer: &drasi_contracts::InstanceDeclaration,
     edge: &EdgeSnapshot,
 ) -> drasi_contracts::InstanceClaims {
-    let claims = consumer.claims();
+    let claims = subscriber.claims();
     if edge.policy.initial_state == Some(true)
         && producer
             .relations
@@ -263,7 +263,7 @@ fn broken_relay(
     None
 }
 
-/// When `edge` reaches an input whose starting state its consumer relays,
+/// When `edge` reaches an input whose starting state its subscriber relays,
 /// the readers along that relay that require starting state are matched
 /// again: an edge into a relay may bind after its readers' edges did, and
 /// the relay then gives starting state only when this producer does.
@@ -355,7 +355,7 @@ pub(super) fn neighbour_description(
     graph.components[index].description().ok().flatten()
 }
 
-/// The completion a relay's consumers observe: the completion of the
+/// The completion a relay's subscribers observe: the completion of the
 /// providers on the relay's own bootstrap inputs. `None` while one of them is
 /// unknown.
 pub(super) fn relayed_completion_of(
@@ -387,15 +387,15 @@ pub(super) fn relayed_completion_of(
 }
 
 /// Check a bootstrap edge: the provider's declared output (a relay resolved
-/// through its own providers) against the consumer's bootstrap input and
-/// coordination offer. When the consumer is a source relay, the provider's
-/// completion must also be acceptable to every consumer the source already
+/// through its own providers) against the subscriber's bootstrap input and
+/// coordination offer. When the subscriber is a source relay, the provider's
+/// completion must also be acceptable to every subscriber the source already
 /// serves, so a mismatch is found by whichever edge binds last.
 pub(super) fn check_bootstrap_edge_compatibility(
     graph: &Graph,
     edge: &EdgeSnapshot,
     mut output: drasi_contracts::BootstrapOutputDescription,
-    consumer: &drasi_contracts::ComponentDescription,
+    subscriber: &drasi_contracts::ComponentDescription,
 ) -> GraphResult<()> {
     use drasi_contracts::{BootstrapCompletionKind, Incompatibility};
     let mut unresolved = false;
@@ -404,30 +404,32 @@ pub(super) fn check_bootstrap_edge_compatibility(
         match relayed_completion_of(graph, &edge.definition.from.component, &mut visited) {
             Some(completion) => output.completion = completion,
             // An upstream provider is not constructed yet: its own edge to
-            // this relay checks the relay's consumers when it binds.
+            // this relay checks the relay's subscribers when it binds.
             None => {
                 unresolved = true;
                 output.completion = BootstrapCompletionKind::Durable;
             }
         }
     }
-    let input = consumer.bootstrap_input(&edge.definition.to.port);
+    let input = subscriber.bootstrap_input(&edge.definition.to.port);
     // The source whose namespace the provider serves, by the same rule the
     // Host uses to supply it to each session.
-    let consumer_id = &edge.definition.to.component;
+    let subscriber_id = &edge.definition.to.component;
     let served_id = crate::graph::served_source(
-        consumer_id,
+        subscriber_id,
         |id| graph.ids.get(id).map(|index| &graph.nodes[*index]),
         graph.edges.values().map(|edge| &edge.definition),
     )
     .map(|(source, _)| source);
     let served_description = served_id
         .as_ref()
-        .filter(|id| *id != consumer_id)
+        .filter(|id| *id != subscriber_id)
         .and_then(|id| neighbour_description(graph, id));
     let served = match (&served_id, &served_description) {
         (None, _) => drasi_contracts::ServedNamespace::Unavailable,
-        (Some(id), _) if id == consumer_id => drasi_contracts::ServedNamespace::Source(consumer),
+        (Some(id), _) if id == subscriber_id => {
+            drasi_contracts::ServedNamespace::Source(subscriber)
+        }
         (Some(_), Some(description)) => drasi_contracts::ServedNamespace::Source(description),
         (Some(_), None) => drasi_contracts::ServedNamespace::Pending,
     };
@@ -437,7 +439,7 @@ pub(super) fn check_bootstrap_edge_compatibility(
         context,
         source,
     };
-    let checked = drasi_contracts::check_bootstrap_edge(&output, consumer, input, served);
+    let checked = drasi_contracts::check_bootstrap_edge(&output, subscriber, input, served);
     let checked = match (unresolved, checked) {
         (true, Err(Incompatibility::BootstrapCompletion { .. })) => Ok(()),
         (_, checked) => checked,
@@ -484,7 +486,7 @@ pub(super) fn check_bootstrap_edge_compatibility(
         else {
             continue;
         };
-        if consumer.bootstrap_output(&lane.output.port).completion
+        if subscriber.bootstrap_output(&lane.output.port).completion
             != BootstrapCompletionKind::Relayed
         {
             continue;
@@ -516,7 +518,7 @@ pub(super) fn check_bootstrap_edge_compatibility(
 // INVARIANT: relationship; component
 #[allow(clippy::expect_used)]
 /// Record an edge whose declarations are incompatible: the edge is failed and
-/// unbound, and its consumer node carries the terminal binding failure. Both
+/// unbound, and its subscriber node carries the terminal binding failure. Both
 /// nodes stay in the graph.
 pub(in crate::graph::engine) fn record_incompatible_edge(
     graph: &Graph,
@@ -529,15 +531,15 @@ pub(in crate::graph::engine) fn record_incompatible_edge(
         observed.availability = DataAvailability::Unavailable;
         observed.failure = Some(failed.clone());
         observed.transition_time = Utc::now();
-        let consumer = state
+        let subscriber = state
             .components
             .get_mut(&edge.to.component)
             .expect("component");
-        if consumer.failure.is_none() {
-            consumer.failure = Some(failed.clone());
+        if subscriber.failure.is_none() {
+            subscriber.failure = Some(failed.clone());
         }
-        consumer.realization = RealizationState::Blocked;
-        consumer.transition_time = Utc::now();
+        subscriber.realization = RealizationState::Blocked;
+        subscriber.transition_time = Utc::now();
     });
 }
 

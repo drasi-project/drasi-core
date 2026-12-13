@@ -222,7 +222,7 @@ pub(crate) fn frame(desired: &DesiredInstance, context: &CompileContext<'_>) -> 
 /// One connection into a component, with what the export knows of it.
 struct Incoming<'a> {
     relationship: &'a g::DesiredRelationship,
-    /// The item of the consumer's derived `inputs` setting it fills.
+    /// The item of the subscriber's derived `inputs` setting it fills.
     item: Option<usize>,
 }
 
@@ -697,7 +697,7 @@ impl<'a> Exporter<'a> {
             recovery: topology
                 .recovery_requirements
                 .iter()
-                .find(|requirement| &requirement.consumer == id)
+                .find(|requirement| &requirement.subscriber == id)
                 .map(recovery),
             auto_start: (component.lifecycle.auto_start != auto_start
                 || authored(AuthoredField::AutoStart))
@@ -782,7 +782,7 @@ impl<'a> Exporter<'a> {
         let asks = incoming
             .iter()
             .any(|input| input.relationship.policy.initial_state != Some(false));
-        let consumer_primary = self.primary(component, g::PortDirection::Input);
+        let subscriber_primary = self.primary(component, g::PortDirection::Input);
         let mut inputs = Vec::new();
         for (position, input) in incoming.iter().enumerate() {
             let relationship = input.relationship;
@@ -832,7 +832,7 @@ impl<'a> Exporter<'a> {
             let settings = InputSettings {
                 from,
                 port,
-                to_port: (consumer_primary.as_ref() != Some(&edge.to.port))
+                to_port: (subscriber_primary.as_ref() != Some(&edge.to.port))
                     .then(|| edge.to.port.to_string()),
                 label,
                 initial_state: if record
@@ -874,7 +874,7 @@ impl<'a> Exporter<'a> {
         (inputs, bootstrap)
     }
 
-    /// The inputs in rank order: the order of the consumer's derived
+    /// The inputs in rank order: the order of the subscriber's derived
     /// `inputs` or `inputStreams` setting, else the order its configuration
     /// record keeps, else the stored order of its connections.
     fn rank(

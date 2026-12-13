@@ -76,7 +76,7 @@ pub enum ControlNotification {
         kind: String,
         payload: Value,
     },
-    /// A consumer asks the producer of one of its bootstrap edges to open a
+    /// A subscriber asks the producer of one of its bootstrap edges to open a
     /// session. The reply travels only on that edge's bootstrap pipe.
     BootstrapRequest(drasi_contracts::BootstrapRequest),
 }
