@@ -1,11 +1,14 @@
 # ComputationGraph remaining work
 
-This is the list of open work for ComputationGraph in **drasi-core**, and for the
-parts of **learning-drasi-server** and **test-infra** that exercise it.
-[Phase 2](#phase-2) lists the consumers outside drasi-core that still have to
-move to the plugin model.
+This is the list of open work for ComputationGraph in **drasi-core** and
+DrasiLib, and for the parts of **learning-drasi-server** and **test-infra**
+that exercise them.
+[Consumers outside drasi-core](#phase-2) records what is left for them now
+that they use the plugin model.
 [Known silent data loss](#known-data-loss) lists the cases in which a
 subscriber misses changes without any error; they come first.
+[Open user decisions](#open-user-decisions) lists the questions only the
+owner can answer.
 [Codebase health](#codebase-health) holds dependency, duplication, structure
 and comment work that changes no feature.
 Implementation and qualification entries describe open work, not completed
@@ -16,6 +19,22 @@ Drasi Server work is tracked in the
 [Drasi Server remaining work](../../../drasi-server/docs/remaining-work.md)
 document (SW entries) and is linked from here only where a Core entry depends
 on it.
+
+<a id="open-by-priority"></a>
+
+**Open work by priority** (checked against `dac11b50a`, 13 December 2026,
+after the Continuous Model rename):
+
+| Priority | Open work |
+|---|---|
+| **High: silent data loss** | Re-reading producers: [CW-121](#cw-121), [CW-122](#cw-122), [CW-123](#cw-123). |
+| **High: decisions already made, to implement** | [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
+| **High: correctness and failure reporting** | [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
+| **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
+| **Medium** | Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
+| **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
+| **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and the [plugin and component taxonomy](#cw-161) (on hold). |
+| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) to [CW-164](#cw-164), plus the decisions recorded inside entries ([Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
 
 **How to read it:**
 
@@ -47,30 +66,32 @@ listed under [Closed entries](#closed-entries).
 
 | Work area | Entries |
 |---|---|
-| Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123) |
+| Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149) |
+| Open user decisions | [`DrasiError` variants](#cw-160), [plugin and component taxonomy](#cw-161) (on hold), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
-| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
+| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
-| Reactions | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
+| Reactions | [Network runtime](#plugin-reaction-network-runtime), [HTTP](#plugin-reaction-http), [gRPC](#plugin-reaction-grpc), [SSE](#plugin-reaction-sse), [log](#plugin-reaction-log), [capture](#plugin-reaction-capture), [profiler](#plugin-reaction-profiler), [stored procedures](#plugin-reaction-storedproc-shared), [PostgreSQL](#plugin-reaction-storedproc-postgres), [MySQL](#plugin-reaction-storedproc-mysql), [SQL Server](#plugin-reaction-storedproc-mssql), [bridge](#plugin-reaction-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
 | Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [controller split and management code](#cw-34) |
-| Codebase health | [Cleanup pass](#cleanup-pass), [dependencies](#cw-126), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133) |
+| Codebase health | [Cleanup pass](#cleanup-pass), [dependencies](#cw-126), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133), [rustdoc errors](#cw-152), [one place for each compatibility rule](#cw-153), [review-4 duplicates](#cw-154), [compatibility leftovers](#cw-155), [typed causes](#cw-156), [tags and names](#cw-157), [file size and layering](#cw-158) |
 | Public API, dependencies and release | [API curation](#cw-69), [mitigated dependencies](#cw-66), [capabilities and delegation](#cw-72), [release documentation](#cw-73) |
-| Optional capabilities | [Store housekeeping](#cw-71), [pipe policies](#cw-74), [isolated hosts](#cw-75), [mixed scheduling proof](#cw-82) |
-| Test quality and CI | [Credential-provider tests](#cw-83), [CI gates](#cw-85), [asynchronous tests](#cw-37), [build and fixture cost](#cw-87) |
+| Optional capabilities | [Store housekeeping](#cw-71), [pipe policies](#cw-74), [isolated hosts](#cw-75), [mixed scheduling proof](#cw-82), [secret changes in fingerprints](#cw-165), [extensible capabilities and policy hook](#cw-166) (deferred) |
+| Test quality and CI | [Remaining intermittent tests](#cw-124), [credential-provider tests](#cw-83), [CI gates](#cw-85), [asynchronous tests](#cw-37), [build and fixture cost](#cw-87) |
 | Behavior coverage | [Backend conformance](#cw-89), [loaded query plugin](#cw-77), [status and results](#cw-10), [query matching](#cw-13), [grouped results](#cw-12) |
-| Recovery and failure | [Input recovery](#cw-14), [chained bootstrap](#cw-111), [completion proof](#cw-36), [interrupted reset](#cw-20), [safe stop](#cw-05), [overlapping changes](#cw-07), [cleanup](#cw-08), [combined failures](#cw-39), [extension failures](#cw-03), [retry questions](#cw-21), [ownership and limits](#cw-35) |
+| Recovery and failure | [Input recovery](#cw-14), [chained bootstrap](#cw-111), [completion proof](#cw-36), [interrupted reset](#cw-20), [safe stop](#cw-05), [overlapping changes](#cw-07), [cleanup](#cw-08), [combined failures](#cw-39), [extension failures](#cw-03), [retry questions](#cw-21), [ownership and limits](#cw-35), [Rebootstrap and Reset end to end](#cw-151) |
 | Plugin boundaries, platforms and performance | [Real plugin libraries](#cw-41), [Protocol Buffers compiler](#cw-67), [isolated host profiles](#cw-91), [complete suites](#cw-78), [large applications](#cw-40), [query plugin overhead](#cw-79) |
 | Existing-code review | [Core and value types](#code-review-core), [Lib contracts and telemetry](#code-review-lib), [plugins and shared crates](#code-review-plugins), [tradeoffs and workarounds](#code-review-tradeoffs), [tests and comments](#code-review-tests), [unimplemented paths](#code-review-paths) |
-| Outside drasi-core | [Phase 2](#phase-2): Drasi Server, tutorials, test-infra, clients and publishing |
+| Outside drasi-core | [Consumers outside drasi-core](#phase-2): what is left for Drasi Server, tutorials, test-infra and clients, and publishing |
 
 Plugin work is grouped by plugin under [Sources](#sources)
 and [Reactions](#reactions), after the shared plugin work. Plugin entries
 use per-plugin IDs (for example PG-13 for the PostgreSQL source or SPG-01 for the
 PostgreSQL stored-procedure reaction) because plugin design documents and code cite
 them. Shared and decision IDs are qualified as Source or Reaction (for example
-Source X-03, Sink D-3) because the two families number them separately.
+Source X-03, Reaction D-3) because the two families number them separately.
 
 Keep IDs and anchors stable. Add new work here, as a new CW entry or a new
 plugin ID in the plugin's section, rather than in a separate backlog or
@@ -80,132 +101,32 @@ them to existing entries without replacing those entries or their IDs.
 
 <a id="phase-2"></a>
 
-## Phase 2: consumers outside drasi-core
+## Consumers outside drasi-core
 
-Drasi Core uses only the plugin model. The consumers below still use the removed
-APIs, recipe kinds and legacy plugins, so they do not build or run against
-current Core. Each moves to the plugin model in its own repository.
-
-| Consumer | What has to move |
-|---|---|
-| Drasi Server | Load plugins through the single-family Host SDK; replace legacy sources, reactions, bootstrap providers, state stores and WALs with plugins, built-in application components, durable admission and index providers; use the `identity`, `secretStore`, `consumerDelivery` and `outputSnapshots` recipes instead of `nativeIdentity`, the single `secrets` field, `nativeConsumer` and `nativeOutputSnapshots`; drop `HostVersionInfo` literals; replace `ContinuousQueryFactory::default()` (`src/computation.rs:335`) and `DrasiLib::default_middleware_registry()` (`src/computation.rs:607`) with the query plugin; parse component configuration with `ConfigurationReferences`; refuse configuration for families without a plugin. It also has to: stop using the removed `shared-*` source kinds in its configurations and examples; stop binding a query's progress as its source's progress (a source's progress is its own port view); give durable pipes a `start` instead of a `subscribers` list; bind the MySQL and PostgreSQL bootstrap providers through the source's bootstrap input instead of per query; and bring its README, docs and `qualify` scripts up to date. Tracked in the [Drasi Server remaining work](../../../drasi-server/docs/remaining-work.md). |
-| learning-drasi-server | Move the tutorials to the plugin sources, reactions and query plugin ([SW-25](../../../drasi-server/docs/remaining-work.md#sw-25) for the PostgreSQL source); rewrite or retire tutorials built on families without a plugin. |
-| test-infra | Move the e2e framework, its test sources and reactions and the Building Comfort workflows ([CW-36](#cw-36)) to the plugin model and the query plugin; drop the Azure Core 0.20 dependency path when the e2e framework no longer needs it ([CW-66](#cw-66)). |
-| Clients | `drasi-server/examples/sse-cli`, `drasi-server/examples/playground` (and its devcontainer), `drasi-server/examples/react`, `drasi-server/dev-tools/vscode`, `drasi-server/dev-tools/react` and `learning-drasi-server/tutorials/sse-cli`: follow Drasi Server's new configuration, plugin kinds and result formats. |
+Drasi Server, its clients, learning-drasi-server and test-infra moved to the
+plugin model, the query plugin and graph definitions (Server `e259dcc`,
+learning-drasi-server `ecc0f30`, test-infra `27338bc`, all after the
+Continuous Model rename), and build against this branch. There are no users
+to migrate, so the renames are not repeated here: each repository follows
+the current names. What is left for them is tracked in the
+[Drasi Server remaining work](../../../drasi-server/docs/remaining-work.md),
+which also holds the test-infra items (it is the Server that test-infra
+runs). Core entries that a consumer waits on are [CW-146](#cw-146) (start
+and stop of bootstrap providers and services, which the Server answers with
+501) and [CW-150](#cw-150).
 
 <a id="phase-2-dependencies"></a>
-
-**Drasi Server dependencies.** Core now uses reqwest 0.13 (with
-`rustls-no-provider` and ring), axum 0.8, tower 0.5, tower-http 0.6 and
-thiserror 2 ([CW-126](#cw-126)). Drasi Server builds Core through path
-dependencies, so it has to regenerate its lock, and it should move from
-axum 0.7 and reqwest 0.12 to axum 0.8 and reqwest 0.13 so that its graph has
-one version of each. The Host SDK no longer installs a process-wide rustls
-provider (R2C-18): Server must install one (ring) at startup, before it builds
-a registry client, and handle the `Result` the registry client constructors
-now return (`src/plugin_install.rs:97`, `src/plugin_operations.rs:289,300,501`).
-Core no longer uses `serde_yaml` (it uses `yaml_serde`) and uses utoipa 5;
-Server's own `serde_yaml` 0.9 and utoipa 4 can stay, because it enables no
-Core feature that pulls in utoipa.
-
 <a id="phase-2-configuration-keys"></a>
-
-**Renamed configuration keys.** [CW-128](#cw-128) changed configuration keys
-that Drasi Server, learning-drasi-server and the books and guides
-([CW-134](#cw-134)) still use. Drasi Server's README and its
-`examples/github-webhooks` configuration use `tokenEnv`. Each has to move to
-the new keys:
-
-- **Secret references instead of `*Env` keys.** The HTTP source's webhook
-  `signature.secretEnv` and `bearer.tokenEnv` are now `signature.secret` and
-  `bearer.token`. The HTTP bootstrap provider's `tokenEnv`, `valueEnv`,
-  `usernameEnv`, `passwordEnv`, `clientIdEnv` and `clientSecretEnv` are now
-  `token`, `value`, `username`, `password`, `clientId` and `clientSecret`.
-  The old keys are refused. The secret ones take a secret reference; a
-  literal or an environment reference there is refused.
-- **`ClientTls` field names.** Client TLS is `tlsCaPem`,
-  `tlsClientCertificatePem` and `tlsClientPrivateKeyPem` everywhere. The MySQL
-  source and bootstrap provider's `tlsClientCertPem` and `tlsClientKeyPem`,
-  and SQL Server's `trustedCaPem`, are refused.
-- **`sslMode`.** The PostgreSQL and MySQL sources and providers take
-  `disable`, `prefer` or `require` (default `require`, or `prefer` for a
-  loopback host), and `require` verifies the server certificate. MySQL's `disabled`, `if_available`, `require_verify_ca` and
-  `require_verify_full` are refused; MySQL adds `tlsVerify` (`full`, `chain`,
-  `none`) to weaken verification explicitly. The stored-procedure reactions take
-  only `require` and `disable`.
-- **`key_columns`** is refused; tables use `keyColumns`. Server's
-  `tests/config_parsing_failure_test.rs:276` and `tests/init_output_test.rs:88`
-  use it.
-- **`queryMiddleware`** is no longer a Host recipe kind; `middleware` is.
-  Server's `README.md:653` and `tests/computation_config_test.rs:225` list it,
-  and `src/computation.rs:895` uses `MiddlewareRegistryResource`, now
-  `QueryMiddlewareResource`.
-
 <a id="phase-2-cleanup-renames"></a>
-
-**Cleanup-pass renames (waves I to M).** Drasi Server, learning-drasi-server
-and test-infra must follow the breaking renames of the cleanup pass. Each wave
-report lists them by file; the main ones are: `drasi_lib::computation::v1` is
-`drasi_lib::graph` and `Computation*` types lose the prefix; the plugin
-export macro is `export_plugin!` and ABI symbols are `drasi_plugin_*`; "sink"
-is "reaction" everywhere, including factory kinds
-(`drasi.network/http-reaction` …) and packaging kinds; the Host-owned delivery style is
-`DeliveryReaction`; outlier plugin kinds follow `drasi.<family>/<name>`
-(`drasi.postgres/transactions`, `drasi.mssql/coordinated-bootstrap`,
-`drasi.sqlite/snapshot`); configuration enum values are camelCase and
-durations end in `Ms`; metric names carry no unit and no per-kind identity
-attribute, and count metrics have labelled units (`{envelope}` …);
-`channels::ComponentStatus` is `drasi_lib::ComponentStatus`,
-`ManagementStatus.converged` is `topology_converged`, and `with_management`
-is removed; Host SDK loading, registry and fetch return `HostError`; plugins
-depend on `drasi-plugin-sdk` alone; the plugin ABI layout changed (rebuild
-every plugin); the bridge protocol is version 3. After Wave M: `QueryManager`,
-`SourceManager` and `ReactionManager` and the `*_manager()` accessors are
-removed (use the `DrasiLib` methods; `get_query_instance_by_*` and
-`stop_all` are gone, so Server's GPU example should read results through a
-reaction); `DrasiLibConfig` and the query configuration
-use camelCase keys, refuse unknown keys and take millisecond timeouts
-(`*TimeoutMs`, builder `with_*_timeout_ms`); the default instance ID is
-`drasi-lib`; the profiler's `reportIntervalSecs` is `reportIntervalMs`.
-
 <a id="phase-2-review-3-renames"></a>
 
-**Review 3 renames (waves N to P).** The follow-up waves after review 3
-(reports in the coordinator's `docs/review-3/`) made more breaking changes
-that the consumers must follow:
-
-- **Kinds.** `drasi.query/continuous` is gone; declared and directly bound
-  queries both use `drasi.query/indexed`. `drasi.standard/volatile-counter`
-  is `drasi.standard/counter` (annotation `drasi.standard.counter.volatile`),
-  and `drasi.postgres/coordinated-row-bootstrap` is
-  `drasi.postgres/coordinated-changes-bootstrap`. Stored graphs that name the
-  old kinds no longer load.
-- **Settings.** The HTTP and gRPC reactions refuse `maxRetries` and
-  `retryBudgetMs` (one attempt per delivery; the graph retries). The gRPC
-  reaction's `batchSize` and the HTTP source's `maxBatchEvents` are
-  `maxBatchSize`; `cors.maxAge` (seconds) is `cors.maxAgeMs`. Middleware keys
-  are camelCase and the kind is `parseJson`. Telemetry `policy` values are
-  `autoReset` and `autoSkipGap`. A query specification uses the query
-  plugin's camelCase keys (`outboxCapacity`, `resetConfiguration`, top-level
-  `joins`, `middleware`, `inputs`, `result` and `sourceTransactions`), with
-  the declaration under `queryConfig`; `defer_build` is gone. Query
-  definitions and records and the instance-host manifest are camelCase.
-- **Rust API.** `Query::from_input_*` is `with_input_*`;
-  `MySqlComponent` is `MySqlSource`; `PluginWatcher::stop` is `async` and a
-  second start is refused (`drasi-server/src/server.rs`);
-  `GraphError::Topology` has a `source` field and `GraphError::Internal` is
-  new; lifecycle operations on a missing component return
-  `ComponentNotFound`, and `build()` returns `InvalidConfig`; typed errors
-  (`DescriptionError`, `VerificationError`, `EffectiveFromError`,
-  `DecodeError`, `ControlError::InvalidPayload`) replace strings;
-  `query_authoring_factory`, `UsesComponent`, `HostError::into_cause` and the
-  Host SDK's plugin-status setters are removed.
-- **Drasi Server.** `src/api/v1/plugin_handlers.rs:249` still serves
-  `/api/v1/plugins/computation` and calls the removed
-  `computation_*_metadata` registry methods. Its PostgreSQL examples
-  (`examples/configs/02-sources/postgres-cdc-complete.yaml`, Getting Started
-  steps 3–6, Trading `trading-sources-only.yaml` and
-  `order-exception-handling.yaml`) still use the legacy PostgreSQL source.
+**Closed (13 December 2026):** the earlier lists of dependency moves,
+renamed configuration keys and the renames of the cleanup pass and review 3
+described what the consumers had to change to build against this branch.
+They have changed it. One dependency item remains on the Server side: it
+still uses axum 0.7 and reqwest 0.12 (`drasi-server/Cargo.toml`), where Core
+uses axum 0.8 and reqwest 0.13 ([CW-126](#cw-126)), so the combined build
+graph has two versions of each.
 
 <a id="phase-2-publishing"></a>
 
@@ -229,7 +150,10 @@ published legacy versions. The packages listed above each need a version above
 the published one before release-plz can publish them. Choosing those versions
 (and whether to keep the reused `drasi-plugin-sdk` name) needs an owner
 decision as part of the release; versions are set through release-plz, not by
-hand, and changelogs stay generated by release-plz.
+hand, and changelogs stay generated by release-plz. **User decision**, needed
+before the first release (Low until then). **Unverified:** the crates.io
+versions above were not re-checked on 13 December 2026; check them with
+`cargo search <crate>` before deciding.
 
 <a id="known-data-loss"></a>
 
@@ -412,6 +336,164 @@ the history-serving producer `B`, not the re-reading producer `A`.
 
 **Done when:** `REPLACEABLE` subscribes to `A` in the default run and the
 600 × 25 multi-thread run passes.
+
+<a id="open-user-decisions"></a>
+
+## Open user decisions
+
+Each entry below needs an answer from the owner before the work can start.
+The options say what each changes for a user. Decisions already made and
+still to implement are entries of their own ([CW-147](#cw-147) to
+[CW-149](#cw-149)). The child-instance questions of 8 December (routing a
+directive into a child instance, and passing it parameters and a temporary
+directory) are settled: isolation groups replaced nested child definitions
+(spec 4.6), the parent compiles the whole graph and passes a child the
+directives for its components (`components/instance-host/src/protocol.rs`,
+`directives`), and each child gets a temporary directory beneath the host's
+(`components/instance-host/src/config.rs`, `temporary_directory`).
+
+<a id="cw-160"></a>
+
+### Keep or drop the "no new `DrasiError` variant" rule (CW-160)
+
+**Kind:** Decision (user). **Area:** Core (`lib`) public errors.
+**Priority:** Medium. **Effort:** Small once decided.
+
+`lib/AGENTS.md` says "do NOT add a `DrasiError` variant (the enum is not
+non_exhaustive, so that breaks the public API); carry a typed error inside
+`anyhow` and `downcast_ref` at the boundary". The fact is true
+(`lib/src/error.rs:177`, `pub enum DrasiError` has no `#[non_exhaustive]`),
+but the reason is backward compatibility, which does not apply while there
+are no users.
+
+**Options:**
+
+- **A. Keep the typed-cause convention** (typed errors inside `Internal`,
+  reached with `DrasiError::downcast_ref`), and reword the reason as a design
+  choice: a small stable set of categories, with detail in typed causes.
+  Nothing changes for a user.
+- **B. Allow new variants for errors callers must match** (for example a
+  definition refusal or a partial start), and mark the enum
+  `#[non_exhaustive]` before the first release. Callers match variants
+  instead of downcasting; existing `downcast_ref` call sites in Drasi Server
+  change.
+
+**Evidence:** `lib/AGENTS.md` (error rules); `lib/src/error.rs`
+(`ComponentNotFoundError`, `PartialStartError`, `DrasiError::downcast_ref`).
+
+**Done when:** the decision is recorded in `lib/AGENTS.md` with its reason,
+and, for B, the enum is `#[non_exhaustive]`.
+
+<a id="cw-161"></a>
+
+### Settle the plugin and component taxonomy (CW-161)
+
+**Kind:** Decision (user). **Area:** Contracts, plugin SDK, Host SDK,
+Server. **Priority:** Medium. **Effort:** Depends on the answer.
+**Status:** USER-DEFERRED (on hold since 8 December 2026: "don't start any
+changes to the plugin/component taxonomy and naming until we have this
+cleared up").
+
+The owner's model: a plugin is a package that defines one or more
+components; a component is anything configured into a graph or a DrasiLib
+instance, with a type (source, continuous model, reaction, bootstrap
+provider, identity provider, …) and a kind (`drasi.postgres/changes`). The
+Continuous Model rename settled the type names (`ComponentRole` is
+camelCase, `continuousModel`). These questions are open:
+
+- **A. Kind format** when one plugin has several kinds of one type, and for
+  third-party publishers (`<publisher>.<type>/<name>`?). Today kinds are
+  `drasi.<family>/<name>` (`drasi.postgres/coordinated-changes-bootstrap`,
+  `drasi.network/grpc-delivery`).
+- **B. State store versus index provider.** This branch has one `storage`
+  entry, served by an index provider, that holds query indexes and all
+  processing state; `main` keeps them separate. Split them (a new component
+  type and its design) or keep one and name it.
+- **C. `role` in the Server's `/status` and `/runtime`**, and how stores and
+  bootstrap providers are classified there.
+
+**What each changes for a user:** A changes every kind string in
+definitions and plugin packages; B changes the `storage` section of a
+definition and which plugins a user installs; C changes the Server's API
+responses.
+
+**Done when:** each question is answered and the follow-up work is entered
+here as new entries.
+
+<a id="cw-162"></a>
+
+### Let a Continuous Query read two outputs of one producer, or record the limit (CW-162)
+
+**Kind:** Decision (user). **Area:** Query plugin (`query-common`).
+**Priority:** Medium. **Effort:** Medium (option A).
+
+Spec 3.4 allows any continuous model to read two outputs of one producer
+(for example `ordered` and `ordered.late`). The query plugin refuses it with
+"duplicate query input" (`components/query-common/src/configuration.rs:172`),
+because it keys its inputs by producer. The refusal reaches the user as a
+plugin rule (R7) at configuration time.
+
+**Options:**
+
+- **A. Key query inputs by producer and port.** A query can join a stream
+  with its late-arrivals port, like any other continuous model. Changes the
+  query plugin's input keys and its stored input progress.
+- **B. Keep the refusal** and state the limit in the specification and the
+  query plugin's `CONFIGURATION.md`. Users relay the second port through
+  another component.
+
+**Done when:** A is implemented with a test that reads two ports of one
+producer, or B is documented.
+
+<a id="cw-163"></a>
+
+### Decide how much history a configuration-change query keeps (CW-163)
+
+**Kind:** Decision (user). **Area:** Core (`lib`, `drasi.lib/configuration-changes`).
+**Priority:** Low. **Effort:** Small.
+
+The `drasi.lib/configuration-changes` source publishes each configuration
+change as a `ConfigurationChange` node plus the changed component, graph,
+instance and resource nodes (`lib/src/management/change_source.rs`). Every
+change node is added and kept, so a query over it sees the whole history
+since it started; component nodes are updated and removed, so they show the
+current configuration.
+
+**Options:**
+
+- **A. Keep every change node** (current; recommended when the question was raised on 8 December
+  2026). Queries can audit history; a query's state grows by
+  one small node per change.
+- **B. Keep only the latest change node.** Bounded state; history only from
+  `DrasiLib::configuration_changes`, not from queries.
+
+**Done when:** the choice is recorded in `lib/docs/managed-configuration.md`
+and, for B, the source deletes the previous change node, with a test.
+
+<a id="cw-164"></a>
+
+### Decide whether an edit replaces an update waiting for the next start (CW-164)
+
+**Kind:** Decision (user). **Area:** Core (`lib`, managed updates).
+**Priority:** Low. **Effort:** Small to medium.
+
+An update that needs a rebuild, applied to a stopped instance, waits for
+the next start. Until then a further edit of the same component is refused
+("component `{}` ({id}) already has an incomplete accepted update",
+`lib/src/management/runtime/update_planning.rs:1017`).
+
+**Options:**
+
+- **A. The newer edit replaces the waiting one** (recommended when the question was raised on 8 December 2026). Several edits to a stopped instance are possible; one
+  rebuild runs at start, for the final configuration.
+- **B. Keep refusing.** The user starts the instance and lets the rebuild
+  finish before editing that component again.
+
+**Done when:** the choice is recorded in `lib/docs/managed-configuration.md`
+and, for A, a test makes two edits to a stopped instance and sees one
+rebuild of the final configuration.
+
+<a id="implementation-and-integration"></a>
 
 ## Implementation and integration
 
@@ -652,8 +734,7 @@ judge state compatibility or whether some need their own state version.
 `drasi-core/components/continuous-models/query/src/update.rs:44-58`,
 `drasi-core/components/host-sdk/src/management/time_merge.rs`,
 `drasi-core/components/host-sdk/src/plugins/bootstrap/coordination.rs`,
-`drasi-core/lib/src/graph/continuous-models/transaction.rs`,
-`drasi-server/src/computation.rs:688-705`. **Unverified:** the cleanup pass
+`drasi-core/lib/src/graph/continuous_models/transaction.rs`. **Unverified:** the cleanup pass
 moved this code; the paths without line numbers were not re-derived, and two
 earlier references (a component runtime and a Host bootstrap module) could not
 be traced.
@@ -984,6 +1065,245 @@ and the Server's collections using it.
 **Done when:** a bootstrap provider and a service can be stopped and started
 through DrasiLib and the Server, with tests.
 
+<a id="cw-147"></a>
+
+### Drop rule IDs from user-visible output (CW-147)
+
+**Kind:** Decision to implement (D2, decided 12 December 2026: option b).
+**Area:** Contracts, core (`lib`), Host SDK corpus; Drasi Server and its
+VS Code extension. **Priority:** High (a decision already made).
+**Effort:** Medium.
+
+Refusals end with compatibility rule IDs such as `[M1.d]` or `[R3]`, which
+name rows of a table that exists only in the coordinator's
+`docs/graph-definition/compatibility-design.md`, not in drasi-core. A user
+cannot look them up. The owner decided to drop them from user-visible
+output.
+
+**Evidence:**
+
+- About 57 lines of messages carry a bracketed tag, in `lib/src/definition/compatibility.rs`
+  (15), `components/contracts/src/component/description.rs:763-855` (10),
+  `lib/src/definition/compile.rs` (5), `compile/inputs.rs` (6),
+  `compile/recovery.rs` (5), `management/creation.rs` (3),
+  `graph/recovery/producer_progress.rs` (3), `definition/error.rs` (4),
+  `compile/slots.rs`, `compile/values.rs` and `compile/isolation.rs`. Find
+  them with `rg '\[(M1\.[a-z]|R[0-9])\]' lib/src components --glob '!components/legacy/**'`.
+- `DefinitionIssue.rule` (`lib/src/definition/error.rs:20`) is parsed back
+  out of the message (`rule_of`), and the public `Rule` enum
+  (`components/contracts/src/component/compatibility.rs:24`) is named
+  `M1A`…`R7`, serializes as `"M1A"` and displays as `"M1.a"`.
+- Tests assert the IDs: `components/host-sdk/tests/definition_corpus/check_points.rs:106`,
+  `components/host-sdk/tests/orphan_pruning.rs`,
+  `lib-integration-tests/tests/definition_seeding.rs`, and the expected
+  refusals of 35 corpus documents under
+  `components/host-sdk/tests/definition_corpus/documents/` (the
+  `compatibility/m1*-*.yaml` files are named after the rules).
+  `ci/check_code_names.py` does not check rule IDs.
+- Drasi Server shows the rule: `src/config/validation.rs:207-219` and
+  `src/instance_host.rs:184-205` assert `Some("M1.i")`; the VS Code
+  extension shows it as the diagnostic code
+  (`dev-tools/vscode/drasi-server/src/codelens-provider.ts:122`).
+- Comments also cite rule IDs and the specification's sections; those are
+  [CW-157](#cw-157).
+
+**What remains:** remove the tags from every message and keep the rule in
+words; remove `DefinitionIssue.rule` and `rule_of` (or replace the field with
+a stable, descriptive reason code if the Server needs one to group issues —
+decide while implementing, defaulting to removal); rename `Rule`'s variants
+for what they check or make the enum crate-private; update the corpus
+documents' expected refusals and rename the `m1*` documents by what they
+cover; then the Server and VS Code change in the Server's own entry.
+
+**Done when:** `rg '\[(M1\.[a-z]|R[0-9])\]'` finds nothing in production
+code, no public type or field exposes a rule ID, and the corpus, Host SDK,
+lib and Server tests pass with the new messages.
+
+<a id="cw-148"></a>
+
+### Remove the one-value persistence settings (CW-148)
+
+**Kind:** Decision to implement (D3, decided 12 December 2026: option a).
+**Area:** Contracts, core types, Garnet index plugin, schemas and corpus.
+**Priority:** High (a decision already made). **Effort:** Medium.
+
+When persistence became one capability (`594f822f9`), settings and types
+that once chose between failure scopes kept a single value, which means
+what omitting them means. The owner decided to remove them, and to give the
+Garnet store a plain `persistent` setting.
+
+**Evidence:**
+
+- `recovery.failureScope`, whose only value is `processRestart`:
+  `FailureScope` (`components/contracts/src/definition.rs:502`) and the
+  published `failureScope` in `components/contracts/schemas/graph-definition.schema.json:1608`;
+  corpus refusal documents `refusals/recovery-failure-scope-power-loss.yaml`,
+  `refusals/pipes-recovery-failure-scope.yaml`,
+  `refusals/admission-failure-scope.yaml`, `refusals/delivery-failure-scope.yaml`
+  and `coverage/components.yaml`.
+- `FailureMode { ProcessRestart }` and the one-field
+  `StorageDurability { process_restart }` with `LOCAL_PROCESS_RESTART`
+  (`core-types/src/interface/durability.rs:19,53,70`).
+- Garnet's `durability` setting, with one allowed value, `processRestart`
+  (`components/indexes/garnet/src/provider/factory.rs:62-72`, parsed at
+  `:99-110`). [CR-K11](#cr-k11) records the same leftover.
+
+**What remains:** remove `failureScope` from the definition, its schema and
+every document that writes it (refuse the key as unknown); collapse
+`FailureMode` and `StorageDurability` to the persistent-or-not fact the
+claims already carry; replace Garnet's `durability` with
+`persistent: true|false` (default `false`; `true` claims `persistence`), and
+update its `CONFIGURATION.md`, the corpus documents and the ideal seeds that
+use the old keys (`lib/docs/ideal-seeds/`).
+
+**Done when:** no `failureScope`, `FailureMode`, `StorageDurability` or
+Garnet `durability` remains outside `components/legacy/`; a definition that
+writes `failureScope` is refused as an unknown key; a Garnet store with
+`persistent: true` satisfies a persistent subscriber and one without it is
+refused, with tests.
+
+<a id="cw-149"></a>
+
+### Use camelCase throughout the stored and published configuration record (CW-149)
+
+**Kind:** Decision to implement (D4, decided 12 December 2026: option a).
+**Area:** Contracts, core (`lib` management records), schemas.
+**Priority:** High (a decision already made). **Effort:** Medium to large.
+
+The Continuous Model rename made role and kind strings camelCase
+(`continuousModel`, `bootstrapProvider`). The rest of the record still mixes
+casings, against the rule that published and stored values are camelCase.
+Part of the cause is that the record types are defined twice.
+
+**Evidence:**
+
+- `components/contracts/schemas/configuration-change.schema.json` publishes
+  PascalCase values: `ConfigurationValue`'s externally tagged `Literal`,
+  `Reference`, `Fallback`, `Object` and `Array`
+  (`components/contracts/src/component/configuration_value.rs:12`);
+  `ConnectionSetting` (`Activation`, `Capacity`, `GapPolicy`, `Retention`,
+  `Subscriber`, … 18 values); `PipeCapability` (`Backpressure`,
+  `DurableAcceptance`, `ExactlyOnce`, …); `ReactionCompletion` (`Accepted`,
+  `Handled`).
+- The stored record in `lib/src/management/record.rs` has no
+  `rename_all`: snake_case keys `resource_origins` (:38), `authored_ids`
+  (:221) and `authored_initial_state` (:229), and externally tagged
+  PascalCase enums `IdentityBinding` (:305), `ResourceOrigin` (:325) and
+  `ReferenceAddress`. It sits in `DesiredInstance.configuration` beside
+  camelCase types, and `DrasiLib::desired_configuration()` makes it public.
+- The same record types exist twice: `ComponentBindings`, `IdentityBinding`,
+  `GeneratedFor`, `ReferenceSite` and `ResourceOrigin` in
+  `components/contracts/src/configuration_change.rs:534-721` (camelCase) and
+  in `lib/src/management/record.rs:265-367` (not), with hand-written `From`
+  conversions both ways in `lib/src/management/change.rs`.
+  `ResourceOrigin::Pipe` differs between them (`edge` against `connection`).
+- [CW-139](#cw-139) (typing the change's pipes, policies and recovery) touches
+  the same types.
+
+**What remains:** have the lib record hold the contracts types directly and
+delete the lib copies and the conversions; give every serialized enum and
+struct in the record and the change camelCase names (`literal`,
+`reference`, …); regenerate the schemas (run the contracts schema tests with
+`DRASI_UPDATE_SCHEMAS=1`, as in `the_committed_configuration_change_schema_matches_the_types`)
+and the corpus. There is no stored state
+to migrate: keep the stored format version where it is, as the rename did.
+
+**Done when:** a check over both committed schemas finds no PascalCase enum
+value or key, the stored record serializes camelCase (a golden test), and
+the lib has no second copy of the contracts record types.
+
+<a id="cw-150"></a>
+
+### Report a source refused at start at once, not as its subscriber's activation timeout (CW-150)
+
+**Kind:** Bug. **Area:** Core (`lib` start and activation), Host SDK.
+**Priority:** High (a misconfiguration costs five minutes and is reported
+against the wrong component). **Effort:** Medium.
+
+A source that refuses to start, for example a restartable PostgreSQL source
+without a persistent `source_progress` store ("PostgreSQL source requires
+its actual persistent query progress owner",
+`components/sources/postgres/src/lib.rs:377`), does not fail the start
+visibly. Its downstream continuous model waits for the producer to run
+(`activation: requiresRunning`) and is reported only when its activation
+deadline of 300 s runs out (`lib/src/config/runtime.rs:165-167`). The user
+sees a timeout on the query, not the source's refusal. An earlier case of
+the same shape (a coordinated PostgreSQL source with no running subscriber
+blocking its start until the activation timeout) was fixed for that cause
+only.
+
+**Evidence:** reported by the lead from Drasi Server runs (13 December
+2026); **Unverified:** not reproduced for this entry. Start by finding a
+refusal that configuration checks let through (a plugin's construction or
+`start` refusing its bound resources, as at
+`components/sources/postgres/src/lib.rs:377`), give the source one
+continuous query with default activation, and call `DrasiLib::start()`.
+
+**What remains:** when a producer's construction or start fails
+permanently, fail the activation waits of its subscribers at once with a
+cause that names the producer and its refusal, and report it in the start
+outcome. Where the refusal can be known from the definition (a factory's
+`declare`), it belongs at check point 1 instead ([CW-106](#cw-106)).
+
+**Done when:** a start with a refused source returns within the
+construction deadline, naming the source and its message, both for a
+direct start and for a Server start, with a test.
+
+<a id="cw-167"></a>
+
+### Check a builder's configuration without building the instance (CW-167)
+
+**Kind:** Gap. **Area:** Core (`lib` builder and definition check), used by
+Drasi Server. **Priority:** Medium. **Effort:** Small to medium.
+
+Check point 1 (spec 5.5) needs the host facts an instance would start with:
+its configuration store's claims, its temporary directory, predictable
+component IDs, child instances and application objects. The builder works
+them out itself when it builds (`lib/src/builder.rs:789`,
+`HostFacts::new()…`), but there is no public call that runs the same check
+on a configured builder without building it. Drasi Server's `validate`
+command therefore derives the host facts a second time
+(`drasi-server/src/config/validation.rs:47-57`, `host_facts`), and the two
+can drift: a new host fact added to the builder is silently missing from
+`validate`.
+
+**What remains:** add a DrasiLib call that checks a configured builder
+(definition, host facts, registered factories) and returns its
+`DefinitionIssue`s without constructing anything, built on the same code
+path as `build()`; the Server's `validate` uses it and deletes `host_facts`.
+
+**Done when:** `validate` and `build()` refuse the same definitions with the
+same issues, with a test that adds a host fact only on the builder side and
+sees `validate` follow it.
+
+<a id="cw-159"></a>
+
+### Run the owned-state inventory through the completion transport (CW-159)
+
+**Kind:** Bug. **Area:** Plugin SDK, Host SDK, database plugins.
+**Priority:** Medium. **Effort:** Medium.
+
+The owned-state ABI extension (used by orphan pruning) blocks a thread.
+The plugin side spawns the inventory on its runtime and waits on a
+`std::sync::mpsc` channel (`components/plugin-sdk/src/export/owned_state.rs:61`);
+the Host side calls it synchronously, with `block_in_place` on a
+multi-thread runtime (`components/host-sdk/src/plugins/factory/owned_state.rs:57`)
+and otherwise blocking the current thread. There is no timeout or
+cancellation, and the work is database I/O
+(`components/sources/postgres/src/lib.rs`, `components/sources/mssql/src/lib.rs`,
+`components/storedproc-common/src/reaction.rs:583`). On a current-thread
+runtime a slow database stalls the whole instance. Every other asynchronous
+ABI operation uses the operation/completion transport
+(`plugin-sdk/src/export/source_schema.rs`, `export/providers.rs`).
+
+**What remains:** move `list` and `erase` of `OwnedStateInventory` onto the
+operation/completion transport, with the caller's deadline and
+cancellation.
+
+**Done when:** the inventory runs under a deadline on both Tokio flavours
+without `block_in_place`, and a test with a stalled inventory shows the
+instance stays responsive and the call times out.
+
 <a id="cw-119"></a>
 
 ### Finish the subscriber follow-ups (CW-119)
@@ -1042,8 +1362,7 @@ through its bootstrap request. These gaps remain:
 (`PipeBootstrapProvider::resume_producers`);
 `drasi-core/components/mysql-common/src/capture/source/catch_up.rs`;
 `drasi-core/components/mssql-common/src/capture/catch_up.rs`;
-`drasi-core/components/mssql-common/src/capture/snapshot.rs`;
-`drasi-core/lib/src/graph/recovery/consumer.rs`.
+`drasi-core/components/mssql-common/src/capture/snapshot.rs`.
 
 **Done when:** each item is fixed with a test, or recorded as a supported
 limit in the owning guide.
@@ -1107,15 +1426,15 @@ builds until the test raised the deadline to 60 seconds.
 
 **What remains:** decide whether the deadline should cover the whole stop
 rather than each component, scale with graph size, or be documented as a
-setting large deployments must raise (`DrasiLib::builder().with_cleanup_timeout_secs`,
-`drasi-core/lib/src/builder.rs:586`). **Unverified:** whether release builds
+setting large deployments must raise (`DrasiLib::builder().with_cleanup_timeout_ms`,
+`drasi-core/lib/src/builder.rs:674`). **Unverified:** whether release builds
 of realistic graphs hit the default.
 
 **Example:** an application with 4,000 components calls stop; some components
 report a cleanup timeout even though each would have stopped promptly.
 
 **Evidence:** `drasi-core/lib/src/graph/component/lifecycle.rs:29`
-(`DEFAULT_CLEANUP_TIMEOUT`); `drasi-core/lib/src/graph/runtime/events.rs:286`
+(`DEFAULT_CLEANUP_TIMEOUT`); `drasi-core/lib/src/graph/runtime/events.rs:299`
 (the test's 60-second override).
 
 **Done when:** stopping a 4,096-node graph with default settings succeeds in
@@ -1180,12 +1499,20 @@ component role. Within `DrasiLib` a provider node must come from a factory
 specification (`component`), although the standalone `GraphBuilder`
 accepts constructed providers (`bootstrap_provider`).
 
+A second gap of the same API: an application reaction added to a batch
+(`ApplicationReaction::channel`/`callback`, `lib/src/application/reaction.rs:181`)
+cannot declare a snapshot input. Only a reaction added through a definition
+and its constructor can (`ApplicationConstructor::snapshot_input`,
+`lib/src/application/constructor.rs:86`), so a batch-built reaction never
+receives its inputs' current contents at start.
+
 **Evidence:** `drasi-core/lib/src/graph/instance/components.rs:45-73`;
-`drasi-core/lib/src/graph/engine/builder.rs:211`.
+`drasi-core/lib/src/graph/engine/builder.rs:215`.
 
 **Done when:** `ComponentBatchBuilder` accepts a constructed bootstrap provider,
 a test connects one over a bootstrap edge, and the developer guide's bootstrap
-chapter shows it.
+chapter shows it; and a batch-built application reaction can declare a
+snapshot input, with a test.
 
 <a id="cw-114"></a>
 
@@ -1203,7 +1530,7 @@ API (such as Drasi Server's) can answer 200 for a query that can never start.
 **Example:** learning-drasi-server's Curbside Pickup tutorial: adding `nodes` to
 a query-to-query input is accepted, then the query fails to construct.
 
-**Evidence:** `drasi-core/lib/src/graph/query/pipeline.rs:352` (`build_inner`,
+**Evidence:** `drasi-core/lib/src/graph/query/pipeline.rs:378` (`build_inner`,
 query input checks); tests in `lib/tests/recovery/bootstrap_failure_e2e.rs` use the
 failed declaration as their fixture.
 
@@ -1237,7 +1564,7 @@ it is ported.
 
 **What remains:**
 
-- Decide, per family (decision Source D-14, and [Sink D-7](#sink-d-7) for
+- Decide, per family (decision Source D-14, and [Reaction D-7](#reaction-d-7) for
   reactions), whether it is ported or retired, starting with the families a
   Drasi Server deployment or tutorial requires (Kafka and Kubernetes).
 - Port each chosen family as a separate, reviewable change: a source, its
@@ -1300,7 +1627,7 @@ work, or an old record can look like corruption.
   (`drasi-core/components/contracts/src/wire/codec.rs:153-162`,
   `.../wire/binary_codec.rs:78-82`). Records with their own embedded versions, such
   as the time-merge snapshot (`Saved { version: 2, .. }` in
-  `drasi-core/lib/src/graph/continuous-models/time_merge/recovery.rs:52-58`), need the
+  `drasi-core/lib/src/graph/continuous_models/time_merge/recovery.rs:52-58`), need the
   same check.
 - State, per format, whether an unsupported version is upgraded, refused or
   reset. Golden bytes, identity and malformed-record tests are in
@@ -1622,7 +1949,7 @@ can leave obsolete records behind.
 - Measure full-state rewrites, repeated reads, small writes and obsolete stored
   records, specifically:
   - time-merge persistence, which re-encodes every buffered envelope on each
-    save (`drasi-core/lib/src/graph/continuous-models/time_merge/recovery.rs:52-67`);
+    save (`drasi-core/lib/src/graph/continuous_models/time_merge/recovery.rs:52-67`);
   - whole-metadata rewrites of QoS and delivery ledgers;
   - receipt, cursor and head updates;
   - per-item acknowledgement and decode work.
@@ -2109,23 +2436,20 @@ unsupported combinations reject before promising successful cleanup.
 
 <a id="cw-73"></a>
 
-### Finish release and migration documentation (CW-73)
+### Finish release documentation (CW-73)
 
 **Kind:** Release preparation/documentation. **Area:** Core, Server and consumers.
-**Priority:** High before publishing the replacement. **Effort:** Medium to large.
+**Priority:** High before the first release. **Effort:** Medium.
 
-ComputationGraph is a breaking replacement for the current published Drasi
-libraries and Server. Users need one guide that tells them what changed and how
-to move an existing deployment, and the published install instructions must
-match what is actually released.
+The published install instructions must match what is actually released.
+There are no users to migrate (decided: no backward compatibility,
+migrations or version increments), so the release notes say that this is a
+new release whose stored state, configuration and plugins are not read by
+or from earlier versions, and no migration guide is written (changed 13
+December 2026).
 
 **What remains:**
 
-- Write one release migration guide covering removed/renamed APIs,
-  instance-scoped Server configuration and routes, query inputs and results,
-  supported Server/plugin pairings, and explicit backup, reset and rebootstrap
-  procedures for old state. Do not restore deprecated aliases or promise
-  automatic conversion of incompatible stored data.
 - Carry the required query-factory registration, supported storage profiles,
   per-item transport limits ([CW-76](#cw-76)), retained recovery rules and
   reset-baseline behavior into the published package and Server instructions.
@@ -2143,19 +2467,17 @@ match what is actually released.
 - Generate versions and changelogs with release-plz (`drasi-core/release-plz.toml`),
   never by hand.
 
-**Example:** A user running published Drasi Server with a SQLite-backed
-continuous query must be able to follow the guide to back up, install the new
-Server and query plugin, register the query factory, and rebootstrap,
-without reading source code.
+**Example:** A new user must be able to install the released Server and
+query plugin, or add `drasi-lib` to a program, and run the getting-started
+example without reading source code.
 
 **Evidence:** `drasi-core/docs/README.md:9`;
 `drasi-core/components/continuous-models/query/README.md:60-100`
 (current registration instructions); `drasi-core/lib/Cargo.toml:18`
 (`version = "0.9.3"`).
 
-**Done when:** A reader can build or install the advertised version, choose the
-right configuration and safely replace an old deployment using only the
-published guidance. Link, docs.rs/package, documented-command (including the
+**Done when:** A reader can build or install the advertised version and
+choose the right configuration using only the published guidance. Link, docs.rs/package, documented-command (including the
 `build-test-plugins` Make target) and developer-guide example checks
 are [CW-85](#cw-85).
 
@@ -2164,7 +2486,7 @@ are [CW-85](#cw-85).
 ### Evaluate optional pipe throughput policies (CW-74)
 
 **Kind:** Optional performance capability. **Area:** Core pipes and delivery.
-**Priority:** Measurement-led future work. **Effort:** Medium to large.
+**Priority:** Low (nice-to-have; measurement-led future work). **Effort:** Medium to large.
 
 Pipes currently limit how much data is queued (capacity) but not how fast it
 flows, and a subscriber handles deliveries in order. Some workloads may benefit
@@ -2308,6 +2630,11 @@ query returning a node shows the node's properties in its results.
 
 ### Resume a persistent query bootstrapped over a query edge without gaps (CW-109)
 
+**Kind:** Qualification. **Area:** Core and query plugin.
+**Priority:** High before claiming crash recovery for query chains (a gap
+here loses or repeats changes). **Effort:** Medium; shares its tests with
+[CW-111](#cw-111).
+
 **Runtime contract:** A persistent downstream query commits its upstream output
 identity with the snapshot watermark and completion marker. On restart its
 data connection requests `replay_after` using that identity and its **last
@@ -2378,7 +2705,63 @@ bootstrap input);
 **Done when:** each listed chain either bootstraps end to end in a test or is
 refused at binding with a documented reason.
 
-<a id="native-plugins-shared-work"></a>
+<a id="cw-165"></a>
+
+### Rebuild a component when a secret it uses changes (CW-165)
+
+**Kind:** Improvement (proposed, optional). **Area:** Core (`lib` update
+planning and fingerprints). **Priority:** Low. **Effort:** Small to medium.
+
+Updates are planned from fingerprints of a component's configuration (spec
+7.3). A secret reference is fingerprinted as the reference, not its value,
+so a changed secret behind the same reference is invisible: the component
+keeps running with the old credential until something else rebuilds it.
+Specification point 9.4 proposed (10 December 2026, as optional) that
+DrasiLib add a keyed hash of each resolved secret to the runtime fingerprint
+at creation, so that a changed secret at least rebuilds the component.
+
+**Evidence:** `fingerprint_change` and `change_class`
+(`lib/src/management/runtime/update_planning.rs:106`,
+`lib/src/graph/engine/update_plan.rs`); the coordinator's
+`docs/graph-definition/unified-design.md` §9.4 (last row).
+
+**What remains:** decide whether to do it (a user-visible behaviour: a secret
+rotation restarts the components that use it); if yes, hash each resolved
+secret with an instance-local key (never store or log the value), add it to
+the runtime fingerprint at creation and compare at start.
+
+**Done when:** rotating a secret behind an unchanged reference rebuilds the
+components that use it at the next start, without the secret value appearing
+in the stored record, with a test; or the decision not to is recorded.
+
+<a id="cw-166"></a>
+
+### Extensible capabilities and an operator policy hook (CW-166)
+
+**Kind:** Improvement (design). **Area:** Contracts, plugin ABI, Host SDK.
+**Priority:** Low. **Effort:** Large.
+**Status:** USER-DEFERRED (compatibility design §7.7, 10 December 2026).
+
+The compatibility matcher works over a closed default capability set and a
+closed host-fact enum. Two extensions were deferred:
+
+- **Extensible capabilities:** plugin- or host-defined capabilities beyond
+  the default set (for example process- or container-based isolation, or
+  access to environment variables). It needs namespaced names
+  (`<publisher>/<name>`), a registry of capabilities hosts publish so an
+  unknown requirement is refused by name, laws limited to the default set,
+  and an ABI rule for unknown capabilities in kind lists.
+- **An operator policy hook:** an optional, deployment-specific rule set
+  run after the built-in matcher at check point 1 ("no reaction may call
+  outside this network", "every store must be persistent"), in Rego through
+  `regorus` (already a dependency of the Continuous Policy,
+  `components/continuous-models/policy/Cargo.toml`). It lives in the Host SDK,
+  takes the normalized definition, kind lists, instance declarations and
+  derived environment, and returns refusals at fields in the matcher's
+  format.
+
+**Done when:** the owner asks for either; then design it and enter the work
+here.
 
 ## Plugins: shared work
 
@@ -2390,9 +2773,9 @@ plugin's own entry; these entries hold only the shared part.
 
 <a id="cw-96"></a>
 <a id="source-x-01"></a>
-<a id="sink-x-01"></a>
+<a id="reaction-x-01"></a>
 
-### Make pause and stop behave the same in every plugin (CW-96, Source X-01, Sink X-01)
+### Make pause and stop behave the same in every plugin (CW-96, Source X-01, Reaction X-01)
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
@@ -2430,10 +2813,10 @@ the kit.
 **Done when:** the kit fails a worker-driven source that emits while paused.
 
 <a id="source-x-02"></a>
-<a id="sink-x-02"></a>
+<a id="reaction-x-02"></a>
 <a id="dx-11"></a>
 
-### Give every plugin type a standard test harness and run it loaded (Source X-02, Sink X-02, DX-11)
+### Give every plugin type a standard test harness and run it loaded (Source X-02, Reaction X-02, DX-11)
 
 **Kind:** Qualification and developer experience. **Priority:** High (P0).
 **Effort:** Large.
@@ -2490,7 +2873,7 @@ fixed.
    refusal of a stale or forged update plan (the recheck exists only in the
    ABI export, and loaded `apply` is not driven by the kit); a paused
    worker-driven source emitting nothing ([CW-96](#cw-96)); a crashed subscriber for durable
-   reactions; an oversized batch ([Sink X-06](#sink-x-06)); dispose while
+   reactions; an oversized batch ([Reaction X-06](#reaction-x-06)); dispose while
    running. For dispose while running, 11 plugins refuse and 5 stop
    themselves. The cleanup pass adds one SDK guard with one message; the kit
    then checks it.
@@ -2525,9 +2908,9 @@ run the kit against their own library from published crates with documented
 steps.
 
 <a id="source-x-03"></a>
-<a id="sink-x-09"></a>
+<a id="reaction-x-09"></a>
 
-### Finish shared configuration, secret and credential support (Source X-03, Sink X-09)
+### Finish shared configuration, secret and credential support (Source X-03, Reaction X-09)
 
 **Kind:** Improvement. **Priority:** High (P1). **Effort:** Medium.
 
@@ -2546,7 +2929,7 @@ In place:
   The Host SDK's `ConfigurationReferences` converts the shorthand forms
   (`host-sdk/tests/configuration_references.rs`); object-valued secrets resolve
   per value or as one JSON secret.
-- Credentials (Sink X-09): sources, continuous models and reactions bind an
+- Credentials (Reaction X-09): sources, continuous models and reactions bind an
   `identity` resource when their factory declares activation or on-demand
   credentials ([CW-118](#cw-118)).
 - The semantics are documented in the SDK guide (`plugin-sdk/README.md`,
@@ -2585,9 +2968,9 @@ check them before the source does.
 **Done when:** the plugins with opaque nested settings publish them.
 
 <a id="source-x-04"></a>
-<a id="sink-x-10"></a>
+<a id="reaction-x-10"></a>
 
-### Make update planning reachable for real plugin changes (Source X-04, Sink X-10)
+### Make update planning reachable for real plugin changes (Source X-04, Reaction X-10)
 
 **Kind:** Issue. **Priority:** Medium (P1). **Effort:** Medium.
 
@@ -2606,7 +2989,14 @@ a setting that is not text is refused, naming the setting. Applying an
 approved update checks the stored recipe against the object's resolved
 configuration with references standing for any value. Test:
 `update_planning_compares_secret_references_instead_of_refusing_them` (the
-HTTP delivery reaction with a secret `token`).
+HTTP delivery reaction with a secret `token`). Since the compatibility work
+(10 December 2026, spec 7.3), DrasiLib classifies a change from the
+fingerprints the factory declares (`fingerprint_change` in
+`lib/src/management/runtime/update_planning.rs:106`, `change_class` in
+`lib/src/graph/engine/update_plan.rs`); a built component is also asked
+through its `assess` (`components/plugin-sdk/src/component.rs:225`, reached
+from `update_planning.rs:1050-1067`). Re-check the items below against that
+planning before starting.
 
 **What remains:**
 
@@ -2627,9 +3017,9 @@ the guide lists the supported live changes.
 
 <a id="source-x-05"></a>
 <a id="source-x-06"></a>
-<a id="sink-x-05"></a>
+<a id="reaction-x-05"></a>
 
-### Share one retry, backoff and error-classification policy (Source X-05, Source X-06, Sink X-05)
+### Share one retry, backoff and error-classification policy (Source X-05, Source X-06, Reaction X-05)
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
@@ -2682,11 +3072,11 @@ delivery-failure model).
 **Done when:** every plugin that retries uses `drasi_contracts::runtime::reconnect`,
 and errors are classified by type, not message text.
 
-<a id="sink-x-03"></a>
-<a id="sink-x-04"></a>
-<a id="sink-x-07"></a>
+<a id="reaction-x-03"></a>
+<a id="reaction-x-04"></a>
+<a id="reaction-x-07"></a>
 
-### Apply one delivery contract to all reactions (Sink X-03, Sink X-04, Sink X-07)
+### Apply one delivery contract to all reactions (Reaction X-03, Reaction X-04, Reaction X-07)
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
@@ -2714,9 +3104,9 @@ the change is lost, and nothing in the guide warns against it.
 **Done when:** the guide states the rule and outcomes; new reactions follow it; and
 the kit's crash case checks the declared outcome.
 
-<a id="sink-x-06"></a>
+<a id="reaction-x-06"></a>
 
-### Set shared limits for batches and large inputs (Sink X-06)
+### Set shared limits for batches and large inputs (Reaction X-06)
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Small.
 
@@ -2736,9 +3126,9 @@ be split into bounded calls, each with a timeout.
 **Done when:** the rule is documented and the kit checks it.
 
 <a id="source-x-07"></a>
-<a id="sink-x-11"></a>
+<a id="reaction-x-11"></a>
 
-### Report readiness and metrics from plugins (Source X-07, Sink X-11)
+### Report readiness and metrics from plugins (Source X-07, Reaction X-11)
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
@@ -2779,9 +3169,9 @@ connector under the `drasi-core/components/` plugin folders calls
 and a test observes both through the Host.
 
 <a id="source-x-09"></a>
-<a id="sink-x-14"></a>
+<a id="reaction-x-14"></a>
 
-### Correct shared plugin documentation (Source X-09, Sink X-14)
+### Correct shared plugin documentation (Source X-09, Reaction X-14)
 
 **Kind:** Issue. **Priority:** Medium (P1). **Effort:** Small.
 
@@ -2819,9 +3209,9 @@ hand.
 both documents.
 
 <a id="source-x-10"></a>
-<a id="sink-x-15"></a>
+<a id="reaction-x-15"></a>
 
-### Run every plugin through named CI jobs (Source X-10, Sink X-15)
+### Run every plugin through named CI jobs (Source X-10, Reaction X-15)
 
 **Kind:** Qualification. **Priority:** Medium (P1). **Effort:** Medium.
 
@@ -2862,7 +3252,7 @@ path dependencies into `drasi-core`.
   row, then swap in a real driver.
 - Lessons for snapshot plus CDC (handover, checkpoint and resume) and for a
   database reaction (mapping and delivery contract, see
-  [the delivery entry](#sink-x-03)).
+  [the delivery entry](#reaction-x-03)).
 - A release gate that builds the starter from an empty directory using only
   published crates.
 
@@ -2976,8 +3366,6 @@ releases its read transaction within the stop deadline is not known.
 
 **Done when:** each provider and continuous model has been reviewed and its open
 work is listed here.
-
-<a id="native-sources"></a>
 
 ## Sources
 
@@ -3671,7 +4059,7 @@ The bridge source crate has no tests; `bridge-common/tests` covers the protocol 
 
 #### Correct and split the bridge documentation (BR-05, BR-40)
 
-**Kind:** Issue. **Priority:** High. **Effort:** Small to medium.
+**Kind:** Documentation. **Priority:** Medium (lowered from High 13 December 2026: documentation only). **Effort:** Small to medium.
 
 The shared README states wire version 1 although the protocol is version 2, and its configuration example uses `"to-analysis"`/`"from-plant"` as endpoint IDs, which are not valid component UUIDs. One 446-line README covers both endpoints, and the source has no `DESIGN.md` or `CONFIGURATION.md`.
 
@@ -3764,7 +4152,7 @@ Counter has three tests, all about updates, although it is the reference impleme
 
 #### Write the counter design and configuration documents (CT-40)
 
-**Kind:** Issue. **Priority:** High. **Effort:** Small.
+**Kind:** Documentation. **Priority:** Medium (lowered from High 13 December 2026: documentation only). **Effort:** Small.
 
 Counter has only a short README, so authors copying it have no explanation of its emission model, sequencing or update rules.
 
@@ -3776,15 +4164,13 @@ Counter has only a short README, so authors copying it have no explanation of it
 
 **Done when:** both documents exist and match the code.
 
-<a id="native-sinks"></a>
-
 ## Reactions
 
 Each reaction has its own section, followed by the reactions that have no plugin
 yet. Work shared by every plugin is under
 [Plugins: shared work](#plugins-shared-work).
 
-<a id="plugin-sink-network-runtime"></a>
+<a id="plugin-reaction-network-runtime"></a>
 <a id="cw-101"></a>
 
 ### Shared network reaction runtime
@@ -3844,7 +4230,7 @@ data loss cannot be alerted on.
 **What remains:** report deliveries, items, bytes, retries, skips, failures by
 class, delivery latency and in-flight age for the HTTP, gRPC and SSE reactions,
 plus subscriber counts for SSE, through the plugin metrics facility
-([Sink X-11](#sink-x-11), [CW-26](#cw-26)).
+([Reaction X-11](#reaction-x-11), [CW-26](#cw-26)).
 
 **Example:** a receiver returns 400 for every change of one output under
 `skip`. The pipe stays healthy and the only sign is a stream of
@@ -3889,7 +4275,7 @@ loader, which the kit never exercises.
 libraries on both runtime flavours in a named CI job, with no skipped case
 counted as a pass.
 
-<a id="plugin-sink-http"></a>
+<a id="plugin-reaction-http"></a>
 
 ### HTTP reaction
 
@@ -3897,7 +4283,7 @@ counted as a pass.
 `drasi.network/http-reaction` (`Handled`, configurable `successStatusCodes`) and
 `drasi.network/http-delivery` (a DeliveryRunner delivery reaction confirmed by
 `DeliveryBatchIdentity`); lifecycle, management, secrets, TLS and documentation
-are complete. Shared work is under [Shared network reaction runtime](#plugin-sink-network-runtime).
+are complete. Shared work is under [Shared network reaction runtime](#plugin-reaction-network-runtime).
 
 <a id="http-delivery-qualification"></a>
 
@@ -3934,7 +4320,7 @@ batch 6.
 
 **Done when:** both tests pass through the loaded library.
 
-<a id="plugin-sink-grpc"></a>
+<a id="plugin-reaction-grpc"></a>
 
 ### gRPC reaction
 
@@ -3986,7 +4372,7 @@ The reaction reads retry hints only from `grpc-retry-pushback-ms` and
 `google.rpc.RetryInfo` status detail is retried on the default backoff.
 
 **What remains:** decode `RetryInfo.retry_delay` from status details and feed
-it to the shared retry policy ([Sink X-05](#sink-x-05)), capped by `retryBudgetMs`.
+it to the shared retry policy ([Reaction X-05](#reaction-x-05)), capped by `retryBudgetMs`.
 
 **Example:** a receiver returns `RESOURCE_EXHAUSTED` with `RetryInfo` of 10 s;
 the reaction retries after about 100 ms.
@@ -3997,9 +4383,9 @@ the reaction retries after about 100 ms.
 **Done when:** a test shows the `RetryInfo` delay is honoured.
 
 <a id="gs-02"></a>
-<a id="sink-d-14"></a>
+<a id="reaction-d-14"></a>
 
-#### Report receiver readiness (GS-02, Sink D-14)
+#### Report receiver readiness (GS-02, Reaction D-14)
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Medium.
 
@@ -4021,7 +4407,7 @@ the reaction shows Running while every input retries.
 **Done when:** a stopped receiver is visible as not-ready in component status
 and clears when it connects.
 
-<a id="plugin-sink-sse"></a>
+<a id="plugin-reaction-sse"></a>
 
 ### SSE reaction
 
@@ -4029,7 +4415,7 @@ and clears when it connects.
 `drasi.network/sse-reaction` (`Accepted`, volatile broadcast) with a real Pause
 gate, deadline-bounded Stop, loopback default, authentication, CORS, TLS,
 subscriber limits and documentation. Shared work is under
-[Shared network reaction runtime](#plugin-sink-network-runtime).
+[Shared network reaction runtime](#plugin-reaction-network-runtime).
 
 <a id="ss-05"></a>
 
@@ -4052,7 +4438,7 @@ sse_declared_inputs_follow_a_live_rebind` reports both as ignored.
 
 **Done when:** both tests run and pass on both runtime flavours.
 
-<a id="plugin-sink-log"></a>
+<a id="plugin-reaction-log"></a>
 
 ### Log reaction
 
@@ -4060,7 +4446,7 @@ sse_declared_inputs_follow_a_live_rebind` reports both as ignored.
 `drasi.standard/log` with compiled templates, the `json` helper, consistent
 routing, `renderFailurePolicy`, `level`/`target`/`output`, management and
 documentation. Shared helper work is under
-[Shared network reaction runtime](#plugin-sink-network-runtime).
+[Shared network reaction runtime](#plugin-reaction-network-runtime).
 
 <a id="lg-30"></a>
 <a id="ni-05"></a>
@@ -4084,7 +4470,7 @@ render-failure policies through the loaded library.
 
 **Done when:** the tests run in CI through the loaded library.
 
-<a id="plugin-sink-capture"></a>
+<a id="plugin-reaction-capture"></a>
 
 ### Capture reaction
 
@@ -4094,9 +4480,9 @@ render-failure policies through the loaded library.
 update planning, design documents or in-crate tests.
 
 <a id="cp-01"></a>
-<a id="sink-d-11"></a>
+<a id="reaction-d-11"></a>
 
-#### Decide when the capture file is truncated (CP-01, Sink D-11)
+#### Decide when the capture file is truncated (CP-01, Reaction D-11)
 
 **Kind:** Decision. **Priority:** Medium. **Effort:** Small.
 
@@ -4152,7 +4538,7 @@ whether the file it writes is its own.
 
 **What remains:** decide whether erase deletes the file (it is user data, so
 a no-op is likely); classify `path` and `append` changes as
-Restart ([Sink X-10](#sink-x-10)).
+Restart ([Reaction X-10](#reaction-x-10)).
 
 **Evidence:** `drasi-core/components/reactions/capture/src/lib.rs:51`.
 
@@ -4186,7 +4572,7 @@ add an optional `fsync`; write without the extra copy; add unit tests.
 
 #### Write the capture design and configuration documents (CP-40)
 
-**Kind:** Issue. **Priority:** High (release). **Effort:** Small.
+**Kind:** Documentation. **Priority:** Medium (lowered from High 13 December 2026: documentation only). **Effort:** Small.
 
 Capture has only a short README; its frame format, flush-not-fsync meaning,
 truncation and erase behaviour are not documented in the standard reaction
@@ -4201,7 +4587,7 @@ layout.
 
 **Done when:** both documents exist and match the code.
 
-<a id="plugin-sink-profiler"></a>
+<a id="plugin-reaction-profiler"></a>
 
 ### Profiler reaction
 
@@ -4268,7 +4654,7 @@ standard deviation or header, unlike legacy.
 **What remains:** decide the definitions (recommended: restore legacy ms,
 stddev and `source_send → reaction_complete`), stamp completion after
 processing, and document them. Whether to publish metrics instead of logging
-is [Sink D-13](#sink-d-13).
+is [Reaction D-13](#reaction-d-13).
 
 **Example:** every report shows `reaction_processing: ... mean_ns=0`.
 
@@ -4335,9 +4721,9 @@ definitions, units, window) and `CONFIGURATION.md`.
 
 **Done when:** the tests run in CI and both documents match the code.
 
-<a id="sink-d-13"></a>
+<a id="reaction-d-13"></a>
 
-#### Decide the profiler metric format (Sink D-13)
+#### Decide the profiler metric format (Reaction D-13)
 
 **Kind:** Decision. **Priority:** Low.
 
@@ -4351,7 +4737,7 @@ undecided whether it should publish through the SDK metric facility instead.
 
 **Done when:** the format is chosen and documented.
 
-<a id="plugin-sink-storedproc-shared"></a>
+<a id="plugin-reaction-storedproc-shared"></a>
 
 ### Shared stored-procedure reaction support
 
@@ -4376,13 +4762,13 @@ They share one parameter-only template rule
 (`drasi_template_common::ParameterTemplate`), keep one connection per activation,
 honour deadlines and Drain/Abort, plan updates field by field, and publish
 flat configuration with only credentials secret. Behaviour is in each reaction's `DESIGN.md` and
-`CONFIGURATION.md`. Decisions Sink D-3 (delivery reaction plus destination cursor),
-Sink D-10 (configurable, per-owner progress table) and Sink D-15 (Entra ID
+`CONFIGURATION.md`. Decisions Reaction D-3 (delivery reaction plus destination cursor),
+Reaction D-10 (configurable, per-owner progress table) and Reaction D-15 (Entra ID
 tokens) are implemented. The items below are what remains.
 
 <a id="sp-10"></a>
 
-#### Deliver activation credentials to delivery reactions (SP-10, Sink X-09)
+#### Deliver activation credentials to delivery reactions (SP-10, Reaction X-09)
 
 **Kind:** Issue. **Area:** Host SDK. **Priority:** High. **Effort:** Medium.
 
@@ -4407,7 +4793,7 @@ worked.
 The legacy reactions used identity providers (PostgreSQL password, token and
 certificate; MySQL; SQL Server password), so the end-to-end coverage below is
 what shows the plugins match them. It also covers Entra ID for SQL Server
-(Sink D-15) and the HTTP `drasi.network/http-delivery` delivery reaction.
+(Reaction D-15) and the HTTP `drasi.network/http-delivery` delivery reaction.
 
 **What remains:**
 
@@ -4468,7 +4854,7 @@ that it delivers exactly once only.
 
 <a id="sp-12"></a>
 
-#### Extend the reaction conformance kit to delivery reactions (SP-12, Sink X-02)
+#### Extend the reaction conformance kit to delivery reactions (SP-12, Reaction X-02)
 
 **Kind:** Qualification. **Area:** SDK, Host SDK. **Priority:** Medium.
 **Effort:** Medium.
@@ -4495,7 +4881,7 @@ delivery reaction in CI.
 
 <a id="sp-13"></a>
 
-#### Report delivery progress through management (SP-13, Sink X-04)
+#### Report delivery progress through management (SP-13, Reaction X-04)
 
 **Kind:** Improvement. **Area:** SDK, Host SDK. **Priority:** Low.
 **Effort:** Small.
@@ -4542,20 +4928,20 @@ globally unique.
 **Done when:** each stalled-cursor error names its recovery and the owner
 scope is decided.
 
-<a id="sink-x-11-storedproc"></a>
+<a id="reaction-x-11-storedproc"></a>
 
-#### Add delivery metrics (Sink X-11)
+#### Add delivery metrics (Reaction X-11)
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Small.
 
 All three reactions log failures, reconnects and skips with sanitized fields, but
 none reports metrics or readiness (each discards its `ControlSender`; see
-[Source X-07 and Sink X-11](#source-x-07)). An operator cannot chart retries,
+[Source X-07 and Reaction X-11](#source-x-07)). An operator cannot chart retries,
 skips, cursor lag or delivery latency.
 
 **What remains:** report the shared reaction metrics (deliveries, operations,
 retries by class, reconnects, failures, duration, stream count against
-`maxStreams`) once [Source X-07 and Sink X-11](#source-x-07) define them.
+`maxStreams`) once [Source X-07 and Reaction X-11](#source-x-07) define them.
 
 **Example:** a rising deadlock retry rate on one output alias should be visible
 without reading logs.
@@ -4568,7 +4954,7 @@ without reading logs.
 
 <a id="sp-08"></a>
 
-#### Run the stored-procedure live suites in CI (SP-08, Sink X-15)
+#### Run the stored-procedure live suites in CI (SP-08, Reaction X-15)
 
 **Kind:** Qualification. **Priority:** High. **Effort:** Medium.
 
@@ -4645,7 +5031,7 @@ use the element identity instead.
 delete and lost-commit replay, and the guides state the scope of each
 guarantee.
 
-<a id="plugin-sink-storedproc-postgres"></a>
+<a id="plugin-reaction-storedproc-postgres"></a>
 
 ### PostgreSQL stored-procedure reaction
 
@@ -4656,7 +5042,7 @@ and [CONFIGURATION.md](../../components/reactions/storedproc-postgres/CONFIGURAT
 The shared items above apply. Its credential support waits on [SP-10](#sp-10),
 its progress reporting on [SP-13](#sp-13) and its CI run on [SP-08](#sp-08).
 
-<a id="plugin-sink-storedproc-mysql"></a>
+<a id="plugin-reaction-storedproc-mysql"></a>
 
 ### MySQL stored-procedure reaction
 
@@ -4687,7 +5073,7 @@ replication settings, and use it for the reaction.
 
 **Done when:** the reaction builds its connection without replication fields.
 
-<a id="plugin-sink-storedproc-mssql"></a>
+<a id="plugin-reaction-storedproc-mssql"></a>
 
 ### SQL Server stored-procedure reaction
 
@@ -4699,7 +5085,7 @@ The shared items above apply, including [SP-10](#sp-10) (with Entra ID tokens).
 
 <a id="sms-30"></a>
 
-#### Qualify the SQL Server reaction live (SMS-30, Sink X-15)
+#### Qualify the SQL Server reaction live (SMS-30, Reaction X-15)
 
 **Kind:** Qualification. **Priority:** High. **Effort:** Medium.
 
@@ -4725,7 +5111,7 @@ redirect handling and Entra ID tokens (after [SP-10](#sp-10)).
 
 **Done when:** the SQL Server live suite runs in CI.
 
-<a id="plugin-sink-bridge"></a>
+<a id="plugin-reaction-bridge"></a>
 
 ### Bridge reaction
 
@@ -4737,7 +5123,7 @@ bridge source (Source BR-xx).
 
 <a id="bs-02"></a><a id="bs-11"></a>
 
-#### Honour the lifecycle context in start and stop (BS-02, BS-11, Sink X-01)
+#### Honour the lifecycle context in start and stop (BS-02, BS-11, Reaction X-01)
 
 **Kind:** Issue. **Priority:** High. **Effort:** Medium.
 
@@ -4835,7 +5221,7 @@ and a test covers it.
 
 <a id="bs-06"></a>
 
-#### Log and measure bridge delivery (BS-06, Sink X-11)
+#### Log and measure bridge delivery (BS-06, Reaction X-11)
 
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
@@ -4860,9 +5246,9 @@ and egress status is visible to management.
 
 <a id="bs-07"></a>
 
-#### Correct the bridge documentation (BS-07, Sink X-14)
+#### Correct the bridge documentation (BS-07, Reaction X-14)
 
-**Kind:** Issue. **Priority:** High. **Effort:** Small.
+**Kind:** Documentation. **Priority:** Medium (lowered from High 13 December 2026: documentation only). **Effort:** Small.
 
 The common README says wire version 1, but the protocol is version 2. The
 retry and worker descriptions are wrong for the reaction. The reaction README is 21
@@ -4886,7 +5272,7 @@ sender negotiates protocol 2.
 
 <a id="bs-12"></a>
 
-#### Plan bridge updates and publish the full schema (BS-12, Sink X-10)
+#### Plan bridge updates and publish the full schema (BS-12, Reaction X-10)
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Small.
 
@@ -4981,7 +5367,7 @@ ALPN.
 
 <a id="bs-30"></a>
 
-#### Add bridge reaction tests (BS-30, Sink X-02)
+#### Add bridge reaction tests (BS-30, Reaction X-02)
 
 **Kind:** Qualification. **Priority:** High. **Effort:** Medium.
 
@@ -5025,9 +5411,9 @@ The file reaction is covered by the capture reaction's [CP-03](#cp-03).
 (`lib/src/observability/worker.rs`) are used only by these retired crates and
 a unit test: use them in the ports or delete them.
 
-<a id="sink-d-7"></a>
+<a id="reaction-d-7"></a>
 
-#### Decide which reactions are ported (Sink D-7)
+#### Decide which reactions are ported (Reaction D-7)
 
 **Kind:** Decision. **Priority:** High.
 
@@ -5197,7 +5583,7 @@ matching when row identity is unknown; a port uses canonical row signatures.
 **Kind:** Decision and Issue. **Priority:** Low. **Effort:** Large.
 
 The legacy dashboard was an HTTP and WebSocket server with its own persisted
-dashboards. A plugin needs server-style exposure (Sink X-12), the
+dashboards. A plugin needs server-style exposure (Reaction X-12), the
 output-snapshot reader and component state for saved dashboards. The
 alternative is to rebuild the UI on the SSE reaction.
 
@@ -5221,7 +5607,7 @@ into the plugin's design.
 **Kind:** Issue. **Priority:** Low. **Effort:** Medium to large.
 
 The legacy reaction was an MCP server with resource subscribe, unsubscribe and
-list. A plugin needs Streamable HTTP per Sink X-12, `resources/read`
+list. A plugin needs Streamable HTTP per Reaction X-12, `resources/read`
 from output snapshots, bearer authentication and a session cap.
 
 **What remains:** build the reaction.
@@ -5243,7 +5629,7 @@ placeholders; a port reports measured phases.
 **Kind:** Decision. **Priority:** Low. **Effort:** Medium if ported.
 
 The platform reaction was never published. The owner decides with the Drasi
-Platform roadmap ([Sink D-7](#sink-d-7)). If it is ported, it becomes a delivery reaction
+Platform roadmap ([Reaction D-7](#reaction-d-7)). If it is ported, it becomes a delivery reaction
 using a Redis pipeline with control-event mapping.
 
 **Evidence:** `drasi-core/components/legacy/reactions/platform/`.
@@ -5464,7 +5850,7 @@ copies differed, the shared one picks one behaviour, and new tests pin it:
 
 | Copies | Commits | Shared implementation |
 |---|---|---|
-| Stored-procedure reaction scaffolding: the factory, update planning, `DeliveryHandler::handle`, rendering, lifecycle and erase of the three reactions. The MySQL reaction's runtime and configuration left `mysql-common`, and with them the second `MySqlStoredProcSink` | `29523bd4` (some of its deletions are in `3c8567c2`) | `drasi_storedproc_common::sink` (`StoredProcBackend`, `StoredProcSink<B>`, `StoredProcFactory<B>`, `plan::<B>`), `commands` (`Commands`, `RenderError`) and `update::assess::<B>`. Each database keeps its `Session`, error classification and parameter conversion |
+| Stored-procedure reaction scaffolding: the factory, update planning, `DeliveryHandler::handle`, rendering, lifecycle and erase of the three reactions. The MySQL reaction's runtime and configuration left `mysql-common`, and with them its second stored-procedure reaction type | `29523bd4` (some of its deletions are in `3c8567c2`) | `drasi_storedproc_common::reaction` (`StoredProcBackend`, `StoredProcReaction<B>`, `StoredProcFactory<B>`, `plan::<B>`), `commands` (`Commands`, `RenderError`) and `update::assess::<B>`. Each database keeps its `Session`, error classification and parameter conversion |
 | Client TLS settings (six models) | `83ac3ce5`, `e7bd6b3e`, `37c1914e` | `drasi_network_common::client_tls::ClientTls` (feature `client-tls`): `tlsCaPem`, `tlsClientCertificatePem` and `tlsClientPrivateKeyPem`, one 256 KiB limit, one validation at configuration time; `drasi_mssql_common::client::apply_client_tls` adapts it for Tiberius |
 | Database reconnect loops and transport-error checks (PostgreSQL and SQL Server source workers, `mysql-common`'s replication source) | `e940fe94`, `5f29609d` | `drasi_contracts::runtime::reconnect::reconnect_loop` and `drasi_contracts::is_transport_failure`; SQL codes stay per database |
 | PostgreSQL snapshot reader (source and standalone provider) and the four `quote` copies | `3c8567c2` | `drasi_postgres_common::snapshot::CursorReader` with `RelationPolicy::{Published, Readable}` and batched fetches; `drasi_postgres_common::{quote_identifier, quote_literal}` |
@@ -5788,6 +6174,315 @@ The three broken links in the repository's documents are in
 builds the standalone examples and runs the three checks above, and each remaining item is
 fixed or recorded as deliberate.
 
+<a id="cw-152"></a>
+
+### Fix the rustdoc errors in drasi-contracts and drasi-lib (CW-152)
+
+**Kind:** Cleanup. **Area:** Contracts, core (`lib`), CI.
+**Priority:** Medium. **Effort:** Small.
+
+The API documentation does not build with warnings denied, so broken
+intra-doc links go unnoticed. These errors predate the Continuous Model
+rename.
+
+**Evidence:** `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p drasi-contracts`
+fails on two links to feature-gated functions
+(`configuration_change_schema` at `components/contracts/src/configuration_change.rs:24`,
+`graph_definition_schema` at `components/contracts/src/definition.rs:13`;
+it passes with `--all-features`). The same command for `-p drasi-lib`
+reports ten errors: two links to the removed `DrasiLibBuilder::with_query`
+(`lib/src/lib.rs:61,72`), `crate::ConfigurationStore::capabilities`
+(`lib/src/definition/compatibility/host.rs:24`), and public docs linking
+private items (`graph/engine/specification.rs:1237,1410,1415`,
+`graph/engine/update_plan.rs:56`,
+`graph/recovery/producer_progress.rs:606,610`,
+`management/change_source.rs:451`). Run 13 December 2026.
+
+**What remains:** fix each link (gate the feature-dependent ones with
+`cfg_attr(feature = …)` or name the item in plain code), and add a CI step
+that runs `cargo doc --no-deps` with `-D warnings` for the library crates
+([CW-85](#cw-85)).
+
+**Done when:** the two commands above pass, and CI runs them.
+
+<a id="cw-153"></a>
+
+### Check each compatibility rule in one place (CW-153)
+
+**Kind:** Cleanup (with behaviour risk). **Area:** Core (`lib` definition
+compiler, matcher and engine). **Priority:** Medium. **Effort:** Medium.
+
+The compiler (`lib/src/definition/compile/*`), the matcher
+(`lib/src/definition/compatibility.rs`) and the engine each check some of
+the same compatibility rules, and the copies already differ (review 4, lib
+D1). A user can get a different answer, or a different message, depending on
+which check point refuses first.
+
+**Evidence:**
+
+| Rule | Compiler | Matcher (`definition/compatibility.rs`) | Engine |
+|---|---|---|---|
+| Starting state through a relay (M1.d) | `compile/inputs.rs:212` `gives_starting_state` | `:987` `broken_relay` | `graph/engine/controller/compatibility.rs:210` `broken_relay`, `:270` `check_relay_subscribers` |
+| One subscriber per QoS channel (R6) | `compile/inputs.rs` | `subscribers` | – |
+| Persistent store (M1.h), identity (M1.l), secrets (M1.k) | `compile/slots.rs`, `compile/recovery.rs`, `compile/values.rs` | the matcher's M1 checks | – |
+| Application component scope (R3) | `compile.rs` | `management/creation.rs` | `application/constructor.rs` |
+
+The three M1.d copies decide differently whether a producer that lists no
+starting state gives one on a state lane (`claims.provides`,
+`lists_starting_state`, and the factory's kind capabilities along a relay
+only). The R6 and R3 messages differ between copies. (Rule IDs here only
+name the rows; [CW-147](#cw-147) removes them from messages.)
+
+**What remains:** keep the matcher as the one place for these rules; the
+compiler keeps only structural errors (unknown names, wrong section,
+malformed values) and relies on the matcher, which `seed.rs` and
+`runtime/prepare.rs` already run after it; the engine's bind-time relay
+check calls the matcher's function over a view of the live graph.
+
+**Done when:** each rule has one implementation, and a test per rule shows
+the same refusal and message at configuration, creation and bind time.
+
+<a id="cw-154"></a>
+
+### Remove the duplicate helpers found by review 4 (CW-154)
+
+**Kind:** Cleanup (duplication). **Area:** Core (`lib`), contracts, plugin
+SDK, Host SDK, test components, plugin tests. **Priority:** Medium.
+**Effort:** Medium.
+
+The graph-definition work added parallel copies instead of extending what
+existed (review 4, 12 December 2026; each copy re-checked at `dac11b50a`):
+
+1. **Four ways to test a factory's declaration.** The SDK helper
+   (`components/plugin-sdk/src/testing/declaration.rs`, `KindDeclarations`);
+   a second helper, `components/reactions/testing/declaration.rs`, in a
+   folder that is not a crate, included by the reaction crates through
+   `#[path = "../../../testing/declaration.rs"]` (11 files, for example
+   `components/reactions/http/src/tests/declaration.rs:6`), which
+   `components/AGENTS.md` forbids; nine per-source `declared()` copies
+   (`components/sources/{grpc,http,otel,mock,mysql,postgres,sqlite}/src/tests/declaration.rs`,
+   `sources/bridge/src/tests.rs`, `sources/counter/src/tests.rs`); and
+   `declared_fingerprints`/`change_class` in `plugin-sdk/src/testing.rs`.
+   Keep `KindDeclarations`, move `assert_lists`, `assert_claims`,
+   `assert_refused`, `assert_changes` and `with_inputs` into it, delete the
+   rest, and point `REACTION-GUIDE.md` and `SOURCE-GUIDE.md` at it.
+2. **Declaration and kind-list helpers in both the SDK and contracts.**
+   `plugin-sdk/src/wire.rs:373-440` (`volatile_outputs`,
+   `source_declaration`, `kind_lists::volatile_source`,
+   `volatile_continuous_model`) repeat
+   `KindCapabilities::origin_outputs` and `InstanceDeclaration::origin_outputs`
+   in contracts. Keep the contracts pair; the SDK delegates or drops its
+   copies.
+3. **Two results views:** `components/testing/src/results_view.rs` and
+   `lib/src/test_support/results.rs`. Keep one view-state model where both
+   lib's tests and the test plugin can use it.
+4. **Three in-memory index providers:** `core/src/graph/indexes.rs:291`
+   (`InMemoryIndexProvider`), `components/host-sdk/src/management/memory.rs:24`
+   (`ArchivedMemoryIndexProvider`) and `lib/src/graph/query/pipeline.rs:33`
+   (`MemoryQueryProvider`). Keep core's, with archive and checkpoint-store
+   options.
+5. **Placeholder walkers over `ConfigurationValue`:**
+   `graph/engine/update_plan.rs:286` (`stored_value`),
+   `definition/compile/values.rs:509` (`placeholders`),
+   `graph/engine/specification.rs:1843` (`mask`) and `refused_for_build`;
+   18 production match sites for `ConfigurationValue::Array(` against 3 at
+   the cleanup baseline. One method on `ConfigurationValue` plus a visitor.
+6. **Reference words and JSON pointers:** the `${env:NAME:-default}` body
+   parse twice (`compile/values.rs`, `management/references.rs`), the
+   reference words as string literals in five files beside
+   `REFERENCE_WORDS`, and pointer escaping in three places
+   (`management/references.rs:884,889`, `definition/error.rs`,
+   `components/contracts/src/definition.rs`). Constants, one parser, one
+   pointer helper in contracts (which also fixes [CW-158](#cw-158)'s
+   layering item).
+7. **Bridge kind constants** defined again in
+   `lib/src/definition/compile/isolation.rs:27-29` beside
+   `bridge-common/src/lib.rs`. Move them to contracts and re-export.
+8. **Copied test helpers in the management tests:** `converged`,
+   `definition`, `components` and `locations` in both
+   `lib/tests/management/apply_definition.rs` and `host_components.rs`, and
+   `struct Unprotected` in `apply_definition.rs:284` and
+   `reconciliation_order.rs:500`; the copies already differ. Move them to
+   `lib/tests/support/definition.rs`.
+9. **The Host SDK's query construction path repeats the query plugin's
+   defaults:** `components/host-sdk/src/plugins/factory/query.rs`
+   (`AssignedQueryConfig`, `bind_query_authoring`) translates DrasiLib's
+   `QueryConfig` and restates `language`, `outboxCapacity`, `recovery`,
+   `publication` and `resetConfiguration` (compare
+   `components/continuous-models/query/src/lib.rs`). Take them from the
+   plugin.
+10. **A SHA-256-to-UUID derivation** in
+    `components/instance-host/src/isolation.rs:442` (`request_id`) repeats
+    `core-types/src/component_identity.rs` (`from_digest`) without the
+    version bits.
+
+**Done when:** each copy is removed or recorded as a deliberate difference,
+`rg '#\[path' components --glob '!components/legacy/**'` finds no plugin
+test include, and the existing tests pass.
+
+<a id="cw-155"></a>
+
+### Remove compatibility leftovers and dead paths (CW-155)
+
+**Kind:** Cleanup. **Area:** Core (`lib`), contracts, plugin SDK.
+**Priority:** Medium. **Effort:** Small to medium.
+
+There are no users, so nothing is kept "for compatibility". These remain:
+
+- **`bootstrap_timeout_ms`** is "Accepted for compatibility; DrasiLib no
+  longer reads it" (`lib/src/config/schema.rs:275`,
+  `lib/src/builder.rs:1330-1356` `with_bootstrap_timeout_ms`, `README.md:350`
+  and `:1488`) and is still copied through the configuration conversions.
+  Remove it; the key is then refused as unknown.
+- **`query_results`** (`lib/src/query_results.rs`) is only a re-export and
+  `DEFAULT_OUTBOX_CAPACITY`, but `lib/README.md:61` and `lib/AGENTS.md:16`
+  still describe "snapshot/outbox response and stream types" there. Move the
+  constant to `config`, drop the module and correct both documents.
+- **Four "what is my configuration" APIs:** `DrasiLib::config()`,
+  `current_config()` (`lib_core.rs:1102`), `snapshot_configuration()`
+  (`lib_core.rs:1167`, whose doc at `:1135` still offers it for
+  "Migration") and `desired_configuration()`/`export_definition()`. Keep
+  `config()` and the management views; remove the other two or reduce them
+  to inspection.
+- **`StoredFingerprints`**, a `#[allow(dead_code)]` schema-only mirror of
+  `Fingerprints` (`components/contracts/src/configuration_change.rs:433`).
+  Derive the schema on `Fingerprints`.
+- **A public test builder that panics:** `with_reference`
+  (`components/contracts/src/resources/providers.rs:76`) panics on an
+  invalid ID under an `INVARIANT` comment that is not an invariant. Make it
+  test support or take a `ResourceId`.
+- **A removal that keeps state.** Removing a component always erases
+  (`90827ed60`), but `DisposeReason::validate`
+  (`components/contracts/src/component/lifecycle.rs:58`) still accepts
+  `(Removal, Preserve)`, and `DISPOSE_MATRIX`
+  (`components/plugin-sdk/src/testing.rs:61`) makes every plugin handle it.
+  Refuse it and drop it from the matrix (check first that
+  `lib/src/graph/engine/controller/reconcile/execute.rs:370` never sends it
+  for a removal).
+- **`DependencyStoppedError`** is defined (`lib/src/error.rs`) and never
+  constructed.
+
+**Done when:** each item is removed or corrected, and `rg -i 'for compatibility|migration' lib/src lib/README.md`
+finds no claim of a compatibility path.
+
+<a id="cw-156"></a>
+
+### Keep typed causes in definition and isolation errors (CW-156)
+
+**Kind:** Bug (error handling). **Area:** Core (`lib`), instance host.
+**Priority:** Medium. **Effort:** Small.
+
+- **A start refusal flattens typed issues into a string.**
+  `lib/src/management/creation.rs:47` collects `DefinitionIssue`s and
+  returns `anyhow::ensure!(…, "{}", problems.join("; "))`; the builder wraps
+  it as `InvalidConfig`, so a caller cannot downcast to `DefinitionError` or
+  read issue locations. The same refusal raised by the compiler comes back
+  as `DefinitionError`. Return `DefinitionError`.
+- **"invalid graph definition" is printed twice.** `DefinitionError`'s
+  `Display` starts with it (`lib/src/definition/error.rs:96`), and
+  `lib/src/builder.rs:225` and `lib/src/management.rs:928` prefix it again.
+  One helper that uses `error.to_string()`.
+- **Dropped causes:** `lib/src/lib_core.rs:290` formats the
+  `ComponentName` error into `invalid_config` without `.with_cause`;
+  `components/instance-host/src/isolation.rs:337,362` map control-request
+  errors to `Failure::Unavailable` and drop them, and `Failure::Refused(String)`
+  flattens the rest, so the retry log cannot say why.
+
+**Done when:** each error keeps its source (tests downcast to the typed
+cause and check the message appears once).
+
+<a id="cw-157"></a>
+
+### Remove specification section numbers, backlog IDs and leftover names from code and documents (CW-157)
+
+**Kind:** Cleanup. **Area:** Core (`lib`), components, documents.
+**Priority:** Medium. **Effort:** Medium (mostly mechanical).
+
+The cleanup removed plan and design tags once; they came back with the
+graph-definition work (review 4).
+
+- **Section numbers of a specification that is not in drasi-core** (the
+  coordinator's `docs/graph-definition/*.md`, where "7.2" names a different
+  section in each document): about 336 references in `lib/src` and 234 in
+  `components/` ("(5.5)", "(spec 7.3)", "decided 10 December 2026"), in
+  comments, crate READMEs, guides (`SOURCE-GUIDE.md`,
+  `CONTINUOUS-MODEL-GUIDE.md`), `lib/AGENTS.md` and the corpus README. Find
+  them with `rg '\(spec [0-9]|\([0-9]\.[0-9]+[,)]|decided [0-9]+ December'`.
+  Keep the rule in words. Rule IDs in comments go too ([CW-147](#cw-147)
+  covers messages).
+- **Backlog IDs in user-visible errors:** "(CW-95)" and "(CW-94)" in
+  `lib/src/management/runtime/apply.rs:202,245`, and in doc comments at
+  `runtime/apply.rs:255`, `runtime/hosted.rs:302` and
+  `management/apply.rs:1009`.
+- **"reader" and "consumer" for a subscriber** (decided 9 December 2026,
+  D5): the published fields were renamed, but identifiers, messages and
+  comments remain, for example `component \`{reader}\`` in
+  `lib/src/management/runtime/update_planning.rs:1434`, `lib/src/graph/recovery/producer_progress.rs`,
+  `lib/src/graph/bootstrap/provider.rs`, and the test
+  `a_reset_erases_the_components_own_state_and_its_reader_follows_on`
+  (`lib/tests/management/reset.rs:355`). "Reader" stays only for snapshot
+  reads (`OutputReaders`, `SnapshotReader`, `snapshots.maxReaders`).
+- **Stale names and history:** `components/continuous-models/query/README.md:146`
+  runs the removed `consumer_recovery::` tests;
+  `lib/docs/managed-configuration.md:474` names
+  `resource_construction_timeout_secs` (the setting is
+  `resourceConstructionTimeoutMs`), and `:408` and `:569` are history;
+  `components/PLUGINS.md` omits `drasi.test/results-view`;
+  `components/plugin-architecture.md:127` and
+  `continuous-models/CONTINUOUS-MODEL-GUIDE.md:14` link
+  `bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md` (the folder is `bootstrap/`);
+  the definition corpus documents carry history and false claims
+  (`components/host-sdk/tests/definition_corpus/documents/README.md`
+  "the seeds predate the specification…", "sink objects" in the
+  `developer-guide/stockroom.*.yaml` headers, `http-sink`/`sse-sink` and
+  `maxRetries 0` in `stockroom.live.yaml`/`stockroom.plugins.yaml`, "no
+  longer exist" notes in the drasi-server copies).
+- **A doc comment attached to the wrong item:**
+  `lib/src/graph/engine/specification.rs` (the doc of `kind_admits` runs
+  into the `CreationCheck` trait's, and `kind_admits` has none).
+- **A "pinned" test that pins nothing:**
+  `core-types/src/component_identity.rs:346-348` compares
+  `ComponentId::predictable(fields)` with itself; compare with a literal
+  UUID.
+- **The Host SDK test suite named `migration`**
+  (`components/host-sdk/tests/migration/`) tests configuration changes, not
+  migration; rename it (for example `reconfiguration`) with its nextest
+  filters.
+
+**Done when:** the search commands above find only the kept snapshot-read
+uses, the links resolve, and the pinned test compares with a literal.
+
+<a id="cw-158"></a>
+
+### Split oversized files and keep the graph engine independent of configuration management (CW-158)
+
+**Kind:** Cleanup (structure). **Area:** Core (`lib`). **Priority:** Medium.
+**Effort:** Medium.
+
+- **Production files over the 1,500-line limit** (review 2, R2S-09):
+  `lib/src/definition/compile.rs` (2,072 lines),
+  `definition/compatibility.rs` (2,072), `graph/engine/specification.rs`
+  (1,904), `definition/export.rs` (1,864),
+  `management/runtime/update_planning.rs` (1,779; `plan_updates` and
+  `cascade_rebuilds` are about 300 lines each) and
+  `definition/compile/inputs.rs` (1,737). [CW-153](#cw-153) and
+  [CW-154](#cw-154) shrink several of them first.
+- **The graph engine depends on configuration management:**
+  `graph/engine/specification.rs:1823,1860,1894` and
+  `graph/engine/update_plan.rs:255,298` call
+  `crate::management::references::escape`, and
+  `graph/component/factories.rs:35` registers
+  `management::ConfigurationChangesSourceFactory` in the standard factory
+  registry. Move the pointer helper out ([CW-154](#cw-154) item 6) and let
+  management register its factory.
+- **`lib/AGENTS.md` is a design narrative** (67 KB; nine bullets over 1,500
+  characters). Cut each bullet to its rule and move the behaviour into
+  `lib/docs/managed-configuration.md`.
+
+**Done when:** no production file in `lib/src` is over 1,500 lines without
+a recorded reason, `graph/` has no `crate::management` use, and
+`lib/AGENTS.md` holds rules only.
+
 <a id="cw-134"></a>
 
 ### Refresh the books and guides after the code work settles (CW-134)
@@ -5867,8 +6562,9 @@ developer guide is current: its starter and compiled examples pass
     sections of the developer guide and SOURCE-GUIDE.
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
-  `computation-graph-` prefix. Retire `componentgraph-vs-computationgraph.md`
-  into the migration guide ([CW-73](#cw-73)), and move the GPU cluster demo
+  `computation-graph-` prefix. Delete `componentgraph-vs-computationgraph.md`
+  (a comparison with the retired model, for users who do not exist; see
+  [CW-73](#cw-73)), and move the GPU cluster demo
   runbook out of the core repository's `docs/`.
 - **Generated configuration tables.** The 13 CONFIGURATION files use 8
   different table layouts, and every row repeats metadata the plugin already
@@ -5909,8 +6605,9 @@ before pooling fixtures or relaxing test serialization.
 
 ### Fix the tests that fail intermittently (CW-124)
 
-**Kind:** Test reliability. **Area:** Core graph, the Host SDK SQLite
-fixtures. **Priority:** Medium. **Effort:** Small.
+**Kind:** Test reliability (two may be product bugs). **Area:** Core graph,
+Host SDK, instance host, database plugins. **Priority:** Medium.
+**Effort:** Medium.
 
 **Done** (December 2026): every test this entry and [CW-37](#cw-37) listed now
 waits on progress or completion instead of a wall-clock bound, and passed at
@@ -5951,6 +6648,51 @@ crash, and wall-clock bounds.
   together. Running all 30 `mysql_components` tests in parallel overloads a
   10-core machine; the Makefile runs that suite one test at a time.
 
+Found since (10 to 13 December 2026; each needs a reproduction under
+`cargo nextest run --no-fail-fast` repeated with `--retries 0`, and a cause):
+
+- `migration_crash_recovers_without_loss_or_duplication`
+  (`components/host-sdk/tests/migration/crash.rs`): the worker process
+  segfaults on its deliberate exit, about 1 run in 6; it predates the
+  compatibility work. A crash on exit may be a product defect (a plugin
+  library or runtime torn down while threads run); find out before treating
+  it as a test problem.
+- `a_rebuild_in_the_parent_cascades_into_a_child`
+  (`components/instance-host/tests/processes.rs`): fails about 1 run in 10,
+  on the base commit as well.
+- `application_query_declared_before_its_source_activates_without_readdition`
+  (`lib-integration-tests/tests/application_host.rs`): "start resolved
+  waiting query" under load; passes 5 of 5 alone.
+- `partial_feedback_and_a_reconnect_filter_queued_duplicates`
+  (`components/sources/postgres/tests/live_transactions/subscribers.rs`,
+  PostgreSQL container): times out on the RocksDB memory budget. Not yet
+  compared with the base commit.
+- The `drasi-bridge-common` tests fail when run alone ("logging extension
+  refused") and pass in the workspace run, so they depend on another test
+  binary's set-up (`cargo nextest run -p drasi-bridge-common`).
+  **Unverified** for this entry: not re-run.
+- `require_without_a_ca_verifies_the_server_certificate`
+  (`components/mysql-common/src/capture/connection/tests.rs`) fails on one
+  macOS machine: it takes 11 s, and loading the system roots in-process
+  returns none, while a standalone `load_native_certs` takes 90 ms. It passed
+  there on 10 December; the code did not change. Environment-dependent
+  (keychain access); make the test say so when no system roots load, rather
+  than fail.
+- The definition corpus case for `gpu-cluster-lab/embedded.yaml`
+  (`every_variant_there_and_back_gpu_cluster_lab`) takes about 160 s alone
+  and runs as its own test with a 600 s budget (`.config/nextest.toml:52-54`,
+  `components/host-sdk/tests/definition_corpus/reconcile.rs:38`). Find what
+  makes it slow (it is the largest document) before raising budgets again.
+- Seen before 12 December and not in the full runs of 12 and 13 December,
+  so possibly fixed; watch: corpus "loss authorization only permits complete
+  domain removal" (a rename with an `id` moved back,
+  `lib/src/management/transitions.rs:72`), "conflicting component lifecycle
+  operation is still in progress" in corpus shards and
+  `the_source_is_restarted_and_replaced`, `a_rename_without_id_starts_anew`,
+  and `a_recorder_is_restarted_and_replaced` on a memory store missing one
+  change in about 2 of 24 runs (`components/host-sdk/tests/migration/cases.rs`);
+  the last would be a lost change if it recurs.
+
 **Behaviours found, for an owner decision:**
 
 - A query publishes an input's checkpoint slightly before that input's result
@@ -5962,7 +6704,8 @@ crash, and wall-clock bounds.
   restarts or replaces on until it starts again (compare [CW-123](#cw-123)
   for re-reading producers).
 
-**Done when:** the remaining tests pass reliably under `make test`.
+**Done when:** the remaining tests pass reliably under `make test`, and
+each product defect found on the way has its own entry or fix.
 
 <a id="cw-83"></a>
 
@@ -6204,6 +6947,21 @@ suite (merging DrasiLib's 84 test programs follows):
   The coordinator workspace's `.cargo/config.toml` already sets `debug = 0`.
 
 The rest stays here, including:
+
+- **Five Cargo profiles** (low priority, speed). `make test` builds in
+  `test`, `test-plugins`, `test-host`, `test-host-otel` and `test-host-base`
+  (`Cargo.toml:229-240`, `Makefile:90-125`), so a change in a crate every
+  profile uses, such as `drasi-contracts`, rebuilds the workspace five
+  times. Find which selections can share a profile without the plugin
+  rebuilds that the split removed (for example the three Host SDK feature
+  sets in one profile with separate target directories), and measure a
+  contracts change before and after.
+- **macOS scanning of new binaries** (low priority, developer guidance).
+  Gatekeeper (`syspolicyd`) and endpoint protection (Defender) scan every
+  newly linked test binary and plugin library, a large part of a local
+  rebuild. Note it in the testing guide with the usual remedies (adding the
+  terminal under Developer Tools in Privacy & Security, and excluding the
+  target directory where policy allows), measured on one machine.
 
 - **MySQL suite, still about 15 minutes.** Run 2–3 of its tests at once
   (each test has its own server or database; the Podman machine's CPUs sit
@@ -6819,7 +7577,7 @@ classified correctly. Each needs a reproduction or an evidence-backed closure.
    time-based merge.
 2. **Clock changes during time-based merging.** The merge's grace deadlines use
    the monotonic `tokio::time::Instant` and restart from activation
-   (`drasi-core/lib/src/graph/continuous-models/time_merge.rs`), so wall-clock
+   (`drasi-core/lib/src/graph/continuous_models/time_merge.rs`), so wall-clock
    jumps should not affect them. Confirm with a test or close with that rationale.
 4. **Uncertainty for writes never attempted.** Check whether a storage commit that
    was rejected before submission (for example cancelled while waiting for the
@@ -6975,6 +7733,41 @@ compared along edges), [CW-94](#cw-94) (no live rebinding), [CW-82](#cw-82) and 
 (no loss, no duplicate across the snapshot/live boundary) on both Tokio
 flavours, through linked components and loaded plugins, or is refused at
 binding with a documented reason.
+
+<a id="cw-151"></a>
+
+#### Test Rebootstrap and a source Reset end to end through real plugins (CW-151)
+
+**Kind:** Test (qualification). **Area:** Core (`lib` managed updates),
+Host SDK, query plugin, database sources. **Priority:** Medium.
+**Effort:** Medium.
+
+Update plans of `Rebootstrap` and `Reset` are checked by a unit table
+(`lib/src/graph/engine/update_plan/tests.rs`) and run end to end only with
+the deterministic test components: the Host SDK `migration` suite
+(`components/host-sdk/tests/migration/cases.rs`, `total_rebuilt`,
+`total_recreated_with_its_state`, `total_reset`, on memory and durable
+stores) and `lib/tests/management/reset.rs` (a fixture continuous model).
+No test runs them through a real plugin, so the plugins' own plans,
+bootstrap providers and stores are not covered.
+
+Two cases are missing:
+
+1. **Rebootstrap through the query plugin** with a bootstrap input from a
+   real source (SQLite, and PostgreSQL in the container suite): change the
+   query's text, check the plan, and check the rebuilt results and those of a
+   stateful subscriber against an independent oracle, on a running and on a
+   stopped instance, and across a process exit during the rebuild.
+2. **A Reset of a source that has stateful subscribers and an admission
+   journal.** A source Reset is refused when its recovery configuration
+   would change ("recovery configuration cannot change without verified
+   drain or explicit retirement", `lib/src/management/transitions.rs:12`).
+   What a Reset keeps for an admission journal was decided with
+   [CW-143](#cw-143) (the journal and the state committed with it are kept),
+   but no test applies a Reset to such a source and checks its subscribers.
+
+**Done when:** both cases pass on both Tokio flavours with loaded plugins,
+with result oracles showing no lost or duplicated change.
 
 ### Plugin boundaries, platforms and execution qualification
 
@@ -7307,7 +8100,7 @@ locations rather than treated as resolved.
   not a claim that two entries describe the same defect.
 
 Findings about legacy crates of families without a plugin inform their ports
-([CW-44](#cw-44), [Sink D-7](#sink-d-7)). Working dependency adaptations remain review decisions,
+([CW-44](#cw-44), [Reaction D-7](#reaction-d-7)). Working dependency adaptations remain review decisions,
 not missing features. In particular, incompatible saved formats may be
 explicitly refused under [CW-18](#cw-18); automatic migration of old state is
 not a requirement.
@@ -7388,7 +8181,7 @@ before treating them as implementation work.
 | <a id="cr-k08"></a>CR-K08 | Present | Adaptive batching estimates backlog from throughput instead of measuring queued messages. The shared network helper keeps the heuristic. | `components/network-common/src/batching/adaptive.rs:92-140` | [CW-26](#cw-26): measurement boundaries; not evidence that plugin queue metrics are absent |
 | <a id="cr-k09"></a>CR-K09 | Present | Automatic numeric timestamp units still use magnitude thresholds. Explicit format selection is the alternative; this is not a claim that all timestamps are decoded incorrectly. | `components/mapping-common/src/engine.rs:654-668` | - |
 | <a id="cr-k10"></a>CR-K10 | Present | Garnet's next sorted-set lookup loads every member to merge buffered mutations. It still relies on aggregation-group sets being typically small rather than performing a targeted next-member query. | `components/indexes/garnet/src/result_index.rs:167-174` | [CW-32](#cw-32): measured rescanning cost |
-| <a id="cr-k11"></a>CR-K11 | Partial | The DrasiLib configuration helper that assumed persistence without a provider was removed with `StorageBackendConfig`. Garnet's declared `durability` option still assumes the server's persistence is configured; nothing verifies it (undeclared, Garnet counts as volatile). | `components/indexes/garnet/src/plugin.rs:209-211` | [CW-77](#cw-77): Garnet semantic coverage |
+| <a id="cr-k11"></a>CR-K11 | Partial | The DrasiLib configuration helper that assumed persistence without a provider was removed with `StorageBackendConfig`. Garnet's declared `durability` option still assumes the server's persistence is configured; nothing verifies it (undeclared, Garnet counts as volatile). | `components/indexes/garnet/src/provider/factory.rs:62-110` | [CW-77](#cw-77): Garnet semantic coverage; [CW-148](#cw-148) replaces `durability` with `persistent` |
 | <a id="cr-k12"></a>CR-K12 | Present | RocksDB per-column-family buffer sizes remain fixed after construction even when the manager's overall budget changes. | `components/indexes/rocksdb/src/options.rs:27-35` | [CW-29](#cw-29): distinguish backend buffers from queue budgets |
 | <a id="cr-k13"></a>CR-K13 | Present | The legacy Neo4j source started timestamp-based CDC at the earliest cursor and filtered, a cost of the CDC API; a port should seek where the API allows. | `components/legacy/sources/neo4j/src/cdc.rs:95-98` | [CW-44](#cw-44) |
 | <a id="cr-k14"></a>CR-K14 | Present | The legacy HERE traffic source supported only a `Now` start position; a port declares that it cannot replay. | `components/legacy/sources/here-traffic/src/config.rs:113-120` | [CW-44](#cw-44) |
@@ -7450,7 +8243,7 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="sms-08"></a>SMS-08: the injection gap in the legacy SQL Server reaction | The legacy reaction is removed. The SQL Server stored-procedure reaction accepts only parameter templates (`drasi_template_common::validate_parameter_only`). |
 | <a id="spg-06"></a>SPG-06: remove the format-1 PostgreSQL delivery handler | `PostgresDeliveryHandler` and its `public.drasi_delivery_stream_v1` table creation are removed from `postgres-common`; only the format-4 progress table remains. |
 | <a id="cw-135"></a>CW-135: `drasi.stdevp` panicking on an empty list or NaN | `drasi.stdevp` returns 0 when no numeric value is left (as Cypher's `stDevP` does over no values) and NaN for NaN input; `core/src/evaluation/functions/drasi/tests/stdevp.rs` tests both. |
-| <a id="source-x-08"></a><a id="sink-x-13"></a>Source X-08, Sink X-13: panics on plugin entry paths and lost export errors | A failed or panicking plugin definition reaches the Host as `plugin definition failed: …` (`export_plugin!`, `host-sdk/src/plugins/library.rs`), and every plugin crate denies `expect`, `panic!` and `unreachable!` outside tests through Clippy. |
+| <a id="source-x-08"></a><a id="reaction-x-13"></a>Source X-08, Reaction X-13: panics on plugin entry paths and lost export errors | A failed or panicking plugin definition reaches the Host as `plugin definition failed: …` (`export_plugin!`, `host-sdk/src/plugins/library.rs`), and every plugin crate denies `expect`, `panic!` and `unreachable!` outside tests through Clippy. |
 | <a id="pg-20"></a>PG-20: the PostgreSQL source's mode model and metadata | The component carries its mode as the `SourceMode` enum (`sources/postgres/src/component.rs`), with no impossible `Option` combination, and builds its metadata without `expect`. |
 | <a id="sq-10"></a><a id="sq-11"></a>SQ-10, SQ-11: untyped SQLite source errors | Schema, position and configuration failures are typed `SourceFailure`s (`SchemaChanged`, `PositionUnavailable`, `Unsupported`) across `sqlite-common` (`schema.rs`, `capture/journal.rs`, `capture/identity.rs`, `capture/subscribers.rs`, `lib.rs`). |
 | <a id="ni-03"></a>NI-03: the SSE reaction's own pause gate, exposure rule and token check | The SSE reaction uses `network-common`'s `RequestGate`, `validate_exposure` and `authorize_token` (`cc45be5d`); the template helper set is one definition in `template-common`. |
@@ -7462,7 +8255,7 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="my-16"></a>MY-16: pair the MySQL source and bootstrapper through the coordinator | The transactions source with `startFrom: snapshot` declares a coordination protocol (`drasi_mysql_common::capture::coordination`); its coordinator opens the snapshot from the source's own settings, binding and activation credentials, the paired factories take no configuration, and a provider on the wrong source is refused when the edge binds. SQL Server has the same pairing. |
 | <a id="mk-01"></a><a id="ct-01"></a><a id="source-d-4"></a>MK-01, CT-01, Source D-4: a mock source plugin | `drasi-core/components/sources/mock` (`drasi-source-mock`) provides `drasi.standard/mock` and `drasi.standard/mock-bootstrap` with the legacy generators, interval management, injection behind `test-support`, a declared no-op erase, `DESIGN.md` and `CONFIGURATION.md`; crate tests and `components/host-sdk/tests/mock_source.rs` cover it linked and loaded. Decision (Source D-4): a separate plugin, keeping counter minimal. |
 | <a id="br-01"></a>BR-01: Pause in the bridge source | Pause refuses new data with a retryable `Busy` and returns once no admission is in flight; receipts and control stay live. The sender retries a paused receiver until its `limits.retryBudgetMs` runs out ([BS-01](#bs-01)); `bridge-common/tests/bridge/integration.rs` covers both (`paused_receiver_refuses_new_data_as_busy_and_keeps_control_live`, `a_receiver_paused_longer_than_the_retry_budget_fails_the_input`). |
-| <a id="cw-98"></a><a id="source-d-1"></a><a id="sink-d-1"></a>CW-98, Source D-1, Sink D-1: Erase for plugins that own nothing or own shared state | A component's state lives as long as the component: every deletion (an apply that omits it, a merge or partial-edit removal, `remove_component`, `remove_*_by_*`) disposes it with `StateIntent::Erase`, with no directive and no `erases_owned_state` check. DrasiLib and the Host erase what they keep for it (processing state, checkpoints and progress, its cursors on durable journals, its admission journal, delivery progress and transactional state, component state), and a plugin or component that owns nothing completes Erase as a no-op (the SDK's and `passive_component_lifecycle!`'s `dispose`); `erases_owned_state` now only declares that the plugin also owns external state. A removed store's declaration deletes nothing. The conformance kit runs Erase twice for every plugin (`testing::erase`); kit adoption is [Source X-02](#source-x-02). |
+| <a id="cw-98"></a><a id="source-d-1"></a><a id="reaction-d-1"></a>CW-98, Source D-1, Reaction D-1: Erase for plugins that own nothing or own shared state | A component's state lives as long as the component: every deletion (an apply that omits it, a merge or partial-edit removal, `remove_component`, `remove_*_by_*`) disposes it with `StateIntent::Erase`, with no directive and no `erases_owned_state` check. DrasiLib and the Host erase what they keep for it (processing state, checkpoints and progress, its cursors on durable journals, its admission journal, delivery progress and transactional state, component state), and a plugin or component that owns nothing completes Erase as a no-op (the SDK's and `passive_component_lifecycle!`'s `dispose`); `erases_owned_state` now only declares that the plugin also owns external state. A removed store's declaration deletes nothing. The conformance kit runs Erase twice for every plugin (`testing::erase`); kit adoption is [Source X-02](#source-x-02). |
 | <a id="cw-125"></a>CW-125: seed and change a DrasiLib instance from a graph definition | `GraphDefinition` (`drasi-contracts`) is one YAML document for a whole graph. The builder seeds from it (`with_definition`, `with_definition_yaml`, `with_definition_file`, `with_application_component`, `with_parameters`); an existing instance previews, applies or merges one (`preview_definition`, `apply_definition`), exports its normal form (`export_definition`, `normalize_definition`) and serves its schema (`definition_schema`). Every change is diffed into one journalled configuration change (`configuration_changes`). Tests: `lib/tests/management/apply_definition.rs`, `definition_compile.rs`, `lib-integration-tests/tests/definition_seeding.rs` and the Host SDK `definition_corpus`. |
 | <a id="cw-137"></a>CW-137: a plugin reaction with delivery tracking reading a query replay | `drasi.lib/query-replay` and `CheckpointedReaction` are removed: results leave a graph only through reactions, and a reaction, application or plugin, gets its inputs' current contents at every start through a snapshot input, so no reaction records a replay position. |
 | <a id="ct-02"></a>CT-02: let the counter be removed with erase | Every deletion requests Erase whether or not the factory declares `erases_owned_state`, and the counter, which owns no state, completes it as a no-op ([CW-98](#cw-98)). |
