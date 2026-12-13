@@ -120,11 +120,14 @@ a replace sets an element, a patch updates it and a delete removes it. It
 takes its input bindings and drops an input that is no longer bound. Each
 event it applies (`Replaced`, `Changed`, `Disconnected`) is kept in order and
 sent to subscribers. A producer with no state (a map-filter) gives it an empty
-starting state.
+starting state. With `journal`, each event is also appended to that file as
+one JSON line before the view applies it (`results_view::read_journal` reads
+them back), so a test can read a view that runs in another process.
 
 | Setting | Plan |
 |---|---|
 | `note` | in place |
+| `journal` | restart |
 | `onPermanentFailure` | recreate |
 
 ## Where it is used

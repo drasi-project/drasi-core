@@ -111,7 +111,9 @@ control (spec 4.6):
   configuration and journals one change. Connections across an isolation
   boundary are generated bridge pairs (a bridge reaction beside the
   producer, a bridge source beside the reader); they are never authored or
-  exported. The parent's graph runs only its own share.
+  exported. A pair carries the producer's current contents as well as its
+  changes, so a reader starts from them as it would beside the producer.
+  The parent's graph runs only its own share.
 - Each group's child is this executable, launched with a manifest the parent
   derives from its own: ID `<parent>.<group>`, state directory
   `stateDir/i/<group>`, the parent's `plugins`, `providers` and `runtime`, the
@@ -135,7 +137,8 @@ control (spec 4.6):
   share again; meanwhile its components are reported failed in the parent's
   status. A volatile generated bridge carries on after either end starts
   again (see the [bridge contract](../bridge-common/README.md)); what was in
-  flight is lost.
+  flight is lost, and the readers that start again start from the
+  producer's contents as they are then.
 
 Generated bridges are volatile Unix-socket links under the parent's
 temporary directory; a connection whose pipe asks for durable delivery

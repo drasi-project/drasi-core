@@ -11,7 +11,10 @@ use drasi_contracts::{
     GraphProducerIdentity, GraphProducerProgress, OutputEnvelope, PortId, ProducerSession,
     ProducerStatus, SystemMetadata,
 };
-use drasi_plugin_sdk::{AdmissionErrorKind, HostAdmission};
+use drasi_plugin_sdk::{
+    transformer::{apply_operations, difference, Rows},
+    AdmissionErrorKind, HostAdmission,
+};
 use futures::{stream::FuturesUnordered, StreamExt};
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -24,14 +27,27 @@ use crate::{
     config::LinkContract,
     protocol::{
         read_message, write_message, AcceptanceBoundary, ControlRequest, ControlResponse,
-        DataHello, DataRequest, DataResponse, Lane, LinkStatus, Receipt, Welcome, CONTROL_BYTES,
-        PROTOCOL_VERSION,
+        DataHello, DataRequest, DataResponse, Lane, LinkStatus, Receipt, StateFrame, Welcome,
+        CONTROL_BYTES, PROTOCOL_VERSION,
     },
+    starting_state::{add_contents, Contents, StartingState},
     transport::{deadline, BoxIo, Listener},
     BridgeError, ErrorCode, IngressCut, IngressDrainStatus, PortableEnvelopeCodec, Profile, Result,
 };
 
 const PRODUCER_NAMESPACE: &str = "54b3e259-f67c-55e3-987d-8aa1b1fd5921";
+
+/// Reserves room in the volatile queue for one output.
+fn reserve(queue: &mpsc::Sender<OutputEnvelope>) -> Result<mpsc::Permit<'_, OutputEnvelope>> {
+    queue.try_reserve().map_err(|error| match error {
+        mpsc::error::TrySendError::Full(_) => {
+            BridgeError::new(ErrorCode::Busy, "volatile ingress queue is full")
+        }
+        mpsc::error::TrySendError::Closed(_) => {
+            BridgeError::new(ErrorCode::Closed, "volatile ingress queue is closed")
+        }
+    })
+}
 
 /// Control connections served at once: the sender's and one observer's.
 const CONTROL_CONNECTION_SLOTS: usize = 2;
@@ -110,18 +126,29 @@ struct VolatileState {
     last: Option<([u8; 32], AdmissionReceipt)>,
     /// How many sessions came before the current one.
     sessions: u64,
-    /// The position of the last frame admitted in earlier sessions: the
-    /// source's sequence continues across sessions.
-    base: u64,
+    /// The session's starting state.
+    header: Header,
 }
 
-impl VolatileState {
-    /// The position of the frame with client `sequence` of the session.
-    fn position(&self, sequence: u64) -> Result<u64> {
-        self.base
-            .checked_add(sequence)
-            .ok_or_else(|| BridgeError::invalid("volatile receiver positions exhausted"))
-    }
+/// What a session has said of the producer's current contents, which come
+/// before its first change.
+#[derive(Default)]
+enum Header {
+    /// Nothing yet.
+    #[default]
+    Pending,
+    /// The contents so far of a transfer not yet complete.
+    Receiving(Rows),
+    /// The contents are complete, absent, or the session began with a change.
+    Settled,
+}
+
+/// The position after `emitted`: the source's sequence continues across
+/// sessions.
+fn next_position(emitted: u64) -> Result<u64> {
+    emitted
+        .checked_add(1)
+        .ok_or_else(|| BridgeError::invalid("volatile receiver positions exhausted"))
 }
 
 /// Where admitted frames go: the Host's admission journal (durable), or this
@@ -135,11 +162,14 @@ struct VolatileIngress {
     queue: mpsc::Sender<OutputEnvelope>,
     identity: GraphProducerIdentity,
     state: Mutex<VolatileState>,
+    starting: Arc<StartingState>,
 }
 
 pub struct Receiver {
     pub contract: LinkContract,
     pub codec: PortableEnvelopeCodec,
+    /// Decodes the producer's contents: additions, never a transaction.
+    contents_codec: PortableEnvelopeCodec,
     pub cancel: CancellationToken,
     pub observations: Arc<Observations>,
     ingress: Ingress,
@@ -160,30 +190,43 @@ pub struct Receiver {
 }
 
 impl Receiver {
+    /// A volatile receiver keeps the producer's current contents in
+    /// `starting` (a new activation of it) and serves them from there.
     pub fn new(
         contract: LinkContract,
         graph_id: &str,
         admission: Option<HostAdmission>,
         queue: Option<mpsc::Sender<OutputEnvelope>>,
         observations: Arc<Observations>,
+        starting: Arc<StartingState>,
     ) -> anyhow::Result<Arc<Self>> {
         let codec = PortableEnvelopeCodec::new(
             contract.delivery,
             contract.namespace.clone(),
             contract.limits.clone(),
         )?;
+        let contents_codec = PortableEnvelopeCodec::new(
+            crate::PortableDelivery::Events,
+            contract.namespace.clone(),
+            contract.limits.clone(),
+        )?;
         let ingress = match (contract.profile, admission, queue) {
             (Profile::Durable, Some(admission), None) => Ingress::Durable(admission),
-            (Profile::Volatile, None, Some(queue)) => Ingress::Volatile(VolatileIngress {
-                queue,
-                identity: GraphProducerIdentity::volatile(
+            (Profile::Volatile, None, Some(queue)) => {
+                let identity = GraphProducerIdentity::volatile(
                     contract.receiver_instance.clone(),
                     graph_id.into(),
                     contract.receiver_endpoint.clone(),
                     contract.receiver_stream.clone(),
-                )?,
-                state: Mutex::new(VolatileState::default()),
-            }),
+                )?;
+                starting.begin(identity.clone());
+                Ingress::Volatile(VolatileIngress {
+                    queue,
+                    identity,
+                    state: Mutex::new(VolatileState::default()),
+                    starting,
+                })
+            }
             _ => anyhow::bail!(
                 "a durable bridge receiver admits through the Host and has no queue; \
                  a volatile one has its own queue and no admission"
@@ -196,6 +239,7 @@ impl Receiver {
         Ok(Arc::new(Self {
             contract,
             codec,
+            contents_codec,
             cancel: CancellationToken::new(),
             observations,
             ingress,
@@ -277,7 +321,7 @@ impl Receiver {
                 (
                     self.session.lock().await.clone(),
                     state.head,
-                    state.position(state.head)?,
+                    volatile.starting.emitted(),
                     Vec::new(),
                 )
             }
@@ -440,11 +484,14 @@ impl Receiver {
                 let mut state = volatile.state.lock().await;
                 // A volatile sender keeps nothing of its link: one that
                 // arrives without a session started again, and opens a new
-                // session that continues the source's positions.
-                if expected.is_none() && state.head > 0 {
-                    state.base = state.position(state.head)?;
+                // session that continues the source's positions and begins
+                // with the producer's current contents again.
+                if expected.is_none()
+                    && (state.head > 0 || !matches!(state.header, Header::Pending))
+                {
                     state.head = 0;
                     state.last = None;
+                    state.header = Header::Pending;
                     state.sessions = state
                         .sessions
                         .checked_add(1)
@@ -668,39 +715,62 @@ impl Receiver {
                         "volatile client sequence is expired or has a gap",
                     ));
                 }
-                let permit = volatile.queue.try_reserve().map_err(|error| match error {
-                    mpsc::error::TrySendError::Full(_) => {
-                        BridgeError::new(ErrorCode::Busy, "volatile ingress queue is full")
-                    }
-                    mpsc::error::TrySendError::Closed(_) => {
-                        BridgeError::new(ErrorCode::Closed, "volatile ingress queue is closed")
-                    }
-                })?;
-                let position = state.position(request.sequence)?;
+                if matches!(state.header, Header::Receiving(_)) {
+                    return Err(BridgeError::invalid(
+                        "a change came before the producer's contents were complete",
+                    ));
+                }
+                let permit = reserve(&volatile.queue)?;
+                let begins = matches!(state.header, Header::Pending);
                 let stream = self.contract.receiver_stream.clone();
-                let mut system = SystemMetadata::new(stream.clone(), position)
-                    .with_ordering(input.system().ordering());
-                if let Some(timestamp) = input.system().timestamp() {
-                    system = system.with_timestamp(timestamp);
-                }
-                if let Some(position) = input.system().source_position() {
-                    system = system.with_source_position(position.clone());
-                }
-                if let Some(control) = input.system().control() {
-                    system = system.with_control(control.clone());
-                }
-                let mut output = input.derive(
-                    emission_id(&stream, position).map_err(BridgeError::invalid_cause)?,
-                    input.changes().clone(),
-                    system,
-                );
-                GraphProducerProgress::annotate(&mut output, &volatile.identity, position)
-                    .map_err(BridgeError::invalid_cause)?;
-                let receipt = AdmissionReceipt {
-                    session: request.session.clone(),
-                    sequence: request.sequence,
-                    position,
-                };
+                let (receipt, output) = volatile.starting.update(|view| {
+                    let view = view.as_mut().ok_or_else(|| {
+                        BridgeError::new(ErrorCode::Closed, "bridge receiver is stopping")
+                    })?;
+                    let position = next_position(view.emitted)?;
+                    let mut system = SystemMetadata::new(stream.clone(), position)
+                        .with_ordering(input.system().ordering());
+                    if let Some(timestamp) = input.system().timestamp() {
+                        system = system.with_timestamp(timestamp);
+                    }
+                    if let Some(position) = input.system().source_position() {
+                        system = system.with_source_position(position.clone());
+                    }
+                    if let Some(control) = input.system().control() {
+                        system = system.with_control(control.clone());
+                    }
+                    let mut output = input.derive(
+                        emission_id(&stream, position).map_err(BridgeError::invalid_cause)?,
+                        input.changes().clone(),
+                        system,
+                    );
+                    GraphProducerProgress::annotate(&mut output, &volatile.identity, position)
+                        .map_err(BridgeError::invalid_cause)?;
+                    // A session that begins with a change carries no
+                    // contents; otherwise the change keeps them current.
+                    let contents = match &view.contents {
+                        _ if begins => Some(Contents::Absent),
+                        Contents::Rows(rows) => {
+                            let mut rows = rows.clone();
+                            apply_operations(&mut rows, input.changes().operations())
+                                .map_err(BridgeError::invalid_cause)?;
+                            Some(Contents::Rows(rows))
+                        }
+                        _ => None,
+                    };
+                    if let Some(contents) = contents {
+                        view.contents = contents;
+                    }
+                    view.emitted = position;
+                    Ok::<_, BridgeError>((
+                        AdmissionReceipt {
+                            session: request.session.clone(),
+                            sequence: request.sequence,
+                            position,
+                        },
+                        output,
+                    ))
+                })?;
                 permit.send(OutputEnvelope {
                     execution_context: drasi_plugin_sdk::telemetry::ExecutionContext::current(),
                     port: PortId::output(),
@@ -708,6 +778,7 @@ impl Receiver {
                 });
                 state.head = request.sequence;
                 state.last = Some((digest, receipt.clone()));
+                state.header = Header::Settled;
                 receipt
             }
         };
@@ -718,6 +789,118 @@ impl Receiver {
         // and sequence, not acknowledge on a replacement generation's behalf.
         self.check_generation(request.generation)?;
         Ok(self.receipt(receipt))
+    }
+
+    /// Takes one frame of the producer's current contents, which a session
+    /// sends before its first change. Complete contents replace those the
+    /// source holds; when the source already held contents (the sender
+    /// started again), it emits the difference, so its readers follow.
+    async fn admit_state(&self, request: &DataRequest, frame: StateFrame) -> Result<()> {
+        let _data = self.admission_gate.lock().await;
+        if self.sealed.load(Ordering::Acquire) {
+            return Err(BridgeError::new(
+                ErrorCode::Sealed,
+                "ingress is sealed; resolve existing receipts over control",
+            ));
+        }
+        if self.paused.load(Ordering::Acquire) {
+            return Err(BridgeError::new(
+                ErrorCode::Busy,
+                "ingress is paused; retry after the receiving graph resumes",
+            ));
+        }
+        self.check_generation(request.generation)?;
+        self.check_session(&request.session).await?;
+        let Ingress::Volatile(volatile) = &self.ingress else {
+            return Err(BridgeError::new(
+                ErrorCode::Incompatible,
+                "a durable link carries no starting state",
+            ));
+        };
+        let mut state = volatile.state.lock().await;
+        // A retry of a frame of contents already complete.
+        if matches!(state.header, Header::Settled) {
+            return Ok(());
+        }
+        let contents = match frame {
+            StateFrame::Absent => None,
+            StateFrame::Contents { first, last } => {
+                let mut rows = match &state.header {
+                    _ if first => Rows::new(),
+                    Header::Receiving(rows) => rows.clone(),
+                    _ => {
+                        return Err(BridgeError::invalid(
+                            "the producer's contents did not begin",
+                        ))
+                    }
+                };
+                if !request.envelope.is_empty() {
+                    let part = self.contents_codec.decode(&request.envelope)?;
+                    add_contents(&mut rows, part.changes().operations())?;
+                }
+                // Kept until the contents settle, so a retry of the last
+                // frame completes them.
+                state.header = Header::Receiving(rows.clone());
+                if !last {
+                    return Ok(());
+                }
+                Some(rows)
+            }
+        };
+        let stream = self.contract.receiver_stream.clone();
+        let changed = volatile.starting.update(|view| {
+            let view = view.as_ref().ok_or_else(|| {
+                BridgeError::new(ErrorCode::Closed, "bridge receiver is stopping")
+            })?;
+            match (&view.contents, &contents) {
+                (Contents::Rows(held), Some(rows)) => {
+                    let position = next_position(view.emitted)?;
+                    difference(held, rows, stream.clone(), position)
+                        .map_err(BridgeError::invalid_cause)?
+                        .map(|changes| {
+                            let mut output = changes.derive(
+                                emission_id(&stream, position)
+                                    .map_err(BridgeError::invalid_cause)?,
+                                changes.changes().clone(),
+                                SystemMetadata::new(stream.clone(), position),
+                            );
+                            GraphProducerProgress::annotate(
+                                &mut output,
+                                &volatile.identity,
+                                position,
+                            )
+                            .map_err(BridgeError::invalid_cause)?;
+                            Ok::<_, BridgeError>((position, output))
+                        })
+                        .transpose()
+                }
+                _ => Ok(None),
+            }
+        })?;
+        let permit = changed
+            .as_ref()
+            .map(|_| reserve(&volatile.queue))
+            .transpose()?;
+        volatile.starting.update(|view| {
+            let view = view.as_mut().ok_or_else(|| {
+                BridgeError::new(ErrorCode::Closed, "bridge receiver is stopping")
+            })?;
+            view.contents = match contents {
+                Some(rows) => Contents::Rows(rows),
+                None => Contents::Absent,
+            };
+            if let (Some((position, output)), Some(permit)) = (changed, permit) {
+                view.emitted = position;
+                permit.send(OutputEnvelope {
+                    execution_context: drasi_plugin_sdk::telemetry::ExecutionContext::current(),
+                    port: PortId::output(),
+                    envelope: output,
+                });
+            }
+            Ok::<_, BridgeError>(())
+        })?;
+        state.header = Header::Settled;
+        Ok(())
     }
 
     async fn control_connection(self: Arc<Self>, mut io: BoxIo, local: bool) -> Result<()> {
@@ -956,6 +1139,19 @@ impl Receiver {
                     ErrorCode::StaleGeneration,
                     "data frame is not bound to its negotiated connection",
                 ));
+            }
+            if let Some(frame) = request.state {
+                let response = match deadline(timeout, self.admit_state(&request, frame)).await {
+                    Ok(()) => DataResponse::State,
+                    Err(error) => DataResponse::Failure(error),
+                };
+                self.check_generation(hello.generation)?;
+                deadline(
+                    timeout,
+                    write_message(&mut io, Lane::Receipt, &response, CONTROL_BYTES),
+                )
+                .await?;
+                continue;
             }
             self.observations.in_flight.store(true, Ordering::Release);
             let result = deadline(timeout, self.admit(&request)).await;

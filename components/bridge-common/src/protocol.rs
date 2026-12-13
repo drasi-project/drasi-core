@@ -13,7 +13,7 @@ use crate::{
     IngressDrainStatus, Profile, Result,
 };
 
-pub const PROTOCOL_VERSION: u16 = 3;
+pub const PROTOCOL_VERSION: u16 = 4;
 pub const CONTROL_BYTES: usize = 16 * 1024;
 const MAGIC: &[u8; 4] = b"DRBG";
 
@@ -127,6 +127,8 @@ pub struct DataHello {
     pub contract: [u8; 32],
 }
 
+/// A data frame: a change with its client `sequence`, or, with `state`, a
+/// part of the producer's current contents, which takes no sequence.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DataRequest {
@@ -135,13 +137,32 @@ pub struct DataRequest {
     pub sequence: u64,
     #[serde(with = "serde_bytes")]
     pub envelope: Vec<u8>,
+    pub state: Option<StateFrame>,
+}
+
+/// The producer's current contents, which a volatile sender sends at the
+/// start of each session, before any change: the starting state of the
+/// receiver's readers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum StateFrame {
+    /// Rows of the contents, as additions. The first part of a session
+    /// begins the contents and the last completes them; until then the
+    /// receiver keeps the contents it had.
+    Contents { first: bool, last: bool },
+    /// The producer gives no starting state: readers start empty.
+    Absent,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DataResponse {
-    Ready { generation: u64 },
+    Ready {
+        generation: u64,
+    },
     Receipt(Receipt),
+    /// The state frame was taken.
+    State,
     Failure(BridgeError),
 }
 

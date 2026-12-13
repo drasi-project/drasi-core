@@ -30,9 +30,17 @@ progress, so a volatile or unidentified producer is refused at wiring (the
 sender node carries a terminal binding failure). A volatile sender declares an
 unkeyed input.
 
-The reaction has no worker: Pause and Resume succeed because the Host calls no
-`handle` while paused. Stop releases the connection and the mapping lock.
-Erasing disposal removes the durable mapping file idempotently.
+Its input is a snapshot input: at each start a volatile sender receives the
+producer's current contents, keeps them current with each change the receiver
+takes, and sends them at the start of each receiver session, before any
+change (see [Starting state](../../bridge-common/README.md#starting-state)).
+A durable sender's input asks for no starting state, and it refuses one.
+
+One worker checks the idle link every 250 ms, so a receiver that started
+again gets the contents without waiting for a change. Pause stops the checks
+(the Host calls no `handle` while paused) and Resume restarts them. Stop ends
+the worker, then releases the connection and the mapping lock. Erasing
+disposal removes the durable mapping file idempotently.
 
 A refused or interrupted attempt (for example `Busy` from a paused receiver)
 is retried until the input's `limits.retryBudgetMs` (default 120 s) runs out,

@@ -321,6 +321,19 @@ impl SnapshotConsumer for PluginComponentProxy {
             )
             .await
     }
+
+    async fn complete_starting_state(&mut self, port: &PortId) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.metadata.capabilities.snapshot_inputs.contains(port),
+            "reaction input {port} does not support snapshot replacement"
+        );
+        self.inner
+            .unit(
+                abi::operation::SNAPSHOT_COMPLETE,
+                &wire::encode(&port.as_str())?,
+            )
+            .await
+    }
 }
 #[async_trait]
 impl Service for PluginComponentProxy {

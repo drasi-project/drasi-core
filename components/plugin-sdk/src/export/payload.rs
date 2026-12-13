@@ -594,6 +594,26 @@ pub(super) async fn execute_payload(
                 reaction.handle(input).await?;
             }
         }
+        SNAPSHOT_COMPLETE => {
+            let Component::Reaction(reaction) = &mut *component else {
+                anyhow::bail!(
+                    "delivery-reaction operations require their negotiated delivery service"
+                );
+            };
+            let port = drasi_contracts::PortId::try_new(wire::decode::<String>(input)?)?;
+            anyhow::ensure!(
+                instance
+                    .factory
+                    .capabilities
+                    .snapshot_inputs
+                    .contains(&port),
+                "reaction input {port} has no registered snapshot capability"
+            );
+            let Some(consumer) = reaction.snapshot_consumer(&port) else {
+                anyhow::bail!("reaction input {port} does not support snapshot replacement");
+            };
+            consumer.complete_starting_state(&port).await?;
+        }
         RUN => {
             let Component::Service(service) = &mut *component else {
                 anyhow::bail!("operation {code} does not apply to the component's role")

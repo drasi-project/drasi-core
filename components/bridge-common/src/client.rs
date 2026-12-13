@@ -11,7 +11,7 @@ use crate::{
     config::LinkContract,
     protocol::{
         read_message, write_message, AcceptanceBoundary, ControlRequest, ControlResponse,
-        DataHello, DataResponse, Lane, LinkStatus, Receipt, Welcome, CONTROL_BYTES,
+        DataHello, DataResponse, Lane, LinkStatus, Receipt, StateFrame, Welcome, CONTROL_BYTES,
         PROTOCOL_VERSION,
     },
     transport::{connect, deadline, BoxIo},
@@ -192,6 +192,36 @@ impl Client {
         sequence: u64,
         envelope: &[u8],
     ) -> Result<Receipt> {
+        match self.exchange(session, sequence, envelope, None).await? {
+            DataResponse::Receipt(receipt) => Ok(receipt),
+            DataResponse::Failure(error) => Err(error),
+            _ => Err(BridgeError::invalid("unexpected data admission response")),
+        }
+    }
+
+    /// Sends one frame of the producer's current contents in `session`,
+    /// before its first change. A retry of a frame the receiver took is
+    /// answered as taken.
+    pub async fn send_state(
+        &mut self,
+        session: &ProducerSession,
+        frame: StateFrame,
+        envelope: &[u8],
+    ) -> Result<()> {
+        match self.exchange(session, 0, envelope, Some(frame)).await? {
+            DataResponse::State => Ok(()),
+            DataResponse::Failure(error) => Err(error),
+            _ => Err(BridgeError::invalid("unexpected state frame response")),
+        }
+    }
+
+    async fn exchange(
+        &mut self,
+        session: &ProducerSession,
+        sequence: u64,
+        envelope: &[u8],
+        state: Option<StateFrame>,
+    ) -> Result<DataResponse> {
         let timeout = self.config.limits.timeout();
         let welcome = self
             .welcome
@@ -237,12 +267,14 @@ impl Client {
             sequence: u64,
             #[serde(with = "serde_bytes")]
             envelope: &'a [u8],
+            state: Option<StateFrame>,
         }
         let request = Request {
             generation,
             session,
             sequence,
             envelope,
+            state,
         };
         let mut io = self.data.take().ok_or_else(|| {
             BridgeError::new(ErrorCode::Closed, "bridge data lane is not connected")
@@ -259,10 +291,6 @@ impl Client {
         })
         .await?;
         self.data = Some(io);
-        match response {
-            DataResponse::Receipt(receipt) => Ok(receipt),
-            DataResponse::Failure(error) => Err(error),
-            _ => Err(BridgeError::invalid("unexpected data admission response")),
-        }
+        Ok(response)
     }
 }

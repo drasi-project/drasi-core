@@ -716,6 +716,12 @@ pub mod operation {
     /// `SourceCatchUp`; the reply is a MessagePack bool. Available only when
     /// the source declares the re-read check capability.
     pub const REREAD_CHECK: u32 = 31;
+    /// Ends a reaction's starting state of one snapshot input, after its
+    /// SNAPSHOT envelopes, if any, and before any change.
+    ///
+    /// The payload is the input port ID as MessagePack text. Available only
+    /// when the reaction declares snapshot inputs.
+    pub const SNAPSHOT_COMPLETE: u32 = 32;
 }
 
 /// [`PollResult::state`] when the operation has not completed; its reply is

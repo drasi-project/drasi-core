@@ -1,111 +1,73 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use drasi_bridge_common::{
     client::{BridgeControl, Client},
-    protocol::{Receipt, Welcome},
+    encode_contents,
+    protocol::{Receipt, StateFrame, Welcome},
     state::{LogicalInput, MappingFile, SenderState},
     BridgeConfig, BridgeError, ErrorCode, PortableEnvelopeCodec, Profile, TlsResource,
 };
 use drasi_plugin_sdk::contracts::{
-    ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope,
-    ReactionCompletion,
+    runtime::workers::{join_owned_worker_gracefully, spawn_component_worker},
+    ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope, PortId,
+    ProducerSession, ReactionCompletion, SnapshotConsumer,
 };
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
-        StartContext, StopContext,
+        ResumeContext, StartContext, StopContext,
     },
+    transformer::{apply_operations, Rows},
     PluginComponent, PluginReaction,
 };
+use tokio::{
+    sync::{watch, Mutex},
+    task::JoinHandle,
+};
 
-/// The sending endpoint. Construction opens nothing; Start loads (and owns)
-/// the sender mapping and Stop releases it.
-pub struct BridgeReaction {
-    config: BridgeConfig,
-    graph_id: String,
-    descriptor: ComponentDescriptor,
-    scope: DeliveryScope,
-    codec: PortableEnvelopeCodec,
-    state: Option<SenderState>,
-    client: Option<Client>,
+/// How often an idle link is checked: a receiver that started again is sent
+/// the producer's current contents within this time.
+const LINK_CHECK_INTERVAL: Duration = Duration::from_millis(250);
+
+/// What the link carries of the producer's current contents.
+#[derive(Clone)]
+enum Carried {
+    /// No starting state was ended: a session begins with its first change.
+    Unknown,
+    /// The producer gave no starting state.
+    Absent,
+    /// The producer's current contents: its starting state and every change
+    /// the receiver has taken since.
+    Rows(Rows),
 }
 
-impl BridgeReaction {
-    /// Creates the sending endpoint; nothing is opened until Start.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the configuration is not a valid sender
-    /// configuration or `graph_id` is not a valid identifier.
-    pub fn new(config: BridgeConfig, graph_id: String) -> anyhow::Result<Self> {
-        config.validate_role(ComponentRole::Reaction)?;
-        let descriptor = config.descriptor(ComponentRole::Reaction)?;
-        drasi_bridge_common::config::identifier(&graph_id)?;
-        let scope = DeliveryScope::new(
-            config.sender_instance.clone(),
-            graph_id.clone(),
-            descriptor.id().clone(),
-        )?;
-        let codec = PortableEnvelopeCodec::new(
-            config.delivery,
-            config.namespace.clone(),
-            config.limits.clone(),
-        )?;
-        Ok(Self {
-            config,
-            graph_id,
-            descriptor,
-            scope,
-            codec,
-            state: None,
-            client: None,
-        })
-    }
+/// The link of one activation: the sender mapping, the connection and what
+/// the link carries of the producer's contents.
+struct Link {
+    config: BridgeConfig,
+    scope: DeliveryScope,
+    codec: Arc<PortableEnvelopeCodec>,
+    state: SenderState,
+    client: Client,
+    carried: Carried,
+    /// The receiver session that has the producer's current contents.
+    settled: Option<ProducerSession>,
+}
 
-    /// Returns the link's read-only control lane while started.
-    pub fn control(&self) -> Option<BridgeControl> {
-        self.client.as_ref().map(Client::control)
-    }
-
-    /// Returns the last receipt: local evidence only, which proves receiver
-    /// admission, never graph drain.
-    pub fn last_receipt(&self) -> Option<&Receipt> {
-        self.state
-            .as_ref()
-            .and_then(SenderState::last)
-            .and_then(|mapping| mapping.receipt.as_ref())
-    }
-
-    fn mapping(&self) -> anyhow::Result<Option<MappingFile>> {
-        self.config
-            .mapping_directory
-            .as_ref()
-            .map(|directory| {
-                MappingFile::new(
-                    Path::new(directory),
-                    &self.config.sender_instance,
-                    &self.graph_id,
-                    self.config.sender_endpoint.as_str(),
-                )
-            })
-            .transpose()
-    }
-
-    fn tls(&self) -> anyhow::Result<Option<Arc<TlsResource>>> {
-        let Some(recipe) = &self.config.tls else {
-            return Ok(None);
-        };
-        let tls = recipe.resolve(Path::new("."))?;
-        tls.validate_role(false)?;
-        Ok(Some(tls))
-    }
-
+impl Link {
     fn check_receiver_state(&self, welcome: &Welcome) -> anyhow::Result<()> {
-        let last = self.state.as_ref().and_then(SenderState::last);
+        let last = self.state.last();
         let expected = last.map_or(Some(1), |mapping| {
             if mapping.receipt.is_some() {
                 mapping.client_sequence.checked_add(1)
@@ -134,19 +96,328 @@ impl BridgeReaction {
         if error.code != ErrorCode::StateLost || self.config.profile != Profile::Volatile {
             return Ok(false);
         }
-        if let Some(state) = self.state.as_mut() {
-            state.forget_volatile_link()?;
-        }
+        self.state.forget_volatile_link()?;
+        self.settled = None;
         Ok(true)
     }
 
-    async fn release(&mut self) -> anyhow::Result<()> {
-        if let Some(client) = &mut self.client {
-            client.invalidate().await;
+    /// Sends the producer's current contents to `session`, once, before its
+    /// first change.
+    async fn settle(&mut self, session: &ProducerSession) -> Result<(), BridgeError> {
+        if self.settled.as_ref() == Some(session) {
+            return Ok(());
         }
-        self.client = None;
-        if let Some(mut state) = self.state.take() {
-            state.shutdown().await?;
+        match &self.carried {
+            Carried::Unknown => {}
+            Carried::Absent => {
+                self.client
+                    .send_state(session, StateFrame::Absent, &[])
+                    .await?
+            }
+            Carried::Rows(rows) => {
+                let parts = encode_contents(
+                    &self.codec,
+                    &self.config.stream,
+                    rows,
+                    self.config.limits.max_operations,
+                )?;
+                let count = parts.len();
+                for (index, part) in parts.into_iter().enumerate() {
+                    let frame = StateFrame::Contents {
+                        first: index == 0,
+                        last: index + 1 == count,
+                    };
+                    self.client.send_state(session, frame, &part).await?;
+                }
+            }
+        }
+        self.settled = Some(session.clone());
+        Ok(())
+    }
+
+    /// Connects, and sends the producer's current contents to a session
+    /// that does not have them yet: one attempt, for an idle link.
+    async fn check(&mut self) -> anyhow::Result<()> {
+        let expected = self.state.session().cloned();
+        let error = match self.client.connect(expected.as_ref()).await {
+            Ok(welcome) => match self.check_receiver_state(&welcome) {
+                Err(error) => error.downcast::<BridgeError>()?,
+                Ok(()) => {
+                    self.state.bind_session(welcome.session.clone()).await?;
+                    match self.settle(&welcome.session).await {
+                        Ok(()) => return Ok(()),
+                        Err(error) => error,
+                    }
+                }
+            },
+            Err(error) => error,
+        };
+        self.client.invalidate().await;
+        // The next check opens a new link.
+        self.restarted_receiver(&error)?;
+        Err(error.into())
+    }
+
+    async fn deliver(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            input.port.as_str() == "in" && input.envelope.system().stream() == &self.config.stream,
+            "bridge reaction accepts only its configured input stream and port"
+        );
+        let bytes = self.codec.encode(&input.envelope)?;
+        let identity = LogicalInput::identify(
+            self.config.profile,
+            &self.scope,
+            &input,
+            &self.codec,
+            &bytes,
+        )?;
+        let carried = match &self.carried {
+            Carried::Rows(rows) => {
+                let mut rows = rows.clone();
+                apply_operations(&mut rows, input.envelope.changes().operations())?;
+                Some(rows)
+            }
+            _ => None,
+        };
+        // Dropping this future (an aborting Stop or the host's deadline)
+        // ends a retry wait at once; a draining Stop waits at most for the
+        // rest of the retry budget.
+        let mut retry = self.config.limits.retry_policy().start();
+        loop {
+            let expected = self.state.session().cloned();
+            let welcome = self.client.connect(expected.as_ref()).await;
+            let error = match welcome {
+                Ok(welcome) => {
+                    if let Err(error) = self.check_receiver_state(&welcome) {
+                        match error.downcast::<BridgeError>() {
+                            Ok(error) if self.restarted_receiver(&error)? => {
+                                if !retry.wait().await {
+                                    return Err(delivery_failure(error));
+                                }
+                                continue;
+                            }
+                            Ok(error) => return Err(error.into()),
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    self.state.bind_session(welcome.session.clone()).await?;
+                    match self.settle(&welcome.session).await {
+                        Err(error) => error,
+                        Ok(()) => {
+                            // This commit precedes every first data transmission.
+                            self.state.prepare(identity.clone(), bytes.clone()).await?;
+                            let mapping = self.state.last().ok_or_else(|| {
+                                anyhow::anyhow!("prepared sender mapping is missing")
+                            })?;
+                            if mapping.receipt.is_some() {
+                                return Ok(());
+                            }
+                            let sequence = mapping.client_sequence;
+                            let receipt = match self
+                                .client
+                                .control()
+                                .receipt(&welcome.session, sequence)
+                                .await
+                            {
+                                Ok(Some(receipt)) => Ok(receipt),
+                                Ok(None) => {
+                                    self.client
+                                        .send(&welcome.session, sequence, &mapping.envelope)
+                                        .await
+                                }
+                                Err(error) => Err(error),
+                            };
+                            match receipt {
+                                Ok(receipt) => {
+                                    self.state.complete(receipt).await?;
+                                    if let Some(rows) = carried {
+                                        self.carried = Carried::Rows(rows);
+                                    }
+                                    return Ok(());
+                                }
+                                Err(error) => error,
+                            }
+                        }
+                    }
+                }
+                Err(error) => error,
+            };
+            // Unknown/partial I/O can only reconnect with the saved mapping.
+            // Even Busy reopens, fencing any delayed old-connection bytes.
+            self.client.invalidate().await;
+            if !(error.retryable() || self.restarted_receiver(&error)?) || !retry.wait().await {
+                return Err(delivery_failure(error));
+            }
+        }
+    }
+
+    async fn release(mut self) -> anyhow::Result<()> {
+        self.client.invalidate().await;
+        self.state.shutdown().await
+    }
+}
+
+/// Checks an idle link every [`LINK_CHECK_INTERVAL`], and at once when the
+/// starting state is complete, until `stopping`: a receiver session that
+/// does not have the producer's current contents is sent them, so the
+/// source's readers can start without waiting for a change.
+async fn keep(
+    link: Arc<Mutex<Option<Link>>>,
+    paused: Arc<AtomicBool>,
+    mut settle: watch::Receiver<u64>,
+    mut stopping: watch::Receiver<bool>,
+) {
+    loop {
+        tokio::select! {
+            biased;
+            _ = stopping.wait_for(|stopping| *stopping) => return,
+            changed = settle.changed() => if changed.is_err() { return },
+            _ = tokio::time::sleep(LINK_CHECK_INTERVAL) => {}
+        }
+        if paused.load(Ordering::Acquire) {
+            continue;
+        }
+        // A delivery holding the link settles the session itself.
+        let Ok(mut guard) = link.try_lock() else {
+            continue;
+        };
+        let Some(link) = guard.as_mut() else {
+            return;
+        };
+        if matches!(link.carried, Carried::Unknown) {
+            continue;
+        }
+        tokio::select! {
+            biased;
+            _ = stopping.wait_for(|stopping| *stopping) => return,
+            checked = link.check() => {
+                if let Err(error) = checked {
+                    drasi_plugin_sdk::log::debug!("Bridge link check failed: {error:#}");
+                }
+            }
+        }
+    }
+}
+
+/// The keeper of one activation's link.
+struct Keeper {
+    worker: Option<JoinHandle<()>>,
+    settle: watch::Sender<u64>,
+    stopping: watch::Sender<bool>,
+}
+
+/// The sending endpoint. Construction opens nothing; Start loads (and owns)
+/// the sender mapping and Stop releases it. Its input is a snapshot input:
+/// at each start it receives the producer's current contents, keeps them
+/// current with every change the receiver takes, and sends them at the
+/// start of each receiver session, before any change.
+pub struct BridgeReaction {
+    config: BridgeConfig,
+    graph_id: String,
+    descriptor: ComponentDescriptor,
+    scope: DeliveryScope,
+    codec: Arc<PortableEnvelopeCodec>,
+    link: Arc<Mutex<Option<Link>>>,
+    control: Option<BridgeControl>,
+    keeper: Option<Keeper>,
+    /// Whether the activation is paused: the keeper checks no link.
+    paused: Arc<AtomicBool>,
+    /// The starting state received in this activation, until it is ended.
+    seed: Option<Rows>,
+}
+
+impl BridgeReaction {
+    /// Creates the sending endpoint; nothing is opened until Start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration is not a valid sender
+    /// configuration or `graph_id` is not a valid identifier.
+    pub fn new(config: BridgeConfig, graph_id: String) -> anyhow::Result<Self> {
+        config.validate_role(ComponentRole::Reaction)?;
+        let descriptor = config.descriptor(ComponentRole::Reaction)?;
+        drasi_bridge_common::config::identifier(&graph_id)?;
+        let scope = DeliveryScope::new(
+            config.sender_instance.clone(),
+            graph_id.clone(),
+            descriptor.id().clone(),
+        )?;
+        let codec = Arc::new(PortableEnvelopeCodec::new(
+            config.delivery,
+            config.namespace.clone(),
+            config.limits.clone(),
+        )?);
+        Ok(Self {
+            config,
+            graph_id,
+            descriptor,
+            scope,
+            codec,
+            link: Arc::new(Mutex::new(None)),
+            control: None,
+            keeper: None,
+            paused: Arc::new(AtomicBool::new(false)),
+            seed: None,
+        })
+    }
+
+    /// Returns the link's read-only control lane while started.
+    pub fn control(&self) -> Option<BridgeControl> {
+        self.control.clone()
+    }
+
+    /// Returns the last receipt, while no delivery or link check holds the
+    /// link: local evidence only, which proves receiver admission, never
+    /// graph drain.
+    pub fn last_receipt(&self) -> Option<Receipt> {
+        self.link
+            .try_lock()
+            .ok()?
+            .as_ref()?
+            .state
+            .last()
+            .and_then(|mapping| mapping.receipt.clone())
+    }
+
+    fn mapping(&self) -> anyhow::Result<Option<MappingFile>> {
+        self.config
+            .mapping_directory
+            .as_ref()
+            .map(|directory| {
+                MappingFile::new(
+                    Path::new(directory),
+                    &self.config.sender_instance,
+                    &self.graph_id,
+                    self.config.sender_endpoint.as_str(),
+                )
+            })
+            .transpose()
+    }
+
+    fn tls(&self) -> anyhow::Result<Option<Arc<TlsResource>>> {
+        let Some(recipe) = &self.config.tls else {
+            return Ok(None);
+        };
+        let tls = recipe.resolve(Path::new("."))?;
+        tls.validate_role(false)?;
+        Ok(Some(tls))
+    }
+
+    /// Stops the keeper within `budget`, then releases the link.
+    async fn release(&mut self, budget: Duration) -> anyhow::Result<()> {
+        if let Some(keeper) = &mut self.keeper {
+            keeper.stopping.send_replace(true);
+            join_owned_worker_gracefully(&mut keeper.worker, budget)
+                .await
+                .map_err(|error| {
+                    anyhow::Error::new(error).context("bridge link keeper did not finish")
+                })?;
+        }
+        self.keeper = None;
+        self.control = None;
+        self.seed = None;
+        if let Some(link) = self.link.lock().await.take() {
+            link.release().await?;
         }
         Ok(())
     }
@@ -170,7 +441,7 @@ impl PluginComponent for BridgeReaction {
     }
 
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
-        if self.state.is_some() || self.client.is_some() {
+        if self.keeper.is_some() || self.link.lock().await.is_some() {
             return Err(LifecycleError::terminal(anyhow::anyhow!(
                 "bridge reaction requires completed cleanup before restart"
             )));
@@ -185,21 +456,58 @@ impl PluginComponent for BridgeReaction {
             state.shutdown().await?;
             return Err(error);
         }
-        self.state = Some(state);
-        self.client = Some(Client::new(self.config.clone(), tls));
+        let client = Client::new(self.config.clone(), tls);
+        self.control = Some(client.control());
+        *self.link.lock().await = Some(Link {
+            config: self.config.clone(),
+            scope: self.scope.clone(),
+            codec: self.codec.clone(),
+            state,
+            client,
+            carried: Carried::Unknown,
+            settled: None,
+        });
+        self.paused.store(false, Ordering::Release);
+        self.seed = None;
+        let (settle, settled) = watch::channel(0);
+        let (stopping, stopped) = watch::channel(false);
+        let worker = spawn_component_worker(keep(
+            self.link.clone(),
+            self.paused.clone(),
+            settled,
+            stopped,
+        ));
+        self.keeper = Some(Keeper {
+            worker: Some(worker),
+            settle,
+            stopping,
+        });
         Ok(())
     }
 
-    /// Does nothing: the Host calls no `handle` while paused and lets the one
-    /// in flight settle first, and the reaction has no worker of its own.
+    /// Pauses the link checks; the Host calls no `handle` while paused and
+    /// lets the one in flight settle first.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
+        self.paused.store(true, Ordering::Release);
         Ok(())
     }
 
-    drasi_plugin_sdk::passive_lifecycle!(resume);
+    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
+        self.paused.store(false, Ordering::Release);
+        if let Some(keeper) = &self.keeper {
+            keeper
+                .settle
+                .send_modify(|version| *version = version.wrapping_add(1));
+        }
+        Ok(())
+    }
 
-    async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
-        self.release().await?;
+    async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
+        let mut budget = self.config.limits.timeout();
+        if let Some(remaining) = ctx.scope().remaining() {
+            budget = budget.min(remaining);
+        }
+        self.release(budget).await?;
         Ok(())
     }
 
@@ -219,94 +527,58 @@ impl PluginComponent for BridgeReaction {
 }
 
 #[async_trait]
+impl SnapshotConsumer for BridgeReaction {
+    /// Takes part of the producer's current contents: the first part of an
+    /// activation begins them, later ones add to them.
+    async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.config.profile == Profile::Volatile,
+            "a durable bridge link carries no starting state; its input asks for none"
+        );
+        let rows = self.seed.get_or_insert_with(Rows::new);
+        apply_operations(rows, input.envelope.changes().operations())
+    }
+
+    /// The producer's current contents are complete: the link carries them,
+    /// or that the producer gives no starting state, and sends them at
+    /// once.
+    async fn complete_starting_state(&mut self, _port: &PortId) -> anyhow::Result<()> {
+        let carried = match self.seed.take() {
+            Some(rows) => Carried::Rows(rows),
+            None if self.config.profile == Profile::Volatile => Carried::Absent,
+            None => Carried::Unknown,
+        };
+        let mut link = self.link.lock().await;
+        let link = link
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("bridge reaction is not started"))?;
+        link.carried = carried;
+        link.settled = None;
+        if let Some(keeper) = &self.keeper {
+            keeper
+                .settle
+                .send_modify(|version| *version = version.wrapping_add(1));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
 impl PluginReaction for BridgeReaction {
     fn completion(&self) -> ReactionCompletion {
         self.config.completion()
     }
 
+    fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
+        (port.as_str() == "in").then_some(self as &mut dyn SnapshotConsumer)
+    }
+
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.state.is_some() && self.client.is_some(),
-            "bridge reaction is not started"
-        );
-        anyhow::ensure!(
-            input.port.as_str() == "in" && input.envelope.system().stream() == &self.config.stream,
-            "bridge reaction accepts only its configured input stream and port"
-        );
-        let bytes = self.codec.encode(&input.envelope)?;
-        let identity = LogicalInput::identify(
-            self.config.profile,
-            &self.scope,
-            &input,
-            &self.codec,
-            &bytes,
-        )?;
-        // Dropping this future (an aborting Stop or the host's deadline)
-        // ends a retry wait at once; a draining Stop waits at most for the
-        // rest of the retry budget.
-        let mut retry = self.config.limits.retry_policy().start();
-        loop {
-            let (Some(state), Some(client)) = (self.state.as_ref(), self.client.as_mut()) else {
-                anyhow::bail!("bridge reaction is not started");
-            };
-            let expected = state.session().cloned();
-            let welcome = client.connect(expected.as_ref()).await;
-            let error = match welcome {
-                Ok(welcome) => {
-                    if let Err(error) = self.check_receiver_state(&welcome) {
-                        match error.downcast::<BridgeError>() {
-                            Ok(error) if self.restarted_receiver(&error)? => {
-                                if !retry.wait().await {
-                                    return Err(delivery_failure(error));
-                                }
-                                continue;
-                            }
-                            Ok(error) => return Err(error.into()),
-                            Err(error) => return Err(error),
-                        }
-                    }
-                    let (Some(state), Some(client)) = (self.state.as_mut(), self.client.as_mut())
-                    else {
-                        anyhow::bail!("bridge reaction is not started");
-                    };
-                    state.bind_session(welcome.session.clone()).await?;
-                    // This commit precedes every first data transmission.
-                    state.prepare(identity.clone(), bytes.clone()).await?;
-                    let mapping = state
-                        .last()
-                        .ok_or_else(|| anyhow::anyhow!("prepared sender mapping is missing"))?;
-                    if mapping.receipt.is_some() {
-                        return Ok(());
-                    }
-                    let sequence = mapping.client_sequence;
-                    let receipt = match client.control().receipt(&welcome.session, sequence).await {
-                        Ok(Some(receipt)) => Ok(receipt),
-                        Ok(None) => {
-                            client
-                                .send(&welcome.session, sequence, &mapping.envelope)
-                                .await
-                        }
-                        Err(error) => Err(error),
-                    };
-                    match receipt {
-                        Ok(receipt) => {
-                            state.complete(receipt).await?;
-                            return Ok(());
-                        }
-                        Err(error) => error,
-                    }
-                }
-                Err(error) => error,
-            };
-            // Unknown/partial I/O can only reconnect with the saved mapping.
-            // Even Busy reopens, fencing any delayed old-connection bytes.
-            if let Some(client) = self.client.as_mut() {
-                client.invalidate().await;
-            }
-            if !(error.retryable() || self.restarted_receiver(&error)?) || !retry.wait().await {
-                return Err(delivery_failure(error));
-            }
-        }
+        let mut link = self.link.lock().await;
+        let link = link
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("bridge reaction is not started"))?;
+        link.deliver(input).await
     }
 }
 

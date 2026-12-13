@@ -6,7 +6,10 @@
 //! bridge link. Each input is one admission at the receiver. A durable sender
 //! keeps its sender mapping in a synced file it owns under
 //! `mappingDirectory`, so a replayed input resolves to the same receiver
-//! sequence and is never admitted twice. See `README.md` in this crate;
+//! sequence and is never admitted twice. A volatile sender carries the
+//! producer's current contents too: its input is a snapshot input, and it
+//! sends them at the start of each receiver session, before any change. See
+//! `README.md` in this crate;
 //! configuration, transports and TLS are described in `drasi-bridge-common`.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -85,6 +88,8 @@ impl Factory for BridgeReactionFactory {
                 erases_owned_state: true,
                 // Its stream is its one input connection's.
                 binds_inputs: true,
+                // It carries the producer's current contents to the source.
+                snapshot_inputs: vec![drasi_plugin_sdk::contracts::PortId::input()],
                 ..Capabilities::default()
             },
         )

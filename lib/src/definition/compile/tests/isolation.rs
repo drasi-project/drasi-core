@@ -133,6 +133,24 @@ fn a_connection_across_an_isolation_boundary_reads_through_a_generated_bridge_pa
     assert!(!edges
         .iter()
         .any(|edge| edge.from.component == orders && edge.to.component == heavy));
+    // The bridge reaction asks for the producer's current contents as the
+    // reader asks for them, so starting state crosses the boundary.
+    let policy = |from: &ComponentId, to: &ComponentId| {
+        desired
+            .topology
+            .relationships
+            .iter()
+            .find(|relationship| {
+                &relationship.definition.from.component == from
+                    && &relationship.definition.to.component == to
+            })
+            .map(|relationship| relationship.policy.clone())
+            .unwrap()
+    };
+    let (carried, read) = (policy(&orders, reaction_id), policy(source_id, &heavy));
+    assert_eq!(carried.initial_state, read.initial_state);
+    assert_eq!(carried.activation, read.activation);
+    assert_ne!(read.initial_state, Some(false));
     // The reader's derived settings name the bridge it reads.
     assert_eq!(
         configuration(&desired, "heavy")["inputs"],

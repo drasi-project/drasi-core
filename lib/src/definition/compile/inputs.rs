@@ -492,13 +492,12 @@ impl Compiler<'_, '_> {
                 }
             };
             let (source, consumer) = (&self.members[producer], &self.members[index]);
-            // Starting state does not cross an isolation boundary: a bridge
-            // carries changes only.
-            let lane = bridge.is_none()
-                && source
-                    .descriptor
-                    .as_ref()
-                    .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
+            // Starting state crosses an isolation boundary: the bridge pair
+            // carries the producer's current contents (4.6).
+            let lane = source
+                .descriptor
+                .as_ref()
+                .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
                 && consumer
                     .descriptor
                     .as_ref()

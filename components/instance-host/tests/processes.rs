@@ -790,6 +790,10 @@ fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
         "drasi.standard/middleware" => "drasi-transformer-middleware",
         "drasi.standard/arithmetic" => "drasi-transformer-arithmetic",
         "drasi.standard/capture" => "drasi-reaction-capture",
+        "drasi.sqlite/changes" => "drasi-source-sqlite",
+        "drasi.sqlite/snapshot" => "drasi-bootstrap-sqlite",
+        "drasi.query/indexed" => "drasi-transformer-query",
+        "drasi.test/keyed-total" | "drasi.test/results-view" => "drasi-test-components",
         _ => anyhow::bail!("unknown test implementation {implementation}"),
     };
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_drasi-instance-host"));
@@ -943,6 +947,16 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         ComponentRole::Reaction,
         &["input"],
     )?;
+    // The counter starts later; its link carries changes only, so the
+    // bridge does not wait for it to run.
+    parent_config
+        .definition
+        .reactions
+        .get_mut("to-child")
+        .context("to-child")?
+        .inputs = vec![serde_json::from_value(
+        json!({"from": "input", "initialState": false}),
+    )?];
     bridge(
         &mut parent_config,
         "from-child",
@@ -1313,4 +1327,354 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
     );
     ensure!(host.wait_exit()?.success(), "normal host shutdown failed");
     Ok(())
+}
+
+/// A free loopback port.
+fn free_port() -> Result<u16> {
+    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port())
+}
+
+/// A SQLite source `items` on `database`, with its file snapshot provider:
+/// its table holds three rows when it starts, and `port` takes writes.
+fn items(config: &mut HostConfig, database: &Path, port: u16) -> Result<()> {
+    let tables = json!(["items"]);
+    standard(
+        config,
+        RoleSection::Sources,
+        "items",
+        json!({
+            "kind": "drasi.sqlite/changes",
+            "bootstrap": {"provider": "items-rows"},
+            "config": {
+                "path": database, "tables": tables, "restApi": true, "restPort": port,
+                "initSql": "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, grp TEXT NOT NULL, value INTEGER NOT NULL); INSERT OR IGNORE INTO items (id, grp, value) VALUES (1, 'a', 10), (2, 'a', 20), (3, 'b', 30);"
+            }
+        }),
+    )?;
+    standard(
+        config,
+        RoleSection::BootstrapProviders,
+        "items-rows",
+        json!({"kind": "drasi.sqlite/snapshot", "config": {"path": database, "tables": tables}}),
+    )
+}
+
+/// Inserts a row into the SQLite source's table through its REST API.
+fn insert_item(port: u16, id: u64, group: &str, value: i64) -> Result<()> {
+    use std::io::Read;
+    let body = json!({"id": id, "grp": group, "value": value}).to_string();
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let attempt = (|| -> Result<String> {
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            write!(
+                stream,
+                "POST /api/tables/items HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+            let mut response = String::new();
+            stream.read_to_string(&mut response)?;
+            Ok(response)
+        })();
+        match attempt {
+            Ok(response) if response.starts_with("HTTP/1.1 200") => return Ok(()),
+            // Not listening yet, or paused while its instance changes.
+            other => ensure!(
+                Instant::now() < deadline,
+                "inserting item {id} failed: {other:?}"
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A results view of `input`, which appends what it applies to `journal`.
+fn view(config: &mut HostConfig, name: &str, input: &str, journal: &Path) -> Result<()> {
+    standard(
+        config,
+        RoleSection::Reactions,
+        name,
+        json!({"kind": "drasi.test/results-view", "config": {"journal": journal}, "inputs": [input]}),
+    )
+}
+
+/// The events a results view's journal holds: for each, whether it replaced
+/// the view's results (a starting state) and the IDs the view held after it.
+fn view_events(journal: &Path) -> Result<Vec<(bool, std::collections::BTreeSet<String>)>> {
+    let mut held = std::collections::BTreeSet::new();
+    let mut events = Vec::new();
+    for line in std::fs::read_to_string(journal).unwrap_or_default().lines() {
+        // A line being written is complete at the next read.
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            break;
+        };
+        let replaced = event["event"] == "replaced";
+        if replaced {
+            held.clear();
+        }
+        let elements = if replaced {
+            event["results"].as_array().cloned().unwrap_or_default()
+        } else {
+            vec![event["element"].clone()]
+        };
+        for element in elements {
+            // A SQLite row's element ID names its key: `...["integer",<id>]...`.
+            let id = element["id"]
+                .as_str()
+                .unwrap_or_default()
+                .split("[\"integer\",")
+                .nth(1)
+                .unwrap_or_default()
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>();
+            if element["image"].is_null() {
+                held.remove(&id);
+            } else {
+                held.insert(id);
+            }
+        }
+        events.push((replaced, held.clone()));
+    }
+    Ok(events)
+}
+
+/// Waits until the results view's journal holds a starting state of exactly
+/// `ids` after its first `after` events, and returns how many it holds.
+fn wait_view_start(journal: &Path, after: usize, ids: &[u64]) -> Result<usize> {
+    let expected: std::collections::BTreeSet<String> =
+        ids.iter().map(ToString::to_string).collect();
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let events = view_events(journal)?;
+        if let Some((_, held)) = events.iter().skip(after).find(|(replaced, _)| *replaced) {
+            ensure!(
+                held == &expected,
+                "the view started from {held:?}, not {expected:?}: {events:?}"
+            );
+            return Ok(events.len());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "no starting state after event {after}: {events:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waits until the results view holds exactly `ids`, by changes only after
+/// its first `after` events.
+fn wait_view_holds(journal: &Path, after: usize, ids: &[u64]) -> Result<()> {
+    let expected: std::collections::BTreeSet<String> =
+        ids.iter().map(ToString::to_string).collect();
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let events = view_events(journal)?;
+        if events.last().is_some_and(|(_, held)| held == &expected) {
+            ensure!(
+                events.iter().skip(after).all(|(replaced, _)| !replaced),
+                "the view started again: {events:?}"
+            );
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "the view does not hold {expected:?}: {events:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The values of property `name` of every element the capture at `path`
+/// received, in order.
+fn captured(path: &Path, name: &str) -> Result<Vec<i64>> {
+    let codec = FactoryRegistry::standard()
+        .envelope_codec(std::num::NonZeroUsize::new(1024 * 1024).unwrap())?;
+    let mut values = Vec::new();
+    for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
+        // A line being written is complete at the next read.
+        let Ok(envelope) = codec.decode(line.as_bytes()) else {
+            continue;
+        };
+        for change in GraphChangeCodec::decode_changes(&envelope)? {
+            let element = match change {
+                drasi_core::models::SourceChange::Insert { element }
+                | drasi_core::models::SourceChange::Update { element, .. }
+                | drasi_core::models::SourceChange::Replace { element } => element,
+                _ => continue,
+            };
+            match element.properties().get(name) {
+                Some(drasi_core::models::ElementValue::Integer(value)) => values.push(*value),
+                Some(drasi_core::models::ElementValue::Float(value)) if value.fract() == 0.0 => {
+                    values.push(value.0 as i64)
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(values)
+}
+
+/// Waits until the capture at `path` received an element whose `name` is
+/// `value`, and checks that none had `refused`.
+fn wait_captured(path: &Path, name: &str, value: i64, refused: &[i64]) -> Result<()> {
+    let deadline = Instant::now() + WATCHDOG;
+    loop {
+        let values = captured(path, name)?;
+        ensure!(
+            !values.iter().any(|seen| refused.contains(seen)),
+            "`{name}` was one of {refused:?}: {values:?}"
+        );
+        if values.contains(&value) {
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "`{name}` never became {value}: {values:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Readers in an isolation group start from the current contents of a
+/// source in the parent, exactly as beside it, then follow its changes: a
+/// query, a total and a results view. After the child crashes they start
+/// again from the contents as they are then, and so does a reader that
+/// restarts on its own.
+#[test]
+fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut config = parent(&directory);
+    let port = free_port()?;
+    items(&mut config, &directory.join("items.db"), port)?;
+    standard(
+        &mut config,
+        RoleSection::Transformers,
+        "summary",
+        json!({
+            "kind": "drasi.query/indexed", "inputs": ["items"], "isolation": "gpu",
+            "config": {"query": "MATCH (n:items) RETURN count(n) AS count, sum(n.value) AS total"}
+        }),
+    )?;
+    standard(
+        &mut config,
+        RoleSection::Transformers,
+        "totals",
+        json!({
+            "kind": "drasi.test/keyed-total", "inputs": ["items"], "isolation": "gpu",
+            "config": {"groupBy": "grp", "sum": "value", "scale": 1, "label": "Total"}
+        }),
+    )?;
+    let (summary, totals) = (directory.join("summary"), directory.join("totals"));
+    for (name, input, path) in [
+        ("summary-out", "summary", &summary),
+        ("totals-out", "totals", &totals),
+    ] {
+        standard(
+            &mut config,
+            RoleSection::Reactions,
+            name,
+            json!({
+                "kind": "drasi.standard/capture", "config": {"path": path},
+                "inputs": [input], "isolation": "gpu"
+            }),
+        )?;
+    }
+    let journal = directory.join("view");
+    view(&mut config, "view", "items", &journal)?;
+    isolate(&mut config, "view", Some("gpu"));
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    let status = host.wait(|status| status.ready)?;
+    assert_eq!(status.children[0].group, "gpu");
+
+    // Each reader starts from the three rows, then follows a change.
+    let seen = wait_view_start(&journal, 0, &[1, 2, 3])?;
+    insert_item(port, 4, "b", 40)?;
+    wait_view_holds(&journal, seen, &[1, 2, 3, 4])?;
+    wait_captured(&summary, "count", 4, &[1])?;
+    wait_captured(&summary, "total", 100, &[40])?;
+    wait_captured(&totals, "total", 70, &[40])?;
+
+    // The child crashes and starts again: its readers start from the four
+    // rows the source holds now, and follow the next change.
+    let old = host.status()?.children[0].clone();
+    unsafe {
+        libc::kill(old.pid.context("child process")? as i32, libc::SIGKILL);
+    }
+    host.wait(|status| status.ready && status.children[0].generation != old.generation)?;
+    let seen = wait_view_start(&journal, seen, &[1, 2, 3, 4])?;
+    insert_item(port, 5, "a", 50)?;
+    wait_view_holds(&journal, seen, &[1, 2, 3, 4, 5])?;
+    wait_captured(&summary, "count", 5, &[1, 2])?;
+    wait_captured(&summary, "total", 150, &[50, 90])?;
+    wait_captured(&totals, "total", 80, &[50])?;
+
+    // The view alone restarts (a new journal): it starts from all five.
+    let restarted = directory.join("view-again");
+    config
+        .definition
+        .reactions
+        .get_mut("view")
+        .context("view")?
+        .config = Some(serde_json::from_value(json!({"journal": restarted}))?);
+    apply(&host, &config)?;
+    let seen = wait_view_start(&restarted, 0, &[1, 2, 3, 4, 5])?;
+    insert_item(port, 6, "b", 60)?;
+    wait_view_holds(&restarted, seen, &[1, 2, 3, 4, 5, 6])?;
+    host.stop()
+}
+
+/// A source in an isolation group: readers in the parent start from its
+/// current contents and follow its changes, also after the child crashes
+/// and its side of the link starts again, with nothing lost or repeated.
+#[test]
+fn readers_in_the_parent_start_from_a_child_sources_current_contents() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut config = parent(&directory);
+    let port = free_port()?;
+    items(&mut config, &directory.join("items.db"), port)?;
+    isolate(&mut config, "items", Some("db"));
+    isolate(&mut config, "items-rows", Some("db"));
+    standard(
+        &mut config,
+        RoleSection::Transformers,
+        "summary",
+        json!({
+            "kind": "drasi.query/indexed", "inputs": ["items"],
+            "config": {"query": "MATCH (n:items) RETURN count(n) AS count, sum(n.value) AS total"}
+        }),
+    )?;
+    let summary = directory.join("summary");
+    standard(
+        &mut config,
+        RoleSection::Reactions,
+        "summary-out",
+        json!({"kind": "drasi.standard/capture", "config": {"path": summary}, "inputs": ["summary"]}),
+    )?;
+    let journal = directory.join("view");
+    view(&mut config, "view", "items", &journal)?;
+    let mut host = HostProcess::spawn(&config, &directory)?;
+    let status = host.wait(|status| status.ready)?;
+    assert_eq!(status.children[0].group, "db");
+
+    let seen = wait_view_start(&journal, 0, &[1, 2, 3])?;
+    insert_item(port, 4, "b", 40)?;
+    wait_view_holds(&journal, seen, &[1, 2, 3, 4])?;
+    wait_captured(&summary, "count", 4, &[1])?;
+
+    // The source's child crashes and starts again; its bridge reads the
+    // source's contents again, and the parent's readers keep theirs.
+    let old = host.status()?.children[0].clone();
+    unsafe {
+        libc::kill(old.pid.context("child process")? as i32, libc::SIGKILL);
+    }
+    host.wait(|status| status.ready && status.children[0].generation != old.generation)?;
+    insert_item(port, 5, "a", 50)?;
+    wait_view_holds(&journal, seen, &[1, 2, 3, 4, 5])?;
+    wait_captured(&summary, "count", 5, &[1, 2])?;
+    wait_captured(&summary, "total", 150, &[50, 90])?;
+    host.stop()
 }

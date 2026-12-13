@@ -226,7 +226,7 @@ pub(super) fn start_contextual_operation(
         RUN => instance.factory.role == drasi_contracts::ComponentRole::Service,
         CONTINUE => c.continuations,
         WAKE_WAIT | WAKE_PENDING | ON_WAKEUP => c.wakeups,
-        SNAPSHOT => !c.snapshot_inputs.is_empty(),
+        SNAPSHOT | SNAPSHOT_COMPLETE => !c.snapshot_inputs.is_empty(),
         CONTROL => c.control,
         REREAD_CHECK => c.reread_check,
         TRANSACT => c.transactional,

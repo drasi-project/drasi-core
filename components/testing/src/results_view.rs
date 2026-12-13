@@ -14,12 +14,19 @@
 //! a replace sets the element, a patch updates it and a delete removes it.
 //! An input that is no longer bound is dropped.
 //!
-//! `note` applies in place; `onPermanentFailure` recreates the view.
+//! With `journal`, each event is also appended to that file as one JSON line
+//! ([`JournalLine`], read back with [`read_journal`]) before the view applies
+//! it, so a test can read a view that runs in another process.
+//!
+//! `note` applies in place, `journal` at a restart; `onPermanentFailure`
+//! recreates the view.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use anyhow::Result;
+use std::io::Write;
+
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescription, ComponentDescriptor, GraphChangeCodec, InputBinding,
@@ -55,6 +62,12 @@ fn definition() -> Schema {
             "Free text with no effect. A change applies in place.",
         )
         .default(""),
+        Field::new(
+            "journal",
+            String,
+            false,
+            "A file each event is also appended to, as one JSON line, before the view applies it. A change restarts the view.",
+        ),
         Field::on_permanent_failure(),
     ])
 }
@@ -66,6 +79,9 @@ pub struct ResultsViewConfig {
     /// Free text.
     #[serde(default)]
     pub note: String,
+    /// The file each event is also appended to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// What the graph does with an input that can never be applied.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
@@ -73,14 +89,132 @@ pub struct ResultsViewConfig {
 
 impl ResultsViewConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
-        Ok(serde_json::from_value(value.clone())?)
+        let config: Self = serde_json::from_value(value.clone())?;
+        anyhow::ensure!(
+            config
+                .journal
+                .as_ref()
+                .is_none_or(|journal| !journal.is_empty()),
+            "journal must not be empty"
+        );
+        Ok(config)
     }
+}
+
+/// One element in a results view's journal: its namespace and ID, and its
+/// image (none when it was removed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalElement {
+    /// The element's namespace.
+    pub namespace: String,
+    /// The element's ID.
+    pub id: String,
+    /// Its image; none when it was removed.
+    pub image: Option<Image>,
+}
+
+/// One line of a results view's journal: an event, as [`ViewEvent`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "camelCase")]
+pub enum JournalLine {
+    /// The input's results were replaced by its producer's current contents.
+    Replaced {
+        /// The input.
+        input: String,
+        /// Its results now.
+        results: Vec<JournalElement>,
+    },
+    /// One element of the input changed.
+    Changed {
+        /// The input.
+        input: String,
+        /// The element after the change.
+        element: JournalElement,
+    },
+    /// The input is no longer connected.
+    Disconnected {
+        /// The input.
+        input: String,
+    },
+}
+
+impl JournalLine {
+    fn new(event: &ViewEvent) -> Self {
+        let element = |(namespace, id): &(String, String), image: Option<&Image>| JournalElement {
+            namespace: namespace.clone(),
+            id: id.clone(),
+            image: image.cloned(),
+        };
+        match event {
+            ViewEvent::Replaced { input, results } => Self::Replaced {
+                input: input.clone(),
+                results: results
+                    .iter()
+                    .map(|(key, image)| element(key, Some(image)))
+                    .collect(),
+            },
+            ViewEvent::Changed {
+                input,
+                element: key,
+                after,
+                ..
+            } => Self::Changed {
+                input: input.clone(),
+                element: element(key, after.as_ref()),
+            },
+            ViewEvent::Disconnected { input } => Self::Disconnected {
+                input: input.clone(),
+            },
+        }
+    }
+}
+
+/// Appends `events` to `journal`, if there is one.
+fn journal(journal: Option<&str>, events: &[ViewEvent]) -> Result<()> {
+    let Some(journal) = journal else {
+        return Ok(());
+    };
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(journal)
+        .with_context(|| format!("opening the journal {journal}"))?;
+    for event in events {
+        let mut line = serde_json::to_vec(&JournalLine::new(event))?;
+        line.push(b'\n');
+        file.write_all(&line)?;
+    }
+    file.sync_data()?;
+    Ok(())
+}
+
+/// Reads the events a results view's journal file holds; none when there is
+/// no file.
+///
+/// # Errors
+///
+/// When the file cannot be read or a line is not an event.
+pub fn read_journal(path: &std::path::Path) -> Result<Vec<JournalLine>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    text.lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| Ok(serde_json::from_str(line)?))
+        .collect()
 }
 
 fn assess(request: &UpdateRequest) -> Result<Assessment> {
     let (current, proposed) = update_planning::configurations(request, ResultsViewConfig::parse)?;
     let mut planner = BoundaryPlanner::default();
     planner.field("note", current.note != proposed.note, UpdateBoundary::Pause);
+    planner.field(
+        "journal",
+        current.journal != proposed.journal,
+        UpdateBoundary::Stop,
+    );
     planner.field(
         "onPermanentFailure",
         current.on_permanent_failure != proposed.on_permanent_failure,
@@ -254,19 +388,23 @@ impl PluginInputBindings for ResultsViewReaction {
             .iter()
             .map(|binding| binding.stream.to_string())
             .collect();
+        let file = self.config.journal.clone();
         self.view.apply(|results| {
             let gone: Vec<String> = results
                 .keys()
                 .filter(|input| !bound.contains(*input))
                 .cloned()
                 .collect();
-            let events = gone
+            let events: Vec<ViewEvent> = gone
                 .into_iter()
-                .map(|input| {
-                    results.remove(&input);
-                    ViewEvent::Disconnected { input }
-                })
+                .map(|input| ViewEvent::Disconnected { input })
                 .collect();
+            journal(file.as_deref(), &events)?;
+            for event in &events {
+                if let ViewEvent::Disconnected { input } = event {
+                    results.remove(input);
+                }
+            }
             Ok(((), events))
         })
     }
@@ -278,22 +416,25 @@ impl SnapshotConsumer for ResultsViewReaction {
         anyhow::ensure!(self.running, "the results view is not running");
         let (stream, changes) = Self::changes(&input)?;
         let first = self.seeded.insert(stream.clone());
+        let file = self.config.journal.clone();
         self.view.apply(|results| {
-            let held = results.entry(stream.clone()).or_default();
+            let mut held = results.get(&stream).cloned().unwrap_or_default();
             if first {
                 held.clear();
             }
             for change in changes {
-                let (element, after) = applied(change, held)?;
+                let (element, after) = applied(change, &held)?;
                 match after {
                     Some(after) => held.insert(element, after),
                     None => held.remove(&element),
                 };
             }
             let event = ViewEvent::Replaced {
-                input: stream,
+                input: stream.clone(),
                 results: held.clone(),
             };
+            journal(file.as_deref(), std::slice::from_ref(&event))?;
+            results.insert(stream, held);
             Ok(((), vec![event]))
         })
     }
@@ -312,11 +453,12 @@ impl PluginReaction for ResultsViewReaction {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         anyhow::ensure!(self.running, "the results view is not running");
         let (stream, changes) = Self::changes(&input)?;
+        let file = self.config.journal.clone();
         self.view.apply(|results| {
-            let held = results.entry(stream.clone()).or_default();
+            let mut held = results.get(&stream).cloned().unwrap_or_default();
             let mut events = Vec::with_capacity(changes.len());
             for change in changes {
-                let (element, after) = applied(change, held)?;
+                let (element, after) = applied(change, &held)?;
                 let before = match &after {
                     Some(after) => held.insert(element.clone(), after.clone()),
                     None => held.remove(&element),
@@ -328,6 +470,8 @@ impl PluginReaction for ResultsViewReaction {
                     after,
                 });
             }
+            journal(file.as_deref(), &events)?;
+            results.insert(stream, held);
             Ok(((), events))
         })
     }

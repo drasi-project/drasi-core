@@ -5,7 +5,9 @@
 //! [`BridgeSourceFactory`]): the receiving endpoint of an inter-instance
 //! bridge link. A volatile link admits frames into a bounded queue drained
 //! through `next`; a durable link admits them through the Host's source
-//! admission service into a dedicated admission journal.
+//! admission service into a dedicated admission journal. A volatile link
+//! carries the producer's current contents too, which the source serves as
+//! its readers' starting state (its output snapshot).
 //!
 //! Seal and drain are served on the link's own control lane
 //! ([`BridgeEndpointControl`]), not through a Host resource. See `README.md`
@@ -95,6 +97,7 @@ impl Factory for BridgeSourceFactory {
                     source_admission: true,
                     ..Default::default()
                 },
+                output_snapshots: vec![drasi_plugin_sdk::contracts::PortId::output()],
                 ..Capabilities::default()
             },
         )

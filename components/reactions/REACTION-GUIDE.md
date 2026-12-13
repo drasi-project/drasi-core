@@ -41,10 +41,14 @@ those inputs in `Capabilities::snapshot_inputs` and returns a
 `SnapshotConsumer` for each from `PluginReaction::snapshot_consumer`. The graph
 then connects each such input to its producers' current contents like a
 transformer's bootstrap: at each start the Host hands the handler that
-starting state, then the changes after it, with no gap and no duplicate. A
+starting state and ends it (`complete_starting_state`, also when the
+producers gave none), then the changes after it, with no gap and no
+duplicate. A
 reaction that declares none receives changes only, and may read current
 output on demand through the `output_snapshot_reads` service. The
-`drasi.test/results-view` test reaction (`components/testing`) is an example.
+`drasi.test/results-view` test reaction (`components/testing`) and the bridge
+reaction, which carries its producer's contents to another instance, are
+examples.
 
 ## Delivery profile
 

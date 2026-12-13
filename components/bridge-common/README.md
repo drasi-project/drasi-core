@@ -25,8 +25,8 @@ state. It contains no component and depends on neither `drasi-lib` nor
 
 | Factory | Implementation/configuration version | Port | Host services |
 |---|---|---|---|
-| `drasi.bridge/source` | `"1"` / `1` | output `out` | `source_admission` (bound for the durable profile) |
-| `drasi.bridge/reaction` | `"1"` / `1` | input `in` | none |
+| `drasi.bridge/source` | `"1"` / `1` | output `out` (with an output snapshot) | `source_admission` (bound for the durable profile) |
+| `drasi.bridge/reaction` | `"1"` / `1` | input `in` (a snapshot input) | none |
 
 Both ports require FIFO and backpressure. Plugin factory ports are fixed, so
 they no longer add the durable pipe requirements per profile: a durable link is
@@ -34,7 +34,7 @@ enforced by the receiver's admission journal and the sender's exactly-once
 input description. The reaction completes an input as `Handled` in both profiles
 (see below). Neither factory declares management, so every configuration
 change reconstructs the endpoint. The independently versioned bridge wire is
-**3** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
+**4** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
 **1**.
 
 ## Configuration and registration
@@ -176,7 +176,9 @@ admission. No fragment gets its own acknowledgement.
   (changed receiver incarnation or session) forgets the link and opens a new
   one, and a volatile receiver that a sender without a session reaches opens
   a new session whose positions continue the source's sequence. Each side
-  carries on after the other restarts; what was in flight is lost.
+  carries on after the other restarts; what was in flight is lost. The link
+  also carries the producer's current contents (see
+  [Starting state](#starting-state)).
 - **Durable:** success means the actual receiver QoS transaction committed both
   the envelope and its retry receipt, at `failureScope`.
 
@@ -216,6 +218,37 @@ data/control connections. A previously admitted old-generation operation can
 still commit; it cannot report success for a replacement connection and must be
 resolved by its original session and sequence. Disconnect/timeout/EOF is unknown
 acceptance, **never** normal source exhaustion or evidence of rollback.
+
+## Starting state
+
+A volatile link carries the producer's current contents, so a reader of the
+bridge source starts from them as it would beside the producer (spec 4.6):
+
+- The reaction's input is a snapshot input (`Capabilities::snapshot_inputs`).
+  At each start it receives the producer's current contents, and their end
+  (`SnapshotConsumer::complete_starting_state`); when it received none, the
+  producer gives no starting state. It keeps the contents current with each
+  change the receiver takes.
+- A session begins with them, before its first change: `StateFrame::Contents`
+  frames of additions within the link's limits (the first begins the contents,
+  the last completes them), or `StateFrame::Absent`. State frames take no
+  client sequence; a retried frame of contents already complete is answered
+  as taken. A session that begins with a change carries no contents. The
+  reaction sends them at once at each start and to a receiver that started
+  again (it checks an idle link every 250 ms), so a reader does not wait for
+  a change.
+- The receiver keeps the contents current with every change it admits. When
+  new contents complete while it held contents (the sender started again),
+  it emits their difference as one change, so its readers follow. Positions
+  count the source's outputs only.
+- The source serves the contents as its output snapshot, at the position of
+  its last output: the starting state of each reader, with no gap and no
+  duplicate against the changes. A reader that asks before any session said
+  what it carries waits; one that asks while the source is stopped is told
+  it is not ready.
+
+A durable link carries no starting state: its sender's input asks for none,
+and its source's snapshot is refused.
 
 ## Data and namespace preservation
 

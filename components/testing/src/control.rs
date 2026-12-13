@@ -288,7 +288,7 @@ impl Recording {
 }
 
 /// An element's labels and properties.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Image {
     /// The labels.
     pub labels: Vec<String>,

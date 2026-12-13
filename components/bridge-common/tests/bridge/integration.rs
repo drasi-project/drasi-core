@@ -15,6 +15,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use drasi_lib::DrasiLib;
+use drasi_plugin_sdk::contracts::{OutputSnapshot, SnapshotConsumer, SnapshotProvider};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction, PluginSource};
 use tokio::sync::mpsc;
 
@@ -648,6 +649,172 @@ async fn a_volatile_link_carries_on_after_either_end_starts_again() -> Result<()
     Ok(())
 }
 
+/// Rows `(id, number)` of the source namespace, as additions on the sender's
+/// stream.
+fn rows(rows: &[(&str, i64)], sequence: u64) -> Result<ChangeEnvelope> {
+    let changes: Vec<SourceChange> = rows
+        .iter()
+        .map(|(id, number)| {
+            let mut properties = ElementPropertyMap::new();
+            properties.insert("number", ElementValue::Integer(*number));
+            SourceChange::Insert {
+                element: Element::Node {
+                    metadata: ElementMetadata {
+                        reference: ElementReference::new(SOURCE_ID, id),
+                        labels: Arc::from([Arc::from("Item")]),
+                        effective_from: 1_700_000_000_000,
+                    },
+                    properties,
+                },
+            }
+        })
+        .collect();
+    Ok(GraphChangeCodec::encode_changes(
+        &changes,
+        StreamId::try_new("sender/out")?,
+        sequence,
+        None,
+    )?)
+}
+
+/// The rows of a snapshot, as `(id, number)`.
+fn held(snapshot: &OutputSnapshot) -> Result<BTreeMap<String, i64>> {
+    snapshot
+        .records()
+        .values()
+        .map(|record| {
+            let element = Element::try_from(GraphChangeCodec::decode_element(record)?)?;
+            let Some(ElementValue::Integer(number)) = element.properties().get("number") else {
+                anyhow::bail!("a row without its number");
+            };
+            Ok((element.metadata().reference.element_id.to_string(), *number))
+        })
+        .collect()
+}
+
+fn snapshot_provider(source: &BridgeSource) -> Arc<dyn SnapshotProvider> {
+    source
+        .output_readers()
+        .ports()
+        .get(&PortId::output())
+        .and_then(|readers| readers.snapshot())
+        .cloned()
+        .expect("the bridge source's output snapshot")
+}
+
+/// A volatile link carries the producer's current contents. The source
+/// serves them, at the position of its last output, as its readers'
+/// starting state, and keeps them current with each change; when the sender
+/// starts again with other contents it emits the difference; and when the
+/// source starts again, the running sender sends them without a change.
+#[tokio::test(flavor = "current_thread")]
+async fn a_volatile_link_carries_the_producers_current_contents() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut source_config = configuration(
+        &directory,
+        true,
+        Profile::Volatile,
+        PortableDelivery::Events,
+    );
+    let mut reaction_config = configuration(
+        &directory,
+        false,
+        Profile::Volatile,
+        PortableDelivery::Events,
+    );
+    for limits in [&mut source_config.limits, &mut reaction_config.limits] {
+        limits.retry_budget_ms = 2_000;
+        limits.queue_capacity = 4;
+    }
+    let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
+    source.start(&mut contexts::start()).await?;
+    let snapshot = snapshot_provider(&source);
+    // A reader waits until a session says what it carries.
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), snapshot.snapshot())
+            .await
+            .is_err()
+    );
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction
+        .replace_snapshot(input(rows(&[("a", 1), ("b", 2)], 1)?))
+        .await?;
+    reaction.complete_starting_state(&PortId::input()).await?;
+    let first = tokio::time::timeout(DEADLINE, snapshot.snapshot()).await??;
+    assert_eq!(
+        held(&first)?,
+        BTreeMap::from([("a".into(), 1), ("b".into(), 2)])
+    );
+    assert_eq!(first.cursor().sequence(), 0);
+
+    // A change keeps them current, at its position.
+    reaction.handle(input(rows(&[("c", 3)], 7)?)).await?;
+    assert_eq!(
+        source.next().await?.unwrap().envelope.system().sequence(),
+        1
+    );
+    let second = snapshot.snapshot().await?;
+    assert_eq!(
+        held(&second)?,
+        BTreeMap::from([("a".into(), 1), ("b".into(), 2), ("c".into(), 3)])
+    );
+    assert_eq!(second.cursor().sequence(), 1);
+
+    // The sender starts again with other contents: the source emits the
+    // difference, and its readers start from the new contents.
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction
+        .replace_snapshot(input(rows(&[("a", 1), ("b", 5)], 1)?))
+        .await?;
+    reaction.complete_starting_state(&PortId::input()).await?;
+    let difference = tokio::time::timeout(DEADLINE, source.next())
+        .await??
+        .unwrap()
+        .envelope;
+    assert_eq!(difference.system().sequence(), 2);
+    let changes: Vec<(String, &str)> = GraphChangeCodec::decode_changes(&difference)?
+        .into_iter()
+        .map(|change| match change {
+            SourceChange::Replace { element } => (
+                element.metadata().reference.element_id.to_string(),
+                "replace",
+            ),
+            SourceChange::Delete { metadata } => {
+                (metadata.reference.element_id.to_string(), "delete")
+            }
+            other => panic!("unexpected change {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        vec![("b".into(), "replace"), ("c".into(), "delete")]
+    );
+    let third = snapshot.snapshot().await?;
+    assert_eq!(
+        held(&third)?,
+        BTreeMap::from([("a".into(), 1), ("b".into(), 5)])
+    );
+    assert_eq!(third.cursor().sequence(), 2);
+
+    // The source starts again: the running sender sends it the contents
+    // without waiting for a change.
+    source.stop(&contexts::stop(StopMode::Abort)).await?;
+    let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
+    source.start(&mut contexts::start()).await?;
+    let again = tokio::time::timeout(DEADLINE, snapshot_provider(&source).snapshot()).await??;
+    assert_eq!(
+        held(&again)?,
+        BTreeMap::from([("a".into(), 1), ("b".into(), 5)])
+    );
+    assert_eq!(again.cursor().sequence(), 0);
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Result<()> {
     let directory = Directory::new()?;
@@ -948,7 +1115,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
     reaction
         .handle(input(replay_transport(&original, u64::MAX)?))
         .await?;
-    assert_eq!(reaction.last_receipt(), Some(&remote_receipt));
+    assert_eq!(reaction.last_receipt(), Some(remote_receipt));
     assert_eq!(reopened.progress().await?.accepted, 1);
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(30), captured.recv())
@@ -1092,6 +1259,7 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
         session: welcome.session.clone(),
         sequence: 1,
         envelope: super::codec::hostile_envelope(20_000, 0)?,
+        state: None,
     };
     write_message(&mut io, Lane::Data, &malformed, (1 << 20) + CONTROL_BYTES).await?;
     assert!(matches!(

@@ -554,7 +554,8 @@ pub fn receiver_description(
 /// persisted sender mapping on the producer's restart-stable identity and
 /// sequence, so it requires exactly-once input from a durable producer; a
 /// volatile or unidentified producer is refused when the edge is bound. The
-/// mapping itself is the sender's own synced file. A volatile sender does not
+/// mapping itself is the sender's own synced file, and it carries no
+/// starting state, so its input asks for none. A volatile sender does not
 /// key on producer identity.
 pub fn sender_description(
     descriptor: &drasi_contracts::ComponentDescriptor,
@@ -563,7 +564,8 @@ pub fn sender_description(
     use drasi_contracts::{ComponentDescription, InputDelivery, ProgressPersistence};
     match config.profile {
         Profile::Durable => ComponentDescription::new(ProgressPersistence::Durable)
-            .with_inputs(descriptor, InputDelivery::ExactlyOnce),
+            .with_inputs(descriptor, InputDelivery::ExactlyOnce)
+            .with_upstream_initial_state(false),
         Profile::Volatile => ComponentDescription::new(ProgressPersistence::Stateless)
             .with_inputs(descriptor, InputDelivery::Unkeyed),
     }

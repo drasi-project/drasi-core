@@ -9,8 +9,11 @@
 //! IDs while the reader keeps the input, and an export never writes them.
 //!
 //! A bridge is volatile: a `qos` or `retained` pipe, or a source's admission
-//! journal, does not cross an isolation boundary, and neither does starting
-//! state, control inputs, a bootstrap provider or a snapshot reader.
+//! journal, does not cross an isolation boundary, and neither do control
+//! inputs, a bootstrap provider or a snapshot reader. Starting state does:
+//! the bridge reaction's input asks for the producer's current contents as
+//! the reader's input does, and the bridge source serves them to the reader
+//! as its starting state.
 
 use std::collections::BTreeSet;
 
@@ -296,17 +299,26 @@ impl Compiler<'_, '_> {
             }
             for input in &member.inputs {
                 if let Some(bridge) = &input.bridge {
+                    let reader = &input.relationship.policy;
+                    // The producer's contents reach the reader as they would
+                    // without the boundary.
+                    let policy = g::RelationshipPolicy {
+                        initial_state: reader.initial_state,
+                        activation: reader.activation,
+                        ..g::RelationshipPolicy::default()
+                    };
                     crossings.push((
                         index,
                         input.producer,
                         input.from_port.clone(),
                         bridge.clone(),
+                        policy,
                     ));
                 }
             }
         }
-        for (consumer, producer, from_port, bridge) in crossings {
-            self.bridge_pair(consumer, producer, &from_port, bridge);
+        for (consumer, producer, from_port, bridge, policy) in crossings {
+            self.bridge_pair(consumer, producer, &from_port, bridge, policy);
         }
     }
 
@@ -316,6 +328,7 @@ impl Compiler<'_, '_> {
         producer: usize,
         from_port: &g::PortId,
         bridge: Bridge,
+        policy: g::RelationshipPolicy,
     ) {
         let (Some(consumer_id), Some(producer_id)) = (
             self.members[consumer].id.clone(),
@@ -409,10 +422,6 @@ impl Compiler<'_, '_> {
                 setting: crate::management::ConnectionSetting::Capacity,
             },
         );
-        let policy = g::RelationshipPolicy {
-            initial_state: Some(false),
-            ..g::RelationshipPolicy::default()
-        };
         self.relationships.push(g::DesiredRelationship {
             definition: edge,
             policy,

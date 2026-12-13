@@ -79,8 +79,11 @@ evaluator or query parsers.
    envelopes, on the stream its changes arrive on: the first of a stream in an
    activation replaces what the reaction holds for it and later ones add to it;
    a producer whose contents are empty gives one envelope with no operations,
-   and a producer with no state gives none. The changes the snapshot already
-   covered are not delivered.
+   and a producer with no state gives none. Then, still before any change, the
+   Host ends each snapshot input's starting state
+   (`SnapshotConsumer::complete_starting_state`, ABI `SNAPSHOT_COMPLETE`),
+   also when it handed over none. The changes the snapshot already covered
+   are not delivered.
 4. Export only behind the plugin's `dynamic-plugin` feature:
 
 ```rust,ignore

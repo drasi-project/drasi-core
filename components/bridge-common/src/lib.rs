@@ -33,6 +33,7 @@ mod payload;
 pub mod protocol;
 #[doc(hidden)]
 pub mod receiver;
+mod starting_state;
 #[doc(hidden)]
 pub mod state;
 mod tls_recipe;
@@ -44,7 +45,8 @@ pub use codec::PortableEnvelopeCodec;
 pub use config::{BridgeConfig, Limits, Namespace, PortableDelivery, Profile, Transport};
 pub use endpoint_control::BridgeEndpointControl;
 pub use error::{BridgeError, ErrorCode, Result};
-pub use protocol::{AcceptanceBoundary, LinkStatus, Receipt, PROTOCOL_VERSION};
+pub use protocol::{AcceptanceBoundary, LinkStatus, Receipt, StateFrame, PROTOCOL_VERSION};
+pub use starting_state::{encode_contents, StartingState};
 pub use tls_recipe::{TlsRecipeKind, TlsResourceRecipe, TlsRole};
 pub use transport::TlsResource;
 

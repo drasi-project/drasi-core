@@ -5,7 +5,7 @@
 
 use async_trait::async_trait;
 
-use crate::InputEnvelope;
+use crate::{InputEnvelope, PortId};
 
 /// A reaction input's ability to replace its state from an explicit snapshot
 /// envelope. A reaction returns this only for input ports whose registered handler
@@ -21,7 +21,10 @@ use crate::InputEnvelope;
 /// producer's snapshot envelopes on the stream its changes arrive on. The first
 /// envelope of a stream in an activation replaces what the reaction holds for
 /// that stream and later ones of that activation add to it; an empty producer
-/// gives one envelope with no operations.
+/// gives one envelope with no operations, and a producer with no state gives
+/// none. Then, still before any change, the host ends the starting state of
+/// each snapshot input with [`Self::complete_starting_state`], whether or not
+/// it passed any envelope.
 #[async_trait]
 pub trait SnapshotConsumer: Send + Sync {
     /// Replaces the consumer's state with one snapshot envelope.
@@ -31,4 +34,20 @@ pub trait SnapshotConsumer: Send + Sync {
     /// Returns an error when the replacement fails; the Host's recovery policy
     /// decides what follows.
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()>;
+
+    /// Ends this activation's starting state of input `port`: every snapshot
+    /// envelope of it has been passed to [`Self::replace_snapshot`]. When none
+    /// was, the input's producers gave no starting state (they keep none, or
+    /// the input asks for none). Only a plugin reaction's starting state is
+    /// ended this way; doing nothing is the right answer for a consumer that
+    /// needs no such boundary.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the consumer cannot take up what it received;
+    /// the start fails.
+    async fn complete_starting_state(&mut self, port: &PortId) -> anyhow::Result<()> {
+        let _ = port;
+        Ok(())
+    }
 }

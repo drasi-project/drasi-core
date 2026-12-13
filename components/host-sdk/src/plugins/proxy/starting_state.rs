@@ -5,8 +5,9 @@
 //! (`Capabilities::snapshot_inputs`) has a bootstrap input, which the graph
 //! connects to the current contents of the input's producers exactly as it
 //! does a transformer's bootstrap. At each start the proxy reads them and
-//! hands them to the plugin's snapshot handler before any change; changes
-//! the read already covered are then skipped.
+//! hands them to the plugin's snapshot handler before any change, then ends
+//! each input's starting state; changes the read already covered are then
+//! skipped.
 
 use super::*;
 use crate::plugins::bootstrap::subscriber::FreshRead;
@@ -59,12 +60,22 @@ impl PluginComponentProxy {
         }
     }
 
+    /// Hands the plugin its starting state, then ends the starting state of
+    /// each of its snapshot inputs, including one whose producers gave none.
+    pub(super) async fn deliver_starting_state(&mut self) -> anyhow::Result<()> {
+        self.read_starting_state().await?;
+        for port in self.metadata.capabilities.snapshot_inputs.clone() {
+            self.complete_starting_state(&port).await?;
+        }
+        Ok(())
+    }
+
     /// Reads the current contents of every producer connected to a snapshot
     /// input and hands them to the plugin: per stream, its snapshot
     /// envelopes in order, or one envelope with no operations when the
     /// producer holds nothing. Installs the read's cuts for the changes
     /// that follow.
-    pub(super) async fn deliver_starting_state(&mut self) -> anyhow::Result<()> {
+    async fn read_starting_state(&mut self) -> anyhow::Result<()> {
         self.starting_cuts.clear();
         let Some(ports) = self.starting_state.clone() else {
             return Ok(());

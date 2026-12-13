@@ -11,13 +11,14 @@ use async_trait::async_trait;
 use drasi_bridge_common::{
     receiver::{Observations, Receiver},
     transport::Listener,
-    BridgeConfig, BridgeError, ErrorCode, LinkStatus, Profile, TlsResource,
+    BridgeConfig, BridgeError, ErrorCode, LinkStatus, Profile, StartingState, TlsResource,
 };
 use drasi_plugin_sdk::contracts::{
     runtime::workers::{
         join_owned_worker_gracefully, panic_message, spawn_component_worker, WorkerCleanupError,
     },
-    ComponentDescriptor, ComponentRole, OutputEnvelope,
+    ComponentDescriptor, ComponentRole, OutputEnvelope, OutputReadError, OutputReaders,
+    OutputSnapshot, PortId, SnapshotProvider,
 };
 use drasi_plugin_sdk::{
     lifecycle::{
@@ -75,7 +76,28 @@ pub struct BridgeSource {
     descriptor: ComponentDescriptor,
     admission: Option<HostAdmission>,
     observations: Arc<Observations>,
+    starting: Arc<StartingState>,
     runtime: Option<Runtime>,
+}
+
+/// The source's output snapshot: the producer's current contents the link
+/// carries, the starting state of its readers. A durable link carries none.
+struct CurrentContents {
+    starting: Arc<StartingState>,
+    dataset: String,
+    profile: Profile,
+}
+
+#[async_trait]
+impl SnapshotProvider for CurrentContents {
+    async fn snapshot(&self) -> Result<OutputSnapshot, OutputReadError> {
+        if self.profile == Profile::Durable {
+            return Err(OutputReadError::invalid(
+                "a durable bridge link carries no starting state",
+            ));
+        }
+        self.starting.snapshot(&self.dataset).await
+    }
 }
 
 impl BridgeSource {
@@ -117,6 +139,7 @@ impl BridgeSource {
             descriptor,
             admission,
             observations: Arc::new(Observations::default()),
+            starting: Arc::new(StartingState::default()),
             runtime: None,
         })
     }
@@ -177,6 +200,17 @@ impl PluginComponent for BridgeSource {
         Ok(self.config.settings(ComponentRole::Source))
     }
 
+    fn output_readers(&self) -> OutputReaders {
+        OutputReaders::new().with_snapshot(
+            PortId::output(),
+            Arc::new(CurrentContents {
+                starting: self.starting.clone(),
+                dataset: self.config.stream.to_string(),
+                profile: self.config.profile,
+            }),
+        )
+    }
+
     /// Does nothing: configuration parsing validated the TLS recipe, and
     /// nothing waits for the Host.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
@@ -226,6 +260,7 @@ impl PluginComponent for BridgeSource {
             self.admission.clone(),
             send,
             self.observations.clone(),
+            self.starting.clone(),
         )?;
         let (failures, failure_receiver) = watch::channel(None);
         let spawn = |role: WorkerRole, listener: Listener| {
@@ -323,6 +358,7 @@ impl PluginComponent for BridgeSource {
         };
         self.observations.stopping.store(true, Ordering::Release);
         runtime.receiver.cancel.cancel();
+        self.starting.end();
         let mut budget = self.config.limits.timeout();
         if let Some(remaining) = ctx.scope().remaining() {
             budget = budget.min(remaining);
