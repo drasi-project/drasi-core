@@ -191,12 +191,12 @@ impl GraphControl {
         .await
     }
 
-    pub(crate) async fn prepare_query_update(
+    pub(crate) async fn prepare_state_rebuild(
         &self,
         component: ComponentId,
     ) -> GraphResult<StartReport> {
-        self.lifecycle_request("rebuild query", self.startup_timeout, |reply| {
-            Command::PrepareQueryUpdate { component, reply }
+        self.lifecycle_request("rebuild state", self.startup_timeout, |reply| {
+            Command::PrepareStateRebuild { component, reply }
         })
         .await
     }

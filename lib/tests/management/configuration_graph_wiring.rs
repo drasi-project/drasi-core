@@ -308,14 +308,17 @@ async fn managed_wiring() -> anyhow::Result<()> {
         1,
         "acceptance must retain the explicit UUID connection"
     );
-    let stored_query = saved
-        .desired
-        .queries
-        .iter()
-        .find(|record| &record.id == query.id())
-        .context("accepted query record is missing")?
-        .query_configuration();
-    assert_eq!(stored_query.inputs[0].component.as_id(), Some(source.id()));
+    assert!(
+        saved
+            .desired
+            .topology
+            .relationships
+            .iter()
+            .chain(&saved.desired.topology.boundary_relationships)
+            .any(|edge| &edge.definition.from.component == source.id()
+                && &edge.definition.to.component == query.id()),
+        "the stored query must read its source by UUID"
+    );
     assert_eq!(
         core.get_query_config_by_id(query.id()).await?.inputs[0]
             .component

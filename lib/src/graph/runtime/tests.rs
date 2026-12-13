@@ -687,9 +687,6 @@ async fn graph_activation_policy_controls_default_startup_and_configuration_read
     for component in &mut current.desired.topology.components {
         component.lifecycle.auto_start = false;
     }
-    for query in &mut current.desired.queries {
-        query.auto_start = false;
-    }
     core.apply_desired_state(current.revision, "disable-auto-start", current.desired)
         .await
         .unwrap();

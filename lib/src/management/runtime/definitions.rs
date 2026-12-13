@@ -76,7 +76,7 @@ pub(super) fn observed_definition(
     desired: &DesiredInstance,
 ) -> Result<Option<DesiredTopology>> {
     let publication = control.registry_snapshot();
-    let mut ids: BTreeSet<_> = super::super::declarations::identities(desired)
+    let ids: BTreeSet<_> = super::super::declarations::identities(desired)
         .into_iter()
         .map(|identity| identity.id)
         .collect();
@@ -85,11 +85,6 @@ pub(super) fn observed_definition(
         .any(|id| publication.desired.component_by_id(id).is_none())
     {
         return Ok(None);
-    }
-    for record in &desired.queries {
-        ids.extend(
-            crate::graph::runtime::graph_query::query_members(&publication, &record.id).into_keys(),
-        );
     }
     let mut definition = publication
         .desired

@@ -35,9 +35,7 @@ pub use transitions::{
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
-mod queries;
 mod updates;
-pub use queries::{QueryDefinition, QueryRecord};
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -82,15 +80,15 @@ pub struct ComponentDefinition {
 
 /// The stored format of [`DesiredInstance`] this release reads and writes.
 ///
-/// Earlier formats, which held separate source and reaction records, are
-/// refused, not migrated.
-pub const DESIRED_INSTANCE_VERSION: u32 = 3;
+/// Earlier formats, which held separate source, query and reaction records,
+/// are refused, not migrated.
+pub const DESIRED_INSTANCE_VERSION: u32 = 4;
 
 /// A stored desired configuration uses a format this release does not read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
     "unsupported desired instance version {}; this release reads version {DESIRED_INSTANCE_VERSION}. \
-     Configuration written by earlier releases, including their source and reaction records, \
+     Configuration written by earlier releases, including their source, query and reaction records, \
      is not migrated: use fresh configuration and state without deleting the old data",
     found.map_or_else(|| "(missing)".to_owned(), |version| version.to_string())
 )]
@@ -99,8 +97,9 @@ pub struct UnsupportedDesiredInstanceVersion {
     pub found: Option<u64>,
 }
 
-/// Declaratively managed components in a DrasiLib instance. Generated query
-/// infrastructure and instance-provided services are not reconstruction recipes.
+/// Declaratively managed components in a DrasiLib instance. A query is stored
+/// as a component like any other transformer. Instance-provided services are
+/// not reconstruction recipes.
 ///
 /// Decoding checks [`DESIRED_INSTANCE_VERSION`] before any other field, so a
 /// record in another format fails with [`UnsupportedDesiredInstanceVersion`].
@@ -110,10 +109,6 @@ pub struct DesiredInstance {
     pub version: u32,
     /// The desired components, resources and connections.
     pub topology: DesiredTopology,
-    /// Query recipes, including pending and failed declarations. The registered
-    /// query factory compiles them; they are not snapshots of constructed queries.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub queries: Vec<QueryRecord>,
     /// A revision-bound, persisted authorization to abandon a removed domain's
     /// pending obligations. This neither deletes nor resets its stored data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,7 +117,7 @@ pub struct DesiredInstance {
 
 impl<'de> Deserialize<'de> for DesiredInstance {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        const FIELDS: &[&str] = &["version", "topology", "queries", "retirement"];
+        const FIELDS: &[&str] = &["version", "topology", "retirement"];
 
         struct Visitor;
 
@@ -144,7 +139,6 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 // format is refused before any of its other fields is decoded.
                 let mut version = None;
                 let mut topology = None;
-                let mut queries = None;
                 let mut retirement = None;
                 let mut unknown = None;
                 while let Some(key) = map.next_key::<String>()? {
@@ -157,11 +151,10 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                             version = Some(DESIRED_INSTANCE_VERSION);
                         }
                         "topology" if topology.is_none() => topology = Some(map.next_value()?),
-                        "queries" if queries.is_none() => queries = Some(map.next_value()?),
                         "retirement" if retirement.is_none() => {
                             retirement = Some(map.next_value()?)
                         }
-                        "topology" | "queries" | "retirement" => {
+                        "topology" | "retirement" => {
                             return Err(A::Error::custom(format!("duplicate field `{key}`")));
                         }
                         _ => {
@@ -177,7 +170,6 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 Ok(DesiredInstance {
                     version,
                     topology: topology.ok_or_else(|| A::Error::missing_field("topology"))?,
-                    queries: queries.unwrap_or_default(),
                     retirement: retirement.unwrap_or_default(),
                 })
             }
@@ -194,7 +186,6 @@ impl Default for DesiredInstance {
         Self {
             version: DESIRED_INSTANCE_VERSION,
             retirement: None,
-            queries: Vec::new(),
             topology: crate::graph::Graph::empty(
                 crate::graph::instance::components::INSTANCE_GRAPH_ID,
             )
@@ -215,7 +206,6 @@ impl From<DesiredTopology> for DesiredInstance {
             version: DESIRED_INSTANCE_VERSION,
             topology,
             retirement: None,
-            queries: Vec::new(),
         }
     }
 }
@@ -422,7 +412,7 @@ pub struct ComponentRemoval {
 }
 
 impl crate::DrasiLib {
-    /// Removes a source, query or reaction by UUID through the configuration owner
+    /// Removes a component by UUID through the configuration owner
     /// and waits until it has stopped and, when requested, its data is erased.
     ///
     /// Components that other components depend on are rejected. Retries with the
@@ -494,26 +484,6 @@ impl crate::DrasiLib {
                 request_id.into(),
                 AuthoringOperation::Topology(Box::new(construct)),
             )
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Accepts a query declaration and assigns its UUID before construction.
-    ///
-    /// Retry with the same request ID and input to recover the original UUID
-    /// and receipt.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_configuration`](Self::apply_configuration).
-    pub async fn create_managed_query(
-        &self,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-        definition: QueryDefinition,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .create_query(expected_revision, request_id.into(), definition)
             .await
             .map_err(Into::into)
     }
@@ -788,7 +758,7 @@ mod tests {
         let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
         assert!(
             error.to_string().starts_with(
-                "unsupported desired instance version 2; this release reads version 3"
+                "unsupported desired instance version 2; this release reads version 4"
             ),
             "{error}"
         );
@@ -804,6 +774,17 @@ mod tests {
                 .contains("unsupported desired instance version 2"),
             "{error}"
         );
+        record["version"] = 3.into();
+        record.as_object_mut().unwrap().remove("plain");
+        record["queries"] = serde_json::json!([]);
+        let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
+        assert!(
+            error.to_string().starts_with(
+                "unsupported desired instance version 3; this release reads version 4"
+            ),
+            "{error}"
+        );
+        record.as_object_mut().unwrap().remove("queries");
         record.as_object_mut().unwrap().remove("version");
         let error = serde_json::from_value::<DesiredInstance>(record).unwrap_err();
         assert!(

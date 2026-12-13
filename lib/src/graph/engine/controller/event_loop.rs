@@ -660,7 +660,7 @@ pub(super) fn handle_command<'a>(
                 Some(Command::StartMembers { members, reply }) => {
                     submit_handle_request(graph, operations, controls, cancel, HandleRequest::StartMembers { members, reply }).await?;
                 }
-                Some(Command::PrepareQueryUpdate { component, reply }) => {
+                Some(Command::PrepareStateRebuild { component, reply }) => {
                     let result = (|| {
                         let index = *graph.ids.get(&component).ok_or(GraphError::StaleGeneration)?;
                         let selected = crate::graph::runtime::graph_query::query_members(
@@ -675,7 +675,7 @@ pub(super) fn handle_command<'a>(
                             Err(error) => return Err(error),
                         };
                         let Some(pending) = &lease.pending_update else {
-                            return Err(topology("query rebuilding has no accepted operation"));
+                            return Err(topology("state rebuilding has no accepted operation"));
                         };
                         if lease.applied_update.as_ref() == Some(&pending.operation_id)
                             && (!lease.attempted || !graph.deferred_activation.contains(&component))
@@ -685,7 +685,7 @@ pub(super) fn handle_command<'a>(
                         if pending.plan.mode != crate::graph::ComponentUpdateMode::Recreate
                             || pending.plan.data == crate::graph::ComponentUpdateData::Preserve
                         {
-                            return Err(topology("query rebuilding requires an accepted data reconstruction"));
+                            return Err(topology("state rebuilding requires an accepted data reconstruction"));
                         }
                         let stopped = graph.deferred_activation.contains(&component);
                         drop(lease);

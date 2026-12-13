@@ -3,33 +3,49 @@
 
 use super::super::*;
 use drasi_lib::{
-    graph::{ComponentId, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan},
-    management::{ComponentUpdateDefinition, QueryDefinition},
-    ComponentName, Query,
+    graph::{
+        ComponentAddition, ComponentConstruction, ComponentDescriptor, ComponentId, ComponentRole,
+        ComponentSpecification, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
+        ConfigurationValue, ImplementationIdentity,
+    },
+    management::ComponentUpdateDefinition,
+    ComponentName,
 };
 
 fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate)> {
     let id = ComponentId::generate();
-    let query = |text: &str| -> Result<_> {
-        Ok(QueryDefinition::new(
-            Query::cypher(ComponentName::try_new("query")?)
-                .query(text)
-                .with_input_by_name(ComponentName::try_new("source")?)
-                .build(),
-        )?
-        .with_assigned_id(id.clone()))
+    let specification = |query: &str| -> Result<ComponentSpecification> {
+        Ok(ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(id.clone(), Vec::new())?,
+            role: ComponentRole::Transformer,
+            completion: None,
+            implementation: ImplementationIdentity::try_new("drasi.query/indexed", "1")?,
+            configuration_version: 1,
+            configuration: BTreeMap::from([(
+                "query".into(),
+                ConfigurationValue::Literal(query.into()),
+            )]),
+            dependencies: BTreeMap::new(),
+        })
     };
-    let before = query("MATCH (n) RETURN n")?;
-    let after = query("MATCH (n:Item) RETURN n")?;
+    let desired = |specification: &ComponentSpecification| -> Result<DesiredInstance> {
+        let mut desired = DesiredInstance::default();
+        desired.topology.components.push(
+            ComponentAddition::declaration(ComponentName::try_new("query")?, specification.clone())
+                .definition,
+        );
+        Ok(desired.normalized()?)
+    };
+    let before = specification("MATCH (n) RETURN n")?;
+    let after = specification("MATCH (n:Item) RETURN n")?;
+    let target = desired(&after)?;
+    assert!(matches!(
+        &target.topology.components[0].construction,
+        ComponentConstruction::Factory(stored) if stored == &after
+    ));
     Ok((
-        DesiredInstance {
-            queries: vec![before.clone()],
-            ..Default::default()
-        },
-        DesiredInstance {
-            queries: vec![after.clone()],
-            ..Default::default()
-        },
+        desired(&before)?,
+        target,
         AcceptedComponentUpdate {
             component_id: id,
             operation_id: "accepted-update".into(),
@@ -37,8 +53,8 @@ fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate
                 mode: ComponentUpdateMode::Restart,
                 data: ComponentUpdateData::Preserve,
             },
-            current: ComponentUpdateDefinition::Query(before),
-            proposed: ComponentUpdateDefinition::Query(after),
+            current: ComponentUpdateDefinition::Component(before),
+            proposed: ComponentUpdateDefinition::Component(after),
         },
     ))
 }

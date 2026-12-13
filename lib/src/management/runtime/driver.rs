@@ -241,7 +241,6 @@ impl Driver {
                 }
                 .into());
             }
-            super::super::declarations::validate_transition(&self.current.desired, &desired)?;
             if let Err(error) = self
                 .resolver
                 .validate_transition(&self.current.desired.topology, &desired.topology)
@@ -359,7 +358,6 @@ impl Driver {
             .iter()
             .chain(&desired.topology.components)
             .map(|node| node.descriptor.id().clone())
-            .chain(desired.queries.iter().map(|record| record.id.clone()))
             .collect();
         let resources = self
             .applied
@@ -472,17 +470,6 @@ impl Driver {
                     ..Default::default()
                 },
             };
-            let queries = self
-                .runtime
-                .managed_components(
-                    &configuration.queries,
-                    &configuration.topology,
-                    &self.applied,
-                    &factories,
-                    &self.current.pending_updates,
-                )
-                .await?;
-            crate::graph::runtime::managed::merge(&mut compiled, queries)?;
             compiled.definition.resolve_required_relationships();
             let owners = std::mem::take(&mut self.pending_bindings);
             for pending in &owners {
@@ -490,7 +477,7 @@ impl Driver {
                 compiled.bindings.merge(pending.bindings)?;
             }
             let desired = &compiled.definition;
-            let updates = self.update_bindings(configuration, desired).await?;
+            let updates = self.update_bindings(desired).await?;
             let id = &desired.graph_id;
             let mut bindings = compiled.bindings;
             let mut changed_resources = control.retired_resources().await?;
@@ -521,7 +508,7 @@ impl Driver {
                     continue;
                 }
                 let Some(configuration) = desired.resource_configurations.get(&resource.id) else {
-                    // Generated query resources carry their constructors/bindings.
+                    // Process-local resources carry their constructors/bindings.
                     continue;
                 };
                 bindings.resource_constructors.insert(

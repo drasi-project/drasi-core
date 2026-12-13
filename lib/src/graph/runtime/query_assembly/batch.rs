@@ -26,17 +26,7 @@ impl Runtime {
                 .resource(&resources[0])?
                 .get::<QueryDeclaration>()?;
             anyhow::ensure!(&declaration.id == id, "query declaration identity mismatch");
-            if declaration.managed.is_some() {
-                let config = self.graph_query_configuration_at(publication, id)?;
-                let mut declaration = (*declaration).clone();
-                declaration.managed = Some(
-                    crate::management::QueryDefinition::new(config.into_authoring())?
-                        .with_assigned_id(id.clone()),
-                );
-                result.insert(id.clone(), Arc::new(declaration));
-            } else {
-                result.insert(id.clone(), declaration);
-            }
+            result.insert(id.clone(), declaration);
         }
         Ok(result)
     }
@@ -46,19 +36,27 @@ impl Runtime {
         config: &QueryConfig,
         catalog: Option<QueryResultsCatalog>,
     ) -> anyhow::Result<ComponentBatch> {
-        self.query_batch_with_context(config, catalog, None).await
+        self.query_batch_with_context(config, catalog, None, None)
+            .await
     }
 
-    pub(in crate::graph::runtime) async fn query_batch_with_context(
+    /// Assembles one query's component batch.
+    ///
+    /// `declared` holds components of the same request that are not yet
+    /// published; their ports resolve the query's inputs. With `ids`, the
+    /// query's ID must have been allocated in that request and its helpers
+    /// are derived from it.
+    pub(crate) async fn query_batch_with_context(
         &self,
         config: &QueryConfig,
         catalog: Option<QueryResultsCatalog>,
-        managed: Option<&super::super::managed::ManagedQueryContext<'_>>,
+        declared: Option<&BTreeMap<ComponentId, super::super::managed::QueryInputDeclaration>>,
+        mut ids: Option<&mut ComponentIds>,
     ) -> anyhow::Result<ComponentBatch> {
         let factory = self.query_factory().ok_or(QueryFactoryNotRegistered)?;
         let publication = self.control()?.registry_snapshot();
         let mut bound = config.clone();
-        let waiting = if managed.is_some() {
+        let waiting = if declared.is_some() {
             bound
                 .inputs
                 .iter()
@@ -115,16 +113,14 @@ impl Runtime {
                 builder = builder.with_test_control(control.clone());
             }
             for source in &config.inputs {
-                if let Some(context) = managed {
-                    if let Some(component) =
-                        context.components.get(source.id()?).filter(|component| {
-                            component
-                                .descriptor
-                                .ports()
-                                .iter()
-                                .any(|port| port.direction() == PortDirection::Output)
-                        })
-                    {
+                if let Some(declared) = declared {
+                    if let Some(component) = declared.get(source.id()?).filter(|component| {
+                        component
+                            .descriptor
+                            .ports()
+                            .iter()
+                            .any(|port| port.direction() == PortDirection::Output)
+                    }) {
                         let primaries = &component.primary_ports;
                         let explicit = source.port.clone();
                         let port = primaries.resolve(
@@ -175,7 +171,11 @@ impl Runtime {
                 );
                 builder = builder.pending_graph_source(source.id()?)?;
             }
-            let batch = builder.query(config.clone()).build()?;
+            let builder = builder.query(config.clone());
+            let batch = match ids.as_deref_mut() {
+                Some(ids) => builder.build_owned(ids)?,
+                None => builder.build()?,
+            };
             Ok::<_, anyhow::Error>(batch)
         }
         .await;
@@ -271,7 +271,6 @@ impl Runtime {
                         .config
                         .global_dispatch_buffer_capacity
                         .unwrap_or(1_000),
-                    managed: managed.map(|context| context.record.clone()),
                     #[cfg(feature = "test-support")]
                     test_control,
                 }),
@@ -294,7 +293,7 @@ impl Runtime {
                     .insert("backend".into(), vec![index_resource_id(name)?]);
             }
         }
-        if valid && managed.is_none() {
+        if valid && declared.is_none() {
             self.bind_query_input_subscriptions(&mut batch)?;
         }
         batch.bindings.deferred_management_validation = true;

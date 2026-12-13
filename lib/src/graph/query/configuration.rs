@@ -18,7 +18,6 @@ pub(crate) struct QueryDeclaration {
     pub(crate) waiting: Vec<crate::graph::DependencyWait>,
     pub(crate) backend: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
     pub(crate) default_dispatch_capacity: usize,
-    pub(crate) managed: Option<crate::management::QueryRecord>,
     #[cfg(feature = "test-support")]
     pub(crate) test_control: Option<crate::test_support::QueryTestControl>,
 }

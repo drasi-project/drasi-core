@@ -93,7 +93,7 @@ pub(in crate::graph::engine) enum Command {
         members: BTreeMap<ComponentId, ComponentGeneration>,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
-    PrepareQueryUpdate {
+    PrepareStateRebuild {
         component: ComponentId,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
@@ -220,7 +220,7 @@ impl Command {
             }
             Self::HandleStart { reply, .. }
             | Self::StartMembers { reply, .. }
-            | Self::PrepareQueryUpdate { reply, .. }
+            | Self::PrepareStateRebuild { reply, .. }
             | Self::Start { reply, .. } => {
                 let _ = reply.send(Err(error));
             }

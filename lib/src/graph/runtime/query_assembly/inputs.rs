@@ -6,6 +6,16 @@
 use super::*;
 
 impl Runtime {
+    /// Whether a query declared through the query adapter waits for a named
+    /// input.
+    pub(crate) fn has_pending_query_inputs(&self) -> anyhow::Result<bool> {
+        let publication = self.control()?.registry_snapshot();
+        Ok(self
+            .query_declarations_at(&publication)?
+            .values()
+            .any(|declaration| !declaration.waiting.is_empty()))
+    }
+
     pub(crate) async fn refresh_pending_query_inputs(&self) -> anyhow::Result<()> {
         let _mutation = self.mutations.lock().await;
         self.refresh_pending_query_inputs_locked().await
@@ -21,7 +31,6 @@ impl Runtime {
             let mut candidate = None;
             for (query, declaration) in self.query_declarations_at(&publication)? {
                 if attempted.contains(&query)
-                    || declaration.managed.is_some()
                     || declaration.failure.is_some()
                     || publication
                         .observed
@@ -35,8 +44,9 @@ impl Runtime {
                 }
                 let mut config = self.graph_query_configuration_at(&publication, &query)?;
                 let original_inputs = config.inputs.clone();
-                bind_inputs(&mut config, &publication);
-                if original_inputs != config.inputs {
+                let unresolved = bind_inputs(&mut config, &publication);
+                // A query is reassembled once all its names resolve.
+                if original_inputs != config.inputs && unresolved.is_empty() {
                     candidate = Some((query, config, Vec::new(), true));
                     break;
                 }
@@ -83,10 +93,6 @@ impl Runtime {
             if candidate.is_none() {
                 for (query, specification) in &publication.desired.specifications {
                     if attempted.contains(query)
-                        || self
-                            .query_declarations_at(&publication)?
-                            .get(query)
-                            .is_some_and(|declaration| declaration.managed.is_some())
                         || !publication.has_query_authoring(specification)
                         || !specification
                             .configuration

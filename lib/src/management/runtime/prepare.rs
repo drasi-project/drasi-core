@@ -225,13 +225,7 @@ impl Driver {
                     self.pending_bindings.is_empty(),
                     "previous accepted bindings are still pending"
                 );
-                let additions = queries
-                    .into_iter()
-                    .map(|query| {
-                        super::super::QueryDefinition::new(query).map(NewComponentDefinition::Query)
-                    })
-                    .collect::<crate::error::Result<Vec<_>>>()?;
-                let input = ConfigurationRequest::adding(additions);
+                let input = ConfigurationRequest::default();
                 let mut graph_definition = ComponentBatch {
                     definition: DesiredInstance::default().topology,
                     bindings: TopologyBindings::default(),
@@ -263,11 +257,44 @@ impl Driver {
                     )?;
                     local_binding_owners.push(owner);
                 }
+                self.prepare_queries(
+                    queries,
+                    &mut ids,
+                    &control,
+                    &mut graph_definition,
+                    &mut local_binding_owners,
+                )
+                .await?;
                 let request_digest = digest(
                     b"initial\0",
                     &(&input, &graph_definition.definition, ids.finish()?),
                 )?;
                 (input, Some(graph_definition.definition), request_digest)
+            }
+            AuthoringOperation::Queries(queries) => {
+                anyhow::ensure!(
+                    prior.is_none(),
+                    "process-local query declarations cannot replay a consumed request"
+                );
+                let mut graph_definition = ComponentBatch {
+                    definition: DesiredInstance::default().topology,
+                    bindings: TopologyBindings::default(),
+                };
+                self.prepare_queries(
+                    queries,
+                    &mut ids,
+                    &control,
+                    &mut graph_definition,
+                    &mut local_binding_owners,
+                )
+                .await?;
+                let request_digest =
+                    digest(b"queries\0", &(&graph_definition.definition, ids.finish()?))?;
+                (
+                    ConfigurationRequest::default(),
+                    Some(graph_definition.definition),
+                    request_digest,
+                )
             }
             AuthoringOperation::Edit {
                 generations,
@@ -350,10 +377,8 @@ impl Driver {
 
         let mut additions = Vec::new();
         for definition in input.additions {
-            let (name, requested) = match &definition {
-                NewComponentDefinition::Component(definition) => (&definition.name, &definition.id),
-                NewComponentDefinition::Query(definition) => (&definition.name, &definition.id),
-            };
+            let NewComponentDefinition::Component(component) = &definition;
+            let (name, requested) = (&component.name, &component.id);
             if let Some(id) = requested {
                 control.check_new_component(id, name, false)?;
             }
@@ -366,38 +391,28 @@ impl Driver {
             additions.push((id, definition));
         }
         for (id, definition) in additions {
-            match definition {
-                NewComponentDefinition::Query(definition) => {
-                    anyhow::ensure!(
-                        self.runtime.query_factory().is_some(),
-                        QueryFactoryNotRegistered
-                    );
-                    desired.queries.push(definition.with_assigned_id(id));
-                }
-                NewComponentDefinition::Component(definition) => {
-                    let factory = self
-                        .factories
-                        .get(&definition.implementation)
-                        .ok_or_else(|| anyhow::anyhow!("creation requires a registered factory"))?;
-                    let mut specification =
-                        factory.specification_from_config(id.clone(), definition.configuration)?;
-                    anyhow::ensure!(
-                        specification.descriptor.id() == &id,
-                        "factory substituted its assigned UUID"
-                    );
-                    specification.dependencies = definition.dependencies;
-                    desired.topology.components.push(DesiredComponent {
-                        name: definition.name,
-                        descriptor: specification.descriptor.clone(),
-                        role: specification.role,
-                        completion: specification.completion,
-                        streams: definition.streams,
-                        lifecycle: definition.lifecycle,
-                        input_merge: InputMergePolicy::default(),
-                        construction: ComponentConstruction::Factory(specification),
-                    });
-                }
-            }
+            let NewComponentDefinition::Component(definition) = definition;
+            let factory = self
+                .factories
+                .get(&definition.implementation)
+                .ok_or_else(|| anyhow::anyhow!("creation requires a registered factory"))?;
+            let mut specification =
+                factory.specification_from_config(id.clone(), definition.configuration)?;
+            anyhow::ensure!(
+                specification.descriptor.id() == &id,
+                "factory substituted its assigned UUID"
+            );
+            specification.dependencies = definition.dependencies;
+            desired.topology.components.push(DesiredComponent {
+                name: definition.name,
+                descriptor: specification.descriptor.clone(),
+                role: specification.role,
+                completion: specification.completion,
+                streams: definition.streams,
+                lifecycle: definition.lifecycle,
+                input_merge: InputMergePolicy::default(),
+                construction: ComponentConstruction::Factory(specification),
+            });
         }
         if let Some(graph_topology) = graph_topology {
             for component in &graph_topology.components {
@@ -651,6 +666,82 @@ impl Driver {
             .resource_dependencies
             .retain(|id, _| resources.contains(id));
         Ok(target)
+    }
+
+    /// Assembles each query declaration into a process-local component batch
+    /// of this request. Names resolve to the instance's components, the
+    /// request's other components and the queries themselves; a name that
+    /// resolves to none of them waits for a later declaration.
+    async fn prepare_queries(
+        &mut self,
+        queries: Vec<crate::config::QueryConfig>,
+        ids: &mut ComponentIds,
+        control: &GraphControl,
+        graph_definition: &mut ComponentBatch,
+        owners: &mut Vec<Arc<crate::graph::instance::PendingComponents>>,
+    ) -> Result<()> {
+        use crate::graph::runtime::managed::QueryInputDeclaration;
+        if queries.is_empty() {
+            return Ok(());
+        }
+        let factory = self
+            .runtime
+            .query_factory()
+            .ok_or(QueryFactoryNotRegistered)?;
+        let mut assigned = Vec::new();
+        for query in queries {
+            query.validate_declarations()?;
+            let id = ids.allocate_requested(query.id.clone())?;
+            assigned.push(query.with_assigned_id(id));
+        }
+        let factories = self.effective_factories().await?;
+        let mut names: BTreeMap<_, _> =
+            super::super::declarations::identities(&self.current.desired)
+                .into_iter()
+                .map(|identity| (identity.name, identity.id))
+                .collect();
+        let mut declared = BTreeMap::new();
+        for component in &graph_definition.definition.components {
+            names.insert(component.name.clone(), component.descriptor.id().clone());
+            declared.insert(
+                component.descriptor.id().clone(),
+                QueryInputDeclaration::from_component(component, &factories),
+            );
+        }
+        for query in &assigned {
+            names.insert(query.name.clone(), query.id.clone());
+            declared.insert(
+                query.id.clone(),
+                QueryInputDeclaration::query(&factory, &query.id)?,
+            );
+        }
+        let bind = |reference: &mut crate::config::ComponentReference| {
+            if let Some(id) = reference.as_name().and_then(|name| names.get(name)) {
+                *reference = crate::config::ComponentReference::by_id(id.clone());
+            }
+        };
+        for mut query in assigned {
+            for input in &mut query.inputs {
+                bind(&mut input.component);
+            }
+            if let Some(provider) = &mut query.bootstrap_provider {
+                bind(provider);
+            }
+            let batch = self
+                .runtime
+                .query_batch_with_context(&query, None, Some(&declared), Some(&mut *ids))
+                .await?;
+            let (definition, owner) = self.prepare_bound_batch(batch, ids, control, true).await?;
+            crate::graph::runtime::managed::merge(
+                graph_definition,
+                ComponentBatch {
+                    definition,
+                    bindings: TopologyBindings::default(),
+                },
+            )?;
+            owners.push(owner);
+        }
+        Ok(())
     }
 
     async fn prepare_bound_batch(

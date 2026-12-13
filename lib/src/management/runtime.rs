@@ -39,6 +39,10 @@ pub(crate) enum AuthoringOperation {
         generation: ComponentGeneration,
         configuration: crate::config::AssignedQueryConfig,
     },
+    /// Query declarations, each assembled into a process-local component
+    /// batch. A temporary adapter for `DrasiLibBuilder::with_query` and
+    /// `DrasiLib::add_query` until graph definitions replace them.
+    Queries(Vec<crate::config::QueryConfig>),
     Initial {
         queries: Vec<crate::config::QueryConfig>,
         graph_batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
@@ -110,6 +114,7 @@ pub(crate) struct Management {
     running: Arc<RwLock<bool>>,
     confirmed: Arc<AtomicBool>,
     guarantees: ConfigurationStoreGuarantees,
+    runtime: std::sync::Weak<crate::graph::runtime::Runtime>,
 }
 
 struct ManagementTask {

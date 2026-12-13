@@ -5,6 +5,11 @@
 
 use super::*;
 
+/// A query input update made by the refresh itself never triggers another.
+fn refreshes_query_inputs(operation: &AuthoringOperation) -> bool {
+    !matches!(operation, AuthoringOperation::QueryUpdate { .. })
+}
+
 impl Management {
     pub(crate) fn persistent(&self) -> bool {
         self.guarantees.durable
@@ -68,6 +73,7 @@ impl Management {
             confirmed: confirmed.clone(),
             transition: None,
         };
+        let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
         let task = tokio::spawn(async move { driver.run(receive).await });
         let management = Self {
@@ -79,6 +85,7 @@ impl Management {
             running,
             confirmed,
             guarantees,
+            runtime: weak_runtime,
         };
         // Declarations and failures are visible on return, without requiring
         // successful component realization to open a persisted instance.
@@ -135,24 +142,35 @@ impl Management {
             .await
     }
 
-    pub(crate) async fn accept(
+    pub(crate) fn accept(
         &self,
         expected: u64,
         request: String,
         operation: AuthoringOperation,
-    ) -> Result<AcceptanceReceipt> {
-        anyhow::ensure!(
-            !request.is_empty() && request.len() <= 1024,
-            "request ID must contain 1..=1024 bytes"
-        );
-        self.request(|reply| Command::Accept {
-            expected,
-            request,
-            operation,
-            activation: self.graph.startup_cancellation(),
-            reply,
+    ) -> BoxFuture<'_, Result<AcceptanceReceipt>> {
+        Box::pin(async move {
+            anyhow::ensure!(
+                !request.is_empty() && request.len() <= 1024,
+                "request ID must contain 1..=1024 bytes"
+            );
+            let refresh = refreshes_query_inputs(&operation);
+            let receipt = self
+                .request(|reply| Command::Accept {
+                    expected,
+                    request,
+                    operation,
+                    activation: self.graph.startup_cancellation(),
+                    reply,
+                })
+                .await?;
+            if refresh {
+                // The request is accepted; a query that cannot bind yet keeps waiting.
+                if let Err(error) = self.refresh_query_inputs(receipt.revision).await {
+                    log::warn!("waiting query inputs were not bound: {error:#}");
+                }
+            }
+            Ok(receipt)
         })
-        .await
     }
 
     pub(crate) async fn accept_auto(
@@ -164,26 +182,67 @@ impl Management {
 
     /// Accept against the current revision and a fresh request ID unless the
     /// caller supplies them.
-    pub(crate) async fn accept_with(
+    // Boxed: the query input refresh submits its own updates through this
+    // handle, so the future type is recursive.
+    pub(crate) fn accept_with(
         &self,
         expected: Option<u64>,
         request: Option<String>,
         operation: AuthoringOperation,
-    ) -> Result<AcceptanceReceipt> {
-        if let Some(request) = &request {
-            anyhow::ensure!(
-                !request.is_empty() && request.len() <= 1024,
-                "request ID must contain 1..=1024 bytes"
-            );
-        }
-        self.request(|reply| Command::AcceptAuto {
-            expected,
-            request,
-            operation,
-            activation: self.graph.startup_cancellation(),
-            reply,
+    ) -> BoxFuture<'_, Result<AcceptanceReceipt>> {
+        Box::pin(async move {
+            if let Some(request) = &request {
+                anyhow::ensure!(
+                    !request.is_empty() && request.len() <= 1024,
+                    "request ID must contain 1..=1024 bytes"
+                );
+            }
+            let refresh = refreshes_query_inputs(&operation);
+            let receipt = self
+                .request(|reply| Command::AcceptAuto {
+                    expected,
+                    request,
+                    operation,
+                    activation: self.graph.startup_cancellation(),
+                    reply,
+                })
+                .await?;
+            if refresh {
+                // The request is accepted; a query that cannot bind yet keeps waiting.
+                if let Err(error) = self.refresh_query_inputs(receipt.revision).await {
+                    log::warn!("waiting query inputs were not bound: {error:#}");
+                }
+            }
+            Ok(receipt)
         })
-        .await
+    }
+
+    /// Binds the inputs of queries declared through the query adapter that
+    /// wait for a component this revision may have added or named. The
+    /// refresh runs after the revision is applied, outside the driver, and
+    /// only when some query waits.
+    async fn refresh_query_inputs(&self, revision: u64) -> Result<()> {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return Ok(());
+        };
+        if !runtime.has_pending_query_inputs()? {
+            return Ok(());
+        }
+        let mut status = self.status.clone();
+        loop {
+            let current = status.borrow_and_update().clone();
+            if current.revision >= revision && !current.reconciling {
+                if current.error.is_some() || !current.applied {
+                    return Ok(());
+                }
+                break;
+            }
+            tokio::select! {
+                changed = status.changed() => { changed?; },
+                _ = self.commands.closed() => return Err(ManagementError::Closed.into()),
+            }
+        }
+        runtime.refresh_pending_query_inputs().await
     }
 
     pub(crate) async fn wait_declared(&self, id: &ComponentId) -> Result<()> {
@@ -271,7 +330,7 @@ impl Management {
             let current = status.borrow_and_update().clone();
             anyhow::ensure!(
                 current.error.is_none(),
-                "accepted query rebuilding failed: {:?}",
+                "accepted update failed: {:?}",
                 current.error
             );
             tokio::select! {
@@ -307,20 +366,6 @@ impl Management {
             expected,
             request,
             ConfigurationRequest::adding([NewComponentDefinition::Component(definition)]),
-        )
-        .await
-    }
-
-    pub(crate) async fn create_query(
-        &self,
-        expected: u64,
-        request: String,
-        definition: super::super::QueryDefinition,
-    ) -> Result<AcceptanceReceipt> {
-        self.apply_configuration(
-            expected,
-            request,
-            ConfigurationRequest::adding([NewComponentDefinition::Query(definition)]),
         )
         .await
     }

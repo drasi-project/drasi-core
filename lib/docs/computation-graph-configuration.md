@@ -80,10 +80,10 @@ strings inside plugin settings are not rewritten or treated as references.
 
 Additions can declare UUID-addressed relationships to previously accepted
 components. Accepted topology contains only declarations; an edge
-to a configured query can therefore be stored in `boundary_relationships` until
-query records are expanded. Both relationship collections are owned desired
-configuration, not disposable inspection context. Reconciliation combines them
-with generated query input edges and binds required links once both endpoints
+to a component that is not yet declared is stored in `boundary_relationships`.
+A query is stored as a component like any other, with its input edges. Both
+relationship collections are owned desired configuration, not disposable
+inspection context. Reconciliation binds required links once both endpoints
 exist, without changing their UUIDs. An unresolved name is not an endpoint;
 allocate the dependency through its normal creation API before wiring it.
 

@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::graph::{ComponentId, ComponentSpecification, ComponentUpdatePlan};
 
-use super::QueryRecord;
-
 /// Authoring description retained to resolve an interrupted accepted update.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -20,8 +18,6 @@ use super::QueryRecord;
 pub enum ComponentUpdateDefinition {
     /// A registered factory recipe, without resolved secrets or runtime handles.
     Component(ComponentSpecification),
-    /// A query recipe, without its generated graph members and resources.
-    Query(QueryRecord),
 }
 
 /// The configuration owner's assessment accepted atomically with the target definition.
@@ -53,50 +49,27 @@ impl AcceptedComponentUpdate {
                 || self.plan.mode == crate::graph::ComponentUpdateMode::Recreate,
             "stored data reconstruction requires Recreate"
         );
-        match (&self.current, &self.proposed) {
-            (
-                ComponentUpdateDefinition::Component(current),
-                ComponentUpdateDefinition::Component(proposed),
-            ) => {
-                anyhow::ensure!(
-                    current.descriptor.id() == &self.component_id
-                        && proposed.descriptor.id() == &self.component_id
-                        && current.implementation == proposed.implementation,
-                    "accepted update changed immutable identity or implementation"
-                );
-                if let Some(target) = desired
-                    .topology
-                    .components
-                    .iter()
-                    .find(|target| target.descriptor.id() == &self.component_id)
-                {
-                    anyhow::ensure!(
-                        matches!(&target.construction,
-                        crate::graph::ComponentConstruction::Factory(spec) if spec == proposed),
-                        "accepted update does not match the stored target"
-                    );
-                }
-            }
-            (
-                ComponentUpdateDefinition::Query(current),
-                ComponentUpdateDefinition::Query(proposed),
-            ) => {
-                anyhow::ensure!(
-                    current.id == self.component_id && proposed.id == self.component_id,
-                    "accepted query update changed its immutable identity"
-                );
-                if let Some(target) = desired
-                    .queries
-                    .iter()
-                    .find(|target| target.id == self.component_id)
-                {
-                    anyhow::ensure!(
-                        proposed.matches_bound_definition(target),
-                        "accepted query update does not match the stored target"
-                    );
-                }
-            }
-            _ => anyhow::bail!("accepted update cannot change its construction owner"),
+        let (
+            ComponentUpdateDefinition::Component(current),
+            ComponentUpdateDefinition::Component(proposed),
+        ) = (&self.current, &self.proposed);
+        anyhow::ensure!(
+            current.descriptor.id() == &self.component_id
+                && proposed.descriptor.id() == &self.component_id
+                && current.implementation == proposed.implementation,
+            "accepted update changed immutable identity or implementation"
+        );
+        if let Some(target) = desired
+            .topology
+            .components
+            .iter()
+            .find(|target| target.descriptor.id() == &self.component_id)
+        {
+            anyhow::ensure!(
+                matches!(&target.construction,
+                crate::graph::ComponentConstruction::Factory(spec) if spec == proposed),
+                "accepted update does not match the stored target"
+            );
         }
         Ok(())
     }

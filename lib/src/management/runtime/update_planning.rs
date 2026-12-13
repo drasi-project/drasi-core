@@ -116,44 +116,8 @@ fn input_descriptions(
 impl Driver {
     pub(super) async fn update_bindings(
         &mut self,
-        desired: &DesiredInstance,
         compiled: &DesiredTopology,
     ) -> Result<BTreeMap<ComponentId, crate::graph::ComponentUpdateExecution>> {
-        let mut old_queries = desired.queries.clone();
-        let recipes = self
-            .current
-            .pending_updates
-            .iter()
-            .any(|update| matches!(update.current, ComponentUpdateDefinition::Query(_)));
-        for update in &self.current.pending_updates {
-            match &update.current {
-                ComponentUpdateDefinition::Query(current) => {
-                    if let Some(record) = old_queries
-                        .iter_mut()
-                        .find(|record| record.id == current.id)
-                    {
-                        *record = current.clone();
-                    }
-                }
-                ComponentUpdateDefinition::Component(_) => {}
-            }
-        }
-        let old_batch = if recipes {
-            let factories = self.effective_factories().await?;
-            Some(
-                self.runtime
-                    .managed_components(
-                        &old_queries,
-                        &desired.topology,
-                        &self.applied,
-                        &factories,
-                        &[],
-                    )
-                    .await?,
-            )
-        } else {
-            None
-        };
         let mut bindings = BTreeMap::new();
         for update in &self.current.pending_updates {
             validate_plan(update.plan)?;
@@ -167,30 +131,8 @@ impl Driver {
             let ComponentConstruction::Factory(proposed) = &target.construction else {
                 anyhow::bail!("accepted update no longer has a registered target");
             };
-            let mut current = match &update.current {
-                ComponentUpdateDefinition::Component(current) => current.clone(),
-                ComponentUpdateDefinition::Query(_) => {
-                    let node = old_batch
-                        .as_ref()
-                        .and_then(|batch| {
-                            batch
-                                .definition
-                                .components
-                                .iter()
-                                .find(|node| node.descriptor.id() == &update.component_id)
-                        })
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("accepted recipe update has no current recipe")
-                        })?;
-                    let ComponentConstruction::Factory(current) = &node.construction else {
-                        anyhow::bail!("accepted recipe update has an opaque current recipe");
-                    };
-                    current.clone()
-                }
-            };
-            if !matches!(update.current, ComponentUpdateDefinition::Component(_)) {
-                current.dependencies = proposed.dependencies.clone();
-            }
+            let ComponentUpdateDefinition::Component(current) = &update.current;
+            let current = current.clone();
             let factory = self
                 .effective_factories()
                 .await?
@@ -230,7 +172,7 @@ impl Driver {
                     })
             {
                 let report = public_control
-                    .prepare_query_update(update.component_id.clone())
+                    .prepare_state_rebuild(update.component_id.clone())
                     .await?;
                 if report.summary != OperationSummary::Completed {
                     return Err(crate::graph::LifecycleReportError::Start(report).into());
@@ -423,123 +365,7 @@ impl Driver {
         let publication = control.registry_snapshot();
         let resource_users =
             self.assess_resource_updates(desired, &control, &publication, drained)?;
-        let names = super::super::declarations::identities(desired)
-            .into_iter()
-            .map(|identity| (identity.name, identity.id))
-            .collect();
         let mut updates = Vec::new();
-        let mut query_changes = Vec::new();
-        for proposed in &desired.queries {
-            if drained.is_some_and(|drained| drained.components().contains(&proposed.id)) {
-                continue;
-            }
-            let Some(current) = self
-                .current
-                .desired
-                .queries
-                .iter()
-                .find(|current| current.id == proposed.id)
-            else {
-                continue;
-            };
-            let mut bound = current.clone();
-            bound.bind_names(&names);
-            if bound.same_construction(proposed) {
-                continue;
-            }
-            anyhow::ensure!(
-                !self
-                    .current
-                    .pending_updates
-                    .iter()
-                    .any(|pending| pending.component_id == proposed.id),
-                "component {} already has an incomplete accepted update",
-                proposed.id
-            );
-            if publication
-                .observed
-                .components
-                .get(&proposed.id)
-                .is_some_and(|node| {
-                    matches!(
-                        node.realization,
-                        RealizationState::Pending | RealizationState::Blocked
-                    )
-                })
-            {
-                continue;
-            }
-            query_changes.push((current, proposed));
-        }
-        if !query_changes.is_empty() {
-            let factories = self.effective_factories().await?;
-            let factory = self
-                .runtime
-                .query_factory()
-                .ok_or(crate::graph::QueryFactoryNotRegistered)?;
-            let proposed_batch = self
-                .runtime
-                .managed_components(
-                    &desired.queries,
-                    &desired.topology,
-                    &self.applied,
-                    &factories,
-                    &[],
-                )
-                .await?;
-            let current_batch = self
-                .runtime
-                .managed_components(
-                    &self.current.desired.queries,
-                    &self.current.desired.topology,
-                    &self.applied,
-                    &factories,
-                    &[],
-                )
-                .await?;
-            for (current, proposed) in query_changes {
-                let specification = |batch: &ComponentBatch,
-                                     id: &ComponentId|
-                 -> Result<ComponentSpecification> {
-                    let node = batch
-                        .definition
-                        .components
-                        .iter()
-                        .find(|node| node.descriptor.id() == id)
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("query definition has no compiled component")
-                        })?;
-                    let ComponentConstruction::Factory(specification) = &node.construction else {
-                        anyhow::bail!("query update requires a registered factory");
-                    };
-                    Ok(specification.clone())
-                };
-                let old = specification(&current_batch, &current.id)?;
-                let new = specification(&proposed_batch, &proposed.id)?;
-                let plan = control
-                    .assess_component_update(&proposed.id, || factory.plan_update(&old, &new))?;
-                validate_plan(plan)?;
-                factory.validate_update_plan(&old, &new, plan)?;
-                if plan.data != ComponentUpdateData::Preserve {
-                    proposed_batch
-                        .definition
-                        .validate_state_reset_consumers(&proposed.id)?;
-                    anyhow::ensure!(
-                        current.references() == proposed.references(),
-                        "initialized state reconstruction cannot change live inputs"
-                    );
-                }
-                retained_interface(&old, &new, plan)?;
-                self.validate_live_update(&publication, &proposed.id, plan)?;
-                updates.push(AcceptedComponentUpdate {
-                    component_id: proposed.id.clone(),
-                    operation_id: operation_id(request, &proposed.id),
-                    plan,
-                    current: ComponentUpdateDefinition::Query(current.clone()),
-                    proposed: ComponentUpdateDefinition::Query(proposed.clone()),
-                });
-            }
-        }
         for proposed in &desired.topology.components {
             let id = proposed.descriptor.id();
             if drained.is_some_and(|drained| drained.components().contains(id)) {
@@ -617,6 +443,11 @@ impl Driver {
             }
             if plan.data != ComponentUpdateData::Preserve {
                 desired.topology.validate_state_reset_consumers(id)?;
+                anyhow::ensure!(
+                    input_descriptions(&self.current.desired.topology, id)
+                        == input_descriptions(&desired.topology, id),
+                    "initialized state reconstruction cannot change live inputs"
+                );
             }
             retained_interface(current, proposed, plan)?;
             self.validate_live_update(&publication, id, plan)?;
@@ -635,25 +466,21 @@ impl Driver {
     /// Components whose saved definition this request changes.
     fn changed_components(&self, desired: &DesiredInstance) -> BTreeSet<ComponentId> {
         let current = &self.current.desired;
-        let queries = desired.queries.iter().filter_map(|proposed| {
-            current
-                .queries
-                .iter()
-                .find(|record| record.id == proposed.id)
-                .filter(|record| *record != proposed)
-                .map(|_| proposed.id.clone())
-        });
-        let components = desired.topology.components.iter().filter_map(|proposed| {
-            let id = proposed.descriptor.id();
-            current
-                .topology
-                .components
-                .iter()
-                .find(|component| component.descriptor.id() == id)
-                .filter(|component| *component != proposed)
-                .map(|_| id.clone())
-        });
-        queries.chain(components).collect()
+        desired
+            .topology
+            .components
+            .iter()
+            .filter_map(|proposed| {
+                let id = proposed.descriptor.id();
+                current
+                    .topology
+                    .components
+                    .iter()
+                    .find(|component| component.descriptor.id() == id)
+                    .filter(|component| *component != proposed)
+                    .map(|_| id.clone())
+            })
+            .collect()
     }
 
     fn validate_live_update(

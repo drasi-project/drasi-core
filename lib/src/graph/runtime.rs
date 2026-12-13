@@ -524,18 +524,20 @@ impl Runtime {
         let owner = owner
             .get()
             .ok_or_else(|| anyhow::anyhow!("configuration owner is not initialized"))?;
-        let definition = crate::management::QueryDefinition::new(config)?;
+        let name = config.name.clone();
         let receipt = owner
-            .accept_auto(crate::management::AuthoringOperation::Definitions(
-                crate::management::ConfigurationRequest::adding([
-                    crate::management::NewComponentDefinition::Query(definition),
-                ]),
-            ))
+            .accept_auto(crate::management::AuthoringOperation::Queries(vec![config]))
             .await?;
+        // The receipt also lists the query's generated helpers.
         let id = receipt
             .creation
             .as_ref()
-            .and_then(|creation| creation.components.first())
+            .and_then(|creation| {
+                creation
+                    .components
+                    .iter()
+                    .find(|component| component.name == name)
+            })
             .ok_or_else(|| anyhow::anyhow!("accepted query has no identity assignment"))?
             .id
             .clone();

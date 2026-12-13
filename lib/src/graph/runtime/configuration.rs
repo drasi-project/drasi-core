@@ -49,10 +49,7 @@ impl Runtime {
                 delete_owned_resources: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
-                    if let Some(record) = desired.queries.iter_mut().find(|record| record.id == id)
-                    {
-                        record.name = name;
-                    } else if let Some(record) = desired
+                    if let Some(record) = desired
                         .topology
                         .components
                         .iter_mut()
@@ -96,26 +93,28 @@ impl Runtime {
         let owner = owner
             .get()
             .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
-        let operation = if owner
-            .configuration()?
-            .desired
-            .queries
-            .iter()
-            .any(|record| record.id == id)
-        {
-            let record = crate::management::QueryDefinition::new(config.into_authoring())?
-                .with_assigned_id(id.clone());
+        let mut bound = config.clone();
+        super::query_assembly::bind_inputs(&mut bound, &publication);
+        let operation = if bound.clone().into_settings() == current.clone().into_settings() {
+            // Unchanged settings reconstruct nothing; a different auto-start
+            // changes only the lifecycle policy of the query and its helpers.
+            if bound.auto_start == current.auto_start {
+                return Ok(());
+            }
+            let members: BTreeSet<_> = super::graph_query::query_members(&publication, &id)
+                .into_keys()
+                .collect();
+            let auto_start = bound.auto_start;
             crate::management::AuthoringOperation::Edit {
                 generations: BTreeMap::from([(id.clone(), generation)]),
                 delete_owned_resources: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
-                    let current = desired
-                        .queries
-                        .iter_mut()
-                        .find(|record| record.id == id)
-                        .ok_or_else(|| anyhow::anyhow!("query {id} was removed"))?;
-                    *current = record;
+                    for node in &mut desired.topology.components {
+                        if members.contains(node.descriptor.id()) {
+                            node.lifecycle.auto_start = auto_start;
+                        }
+                    }
                     Ok(())
                 }),
             }
@@ -306,19 +305,13 @@ impl Runtime {
                         BTreeSet::new()
                     },
                     edit: Box::new(move |desired| {
-                        let members = |desired: &crate::management::DesiredInstance| {
-                            desired.queries.len() + desired.topology.components.len()
-                        };
-                        let before = members(desired);
-                        desired
-                            .queries
-                            .retain(|record| !selected.contains(&record.id));
+                        let before = desired.topology.components.len();
                         desired
                             .topology
                             .components
                             .retain(|node| !selected.contains(node.descriptor.id()));
                         anyhow::ensure!(
-                            before != members(desired),
+                            before != desired.topology.components.len(),
                             "component {id} is not owned by this configuration"
                         );
                         desired.topology.relationships.retain(|edge| {
