@@ -1,0 +1,443 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Stores, secret stores and identity providers: their names, their
+//! provider factories and their resource entries (3.7, 5.3).
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use drasi_contracts::resources::{ProviderReference, ProviderSelector};
+
+use super::super::{
+    error::Location, PluginConfig, ProviderSection, APPLICATION_KIND, MEMORY_STORE,
+};
+use super::{values, Compiler, Store};
+use crate::graph as g;
+use crate::management::DesiredProvider;
+
+/// A declared store, secret store or identity provider, whatever its section.
+struct Declared<'d> {
+    section: ProviderSection,
+    name: &'d str,
+    kind: &'d str,
+    version: Option<&'d str>,
+    description: Option<&'d String>,
+    temporary: Option<bool>,
+    config: Option<&'d PluginConfig>,
+    context: Option<&'d BTreeMap<String, String>>,
+}
+
+impl Compiler<'_, '_> {
+    /// Declares the stores and providers and generates their entries. Secret
+    /// stores come first, because every other `config` may read from them.
+    pub(super) fn providers(&mut self) {
+        let definition = self.definition;
+        let mut declared = Vec::new();
+        for (name, entry) in &definition.secret_stores {
+            declared.push(Declared {
+                section: ProviderSection::SecretStores,
+                name,
+                kind: &entry.kind,
+                version: entry.version.as_deref(),
+                description: entry.description.as_ref(),
+                temporary: None,
+                config: entry.config.as_ref(),
+                context: None,
+            });
+        }
+        for (name, entry) in &definition.identity_providers {
+            declared.push(Declared {
+                section: ProviderSection::IdentityProviders,
+                name,
+                kind: &entry.kind,
+                version: entry.version.as_deref(),
+                description: entry.description.as_ref(),
+                temporary: None,
+                config: entry.config.as_ref(),
+                context: Some(&entry.context),
+            });
+        }
+        for (name, entry) in &definition.storage {
+            declared.push(Declared {
+                section: ProviderSection::Storage,
+                name,
+                kind: &entry.kind,
+                version: entry.version.as_deref(),
+                description: entry.description.as_ref(),
+                temporary: entry.temporary,
+                config: entry.config.as_ref(),
+                context: None,
+            });
+        }
+        self.stores
+            .insert(MEMORY_STORE.into(), Store { volatile: true });
+        let mut seen: BTreeMap<&str, ProviderSection> = BTreeMap::new();
+        let mut valid = BTreeSet::new();
+        for (index, provider) in declared.iter().enumerate() {
+            let location = Location::root()
+                .key(provider.section.key())
+                .key(provider.name);
+            let mut ok = true;
+            if let Err(error) = g::ComponentName::try_new(provider.name) {
+                self.issue(&location, format!("invalid name: {error}"));
+                ok = false;
+            }
+            if provider.name.contains('/') {
+                self.issue(
+                    &location,
+                    "a store, secret store or identity provider name contains no `/`",
+                );
+                ok = false;
+            }
+            if provider.name == MEMORY_STORE {
+                self.issue(
+                    &location,
+                    "`memory` is reserved: it is the store that always exists",
+                );
+                ok = false;
+            }
+            if let Some(first) = seen.insert(provider.name, provider.section) {
+                self.issue(
+                    &location,
+                    format!(
+                        "`{}` is also declared under {}; store, secret store and identity provider names are unique across the three sections",
+                        provider.name,
+                        first.key()
+                    ),
+                );
+                ok = false;
+            }
+            let resource = resource_id(provider.section, provider.name);
+            if let (true, Some(resource)) = (ok, resource) {
+                valid.insert(index);
+                match provider.section {
+                    ProviderSection::SecretStores => {
+                        self.secret_stores
+                            .insert(provider.name.to_owned(), resource);
+                    }
+                    ProviderSection::IdentityProviders => {
+                        self.identity_providers
+                            .insert(provider.name.to_owned(), resource);
+                    }
+                    ProviderSection::Storage => {}
+                }
+            }
+        }
+        for (index, provider) in declared.iter().enumerate() {
+            if valid.contains(&index) {
+                self.provider(provider);
+            }
+        }
+    }
+
+    fn provider(&mut self, provider: &Declared<'_>) {
+        let location = Location::root()
+            .key(provider.section.key())
+            .key(provider.name);
+        let Some(resource) = resource_id(provider.section, provider.name) else {
+            return;
+        };
+        let mut config = None;
+        let reference = if provider.kind == APPLICATION_KIND {
+            if provider.version.is_some() {
+                self.issue(
+                    &location.key("version"),
+                    "an application provider has no factory, so it takes no `version`",
+                );
+            }
+            if provider.config.is_some() {
+                self.issue(
+                    &location.key("config"),
+                    "an application provider takes no `config`; the program builds it",
+                );
+            }
+            Some(ProviderReference::Instance(provider.name.to_owned()))
+        } else if provider.section == ProviderSection::Storage && provider.kind == MEMORY_STORE {
+            if provider.version.is_some() {
+                self.issue(
+                    &location.key("version"),
+                    "a memory store has no factory version",
+                );
+            }
+            if provider.temporary.is_some() {
+                self.issue(
+                    &location.key("temporary"),
+                    "a memory store has no location, so it takes no `temporary`",
+                );
+            }
+            let mut enable_archive = false;
+            for (key, value) in provider.config.into_iter().flatten() {
+                match (key.as_str(), value) {
+                    ("enableArchive", serde_json::Value::Bool(value)) => enable_archive = *value,
+                    ("enableArchive", _) => self.issue(
+                        &location.key("config").key(key),
+                        "enableArchive is `true` or `false`",
+                    ),
+                    _ => self.issue(
+                        &location.key("config").key(key),
+                        "unknown setting; a memory store's one setting is `enableArchive`",
+                    ),
+                }
+            }
+            if let Some(authored) = provider.config {
+                config = Some(
+                    authored
+                        .iter()
+                        .map(|(key, value)| {
+                            (
+                                Arc::from(key.as_str()),
+                                g::ConfigurationValue::Literal(value.clone()),
+                            )
+                        })
+                        .collect(),
+                );
+            }
+            self.stores
+                .insert(provider.name.to_owned(), Store { volatile: true });
+            self.resource(
+                resource,
+                g::ResourceRole::IndexBackend,
+                provider.name,
+                g::ResourceEntry::MemoryIndexes { enable_archive },
+                g::ResourceOrigin::Provider {
+                    section: provider.section,
+                    name: provider.name.to_owned(),
+                },
+            );
+            self.record(provider, config);
+            return;
+        } else {
+            self.factory_provider(provider, &location, &mut config)
+        };
+        self.record(provider, config);
+        let Some(reference) = reference else {
+            return;
+        };
+        let origin = g::ResourceOrigin::Provider {
+            section: provider.section,
+            name: provider.name.to_owned(),
+        };
+        match provider.section {
+            ProviderSection::SecretStores => self.resource(
+                resource,
+                g::ResourceRole::SecretStore,
+                provider.name,
+                g::ResourceEntry::SecretStore {
+                    provider: reference,
+                },
+                origin,
+            ),
+            ProviderSection::IdentityProviders => self.resource(
+                resource,
+                g::ResourceRole::Identity,
+                provider.name,
+                g::ResourceEntry::Identity {
+                    provider: reference,
+                    context: provider.context.cloned().unwrap_or_default(),
+                },
+                origin,
+            ),
+            ProviderSection::Storage => {
+                let volatile = match &reference {
+                    ProviderReference::Factory(selector) => self
+                        .context
+                        .providers
+                        .iter()
+                        .find(|descriptor| {
+                            descriptor.section == ProviderSection::Storage
+                                && descriptor.implementation.name.as_ref() == selector.kind
+                                && selector.version.as_deref().is_none_or(|version| {
+                                    descriptor.implementation.version.as_ref() == version
+                                })
+                        })
+                        .is_some_and(|descriptor| descriptor.volatile),
+                    ProviderReference::Instance(_) => false,
+                };
+                self.stores
+                    .insert(provider.name.to_owned(), Store { volatile });
+                self.resource(
+                    resource,
+                    g::ResourceRole::IndexBackend,
+                    provider.name,
+                    g::ResourceEntry::Indexes {
+                        provider: reference,
+                        implementation: None,
+                        configuration_version: None,
+                        temporary: provider.temporary.unwrap_or(false),
+                    },
+                    origin,
+                );
+            }
+        }
+    }
+
+    /// A provider built by a registered provider factory: its kind, version
+    /// and validated `config`.
+    fn factory_provider(
+        &mut self,
+        provider: &Declared<'_>,
+        location: &Location,
+        config: &mut Option<BTreeMap<Arc<str>, g::ConfigurationValue>>,
+    ) -> Option<ProviderReference> {
+        let candidates: Vec<_> = self
+            .context
+            .providers
+            .iter()
+            .filter(|descriptor| {
+                descriptor.section == provider.section
+                    && descriptor.implementation.name.as_ref() == provider.kind
+            })
+            .collect();
+        let versions = || {
+            candidates
+                .iter()
+                .map(|descriptor| descriptor.implementation.version.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let descriptor = match (provider.version, candidates.as_slice()) {
+            (_, []) => {
+                self.issue(
+                    &location.key("kind"),
+                    format!(
+                        "kind `{}` is not a registered {} provider",
+                        provider.kind,
+                        category(provider.section)
+                    ),
+                );
+                return None;
+            }
+            (Some(version), _) => match candidates
+                .iter()
+                .find(|descriptor| descriptor.implementation.version.as_ref() == version)
+            {
+                Some(descriptor) => *descriptor,
+                None => {
+                    let message = format!(
+                        "kind `{}` has no registered version `{version}`; registered: {}",
+                        provider.kind,
+                        versions()
+                    );
+                    self.issue(&location.key("version"), message);
+                    return None;
+                }
+            },
+            (None, [descriptor]) => *descriptor,
+            (None, _) => {
+                let message = format!(
+                    "kind `{}` has several registered versions ({}); write `version`",
+                    provider.kind,
+                    versions()
+                );
+                self.issue(&location.key("kind"), message);
+                return None;
+            }
+        };
+        let schema = &descriptor.configuration;
+        let components = BTreeMap::new();
+        let scope = values::Scope {
+            components: &components,
+            secret_stores: &self.secret_stores,
+            own_secret_store: (provider.section == ProviderSection::SecretStores)
+                .then_some(provider.name),
+            namespaces: None,
+            uses_configuration: &self.uses_configuration,
+        };
+        let mut issues = Vec::new();
+        let converted: BTreeMap<Arc<str>, g::ConfigurationValue> = provider
+            .config
+            .into_iter()
+            .flatten()
+            .map(|(key, value)| {
+                let field = schema.fields.get(key.as_str());
+                let position = field
+                    .and_then(|field| field.constraint.as_ref())
+                    .map(|constraint| constraint.position())
+                    .unwrap_or_default();
+                let secret = field.is_some_and(|field| field.secret) || position.is_secret();
+                (
+                    Arc::from(key.as_str()),
+                    values::convert(
+                        value,
+                        &position,
+                        secret,
+                        &location.key("config").key(key),
+                        &scope,
+                        &mut issues,
+                    ),
+                )
+            })
+            .collect();
+        let failed = !issues.is_empty();
+        self.issues.extend(issues);
+        if !failed {
+            if let Err(error) =
+                schema.validate_values(&converted, &self.declarations(), &BTreeMap::new())
+            {
+                self.issue(&location.key("config"), error.to_string());
+            }
+        }
+        if provider.config.is_some() {
+            *config = Some(converted.clone());
+        }
+        Some(ProviderReference::Factory(ProviderSelector {
+            kind: provider.kind.to_owned(),
+            version: Some(descriptor.implementation.version.to_string()),
+            configuration_version: descriptor.configuration_version,
+            configuration: converted,
+        }))
+    }
+
+    fn record(
+        &mut self,
+        provider: &Declared<'_>,
+        config: Option<BTreeMap<Arc<str>, g::ConfigurationValue>>,
+    ) {
+        self.providers.push(DesiredProvider {
+            name: provider.name.to_owned(),
+            section: provider.section,
+            kind: provider.kind.to_owned(),
+            version: provider.version.map(str::to_owned),
+            description: provider
+                .description
+                .and_then(|text| values::literal_text(text).ok()),
+            temporary: provider.temporary,
+            context: provider.context.cloned().unwrap_or_default(),
+            config,
+        });
+    }
+
+    /// The role of every resource a stored reference may name.
+    pub(super) fn declarations(&self) -> BTreeMap<g::ResourceId, g::ResourceRole> {
+        let mut declarations: BTreeMap<_, _> = self
+            .secret_stores
+            .values()
+            .map(|resource| (resource.clone(), g::ResourceRole::SecretStore))
+            .collect();
+        if let Ok(configuration) = g::ResourceId::try_new(values::CONFIGURATION_RESOURCE) {
+            declarations.insert(configuration, g::ResourceRole::SecretStore);
+        }
+        declarations
+    }
+}
+
+fn category(section: ProviderSection) -> &'static str {
+    match section {
+        ProviderSection::Storage => "index",
+        ProviderSection::SecretStores => "secret store",
+        ProviderSection::IdentityProviders => "identity",
+    }
+}
+
+/// The resource of a declared store or provider; `None` for an invalid name.
+fn resource_id(section: ProviderSection, name: &str) -> Option<g::ResourceId> {
+    let prefix = match section {
+        ProviderSection::Storage => "storage",
+        ProviderSection::SecretStores => "secret-store",
+        ProviderSection::IdentityProviders => "identity",
+    };
+    g::ResourceId::try_new(format!("{prefix}/{name}")).ok()
+}

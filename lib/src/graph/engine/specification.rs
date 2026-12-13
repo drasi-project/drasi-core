@@ -819,6 +819,17 @@ pub trait ComponentFactory: Send + Sync {
     fn primary_ports(&self) -> PortPrimaries {
         PortPrimaries::default()
     }
+    /// The namespace the records of `port` carry, for a component described
+    /// by `specification`. A definition can name the port at a position
+    /// marked `x-drasi-ref: namespace` only when this declares one; the
+    /// default declares none.
+    fn record_namespace(
+        &self,
+        _specification: &ComponentSpecification,
+        _port: &crate::graph::PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        None
+    }
     /// Describe a stored configuration (literals, and references at any
     /// depth, which stay unresolved) using the factory's actual ports and
     /// schemas, without constructing a component, opening resources or

@@ -1,0 +1,448 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Compiling small definitions against fixture factories. Every refusal is
+//! asserted at its place in the document.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+use super::super::{DefinitionError, GraphDefinition, GraphDefinitionExt, RecordNamespace};
+use super::{compile, CompileContext, ProviderDescriptor};
+use crate::graph::*;
+use crate::management::DesiredInstance;
+
+mod connections;
+mod identity;
+mod references;
+mod refusals;
+
+const INSTANCE: &str = "test-instance";
+
+fn schema() -> SchemaDescriptor {
+    GraphChangeCodec::schema().descriptor().clone()
+}
+
+fn data(name: &str, direction: PortDirection) -> PortDescriptor {
+    PortDescriptor::new(
+        PortId::try_new(name).unwrap(),
+        direction,
+        schema(),
+        PipeRequirements::default(),
+    )
+}
+
+fn state(name: &str, direction: PortDirection) -> PortDescriptor {
+    PortDescriptor::bootstrap(
+        PortId::try_new(name).unwrap(),
+        direction,
+        schema(),
+        PipeRequirements::default(),
+    )
+}
+
+fn field(value_type: ConfigurationType, constraint: Option<Value>) -> ConfigurationField {
+    ConfigurationField {
+        value_type,
+        required: false,
+        secret: false,
+        constraint: constraint
+            .map(|schema| drasi_contracts::ConfigurationConstraint::try_new(schema).unwrap()),
+    }
+}
+
+fn derived(setting: &str) -> ConfigurationField {
+    field(
+        ConfigurationType::Json,
+        Some(json!({"x-drasi-derived": setting})),
+    )
+}
+
+/// A fixture factory: fixed ports, a schema and optional declarations.
+#[derive(Clone)]
+pub(super) struct Fixture {
+    descriptor: FactoryDescriptor,
+    ports: Vec<PortDescriptor>,
+    primaries: PortPrimaries,
+    namespace: Option<RecordNamespace>,
+    /// A `late: true` setting adds a `late` output port.
+    late_port: bool,
+}
+
+impl Fixture {
+    fn new(name: &str, version: &str, role: ComponentRole, ports: Vec<PortDescriptor>) -> Self {
+        Self {
+            descriptor: FactoryDescriptor {
+                implementation: ImplementationIdentity::try_new(name, version).unwrap(),
+                role,
+                configuration_version: 1,
+                configuration: ConfigurationSchema {
+                    fields: BTreeMap::new(),
+                    allow_additional: false,
+                },
+                dependencies: BTreeMap::new(),
+            },
+            ports,
+            primaries: PortPrimaries::default(),
+            namespace: None,
+            late_port: false,
+        }
+    }
+
+    fn field(mut self, name: &str, field: ConfigurationField) -> Self {
+        self.descriptor
+            .configuration
+            .fields
+            .insert(Arc::from(name), field);
+        self
+    }
+
+    fn primaries(mut self, input: Option<&str>, output: Option<&str>) -> Self {
+        self.primaries = PortPrimaries::new(
+            input.map(|port| PortId::try_new(port).unwrap()),
+            output.map(|port| PortId::try_new(port).unwrap()),
+        );
+        self
+    }
+}
+
+#[async_trait]
+impl ComponentFactory for Fixture {
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+
+    fn primary_ports(&self) -> PortPrimaries {
+        self.primaries.clone()
+    }
+
+    fn record_namespace(&self, _: &ComponentSpecification, _: &PortId) -> Option<RecordNamespace> {
+        self.namespace
+    }
+
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let members: BTreeMap<Arc<str>, ConfigurationValue> = match configuration {
+            ConfigurationValue::Object(members) => members,
+            ConfigurationValue::Literal(Value::Object(members)) => members
+                .into_iter()
+                .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+                .collect(),
+            _ => anyhow::bail!("configuration must be an object"),
+        };
+        self.descriptor.configuration.validate_values(
+            &members,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )?;
+        let mut ports = self.ports.clone();
+        if self.late_port {
+            match members.get("late") {
+                Some(ConfigurationValue::Literal(Value::Bool(true))) => {
+                    ports.push(data("late", PortDirection::Output))
+                }
+                Some(ConfigurationValue::Literal(_)) | None => {}
+                Some(_) => anyhow::bail!(
+                    "configuration field late determines the component's ports and cannot take a reference"
+                ),
+            }
+        }
+        Ok(ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(id, ports)?,
+            role: self.descriptor.role,
+            completion: (self.descriptor.role == ComponentRole::Reaction)
+                .then_some(ReactionCompletion::Accepted),
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: 1,
+            configuration: members,
+            dependencies: BTreeMap::new(),
+        })
+    }
+
+    fn describe(&self, _: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
+        Ok(ComponentDescription::undeclared())
+    }
+
+    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn create(
+        &self,
+        _: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        Err(ComponentCreationError::terminal(anyhow::anyhow!(
+            "fixture factories construct nothing"
+        )))
+    }
+}
+
+/// The fixture factories every test compiles against.
+pub(super) fn factories() -> FactoryRegistry {
+    use ComponentRole::*;
+    use ConfigurationType as T;
+    use PortDirection::{Input, Output};
+    let mut password = field(T::String, None);
+    password.secret = true;
+    let mut source = Fixture::new(
+        "test/source",
+        "1",
+        Source,
+        vec![data("out", Output), state("snapshot", Output)],
+    )
+    .primaries(None, Some("out"))
+    .field("stream", derived("stream"))
+    .field("host", field(T::String, None))
+    .field("port", field(T::Integer, None))
+    .field("password", password)
+    .field("late", field(T::Boolean, None));
+    source.namespace = Some(RecordNamespace::ComponentId);
+    source.late_port = true;
+    let mut token = field(T::String, None);
+    token.secret = true;
+    let transformer = Fixture::new(
+        "test/transformer",
+        "1",
+        Transformer,
+        vec![data("in", Input), state("bootstrap", Input), data("out", Output)],
+    )
+    .primaries(Some("in"), Some("out"))
+    .field(
+        "inputs",
+        field(
+            T::Array,
+            Some(json!({
+                "x-drasi-derived": "inputs",
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "component": {"type": "string"},
+                        "port": {"type": ["string", "null"]},
+                        "nodes": {"type": "array", "items": {"type": "string"}},
+                        "credential": {"type": "string", "writeOnly": true},
+                    },
+                    "additionalProperties": false,
+                },
+            })),
+        ),
+    )
+    .field("stream", derived("stream"))
+    .field("bootstrap", derived("bootstrap"))
+    .field("volatile", derived("volatile"))
+    .field("publication", derived("publication"))
+    .field("componentId", derived("componentId"))
+    .field("instanceId", derived("instanceId"))
+    .field("graphId", derived("graphId"))
+    .field("query", field(T::String, None))
+    .field("token", token)
+    .field(
+        "target",
+        field(
+            T::String,
+            Some(json!({"type": "string", "x-drasi-ref": "component"})),
+        ),
+    )
+    .field(
+        "readers",
+        field(
+            T::Array,
+            Some(json!({"type": "array", "items": {
+                "type": "object",
+                "properties": {"component": {"type": "string", "x-drasi-ref": "component"}},
+            }})),
+        ),
+    )
+    .field(
+        "namespace",
+        field(
+            T::String,
+            Some(json!({"type": "string", "x-drasi-ref": "namespace"})),
+        ),
+    )
+    .field(
+        "child",
+        field(
+            T::Object,
+            Some(json!({"type": "object", "x-drasi-nested": "definition"})),
+        ),
+    );
+    let reaction = Fixture::new("test/reaction", "1", Reaction, vec![data("in", Input)])
+        .field("outputs", derived("inputLabels"))
+        .field("streams", derived("inputStreams"))
+        .field("routes", field(T::Object, None));
+    let plain = Fixture::new(
+        "test/plain-reaction",
+        "1",
+        Reaction,
+        vec![data("in", Input)],
+    );
+    let provider = Fixture::new(
+        "test/provider",
+        "1",
+        BootstrapProvider,
+        vec![state("snapshot", Output)],
+    );
+    let feed = Fixture::new("test/feed", "1", Source, vec![data("out", Output)])
+        .field("stream", derived("stream"));
+    let mut slotted = Fixture::new("test/slotted", "1", Transformer, vec![data("in", Input)]);
+    slotted.descriptor.dependencies.insert(
+        Arc::from("processing"),
+        ResourceRequirement {
+            role: ResourceRole::StateStore,
+            minimum: 1,
+            maximum: Some(1),
+            concrete_type: None,
+        },
+    );
+    let mut registry = FactoryRegistry::default();
+    for fixture in [
+        source,
+        transformer,
+        reaction,
+        plain,
+        provider,
+        feed,
+        slotted,
+        Fixture::new("test/versioned", "1", Source, vec![data("out", Output)]),
+        Fixture::new("test/versioned", "2", Source, vec![data("out", Output)]),
+    ] {
+        registry.register(Arc::new(fixture)).unwrap();
+    }
+    registry
+}
+
+/// The fixture provider factories.
+pub(super) fn providers() -> Vec<ProviderDescriptor> {
+    use super::ProviderSection::*;
+    let required = |value_type, secret: bool| ConfigurationField {
+        value_type,
+        required: !secret,
+        secret,
+        constraint: None,
+    };
+    let schema = |fields: Vec<(&str, ConfigurationField)>| ConfigurationSchema {
+        fields: fields
+            .into_iter()
+            .map(|(name, field)| (Arc::from(name), field))
+            .collect(),
+        allow_additional: false,
+    };
+    let descriptor = |section, name: &str, configuration, volatile| ProviderDescriptor {
+        section,
+        implementation: ImplementationIdentity::try_new(name, "1").unwrap(),
+        configuration_version: 1,
+        configuration,
+        volatile,
+    };
+    vec![
+        descriptor(
+            SecretStores,
+            "test/secret-store",
+            schema(vec![
+                ("path", required(ConfigurationType::String, false)),
+                ("key", required(ConfigurationType::String, true)),
+            ]),
+            false,
+        ),
+        descriptor(
+            Storage,
+            "test/indexes",
+            schema(vec![("path", required(ConfigurationType::String, false))]),
+            false,
+        ),
+        descriptor(Storage, "test/volatile-indexes", schema(vec![]), true),
+        descriptor(IdentityProviders, "test/identity", schema(vec![]), false),
+    ]
+}
+
+pub(super) fn compile_yaml(text: &str) -> std::result::Result<DesiredInstance, DefinitionError> {
+    compile_against(text, None, &[])
+}
+
+pub(super) fn compile_against(
+    text: &str,
+    current: Option<&DesiredInstance>,
+    applications: &[&str],
+) -> std::result::Result<DesiredInstance, DefinitionError> {
+    let definition = GraphDefinition::from_yaml(text).unwrap();
+    let factories = factories();
+    let providers = providers();
+    let applications: BTreeSet<String> = applications.iter().map(|name| name.to_string()).collect();
+    let mut context = CompileContext::new(&factories, INSTANCE)
+        .with_providers(&providers)
+        .with_application_components(&applications);
+    if let Some(current) = current {
+        context = context.with_current(current);
+    }
+    compile(&definition, &context)
+}
+
+/// The message at `location`; fails listing every problem when there is
+/// none there.
+#[track_caller]
+pub(super) fn refused_at(error: &DefinitionError, location: &str) -> String {
+    match error.at(location) {
+        Some(issue) => issue.message.clone(),
+        None => panic!("no problem at `{location}`; the problems are:\n{error}"),
+    }
+}
+
+#[track_caller]
+pub(super) fn refusal(text: &str, location: &str) -> String {
+    let error = compile_yaml(text).expect_err("the definition is refused");
+    refused_at(&error, location)
+}
+
+pub(super) fn component<'d>(desired: &'d DesiredInstance, name: &str) -> &'d DesiredComponent {
+    desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == name)
+        .unwrap_or_else(|| panic!("no component `{name}`"))
+}
+
+pub(super) fn configuration<'d>(
+    desired: &'d DesiredInstance,
+    name: &str,
+) -> &'d BTreeMap<Arc<str>, ConfigurationValue> {
+    match &component(desired, name).construction {
+        ComponentConstruction::Factory(specification) => &specification.configuration,
+        ComponentConstruction::External { .. } => panic!("`{name}` has no factory"),
+    }
+}
+
+pub(super) fn literal(value: Value) -> ConfigurationValue {
+    ConfigurationValue::Literal(value)
+}
+
+pub(super) fn id(desired: &DesiredInstance, name: &str) -> ComponentId {
+    component(desired, name).descriptor.id().clone()
+}
+
+pub(super) fn endpoint(id: &ComponentId, port: &str) -> Endpoint {
+    Endpoint::new(id.clone(), PortId::try_new(port).unwrap())
+}
+
+pub(super) fn relationship<'d>(
+    desired: &'d DesiredInstance,
+    from: &str,
+    to: &str,
+) -> &'d DesiredRelationship {
+    let (from, to) = (id(desired, from), id(desired, to));
+    desired
+        .topology
+        .relationships
+        .iter()
+        .find(|edge| edge.definition.from.component == from && edge.definition.to.component == to)
+        .unwrap_or_else(|| panic!("no connection from {from} to {to}"))
+}

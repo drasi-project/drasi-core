@@ -1058,6 +1058,15 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("storage declares 'main' more than once"));
+        let mut shared = authored();
+        let mut vault = shared.providers[1].clone();
+        vault.section = ProviderSection::SecretStores;
+        shared.providers.push(vault);
+        assert!(shared
+            .normalized()
+            .unwrap_err()
+            .to_string()
+            .contains("'main' is declared in both storage and secretStores"));
     }
 
     #[test]

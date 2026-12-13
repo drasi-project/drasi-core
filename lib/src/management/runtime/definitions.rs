@@ -194,6 +194,18 @@ pub(in crate::management) fn normalize_for_store(
             duplicate[0].name
         );
     }
+    // Stores, secret stores and identity providers share one namespace.
+    let mut sections = BTreeMap::new();
+    for provider in &desired.providers {
+        if let Some(first) = sections.insert(provider.name.as_str(), provider.section) {
+            anyhow::bail!(
+                "'{}' is declared in both {} and {}; store, secret store and identity provider names are unique across the three sections",
+                provider.name,
+                first.key(),
+                provider.section.key()
+            );
+        }
+    }
     {
         let topology = &mut desired.topology;
         anyhow::ensure!(

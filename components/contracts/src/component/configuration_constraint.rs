@@ -347,6 +347,12 @@ impl<'a> ConfigurationPosition<'a> {
         false
     }
 
+    /// Returns the value of `keyword` in the first schema at this position
+    /// that has it, for reading a marker such as `x-drasi-ref`.
+    pub fn keyword(&self, keyword: &str) -> Option<&'a Value> {
+        self.schemas.iter().find_map(|schema| schema.get(keyword))
+    }
+
     /// Returns the single JSON type the position declares, if any.
     pub fn json_type(&self) -> Option<&'a str> {
         self.schemas

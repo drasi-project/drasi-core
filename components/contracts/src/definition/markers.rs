@@ -30,8 +30,7 @@ pub const NESTED_KEYWORD: &str = "x-drasi-nested";
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum DerivedSetting {
-    /// The stream name of an output port: the primary one, or the port the
-    /// marker names.
+    /// The stream name of the component's primary output port.
     Stream,
     /// One item per input, in order: the producer's ID and port, plus the
     /// input's own `config`.
@@ -120,6 +119,20 @@ impl ReferenceTarget {
             Self::Namespace => "namespace",
         }
     }
+}
+
+/// The namespace the records of one output port carry, as its factory
+/// declares it. A position marked `x-drasi-ref: namespace` that names the
+/// port is filled from this declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordNamespace {
+    /// The producer's own component ID.
+    ComponentId,
+    /// The port's output dataset (`dataset_namespace`).
+    OutputDataset,
+    /// The namespace each record arrives with; it cannot be named in advance.
+    FromInput,
 }
 
 /// What a position marked [`NESTED_KEYWORD`] holds.

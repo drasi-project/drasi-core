@@ -307,6 +307,7 @@ pub use output::state_transfer::{
 pub use pipe::ranked::{RankedInputPipeConfig, RankedInputQueue};
 pub use pipe::shared_storage::SharedStorageGroup;
 pub use query::api::QueryApi;
+pub(crate) use query::catalog::LIB_QUERY_RESULTS_OUTLET;
 pub(crate) use query::catalog::{CatalogSubscription, QuerySubscriptionHead};
 pub use query::catalog::{QueryResultsCatalog, QueryResultsOutlet, QueryResultsOutletFactory};
 pub(crate) use query::configuration::QueryDeclaration;
@@ -318,6 +319,7 @@ pub use query::construction::{
 #[cfg(test)]
 pub(crate) use query::fixture::{test_query_factory, ContinuousQueryTransformer, TEST_QUERY};
 pub use query::pipeline::PipelineBuilder;
+pub(crate) use query::scheduling::LIB_QUERY_SCHEDULED_SOURCE;
 pub use query::scheduling::{
     QueryScheduledSource, QueryScheduledSourceFactory, QuerySchedulingObservation,
     QuerySchedulingResource, QuerySchedulingSession,

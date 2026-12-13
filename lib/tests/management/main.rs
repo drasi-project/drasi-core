@@ -11,6 +11,7 @@ mod component_creation_identity;
 mod configuration_batch_identity;
 mod configuration_graph_wiring;
 mod configuration_snapshot;
+mod definition_compile;
 mod instance;
 mod managed_identity;
 mod public_component_selectors;

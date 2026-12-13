@@ -1,0 +1,1009 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Compiling a definition into the desired state it describes (section 5).
+//!
+//! [`compile`] resolves every kind to a registered factory, matches entries
+//! to the current components and assigns IDs, declares the stores and
+//! providers with their resource entries, turns each component's `config`
+//! into stored values with its derived settings, and resolves inputs,
+//! bootstrap and control inputs into connections. It changes nothing and
+//! reports every problem it finds at its place in the document.
+//!
+//! Binding the dependency slots of plugin factories to generated entries,
+//! admission journals, results outlets, scheduled sources and the built-in
+//! kinds' settings are later stages: a definition that needs one is refused
+//! at the field that asks for it.
+
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use serde_json::Value;
+
+use super::error::Location;
+use super::{
+    ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition,
+    ProviderSection, RoleSection, StorageDefault, APPLICATION_KIND, DERIVED_KEYWORD,
+};
+use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
+use crate::management::{DesiredInstance, DesiredProvider};
+
+mod inputs;
+mod providers;
+mod settings;
+#[cfg(test)]
+mod tests;
+mod values;
+
+/// The kinds DrasiLib generates itself; a definition never names one.
+const INTERNAL_KINDS: [&str; 2] = [g::LIB_QUERY_RESULTS_OUTLET, g::LIB_QUERY_SCHEDULED_SOURCE];
+
+/// What a definition is compiled against.
+///
+/// Compiling reads the registered factories and, when the instance already
+/// has configuration, its current desired state; it changes neither.
+#[derive(Clone, Copy)]
+pub struct CompileContext<'a> {
+    /// The registered component factories.
+    pub factories: &'a FactoryRegistry,
+    /// The provider factories the host offers for stores, secret stores and
+    /// identity providers. DrasiLib has no provider registry of its own, so
+    /// the host describes them here.
+    pub providers: &'a [ProviderDescriptor],
+    /// The instance's current desired state, when it has one. Entries are
+    /// matched to its components by `id`, then by name (7.2).
+    pub current: Option<&'a DesiredInstance>,
+    /// The instance's ID.
+    pub instance_id: &'a str,
+    /// The ID of the instance's graph.
+    pub graph_id: &'a str,
+    /// The names under which the program supplies application components
+    /// (`kind: application`).
+    pub application_components: &'a BTreeSet<String>,
+}
+
+static NO_NAMES: BTreeSet<String> = BTreeSet::new();
+
+impl<'a> CompileContext<'a> {
+    /// A context with the registered `factories` and the instance's ID, no
+    /// provider factories, no current state and no application components.
+    pub fn new(factories: &'a FactoryRegistry, instance_id: &'a str) -> Self {
+        Self {
+            factories,
+            providers: &[],
+            current: None,
+            instance_id,
+            graph_id: g::instance::components::INSTANCE_GRAPH_ID,
+            application_components: &NO_NAMES,
+        }
+    }
+
+    /// The provider factories the host offers.
+    pub fn with_providers(mut self, providers: &'a [ProviderDescriptor]) -> Self {
+        self.providers = providers;
+        self
+    }
+
+    /// The instance's current desired state.
+    pub fn with_current(mut self, current: &'a DesiredInstance) -> Self {
+        self.current = Some(current);
+        self
+    }
+
+    /// The names of the application components the program supplies.
+    pub fn with_application_components(mut self, names: &'a BTreeSet<String>) -> Self {
+        self.application_components = names;
+        self
+    }
+}
+
+/// A provider factory the host offers: an index provider for stores, a
+/// secret store or an identity provider. DrasiLib validates a declared
+/// provider's `config` against its schema and reads a store's durability
+/// from it.
+#[derive(Debug, Clone)]
+pub struct ProviderDescriptor {
+    /// The section whose entries this factory builds.
+    pub section: ProviderSection,
+    /// The provider kind and version.
+    pub implementation: g::ImplementationIdentity,
+    /// The version of the provider's configuration format.
+    pub configuration_version: u32,
+    /// The provider's published configuration schema.
+    pub configuration: g::ConfigurationSchema,
+    /// Whether a store from this provider loses its data when the process
+    /// ends.
+    pub volatile: bool,
+}
+
+/// Compiles `definition` into the desired state it describes.
+///
+/// The definition is one that [`super::GraphDefinitionExt`] loaded: its
+/// parameters are substituted and its structure is checked. Every component
+/// kind resolves to a factory in `context`, and each entry keeps the ID of
+/// the current component it matches.
+///
+/// # Errors
+///
+/// Returns every problem found, each at its place in the document, for
+/// example `transformers.late-orders.config.query`.
+pub fn compile(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+) -> Result<DesiredInstance, DefinitionError> {
+    compile_into(definition, context, None)
+}
+
+/// Compiles `definition` as [`compile`] does, taking the ID of each new
+/// component from `ids`, the allocator of a DrasiLib configuration request
+/// ([`crate::DrasiLib::create_managed_components`]). DrasiLib accepts a new
+/// component only with an ID it allocated, unless the instance allows
+/// external IDs, and a retried request replays the same allocations.
+///
+/// # Errors
+///
+/// As for [`compile`]; an `id` the instance does not have is refused unless
+/// the instance allows external IDs.
+pub fn compile_with_ids(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+    ids: &mut g::ComponentIds,
+) -> Result<DesiredInstance, DefinitionError> {
+    compile_into(definition, context, Some(ids))
+}
+
+fn compile_into(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+    ids: Option<&mut g::ComponentIds>,
+) -> Result<DesiredInstance, DefinitionError> {
+    let mut compiler = Compiler::new(definition, context);
+    compiler.instance();
+    compiler.providers();
+    compiler.defaults();
+    compiler.declare();
+    compiler.identify(ids);
+    compiler.describe();
+    compiler.connect();
+    compiler.settle();
+    compiler.wire();
+    if !compiler.issues.is_empty() {
+        return Err(DefinitionError {
+            issues: compiler.issues,
+        });
+    }
+    compiler.assemble()
+}
+
+/// A store a definition can name: `memory` or a declared one.
+struct Store {
+    volatile: bool,
+}
+
+/// One declared component.
+struct Member<'d> {
+    section: RoleSection,
+    name: &'d str,
+    entry: &'d ComponentEntry,
+    location: Location,
+    /// The factory; `None` for an application component or an unresolved
+    /// kind.
+    factory: Option<Arc<dyn ComponentFactory>>,
+    application: bool,
+    /// Whether the member compiled so far without a problem that leaves it
+    /// unusable for later steps.
+    valid: bool,
+    id: Option<g::ComponentId>,
+    /// The authored `config` as stored values, without derived settings.
+    config: BTreeMap<Arc<str>, g::ConfigurationValue>,
+    /// The factory's derived settings, by field name.
+    derived: BTreeMap<Arc<str>, DerivedSetting>,
+    specification: Option<g::ComponentSpecification>,
+    descriptor: Option<g::ComponentDescriptor>,
+    streams: BTreeMap<g::PortId, g::StreamId>,
+    inputs: Vec<inputs::Input>,
+    /// Whether any input supplies starting state, or a provider does.
+    bootstrap: bool,
+    store: String,
+}
+
+impl Member<'_> {
+    fn ports(&self) -> &[g::PortDescriptor] {
+        self.descriptor
+            .as_ref()
+            .map(g::ComponentDescriptor::ports)
+            .unwrap_or_default()
+    }
+
+    fn has_port(&self, direction: g::PortDirection, kind: g::PortKind) -> bool {
+        self.ports()
+            .iter()
+            .any(|port| port.direction() == direction && port.kind() == kind)
+    }
+
+    fn primaries(&self) -> g::PortPrimaries {
+        self.factory
+            .as_ref()
+            .map(|factory| factory.primary_ports())
+            .unwrap_or_default()
+    }
+
+    fn takes(&self, setting: DerivedSetting) -> bool {
+        self.derived.values().any(|derived| *derived == setting)
+    }
+}
+
+pub(super) struct Compiler<'d, 'c> {
+    definition: &'d GraphDefinition,
+    context: &'c CompileContext<'c>,
+    issues: Vec<DefinitionIssue>,
+    uses_configuration: Cell<bool>,
+    secret_stores: BTreeMap<String, g::ResourceId>,
+    identity_providers: BTreeMap<String, g::ResourceId>,
+    stores: BTreeMap<String, Store>,
+    providers: Vec<DesiredProvider>,
+    resources: Vec<g::ResourceSpecification>,
+    entries: BTreeMap<g::ResourceId, g::ResourceEntry>,
+    origins: BTreeMap<g::ResourceId, g::ResourceOrigin>,
+    members: Vec<Member<'d>>,
+    by_name: BTreeMap<String, usize>,
+    ids: BTreeMap<String, g::ComponentId>,
+    relationships: Vec<g::DesiredRelationship>,
+    control_connections: Vec<(g::ComponentId, g::ComponentId)>,
+    channels: BTreeMap<inputs::ChannelKey, inputs::Channel>,
+}
+
+impl<'d, 'c> Compiler<'d, 'c> {
+    fn new(definition: &'d GraphDefinition, context: &'c CompileContext<'c>) -> Self {
+        Self {
+            definition,
+            context,
+            issues: Vec::new(),
+            uses_configuration: Cell::new(false),
+            secret_stores: BTreeMap::new(),
+            identity_providers: BTreeMap::new(),
+            stores: BTreeMap::new(),
+            providers: Vec::new(),
+            resources: Vec::new(),
+            entries: BTreeMap::new(),
+            origins: BTreeMap::new(),
+            members: Vec::new(),
+            by_name: BTreeMap::new(),
+            ids: BTreeMap::new(),
+            relationships: Vec::new(),
+            control_connections: Vec::new(),
+            channels: BTreeMap::new(),
+        }
+    }
+
+    fn issue(&mut self, location: &Location, message: impl Into<String>) {
+        self.issues
+            .push(DefinitionIssue::new(location.as_str(), message));
+    }
+
+    fn allows_external_ids(&self) -> bool {
+        self.definition
+            .instance
+            .as_ref()
+            .and_then(|instance| instance.allow_external_component_ids)
+            .unwrap_or(false)
+    }
+
+    /// The `instance` section's checks that need the current state.
+    fn instance(&mut self) {
+        let location = Location::root().key("instance");
+        if let Some(id) = self
+            .definition
+            .instance
+            .as_ref()
+            .and_then(|instance| instance.id.as_deref())
+        {
+            if id != self.context.instance_id {
+                self.issue(
+                    &location.key("id"),
+                    format!(
+                        "the definition is for instance `{id}`, and this instance is `{}`",
+                        self.context.instance_id
+                    ),
+                );
+            }
+        }
+        if let Some(current) = self.context.current {
+            let stored = current
+                .instance
+                .as_ref()
+                .and_then(|instance| instance.allow_external_component_ids)
+                .unwrap_or(false);
+            if stored != self.allows_external_ids() {
+                self.issue(
+                    &location.key("allowExternalComponentIds"),
+                    format!(
+                        "allowExternalComponentIds cannot change after the instance is seeded; it is {stored}"
+                    ),
+                );
+            }
+        }
+    }
+
+    /// The defaults name declared stores and providers.
+    fn defaults(&mut self) {
+        let Some(defaults) = &self.definition.defaults else {
+            return;
+        };
+        let location = Location::root().key("defaults");
+        let mut named = Vec::new();
+        match &defaults.storage {
+            Some(StorageDefault::All(store)) => named.push((location.key("storage"), store)),
+            Some(StorageDefault::ByRole(roles)) => {
+                for (key, store) in [
+                    ("sources", &roles.sources),
+                    ("bootstrapProviders", &roles.bootstrap_providers),
+                    ("transformers", &roles.transformers),
+                    ("reactions", &roles.reactions),
+                    ("services", &roles.services),
+                ] {
+                    if let Some(store) = store {
+                        named.push((location.key("storage").key(key), store));
+                    }
+                }
+            }
+            None => {}
+        }
+        for (at, store) in named {
+            if !self.stores.contains_key(store) {
+                self.issue(&at, undeclared_store(store));
+            }
+        }
+        if let Some(identity) = &defaults.identity {
+            if !self.identity_providers.contains_key(identity) {
+                self.issue(
+                    &location.key("identity"),
+                    format!(
+                        "identity provider `{identity}` is not declared under identityProviders"
+                    ),
+                );
+            }
+        }
+        for (key, value) in [
+            ("pipeCapacity", defaults.pipe_capacity),
+            ("bootstrapPipeCapacity", defaults.bootstrap_pipe_capacity),
+        ] {
+            if value == Some(0) {
+                self.issue(&location.key(key), "a pipe capacity is at least 1");
+            }
+        }
+    }
+
+    /// The store of a component that names none.
+    fn default_store(&self, section: RoleSection) -> String {
+        let defaults = self
+            .definition
+            .defaults
+            .as_ref()
+            .and_then(|defaults| defaults.storage.as_ref());
+        match defaults {
+            Some(StorageDefault::All(store)) => store.clone(),
+            Some(StorageDefault::ByRole(roles)) => match section {
+                RoleSection::Sources => roles.sources.clone(),
+                RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
+                RoleSection::Transformers => roles.transformers.clone(),
+                RoleSection::Reactions => roles.reactions.clone(),
+                RoleSection::Services => roles.services.clone(),
+            }
+            .unwrap_or_else(|| super::MEMORY_STORE.into()),
+            None => super::MEMORY_STORE.into(),
+        }
+    }
+
+    /// Names, kinds, versions and roles (3.2, 5.1 step 2).
+    fn declare(&mut self) {
+        let definition = self.definition;
+        let mut declared_in: BTreeMap<&str, RoleSection> = BTreeMap::new();
+        for (section, name, entry) in definition.components() {
+            let location = Location::root().key(section.key()).key(name);
+            let mut member = Member {
+                section,
+                name,
+                entry,
+                location: location.clone(),
+                factory: None,
+                application: entry.kind == APPLICATION_KIND,
+                valid: true,
+                id: None,
+                config: BTreeMap::new(),
+                derived: BTreeMap::new(),
+                specification: None,
+                descriptor: None,
+                streams: BTreeMap::new(),
+                inputs: Vec::new(),
+                bootstrap: false,
+                store: entry
+                    .storage
+                    .clone()
+                    .unwrap_or_else(|| self.default_store(section)),
+            };
+            if let Err(error) = g::ComponentName::try_new(name.as_str()) {
+                self.issue(&location, format!("invalid component name: {error}"));
+                member.valid = false;
+            }
+            if let Some(first) = declared_in.insert(name, section) {
+                self.issue(
+                    &location,
+                    format!(
+                        "component `{name}` is also declared under {}; component names are unique across all role sections",
+                        first.key()
+                    ),
+                );
+                member.valid = false;
+            }
+            if member.application {
+                if entry.version.is_some() {
+                    self.issue(
+                        &location.key("version"),
+                        "an application component has no factory, so it takes no `version`",
+                    );
+                }
+                if entry.config.is_some() {
+                    self.issue(
+                        &location.key("config"),
+                        "an application component takes no `config`; a component that needs settings registers a factory with its own kind",
+                    );
+                }
+                if !self.context.application_components.contains(name) {
+                    self.issue(
+                        &location.key("kind"),
+                        format!("the program supplies no application component named `{name}`"),
+                    );
+                }
+                if section == RoleSection::Transformers {
+                    self.issue(
+                        &location.key("kind"),
+                        "an application transformer has no factory to declare its ports; register a factory with its own kind",
+                    );
+                    member.valid = false;
+                }
+            } else {
+                match self.resolve_kind(&location, &entry.kind, entry.version.as_deref()) {
+                    Some(factory) => {
+                        let role = factory.descriptor().role;
+                        if role != section.role() {
+                            self.issue(
+                                &location.key("kind"),
+                                format!(
+                                    "kind `{}` is a {role:?} component; declare it under {}",
+                                    entry.kind,
+                                    RoleSection::of(role).key()
+                                ),
+                            );
+                            member.valid = false;
+                        }
+                        member.factory = Some(factory);
+                    }
+                    None => member.valid = false,
+                }
+                if entry.completion.is_some() {
+                    self.issue(
+                        &location.key("completion"),
+                        format!(
+                            "`completion` applies to an application reaction; kind `{}` declares its own",
+                            entry.kind
+                        ),
+                    );
+                }
+            }
+            self.fields(&member);
+            self.by_name.insert(name.clone(), self.members.len());
+            self.members.push(member);
+        }
+        let declared: BTreeSet<_> = self
+            .members
+            .iter()
+            .filter(|member| member.application)
+            .map(|member| member.name)
+            .collect();
+        let extra: Vec<_> = self
+            .context
+            .application_components
+            .iter()
+            .filter(|name| !declared.contains(name.as_str()))
+            .cloned()
+            .collect();
+        if !extra.is_empty() {
+            self.issue(
+                &Location::root(),
+                format!(
+                    "the program supplies application components the definition does not declare: {}",
+                    extra.join(", ")
+                ),
+            );
+        }
+    }
+
+    /// Fields whose applicability is known without the factory's ports.
+    fn fields(&mut self, member: &Member<'_>) {
+        let entry = member.entry;
+        let location = &member.location;
+        if let Some(store) = &entry.storage {
+            if !self.stores.contains_key(store) {
+                self.issue(&location.key("storage"), undeclared_store(store));
+            }
+        }
+        if let Some(identity) = &entry.identity {
+            if identity != super::NO_IDENTITY && !self.identity_providers.contains_key(identity) {
+                self.issue(
+                    &location.key("identity"),
+                    format!(
+                        "identity provider `{identity}` is not declared under identityProviders"
+                    ),
+                );
+            }
+        }
+        if let Some(description) = &entry.description {
+            if let Err(message) = values::literal_text(description) {
+                self.issue(&location.key("description"), message);
+            }
+        }
+        if entry.admission.is_some() {
+            self.issue(
+                &location.key("admission"),
+                if member.section == RoleSection::Sources {
+                    "`admission` journals are not compiled yet; this definition cannot use one"
+                } else {
+                    "`admission` applies only to a source"
+                },
+            );
+        }
+        if entry.results.is_some() {
+            self.issue(
+                &location.key("results"),
+                "`results` outlets are not compiled yet; this definition cannot use one",
+            );
+        }
+        if entry.delivery.is_some() && member.section != RoleSection::Reactions {
+            self.issue(
+                &location.key("delivery"),
+                "`delivery` applies only to a reaction",
+            );
+        }
+        if member.application {
+            if entry.publication.is_some() {
+                self.issue(
+                    &location.key("publication"),
+                    "`publication` applies to a plugin with indexed processing, not an application component",
+                );
+            }
+            match (member.section, entry.completion) {
+                (RoleSection::Reactions, None) => self.issue(
+                    &location.key("completion"),
+                    "an application reaction says when it completes an input: `accepted` or `handled`",
+                ),
+                (RoleSection::Reactions, Some(_)) | (_, None) => {}
+                (_, Some(_)) => self.issue(
+                    &location.key("completion"),
+                    "`completion` applies only to a reaction",
+                ),
+            }
+        }
+    }
+
+    fn resolve_kind(
+        &mut self,
+        location: &Location,
+        kind: &str,
+        version: Option<&str>,
+    ) -> Option<Arc<dyn ComponentFactory>> {
+        if INTERNAL_KINDS.contains(&kind) {
+            self.issue(
+                &location.key("kind"),
+                format!("kind `{kind}` is internal: DrasiLib generates it and a definition cannot name it"),
+            );
+            return None;
+        }
+        let candidates: Vec<_> = self
+            .context
+            .factories
+            .implementations()
+            .filter(|(identity, _)| identity.name.as_ref() == kind)
+            .collect();
+        if candidates.is_empty() {
+            self.issue(
+                &location.key("kind"),
+                format!("kind `{kind}` is not registered"),
+            );
+            return None;
+        }
+        let versions = || {
+            candidates
+                .iter()
+                .map(|(identity, _)| identity.version.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match version {
+            Some(version) => match candidates
+                .iter()
+                .find(|(identity, _)| identity.version.as_ref() == version)
+            {
+                Some((_, factory)) => Some(Arc::clone(factory)),
+                None => {
+                    let message = format!(
+                        "kind `{kind}` has no registered version `{version}`; registered: {}",
+                        versions()
+                    );
+                    self.issue(&location.key("version"), message);
+                    None
+                }
+            },
+            None if candidates.len() == 1 => Some(Arc::clone(candidates[0].1)),
+            None => {
+                let message = format!(
+                    "kind `{kind}` has several registered versions ({}); write `version`",
+                    versions()
+                );
+                self.issue(&location.key("kind"), message);
+                None
+            }
+        }
+    }
+
+    /// Matches entries to current components and assigns IDs (7.2).
+    fn identify(&mut self, mut allocator: Option<&mut g::ComponentIds>) {
+        let current: Vec<&g::DesiredComponent> = self
+            .context
+            .current
+            .map(|current| {
+                current
+                    .topology
+                    .components
+                    .iter()
+                    .filter(|component| component.origin.is_none())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let kind_of = |component: &g::DesiredComponent| match &component.construction {
+            g::ComponentConstruction::Factory(specification) => {
+                specification.implementation.name.to_string()
+            }
+            g::ComponentConstruction::External { .. } => APPLICATION_KIND.to_owned(),
+        };
+        let mut claimed: BTreeMap<g::ComponentId, usize> = BTreeMap::new();
+        let allows_external = self.allows_external_ids();
+        let mut issues = Vec::new();
+        for index in 0..self.members.len() {
+            let member = &self.members[index];
+            let Some(id) = member.entry.id.clone() else {
+                continue;
+            };
+            if let Some(&other) = claimed.get(&id) {
+                issues.push(DefinitionIssue::new(
+                    member.location.key("id").as_str(),
+                    format!(
+                        "`{}` and `{}` resolve to one component ({id})",
+                        self.members[other].name, member.name
+                    ),
+                ));
+                continue;
+            }
+            match current
+                .iter()
+                .find(|component| component.descriptor.id() == &id)
+            {
+                Some(component) => {
+                    let kind = kind_of(component);
+                    if kind != member.entry.kind {
+                        issues.push(DefinitionIssue::new(
+                            member.location.key("kind").as_str(),
+                            format!(
+                                "component {id} is kind `{kind}`; a component's kind cannot change in place, so remove `id` to replace it"
+                            ),
+                        ));
+                    }
+                }
+                None => {
+                    let refused = !allows_external
+                        || allocator
+                            .as_deref_mut()
+                            .is_some_and(|ids| ids.allocate_requested(Some(id.clone())).is_err());
+                    if refused {
+                        issues.push(DefinitionIssue::new(
+                            member.location.key("id").as_str(),
+                            format!(
+                                "the instance has no component {id}; a new component with a chosen ID needs instance.allowExternalComponentIds"
+                            ),
+                        ));
+                    }
+                }
+            }
+            claimed.insert(id.clone(), index);
+            self.members[index].id = Some(id);
+        }
+        for index in 0..self.members.len() {
+            let member = &self.members[index];
+            if member.entry.id.is_some() {
+                continue;
+            }
+            let matched = current
+                .iter()
+                .find(|component| component.name.as_str() == member.name);
+            let id = match matched {
+                Some(component) if kind_of(component) == member.entry.kind => {
+                    let id = component.descriptor.id().clone();
+                    if let Some(&other) = claimed.get(&id) {
+                        issues.push(DefinitionIssue::new(
+                            member.location.as_str(),
+                            format!(
+                                "`{}` and `{}` resolve to one component ({id}): `{}` names it by `id` and `{}` by name",
+                                self.members[other].name, member.name, self.members[other].name, member.name
+                            ),
+                        ));
+                        continue;
+                    }
+                    claimed.insert(id.clone(), index);
+                    id
+                }
+                _ => match allocator.as_deref_mut() {
+                    None => g::ComponentId::generate(),
+                    Some(ids) => match ids.allocate() {
+                        Ok(id) => id,
+                        Err(error) => {
+                            issues.push(DefinitionIssue::new(
+                                member.location.as_str(),
+                                format!("no ID can be allocated: {error}"),
+                            ));
+                            continue;
+                        }
+                    },
+                },
+            };
+            self.members[index].id = Some(id);
+        }
+        self.issues.extend(issues);
+        for member in &self.members {
+            if let Some(id) = &member.id {
+                self.ids.insert(member.name.to_owned(), id.clone());
+            }
+        }
+    }
+
+    /// Records a generated resource entry.
+    fn resource(
+        &mut self,
+        id: g::ResourceId,
+        role: g::ResourceRole,
+        binding: &str,
+        entry: g::ResourceEntry,
+        origin: g::ResourceOrigin,
+    ) {
+        if self.entries.contains_key(&id) {
+            return;
+        }
+        self.resources.push(g::ResourceSpecification {
+            id: id.clone(),
+            role,
+            ownership: g::ResourceOwnership::Graph,
+            binding: Arc::from(binding),
+        });
+        self.entries.insert(id.clone(), entry);
+        self.origins.insert(id, origin);
+    }
+
+    /// The desired state, checked by the graph's own validation.
+    fn assemble(mut self) -> Result<DesiredInstance, DefinitionError> {
+        if self.uses_configuration.get() {
+            if let Ok(id) = g::ResourceId::try_new(values::CONFIGURATION_RESOURCE) {
+                self.resource(
+                    id,
+                    g::ResourceRole::SecretStore,
+                    values::CONFIGURATION_RESOURCE,
+                    g::ResourceEntry::Configuration {},
+                    g::ResourceOrigin::Graph,
+                );
+            }
+        }
+        let mut topology = DesiredInstance::default().topology;
+        topology.graph_id = self.context.graph_id.to_owned();
+        if let Some(current) = self.context.current {
+            topology.revision = current.topology.revision;
+        }
+        let mut locations = BTreeMap::new();
+        for member in std::mem::take(&mut self.members) {
+            let (Some(id), Some(descriptor)) = (member.id.clone(), member.descriptor.clone())
+            else {
+                continue;
+            };
+            locations.insert(id.to_string(), member.location.clone());
+            let entry = member.entry;
+            let construction = match member.specification {
+                Some(specification) => g::ComponentConstruction::Factory(specification),
+                None => g::ComponentConstruction::External {
+                    binding: self.binding_token(&id),
+                },
+            };
+            let role = member.section.role();
+            topology.components.push(g::DesiredComponent {
+                name: match g::ComponentName::try_new(member.name) {
+                    Ok(name) => name,
+                    Err(_) => continue,
+                },
+                descriptor,
+                role,
+                completion: match &construction {
+                    g::ComponentConstruction::Factory(specification) => specification.completion,
+                    g::ComponentConstruction::External { .. } => {
+                        entry.completion.map(|completion| match completion {
+                            super::Completion::Accepted => g::ReactionCompletion::Accepted,
+                            super::Completion::Handled => g::ReactionCompletion::Handled,
+                        })
+                    }
+                },
+                streams: member.streams,
+                lifecycle: g::LifecyclePolicy {
+                    auto_start: entry.auto_start.unwrap_or_else(|| {
+                        self.definition
+                            .defaults
+                            .as_ref()
+                            .and_then(|defaults| defaults.auto_start)
+                            .unwrap_or(true)
+                    }),
+                },
+                input_merge: match entry.input_merge {
+                    Some(super::InputMerge::EventTime) => {
+                        g::InputMergePolicy::EventTimeAcrossStreams
+                    }
+                    _ => g::InputMergePolicy::Arrival,
+                },
+                construction,
+                description: entry
+                    .description
+                    .as_deref()
+                    .and_then(|text| values::literal_text(text).ok()),
+                bindings: g::ComponentBindings {
+                    storage: entry.storage.clone(),
+                    identity: entry.identity.as_ref().map(|identity| {
+                        if identity == super::NO_IDENTITY {
+                            g::IdentityBinding::None
+                        } else {
+                            g::IdentityBinding::Provider(identity.clone())
+                        }
+                    }),
+                    delivery: entry.delivery.clone(),
+                    snapshots: entry.snapshots.clone(),
+                    admission: entry.admission.clone(),
+                    publication: entry.publication,
+                    results: entry.results.clone(),
+                },
+                origin: None,
+            });
+            if let Some(recovery) = &entry.recovery {
+                topology.recovery_requirements.push(g::RecoveryRequirement {
+                    consumer: id.clone(),
+                    scope: match recovery.failure_scope {
+                        Some(scope) => g::RecoveryScope::Failure(failure_mode(scope)),
+                        None => g::RecoveryScope::MemoryLifetime,
+                    },
+                    guarantees: recovery
+                        .guarantees
+                        .iter()
+                        .map(|guarantee| match guarantee {
+                            super::Guarantee::Acceptance => g::RecoveryGuarantee::Acceptance,
+                            super::Guarantee::Replay => g::RecoveryGuarantee::Replay,
+                            super::Guarantee::CommittedProcessing => {
+                                g::RecoveryGuarantee::CommittedProcessing
+                            }
+                            super::Guarantee::Publication => g::RecoveryGuarantee::Publication,
+                            super::Guarantee::ExternalEffects => {
+                                g::RecoveryGuarantee::ExternalEffects
+                            }
+                        })
+                        .collect(),
+                });
+            }
+        }
+        topology.relationships = std::mem::take(&mut self.relationships);
+        topology.control_connections = std::mem::take(&mut self.control_connections);
+        topology.resources = std::mem::take(&mut self.resources);
+        topology.resource_configurations = std::mem::take(&mut self.entries);
+        topology.resource_origins = std::mem::take(&mut self.origins);
+        if let Some(defaults) = &self.definition.defaults {
+            topology.requirements = g::PipeRequirements::new(
+                defaults
+                    .pipe_requirements
+                    .iter()
+                    .map(|requirement| pipe_capability(*requirement)),
+            );
+        }
+        topology
+            .components
+            .sort_by(|left, right| left.descriptor.id().cmp(right.descriptor.id()));
+        if let Err(error) = topology.validate_structure() {
+            return Err(graph_error(&error.to_string(), &locations));
+        }
+        let mut providers = std::mem::take(&mut self.providers);
+        providers
+            .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));
+        Ok(DesiredInstance {
+            version: crate::management::DESIRED_INSTANCE_VERSION,
+            topology,
+            retirement: None,
+            providers,
+            defaults: self.definition.defaults.clone(),
+            instance: self.definition.instance.clone(),
+        })
+    }
+
+    /// The binding token of an application component: the current one when
+    /// the component is kept, so the program's object stays bound to it.
+    fn binding_token(&self, id: &g::ComponentId) -> g::BindingToken {
+        self.context
+            .current
+            .and_then(|current| {
+                current
+                    .topology
+                    .components
+                    .iter()
+                    .find(|component| component.descriptor.id() == id)
+            })
+            .and_then(|component| match &component.construction {
+                g::ComponentConstruction::External { binding } => Some(binding.clone()),
+                g::ComponentConstruction::Factory(_) => None,
+            })
+            .unwrap_or_else(g::BindingToken::generate)
+    }
+}
+
+fn undeclared_store(store: &str) -> String {
+    format!("store `{store}` is not declared under storage; `memory` always exists")
+}
+
+fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::FailureMode {
+    use drasi_core_types::interface::FailureMode;
+    match scope {
+        super::FailureScope::ProcessRestart => FailureMode::ProcessRestart,
+        super::FailureScope::PowerLoss => FailureMode::PowerLoss,
+        super::FailureScope::StorageLoss => FailureMode::StorageLoss,
+    }
+}
+
+fn pipe_capability(requirement: super::PipeRequirement) -> g::PipeCapability {
+    use super::PipeRequirement as R;
+    match requirement {
+        R::FifoPerStream => g::PipeCapability::FifoPerStream,
+        R::RankedEventOrder => g::PipeCapability::RankedEventOrder,
+        R::Backpressure => g::PipeCapability::Backpressure,
+        R::DurableAcceptance => g::PipeCapability::DurableAcceptance,
+        R::ExplicitAcknowledgement => g::PipeCapability::ExplicitAcknowledgement,
+        R::Replay => g::PipeCapability::Replay,
+        R::RetainedHistory => g::PipeCapability::RetainedHistory,
+        R::Transactions => g::PipeCapability::Transactions,
+        R::ExactlyOnce => g::PipeCapability::ExactlyOnce,
+    }
+}
+
+/// A graph validation failure, at the first component it names.
+fn graph_error(message: &str, locations: &BTreeMap<String, Location>) -> DefinitionError {
+    let location = locations
+        .iter()
+        .filter_map(|(id, location)| message.find(id.as_str()).map(|at| (at, location)))
+        .min_by_key(|(at, _)| *at)
+        .map(|(_, location)| location.clone())
+        .unwrap_or_default();
+    DefinitionError::single(
+        location.as_str(),
+        format!("the compiled graph is invalid: {message}"),
+    )
+}
+
+/// The derived setting a configuration field is, from its marker.
+fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
+    let schema = field.constraint.as_ref()?.schema();
+    let marker = schema.get(DERIVED_KEYWORD).or_else(|| {
+        schema
+            .get("allOf")
+            .and_then(Value::as_array)
+            .and_then(|all| all.iter().find_map(|schema| schema.get(DERIVED_KEYWORD)))
+    })?;
+    DerivedSetting::parse(marker.as_str()?)
+}

@@ -652,7 +652,7 @@ pub struct QueryResultsOutletFactory {
     descriptor: FactoryDescriptor,
 }
 /// The kind of a query's own results outlet.
-pub(in crate::graph) const LIB_QUERY_RESULTS_OUTLET: &str = "drasi.lib/query-results-outlet";
+pub(crate) const LIB_QUERY_RESULTS_OUTLET: &str = "drasi.lib/query-results-outlet";
 
 impl Default for QueryResultsOutletFactory {
     // INVARIANT: a constant implementation identity is valid.

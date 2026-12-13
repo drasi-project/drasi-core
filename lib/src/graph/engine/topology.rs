@@ -154,6 +154,15 @@ pub enum ResourceOrigin {
         component: ComponentId,
         slot: String,
     },
+    /// The channel that keeps one producer port's output in a store: the
+    /// `qos` pipes reading that port through that store share it.
+    Channel {
+        component: ComponentId,
+        port: PortId,
+        storage: String,
+    },
+    /// The graph as a whole, for a graph-wide entry such as `configuration`.
+    Graph,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,6 +263,13 @@ impl FactoryRegistry {
         implementation: &ImplementationIdentity,
     ) -> Option<&Arc<dyn ComponentFactory>> {
         self.factories.get(implementation)
+    }
+
+    /// Every registered factory with its implementation identity.
+    pub(crate) fn implementations(
+        &self,
+    ) -> impl Iterator<Item = (&ImplementationIdentity, &Arc<dyn ComponentFactory>)> {
+        self.factories.iter()
     }
 
     /// Resolve a named factory only when the requested identity is unambiguous.
