@@ -31,7 +31,7 @@ after the Continuous Model rename):
 | **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
 | **High: correctness and failure reporting** | [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
-| **Medium** | Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
+| **Medium** | Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
 | **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
 | **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and the [plugin and component taxonomy](#cw-161) (on hold). |
 | **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) to [CW-164](#cw-164), plus the decisions recorded inside entries ([Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
@@ -69,7 +69,7 @@ listed under [Closed entries](#closed-entries).
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123) |
 | Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149) |
 | Open user decisions | [`DrasiError` variants](#cw-160), [plugin and component taxonomy](#cw-161) (on hold), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -1440,6 +1440,65 @@ report a cleanup timeout even though each would have stopped promptly.
 **Done when:** stopping a 4,096-node graph with default settings succeeds in
 debug builds on both Tokio flavours, or the limit is documented with
 guidance, and the test runs with the default deadline.
+
+<a id="cw-169"></a>
+
+### Hold starts for an unbound connection between built components that wait for it (CW-169)
+
+**Kind:** Investigation. **Area:** Core (`lib` reconciliation and start order).
+**Priority:** Medium. **Effort:** Medium.
+
+Reconciliation starts nothing while a connection in the same part of the
+graph, whose endpoints are built, is still to be bound (spec 7.7;
+`checks::Rule::StartAfterBinds`). `dependencies::connecting`
+(`lib/src/graph/engine/controller/dependencies.rs:198`) decides which
+components that holds, and it takes an endpoint as built only when its
+realization is `Created`. A built component is published as `Blocked` while
+a required connection of its own is unbound
+(`lib/src/graph/engine/controller/completion.rs:165-173`), so a connection
+whose two endpoints are both built and both `Blocked` is not counted and
+holds nothing.
+
+**Example:** a merge adds a producer and two subscribers. The second
+subscriber finishes construction while the first subscriber's connection is
+being bound. At the end of that reconciliation the producer and the second
+subscriber are both `Blocked` on the remaining connection, `connecting`
+returns nothing, and the reconciliation goes on to its start step. Nothing
+starts early there, because the producer is not `Created` and its
+subscribers require it running. **Unverified:** whether another shape lets
+a component start early, for example a fully bound subscriber that does not
+require its producer running, in the same part of the graph as such a
+connection.
+
+**Evidence** (13 December 2026, found while fixing a start group that left
+a reconciliation waiting for its deadline): a unit test, not kept, built a
+producer with two subscribers, published the producer and the second
+subscriber as `Blocked` with the second connection `Declared`, and got an
+empty set from `connecting`. Taking a `Blocked` component as built when it
+has its object and no pending creation made that test pass, and DrasiLib's
+own tests passed with it, but `drasi-instance-host::processes
+a_rebuild_in_the_parent_cascades_into_a_child` then failed 5 of 12 runs
+("the instance does not settle: 5 incomplete updates", every component
+running); it passed 10 of 10 without the change. The change was not kept.
+**Unverified** cause: `defer_startup`
+(`lib/src/graph/engine/controller/reconcile/execute.rs:808`) queues only
+members whose realization is `Created`, so a held member that is still
+`Blocked` loses the start a start group would have queued for it
+(`lib/src/graph/engine/controller/start.rs:213`, the not-created outcome),
+including a forced one that an update may wait for.
+
+**What remains:** reproduce an early start in a run, or show that none can
+happen. If one can, count such a connection in `connecting` and keep each
+held member's start, forced or not, until the connection binds, so that an
+update waiting for that start still completes. A test of this must wait on
+published state (`GraphControl::observed`):
+`test_support::reconciliation::harness::settle` sends the controller a
+command each time it looks, which advances work that would otherwise wait.
+
+**Done when:** `connecting` holds the components connected to an unbound
+connection whose endpoints are built, whatever realization they publish,
+with a unit test; the instance-host rebuild tests pass in repeated runs;
+and the ordering checks pass across the definition corpus.
 
 <a id="cw-115"></a>
 
@@ -6753,7 +6812,8 @@ Found since (10 to 13 December 2026; each needs a reproduction under
   than fail.
 - The definition corpus case for `gpu-cluster-lab/embedded.yaml`
   (`every_variant_there_and_back_gpu_cluster_lab`) takes about 160 s alone
-  and runs as its own test with a 600 s budget (`.config/nextest.toml:52-54`,
+  (240 to 260 s on a loaded 18-core Mac on 13 December, with the lab's
+  current graph) and runs as its own test with a 600 s budget (`.config/nextest.toml:52-54`,
   `components/host-sdk/tests/definition_corpus/reconcile.rs:38`). Find what
   makes it slow (it is the largest document) before raising budgets again.
 - Seen before 12 December and not in the full runs of 12 and 13 December,
@@ -8126,8 +8186,11 @@ citing test results:
   passing tests are not proof of assertion quality.
 - No fuzz, property-testing or Criterion harnesses exist; custom seeded/model
   tests and release workloads exist instead (see [CW-41](#cw-41), [CW-40](#cw-40)).
-- JavaScript, tutorial, GPU Lab, Move-a-wall, cloud-provider and test-infra E2E
-  behaviour has not been re-run against the current revision.
+- JavaScript, tutorial, Move-a-wall, cloud-provider and test-infra E2E
+  behaviour has not been re-run against the current revision. The GPU Cluster
+  Lab's launcher checks (`examples/lib/gpu-cluster-lab/embedded/demo check`,
+  every mode) passed on 13 December with the lab's own host and with the stock
+  Drasi Server.
 - Environment-gated cases (SQL Server, cross-OS network) are listed in
   [CW-78](#cw-78).
 - `cargo test --workspace -- --include-ignored` also compiles doc examples
