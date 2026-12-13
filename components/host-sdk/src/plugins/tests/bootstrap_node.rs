@@ -169,7 +169,7 @@ pub(crate) async fn run(
     let query_id = owner.query_id().to_string();
     let query_id = query_id.as_str();
     let mut provider =
-        node.specification_from_config(ComponentId::try_new(PROVIDER)?, configuration)?;
+        node.specification_from_config(ComponentId::try_new(PROVIDER)?, configuration.into())?;
     let progress_id = ResourceId::try_new("query-progress")?;
     let indexes_id = ResourceId::try_new("query-indexes")?;
     if node.bootstrap_factory().metadata().source_progress {
@@ -182,7 +182,8 @@ pub(crate) async fn run(
         json!({
             "query": "MATCH (n:Item) RETURN n.value AS value", "stream": "results",
             "outboxCapacity": 8, "recovery": "autoReset",
-        }),
+        })
+        .into(),
     )?;
     query
         .dependencies
@@ -336,7 +337,7 @@ fn provider_nodes_validate_their_progress_dependencies() -> anyhow::Result<()> {
     assert_eq!(node.descriptor().role, ComponentRole::BootstrapProvider);
     let mut specification = node.specification_from_config(
         ComponentId::try_new(PROVIDER)?,
-        json!({"durability":StorageDurability::LOCAL_PROCESS_RESTART}),
+        json!({"durability":StorageDurability::LOCAL_PROCESS_RESTART}).into(),
     )?;
     assert_eq!(specification.descriptor.ports().len(), 1);
     assert_eq!(

@@ -113,6 +113,11 @@ pub(super) fn observed_definition(
         .into_iter()
         .filter(|(id, _)| resources.contains(id))
         .collect();
+    definition.resource_origins = all
+        .resource_origins
+        .into_iter()
+        .filter(|(id, _)| resources.contains(id))
+        .collect();
     definition.resource_dependencies = all
         .resource_dependencies
         .into_iter()
@@ -174,6 +179,20 @@ pub(in crate::management) fn normalize_for_store(
     }
     if let Some(authorization) = &desired.retirement {
         authorization.validate_removed(&desired.topology)?;
+    }
+    desired
+        .providers
+        .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));
+    if let Some(duplicate) = desired
+        .providers
+        .windows(2)
+        .find(|pair| pair[0].section == pair[1].section && pair[0].name == pair[1].name)
+    {
+        anyhow::bail!(
+            "{} declares '{}' more than once",
+            duplicate[0].section.key(),
+            duplicate[0].name
+        );
     }
     {
         let topology = &mut desired.topology;
@@ -331,8 +350,14 @@ pub(crate) fn compose_definition(
         .resource_configurations
         .retain(|id, _| !old_resources.contains(id));
     current
+        .resource_origins
+        .retain(|id, _| !old_resources.contains(id));
+    current
         .resource_configurations
         .extend(desired.resource_configurations.clone());
+    current
+        .resource_origins
+        .extend(desired.resource_origins.clone());
     current
         .resource_dependencies
         .retain(|id, _| !old_resources.contains(id));
@@ -441,6 +466,9 @@ pub(crate) fn compose_definition(
         .retain(|resource| !unused.contains(&resource.id));
     current
         .resource_configurations
+        .retain(|id, _| !unused.contains(id));
+    current
+        .resource_origins
         .retain(|id, _| !unused.contains(id));
     current
         .resource_dependencies

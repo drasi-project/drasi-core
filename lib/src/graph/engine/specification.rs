@@ -32,6 +32,22 @@ pub use drasi_contracts::{
     PortFormatAlternative, PortFormatCatalogue, PortPrimaries, PORT_FORMATS_KEY,
 };
 
+/// The configuration of a factory that takes only literal values; a
+/// reference is refused, naming its field.
+pub(crate) fn literal_configuration(
+    configuration: ConfigurationValue,
+) -> anyhow::Result<serde_json::Value> {
+    if let Some(path) = configuration.first_reference() {
+        anyhow::bail!(
+            "configuration field {} cannot take a reference; this factory takes literal values only",
+            if path.is_empty() { "configuration" } else { path.as_str() }
+        );
+    }
+    configuration
+        .literal()
+        .ok_or_else(|| anyhow::anyhow!("configuration holds a reference"))
+}
+
 /// A string resolved from a reference becomes the integer or boolean its
 /// position declares, as `${PORT:-5432}` does for an integer field.
 fn coerce_reference(value: serde_json::Value, expected: Option<&str>) -> serde_json::Value {
@@ -803,13 +819,15 @@ pub trait ComponentFactory: Send + Sync {
     fn primary_ports(&self) -> PortPrimaries {
         PortPrimaries::default()
     }
-    /// Describe a literal configuration using the factory's actual ports and
-    /// schemas, without constructing a component, opening resources or starting
-    /// workers. The caller supplies resource dependencies before validation.
+    /// Describe a stored configuration (literals, and references at any
+    /// depth, which stay unresolved) using the factory's actual ports and
+    /// schemas, without constructing a component, opening resources or
+    /// starting workers. The caller supplies resource dependencies before
+    /// validation.
     fn specification_from_config(
         &self,
         _id: ComponentId,
-        _configuration: serde_json::Value,
+        _configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         anyhow::bail!(
             "factory '{}' does not support configuration-only descriptions; use an explicit component specification",

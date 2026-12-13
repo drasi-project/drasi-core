@@ -92,6 +92,9 @@ fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> R
             )]),
             dependencies: BTreeMap::new(),
         }),
+        description: None,
+        bindings: Default::default(),
+        origin: None,
     });
     topology.resources.push(ResourceSpecification {
         id: secret.clone(),

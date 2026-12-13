@@ -87,7 +87,8 @@ async fn scenario() -> Result<()> {
             "query": "MATCH (n:Person) RETURN n.name AS name",
             "stream": query_stream.as_str(),
             "outboxCapacity": 16,
-        }),
+        })
+        .into(),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
     let catalog_id = ResourceId::try_new("query-catalog")?;

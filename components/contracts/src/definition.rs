@@ -142,6 +142,30 @@ impl RoleSection {
     }
 }
 
+/// The section that declares a store or provider. Serialized as its key in a
+/// definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderSection {
+    /// `storage`.
+    Storage,
+    /// `secretStores`.
+    SecretStores,
+    /// `identityProviders`.
+    IdentityProviders,
+}
+
+impl ProviderSection {
+    /// The section's key in a definition.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Storage => "storage",
+            Self::SecretStores => "secretStores",
+            Self::IdentityProviders => "identityProviders",
+        }
+    }
+}
+
 impl GraphDefinition {
     /// An empty definition of the current format version.
     pub fn new() -> Self {

@@ -107,9 +107,34 @@ pub struct GraphSnapshot {
     pub readiness_required: BTreeSet<ComponentId>,
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     pub component_plugins: BTreeMap<ComponentId, PluginIdentity>,
+    /// The authored-only facts of [`DesiredComponent`], for the components
+    /// that have them.
+    pub component_descriptions: BTreeMap<ComponentId, String>,
+    pub component_bindings: BTreeMap<ComponentId, ComponentBindings>,
+    pub component_origins: BTreeMap<ComponentId, GeneratedFor>,
+    pub resource_origins: BTreeMap<ResourceId, ResourceOrigin>,
 }
 
 impl GraphSnapshot {
+    /// Replace the authored-only facts recorded for `component`.
+    pub(in crate::graph) fn record_authored(&mut self, component: &DesiredComponent) {
+        let id = component.descriptor.id();
+        self.component_descriptions.remove(id);
+        self.component_bindings.remove(id);
+        self.component_origins.remove(id);
+        if let Some(description) = &component.description {
+            self.component_descriptions
+                .insert(id.clone(), description.clone());
+        }
+        if !component.bindings.is_empty() {
+            self.component_bindings
+                .insert(id.clone(), component.bindings.clone());
+        }
+        if let Some(origin) = &component.origin {
+            self.component_origins.insert(id.clone(), origin.clone());
+        }
+    }
+
     pub(in crate::graph) fn has_input_definition(&self, component: &ComponentId) -> bool {
         self.edges
             .iter()

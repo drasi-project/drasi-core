@@ -334,7 +334,8 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                         "query": "MATCH (r:Room) RETURN r.value AS value",
                         "stream": "scope.q/out", "outboxCapacity": 32,
                         "inputs": [{"component": source_id, "port": "out"}],
-                    }),
+                    })
+                    .into(),
                 )?;
                 query_spec.dependencies = BTreeMap::from([
                     ("indexes".into(), vec![indexes_id.clone()]),

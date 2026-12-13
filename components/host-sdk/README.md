@@ -275,6 +275,14 @@ Secret-bearing configuration uses canonical component specifications with
 readable graph `config` object contains literal values; embedding a reference-like
 object there does not turn it into a reference or bypass secret validation.
 
+`PluginComponentFactory::specification` and `specification_from_config` take the
+stored configuration (`ConfigurationValue`): literals, and references at any depth.
+A literal configuration is validated against the plugin's schema as a whole; in
+one with references, a reference is accepted wherever the schema allows a value
+(the graph's validation applies the secret rule) and each key is stored as given,
+never resolved. A reference in the setting the ports derive from, the `ports`
+format selection, is refused, naming the field.
+
 ## Source data inspection
 
 The Host reads the `source_schema` table and exposes its

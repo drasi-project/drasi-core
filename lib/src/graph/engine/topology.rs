@@ -84,6 +84,76 @@ pub struct DesiredComponent {
     pub lifecycle: LifecyclePolicy,
     pub input_merge: InputMergePolicy,
     pub construction: ComponentConstruction,
+    /// The author's free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "ComponentBindings::is_empty")]
+    pub bindings: ComponentBindings,
+    /// Set only on a component DrasiLib generated for another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<GeneratedFor>,
+}
+
+/// The stores, identity and settings an author named for a component,
+/// exactly as written; `None` is a field the author did not write. Effective
+/// values follow from these and the instance's defaults.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentBindings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<IdentityBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<drasi_contracts::definition::Delivery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshots: Option<drasi_contracts::definition::SnapshotsEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission: Option<drasi_contracts::definition::Admission>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication: Option<drasi_contracts::definition::Publication>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub results: Option<drasi_contracts::definition::ResultsEntry>,
+}
+
+impl ComponentBindings {
+    /// Whether the author wrote none of the fields.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A component's `identity` as written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IdentityBinding {
+    /// The named identity provider.
+    Provider(String),
+    /// `none`: no identity, even when the instance's defaults name one.
+    None,
+}
+
+/// The component, and its field, a generated component was generated for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedFor {
+    pub component: ComponentId,
+    pub field: String,
+}
+
+/// What a generated resource entry was generated for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ResourceOrigin {
+    /// A declared store, secret store or identity provider.
+    Provider {
+        section: drasi_contracts::definition::ProviderSection,
+        name: String,
+    },
+    /// A component's dependency slot.
+    Slot {
+        component: ComponentId,
+        slot: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -108,6 +178,9 @@ pub struct DesiredTopology {
     pub resources: Vec<ResourceSpecification>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
+    /// What each generated resource entry was generated for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resource_origins: BTreeMap<ResourceId, ResourceOrigin>,
     /// Dependent resource -> required resource and its expected role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
@@ -774,6 +847,10 @@ impl DesiredTopology {
         graph.snapshot.readiness_required = self.readiness_required.clone();
         graph.snapshot.component_resources = self.component_resources.clone();
         graph.snapshot.component_plugins = self.component_plugins.clone();
+        graph.snapshot.resource_origins = self.resource_origins.clone();
+        for component in &self.components {
+            graph.snapshot.record_authored(component);
+        }
         graph.snapshot.external_bindings = self
             .components
             .iter()
@@ -892,6 +969,16 @@ impl GraphSnapshot {
                     lifecycle: self.lifecycle_policies[node.descriptor.id()].clone(),
                     input_merge: node.input_merge,
                     construction,
+                    description: self
+                        .component_descriptions
+                        .get(node.descriptor.id())
+                        .cloned(),
+                    bindings: self
+                        .component_bindings
+                        .get(node.descriptor.id())
+                        .cloned()
+                        .unwrap_or_default(),
+                    origin: self.component_origins.get(node.descriptor.id()).cloned(),
                 }
             })
             .collect();
@@ -951,6 +1038,12 @@ impl GraphSnapshot {
                 .iter()
                 .filter(|(id, _)| resources.contains(*id))
                 .map(|(id, configuration)| (id.clone(), configuration.clone()))
+                .collect(),
+            resource_origins: self
+                .resource_origins
+                .iter()
+                .filter(|(id, _)| resources.contains(*id))
+                .map(|(id, origin)| (id.clone(), origin.clone()))
                 .collect(),
             resource_dependencies: self
                 .resource_dependencies

@@ -214,6 +214,9 @@ fn desired(values: &[(&str, u128, bool)]) -> DesiredInstance {
                         .into(),
                     dependencies: BTreeMap::new(),
                 }),
+                description: None,
+                bindings: Default::default(),
+                origin: None,
             }
         })
         .collect();

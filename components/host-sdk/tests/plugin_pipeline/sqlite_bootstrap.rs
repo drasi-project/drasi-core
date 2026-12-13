@@ -325,7 +325,8 @@ async fn hosted_file_snapshot() -> Result<()> {
                 "maxTransactionDurationMs": 5000, "maxSqlBytes": 65536, "commandCapacity": 4,
                 "outputCapacity": 2, "shutdownTimeoutMs": 5000,
                 "pageSize": 32, "restApi": true, "restPort": port, "sqlApi": true,
-            }),
+            })
+            .into(),
         )?;
         let output = Endpoint::new(id("source"), PortId::try_new("out")?);
         // One local provider node serves both queries over separate bootstrap edges.
@@ -334,7 +335,7 @@ async fn hosted_file_snapshot() -> Result<()> {
         ));
         let provider = id("provider");
         let specification =
-            node.specification_from_config(provider.clone(), configuration(&path))?;
+            node.specification_from_config(provider.clone(), configuration(&path).into())?;
         core.add_components(
             bind_rest_token(ComponentBatch::builder(), &mut source)?
                 .component(name("source"), source, source_factory)

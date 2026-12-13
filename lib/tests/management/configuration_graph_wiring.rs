@@ -83,7 +83,7 @@ impl ComponentFactory for ApplicationFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        _: serde_json::Value,
+        _: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         let source = self.descriptor.role == ComponentRole::Source;
         Ok(ComponentSpecification {
@@ -200,7 +200,7 @@ async fn add_application(
         .create_managed_components(revision, name, move |ids| {
             let id = ids.allocate()?;
             let specification = factory
-                .specification_from_config(id.clone(), serde_json::json!({}))
+                .specification_from_config(id.clone(), serde_json::json!({}).into())
                 .map_err(|source| GraphError::Component {
                     component: id.clone(),
                     operation: "describe application fixture",

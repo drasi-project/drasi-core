@@ -288,7 +288,7 @@ impl Graph {
             let resource = ResourceId::try_new("plugin-query-results")?;
             let mut specification = factory.specification_from_config(
                 ComponentId::try_new("c5195203-257d-50d6-941a-1b16e2e08fc0")?,
-                json!({}),
+                json!({}).into(),
             )?;
             specification
                 .dependencies

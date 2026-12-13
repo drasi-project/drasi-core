@@ -108,7 +108,8 @@ async fn snapshot_then_live(
                 "maxTransactionDurationMs": 5000, "maxSqlBytes": 65536, "commandCapacity": 4,
                 "outputCapacity": 2, "shutdownTimeoutMs": 5000,
                 "pageSize": 32, "restApi": true, "restPort": port, "sqlApi": true,
-            }),
+            })
+            .into(),
         )?;
         let output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
         core.add_components(

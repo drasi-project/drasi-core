@@ -139,8 +139,10 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     // specification; DrasiLib constructs the source from it.
 
     let http_factory = factories.get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?.clone();
-    let http_source = http_factory
-        .specification_from_config(source_id.clone(), serde_json::to_value(&http_config)?)?;
+    let http_source = http_factory.specification_from_config(
+        source_id.clone(),
+        serde_json::to_value(&http_config)?.into(),
+    )?;
     let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
     core.add_components(
         ComponentBatch::builder()
@@ -238,7 +240,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     let logger_id = ComponentId::try_new(LOGGER_ID)?;
     let log_factory = factories.get_by_name(STANDARD_LOG, Some("1"))?.clone();
     let logger = log_factory
-        .specification_from_config(logger_id.clone(), serde_json::to_value(&log_config)?)?;
+        .specification_from_config(logger_id.clone(), serde_json::to_value(&log_config)?.into())?;
     core.add_components(
         ComponentBatch::builder()
             .component(

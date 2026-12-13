@@ -62,7 +62,8 @@ impl Factory {
             name: ComponentName::try_new(name).expect("configuration batch identity fixture"),
             id: None,
             implementation: self.descriptor.implementation.clone(),
-            configuration: serde_json::json!({"business_key":"00000000-0000-4000-8000-000000000001"}),
+            configuration:
+                serde_json::json!({"business_key":"00000000-0000-4000-8000-000000000001"}).into(),
             dependencies: BTreeMap::new(),
             streams: BTreeMap::new(),
             lifecycle: LifecyclePolicy { auto_start: false },
@@ -84,8 +85,11 @@ impl ComponentFactory for Factory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
+        let configuration = configuration
+            .literal()
+            .ok_or_else(|| anyhow::anyhow!("fixture takes literal configuration"))?;
         Ok(ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id, vec![])?,
             role: ComponentRole::Service,
@@ -143,7 +147,7 @@ fn bound_batch(
 ) -> GraphResult<ComponentBatch> {
     let id = ids.allocate()?;
     let spec = factory
-        .specification_from_config(id, serde_json::json!({}))
+        .specification_from_config(id, serde_json::json!({}).into())
         .map_err(|error| GraphError::Topology {
             reason: "invalid specification".into(),
             source: Some(error),
@@ -356,7 +360,7 @@ fn graph_batch(
     let mut topology = DesiredInstance::default().topology;
     for (id, name) in [(root, label), (other, "other"), (helper, "helper")] {
         let specification = factory
-            .specification_from_config(id, serde_json::json!({}))
+            .specification_from_config(id, serde_json::json!({}).into())
             .map_err(|error| GraphError::Topology {
                 reason: "invalid specification".into(),
                 source: Some(error),
@@ -370,6 +374,9 @@ fn graph_batch(
             lifecycle: LifecyclePolicy { auto_start: false },
             input_merge: InputMergePolicy::default(),
             construction: ComponentConstruction::Factory(specification),
+            description: None,
+            bindings: Default::default(),
+            origin: None,
         });
     }
     topology.control_connections.push(control_connection);

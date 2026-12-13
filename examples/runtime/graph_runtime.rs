@@ -60,7 +60,8 @@ async fn main() -> anyhow::Result<()> {
                 "query": "MATCH (o:Order) RETURN o.name AS name",
                 "stream": query_stream.as_str(),
                 "outboxCapacity": capacity.get(),
-            }),
+            })
+            .into(),
         )?;
         let indexes = ResourceId::try_new("orders-query-indexes")?;
         query

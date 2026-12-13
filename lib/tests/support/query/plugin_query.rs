@@ -103,7 +103,7 @@ pub fn specification(
         .factory
         .clone()
         .unwrap_or_else(super::query_factory)
-        .specification_from_config(definition.id.clone(), configuration)
+        .specification_from_config(definition.id.clone(), configuration.into())
 }
 
 fn resource(kind: &str, definition: &ContinuousQueryDefinition) -> anyhow::Result<ResourceId> {

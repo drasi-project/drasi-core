@@ -529,7 +529,7 @@ impl ComponentFactory for ProviderNode {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> Result<ComponentSpecification> {
         self.node.specification_from_config(id, configuration)
     }
@@ -1201,7 +1201,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         bootstrap,
         faults: faults.clone(),
     });
-    let provider_specification = provider.specification_from_config(id("provider"), json!({}))?;
+    let provider_specification =
+        provider.specification_from_config(id("provider"), json!({}).into())?;
 
     let rocks: Arc<dyn IndexProvider> =
         Arc::new(drasi_index_rocksdb::testing::provider(&case.indexes));
@@ -1248,7 +1249,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
             // A partial initialization needs a reset; `strict` reports it
             // to the operator, `autoReset` re-initializes by itself.
             "recovery":"autoReset",
-        }),
+        })
+        .into(),
     )?;
     query.dependencies = BTreeMap::from([
         ("indexes".into(), vec![resource("indexes")]),

@@ -244,7 +244,7 @@ impl ServiceFactory {
             name: name(label),
             id: None,
             implementation: self.0.implementation.clone(),
-            configuration: serde_json::json!({}),
+            configuration: serde_json::json!({}).into(),
             dependencies: BTreeMap::new(),
             streams: BTreeMap::new(),
             lifecycle: LifecyclePolicy { auto_start: false },
@@ -281,7 +281,7 @@ impl ComponentFactory for ServiceFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        _: serde_json::Value,
+        _: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         Ok(self.specification(id)?)
     }
@@ -966,7 +966,7 @@ impl ComponentFactory for Factory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        _: serde_json::Value,
+        _: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         Ok(ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id, vec![])?,
@@ -1008,7 +1008,7 @@ fn definition(factory: &Factory) -> ComponentDefinition {
         name: name("managed"),
         id: None,
         implementation: factory.descriptor.implementation.clone(),
-        configuration: serde_json::json!({}),
+        configuration: serde_json::json!({}).into(),
         dependencies: BTreeMap::new(),
         streams: BTreeMap::new(),
         lifecycle: LifecyclePolicy { auto_start: false },

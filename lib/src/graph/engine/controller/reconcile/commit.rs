@@ -442,9 +442,20 @@ pub(super) fn commit_desired(
         .iter()
         .map(|node| (node.descriptor.id().clone(), node.lifecycle.clone()))
         .collect();
+    graph.snapshot.resource_origins = plan
+        .desired
+        .resource_origins
+        .iter()
+        .filter(|(id, _)| graph.snapshot.resources.contains_key(*id))
+        .map(|(id, origin)| (id.clone(), origin.clone()))
+        .collect();
     graph.snapshot.specifications.clear();
     graph.snapshot.external_bindings.clear();
+    graph.snapshot.component_descriptions.clear();
+    graph.snapshot.component_bindings.clear();
+    graph.snapshot.component_origins.clear();
     for node in &plan.desired.components {
+        graph.snapshot.record_authored(node);
         match &node.construction {
             ComponentConstruction::Factory(spec) => {
                 graph

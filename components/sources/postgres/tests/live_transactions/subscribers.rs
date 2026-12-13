@@ -449,7 +449,8 @@ fn subscribe(
             "maxDurationMs": limits.max_duration_ms,
         });
     }
-    let mut query = query_factory()?.specification_from_config(spec.query(), configuration)?;
+    let mut query =
+        query_factory()?.specification_from_config(spec.query(), configuration.into())?;
     query.dependencies = BTreeMap::from([
         (
             "indexes".into(),
@@ -663,7 +664,7 @@ impl Graph {
             .clone();
         let provider = Arc::new(PluginBootstrapNodeFactory::new(paired));
         let provider_specification =
-            provider.specification_from_config(component_id(PROVIDER), json!({}))?;
+            provider.specification_from_config(component_id(PROVIDER), json!({}).into())?;
         let mut builder = provide(
             ComponentBatch::builder(),
             "settings",

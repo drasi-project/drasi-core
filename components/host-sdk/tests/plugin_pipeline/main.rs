@@ -512,7 +512,8 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         json!({
             "query": "MATCH (n:Counter) RETURN n.value AS value",
             "language": "cypher", "stream": "query/out", "outboxCapacity": 16,
-        }),
+        })
+        .into(),
     )?;
     query_spec
         .dependencies

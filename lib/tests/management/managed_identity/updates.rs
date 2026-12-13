@@ -190,8 +190,11 @@ impl ComponentFactory for RegisteredFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
+        let configuration = configuration
+            .literal()
+            .ok_or_else(|| anyhow::anyhow!("fixture takes literal configuration"))?;
         Ok(ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id, vec![])?,
             role: ComponentRole::Service,
@@ -394,7 +397,7 @@ async fn add_counter(core: &DrasiLib, factory: &Factory) -> anyhow::Result<Compo
                 name: name("counter"),
                 id: None,
                 implementation: factory.descriptor.implementation.clone(),
-                configuration: serde_json::json!({"factor": 1}),
+                configuration: serde_json::json!({"factor": 1}).into(),
                 dependencies: BTreeMap::new(),
                 streams: BTreeMap::new(),
                 lifecycle: LifecyclePolicy { auto_start: true },

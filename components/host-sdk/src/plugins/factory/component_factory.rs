@@ -60,7 +60,7 @@ impl ComponentFactory for PluginComponentFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         match self.query_authoring.get() {
             Some(query) => query.face.specification_from_config(id, configuration),

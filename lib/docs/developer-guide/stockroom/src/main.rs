@@ -815,7 +815,8 @@ impl PluginQuery {
                 "stream": stream,
                 "outbox_capacity": 128,
                 "execution": execution,
-            }),
+            })
+            .into(),
         )?;
         specification.dependencies.insert(
             "indexes".into(),

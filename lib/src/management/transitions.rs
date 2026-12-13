@@ -605,6 +605,9 @@ mod tests {
                         BTreeMap::new()
                     },
                 }),
+                description: None,
+                bindings: Default::default(),
+                origin: None,
             });
         }
         topology

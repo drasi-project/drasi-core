@@ -179,7 +179,7 @@ impl ComponentFactory for ProbeFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         let (port, direction, schema) = if self.is_source() {
             (
@@ -213,8 +213,10 @@ impl ComponentFactory for ProbeFactory {
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: configuration
-                .as_object()
-                .ok_or_else(|| anyhow::anyhow!("configuration must be an object"))?
+                .literal()
+                .as_ref()
+                .and_then(serde_json::Value::as_object)
+                .ok_or_else(|| anyhow::anyhow!("configuration must be a literal object"))?
                 .iter()
                 .map(|(key, value)| {
                     (
@@ -353,7 +355,7 @@ async fn create_managed(
                 name: component_name(name),
                 id: None,
                 implementation: ImplementationIdentity::try_new(kind, "1").expect("implementation"),
-                configuration: json!({"probe": probe_key}),
+                configuration: json!({"probe": probe_key}).into(),
                 dependencies: BTreeMap::new(),
                 streams,
                 lifecycle: LifecyclePolicy { auto_start: true },

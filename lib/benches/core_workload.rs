@@ -596,7 +596,8 @@ async fn run_plugins(options: &Options) -> Result<Value> {
                 // The graph connects the query's input itself, so only the
                 // joins are execution settings here.
                 "joins": options.joins(),
-            }),
+            })
+            .into(),
         )?;
         let indexes = ResourceId::try_new(format!("{id}-indexes"))?;
         query

@@ -272,7 +272,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         let mut spec = provider.specification_from_config(id("snapshot"), json!({
             "host":"127.0.0.1", "port": database.port, "database":"postgres", "user":"snapshot_reader",
             "sslMode":"disable", "tables":["stocks"], "maxDurationMs":20000
-        }))?;
+        }).into())?;
         let secret = resource("reader-settings");
         spec.configuration.insert(
             "password".into(),
@@ -492,7 +492,8 @@ fn query(
         json!({
             "query": text, "stream": stream(label), "outboxCapacity": 8,
             "joins": joins,
-        }),
+        })
+        .into(),
     )?;
     specification.dependencies = BTreeMap::from([
         (
@@ -693,7 +694,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             .component(ComponentName::try_new("stocks")?, source, postgres)
             .component(
                 ComponentName::try_new("snapshot")?,
-                paired.specification_from_config(id("snapshot"), json!({}))?,
+                paired.specification_from_config(id("snapshot"), json!({}).into())?,
                 paired,
             )
             .component(
@@ -713,7 +714,7 @@ async fn composition(dynamic: bool) -> Result<()> {
                             "id": "{{item.id}}", "labels": ["stock_prices"],
                             "properties": {"symbol": "{{item.symbol}}", "price": "{{item.price}}"}}}]}}],
                         "maxRetries": 0, "timeoutMs": 20000}
-                }))?,
+                }).into())?,
                 price_snapshot,
             )
             .bind_stream(endpoint("stocks", "out"), stream("stocks"))

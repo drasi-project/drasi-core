@@ -592,7 +592,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
     };
     let mut query = lib_integration_tests::query_factory().specification_from_config(
         definition.id.clone(),
-        json!({"query": definition.query, "stream": "query/out", "outboxCapacity": 16}),
+        json!({"query": definition.query, "stream": "query/out", "outboxCapacity": 16}).into(),
     )?;
     query.dependencies = BTreeMap::from([
         (Arc::from("indexes"), vec![resource("indexes")]),
@@ -641,6 +641,9 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
             lifecycle: LifecyclePolicy::default(),
             input_merge: InputMergePolicy::Arrival,
             construction: ComponentConstruction::Factory(spec),
+            description: None,
+            bindings: Default::default(),
+            origin: None,
         });
     }
     topology.relationships = vec![

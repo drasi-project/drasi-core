@@ -366,7 +366,8 @@ impl PersistentStockroom {
                 "restApi": true,
                 "restPort": port,
                 "sqlApi": true,
-            }),
+            })
+            .into(),
         )?;
         let token: String = rand::thread_rng()
             .sample_iter(&Alphanumeric)
@@ -386,7 +387,7 @@ impl PersistentStockroom {
         // the progress its subscribers save, so it names no query here.
         let progress_id = ResourceId::try_new("inventory-progress")?;
         let bootstrap = bootstrap_factory
-            .specification_from_config(component_id(760), serde_json::json!({}))?;
+            .specification_from_config(component_id(760), serde_json::json!({}).into())?;
         let inventory = InventoryClient {
             client: reqwest::Client::builder()
                 .no_proxy()

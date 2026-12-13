@@ -465,10 +465,10 @@ impl ComponentFactory for ContinuousQueryFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         let mut configuration: BTreeMap<Arc<str>, serde_json::Value> =
-            serde_json::from_value(configuration)?;
+            serde_json::from_value(super::literal_configuration(configuration)?)?;
         configuration
             .entry(Arc::from("stream"))
             .or_insert_with(|| serde_json::json!(format!("{id}/out")));

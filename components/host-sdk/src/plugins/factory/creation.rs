@@ -234,27 +234,26 @@ impl PluginComponentFactory {
         )
     }
 
-    /// Original, literal construction recipe; the graph retains this for pending
+    /// Original construction recipe, stored as given: literals and unresolved
+    /// references, validated against the plugin's schema. A reference in the
+    /// `ports` format selection is refused. The graph retains this for pending
     /// and failed construction. Live configuration is read from the component,
     /// not from a second mutable configuration registry.
     pub fn specification(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: impl Into<ConfigurationValue>,
     ) -> anyhow::Result<ComponentSpecification> {
-        self.validate_configuration(&configuration)?;
-        let descriptor = self.metadata.descriptor_for(id, &configuration)?;
-        let configuration = configuration
-            .as_object()
-            .context("validated object")?
-            .iter()
-            .map(|(name, value)| {
-                (
-                    Arc::from(name.as_str()),
-                    ConfigurationValue::Literal(value.clone()),
-                )
-            })
-            .collect();
+        let (literals, configuration) = super::stored_configuration(
+            &self.metadata.configuration,
+            self.configuration_details.as_ref(),
+            &self.descriptor.configuration,
+            self.metadata
+                .supports_port_format_overrides()
+                .then_some(PORT_FORMATS_KEY),
+            configuration.into(),
+        )?;
+        let descriptor = self.metadata.descriptor_for(id, &literals)?;
         Ok(ComponentSpecification {
             descriptor,
             role: self.metadata.role,

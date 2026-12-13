@@ -162,7 +162,8 @@ impl BatchTraceParent {
 }
 
 /// How much telemetry DrasiLib collects.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum TelemetryProfile {
     /// No telemetry.
     #[default]
@@ -220,6 +221,65 @@ pub enum RootSampling {
     Ratio(SamplingRatio),
 }
 
+/// `always`, `never` or a fraction from 0 to 1.
+impl serde::Serialize for RootSampling {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Always => serializer.serialize_str("always"),
+            Self::Never => serializer.serialize_str("never"),
+            Self::Ratio(ratio) => serializer.serialize_f64(ratio.value()),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for RootSampling {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = RootSampling;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("`always`, `never` or a fraction from 0 to 1")
+            }
+            fn visit_str<E: serde::de::Error>(
+                self,
+                value: &str,
+            ) -> std::result::Result<Self::Value, E> {
+                match value {
+                    "always" => Ok(RootSampling::Always),
+                    "never" => Ok(RootSampling::Never),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Str(value), &self)),
+                }
+            }
+            fn visit_f64<E: serde::de::Error>(
+                self,
+                value: f64,
+            ) -> std::result::Result<Self::Value, E> {
+                SamplingRatio::new(value)
+                    .map(RootSampling::Ratio)
+                    .map_err(E::custom)
+            }
+            fn visit_u64<E: serde::de::Error>(
+                self,
+                value: u64,
+            ) -> std::result::Result<Self::Value, E> {
+                self.visit_f64(value as f64)
+            }
+            fn visit_i64<E: serde::de::Error>(
+                self,
+                value: i64,
+            ) -> std::result::Result<Self::Value, E> {
+                self.visit_f64(value as f64)
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
 /// A sampling fraction between zero and one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SamplingRatio(f64);
@@ -260,16 +320,29 @@ impl RootSampling {
 
 /// Telemetry settings: a profile and its refinements, resolved into a
 /// [`ResolvedTelemetry`] policy.
-#[derive(Debug, Clone)]
+///
+/// Serialized in the form of a graph definition's `instance.telemetry`; an
+/// absent key keeps its default.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct TelemetrySettings {
     profile: TelemetryProfile,
+    #[serde(rename = "tracing")]
     traces: bool,
     metrics: bool,
+    #[serde(rename = "excludeMetrics")]
     exclusions: Vec<String>,
     sampling: RootSampling,
+    #[serde(rename = "requireDistributedTracing")]
     distributed_tracing: bool,
+    #[serde(rename = "requirePluginMetrics")]
     plugin_metrics: bool,
+    #[serde(rename = "requirePluginQueryObservations")]
     plugin_query_observations: bool,
+    #[serde(
+        rename = "handledBranchLatency",
+        skip_serializing_if = "Option::is_none"
+    )]
     handled_branch: Option<HandledBranchLimits>,
 }
 
@@ -641,6 +714,39 @@ mod tests {
             }
         }
         assert!("invalid".parse::<TelemetryProfile>().is_err());
+    }
+
+    #[test]
+    fn settings_use_the_instance_telemetry_form() {
+        let settings: TelemetrySettings = serde_json::from_value(serde_json::json!({
+            "profile": "basic",
+            "metrics": false,
+            "sampling": 0.25,
+            "handledBranchLatency": {}
+        }))
+        .unwrap();
+        assert_eq!(
+            settings,
+            TelemetrySettings::new(TelemetryProfile::Basic)
+                .with_metrics(false)
+                .with_sampling(RootSampling::Ratio(SamplingRatio::new(0.25).unwrap()))
+                .with_handled_branch_latency(HandledBranchLimits::default())
+        );
+        assert_eq!(
+            serde_json::from_value::<TelemetrySettings>(serde_json::to_value(&settings).unwrap())
+                .unwrap(),
+            settings
+        );
+        assert_eq!(
+            serde_json::to_value(TelemetrySettings::default()).unwrap()["sampling"],
+            "always"
+        );
+        assert!(
+            serde_json::from_value::<TelemetrySettings>(serde_json::json!({
+                "sampling": 2
+            }))
+            .is_err()
+        );
     }
 
     #[test]

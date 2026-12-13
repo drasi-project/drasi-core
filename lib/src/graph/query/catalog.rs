@@ -689,10 +689,10 @@ impl ComponentFactory for QueryResultsOutletFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         let configuration: BTreeMap<Arc<str>, serde_json::Value> =
-            serde_json::from_value(configuration)?;
+            serde_json::from_value(crate::graph::literal_configuration(configuration)?)?;
         Ok(ComponentSpecification {
             descriptor: outlet_descriptor(id)?,
             role: self.descriptor.role,

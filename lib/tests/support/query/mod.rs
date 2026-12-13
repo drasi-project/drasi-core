@@ -76,7 +76,8 @@ pub fn query_specification(
                     QueryPublicationMode::Atomic => "atomic",
                     QueryPublicationMode::NonAtomic => "nonAtomic",
                 },
-            }),
+            })
+            .into(),
         )
         .map_err(|source| drasi_lib::graph::GraphError::Topology {
             reason: "invalid query specification".into(),

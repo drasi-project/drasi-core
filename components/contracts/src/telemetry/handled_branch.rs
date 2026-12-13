@@ -173,7 +173,8 @@ impl Eq for HandledBranchContext {}
 ///
 /// Record-data bytes include row bitsets and retained key data. Map/allocator
 /// overhead is separately bounded by `max_records`, not claimed as byte-exact RSS.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct HandledBranchLimits {
     /// The most tracked records (origins, leases, branches).
     pub max_records: usize,

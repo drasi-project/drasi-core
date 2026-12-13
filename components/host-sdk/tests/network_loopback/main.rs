@@ -1244,7 +1244,8 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                 "query": "MATCH (r:Room) RETURN r.value AS value", "stream": "q/out",
                 "outboxCapacity": 32,
                 "inputs": [{"component": NETWORK_SOURCE_ID, "port": "out"}],
-            }),
+            })
+            .into(),
         )?;
         spec.dependencies
             .insert("indexes".into(), vec![indexes.clone()]);

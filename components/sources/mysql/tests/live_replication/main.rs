@@ -1315,8 +1315,8 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 let node = Arc::new(drasi_host_sdk::plugins::PluginBootstrapNodeFactory::new(
                     plugin::bootstrap_factory(drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP)?,
                 ));
-                let provider =
-                    node.specification_from_config(provider_id.clone(), serde_json::json!({}))?;
+                let provider = node
+                    .specification_from_config(provider_id.clone(), serde_json::json!({}).into())?;
                 graph
                     .component(
                         drasi_lib::graph::ComponentName::try_new("fixture-provider-1")

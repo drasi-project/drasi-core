@@ -339,7 +339,8 @@ async fn run(
                 },
                 "stream": stream(&query_id)?.as_str(),
                 "outboxCapacity": 32,
-            }),
+            })
+            .into(),
         )?;
         let indexes = resource(&format!("{query_id}-indexes"))?;
         query

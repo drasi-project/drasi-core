@@ -33,11 +33,41 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         dependencies: BTreeMap::new(),
     };
     let mut desired = DesiredInstance::default();
-    desired.topology.components.push(
+    let mut component =
         ComponentAddition::declaration(ComponentName::try_new("orders")?, specification)
             .auto_start(false)
-            .definition,
-    );
+            .definition;
+    component.description = Some("Orders.".into());
+    component.bindings.storage = Some("main".into());
+    component.bindings.identity = Some(drasi_lib::graph::IdentityBinding::None);
+    desired.topology.components.push(component);
+    desired.providers = vec![drasi_lib::management::DesiredProvider {
+        name: "main".into(),
+        section: drasi_contracts::definition::ProviderSection::Storage,
+        kind: "drasi.rocksdb/indexes".into(),
+        version: None,
+        description: None,
+        temporary: Some(true),
+        context: BTreeMap::new(),
+        config: Some(BTreeMap::from([(
+            "path".into(),
+            drasi_lib::graph::ConfigurationValue::Fallback {
+                resource: drasi_lib::graph::ResourceId::try_new("environment")?,
+                key: "env:DATA_PATH".into(),
+                default: serde_json::json!("./data"),
+            },
+        )])),
+    }];
+    desired.defaults = Some(drasi_contracts::definition::Defaults {
+        storage: Some(drasi_contracts::definition::StorageDefault::All(
+            "main".into(),
+        )),
+        ..Default::default()
+    });
+    desired.instance = Some(drasi_contracts::definition::InstanceSettings {
+        feedback_shutdown: Some(true),
+        ..Default::default()
+    });
     Ok(desired.normalized()?)
 }
 

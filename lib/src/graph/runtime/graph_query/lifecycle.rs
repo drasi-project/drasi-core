@@ -256,6 +256,7 @@ pub(in crate::graph::runtime) fn remove_unused_resources(
     target
         .resource_configurations
         .retain(|id, _| !unused.contains(id));
+    target.resource_origins.retain(|id, _| !unused.contains(id));
     target
         .resource_dependencies
         .retain(|id, _| !unused.contains(id));

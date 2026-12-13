@@ -177,7 +177,8 @@ async fn scenario(policy: &str) -> Result<()> {
             "stream": "query/out",
             "outboxCapacity": 16,
             "recovery": policy,
-        }),
+        })
+        .into(),
     )?;
     let catalog = QueryResultsCatalog::new(GRAPH)?;
     let journal_id = ResourceId::try_new("journal")?;

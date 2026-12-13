@@ -386,7 +386,7 @@ mod tests {
         let factory = plugin.query_factory()?;
         let current = factory.specification_from_config(
             ComponentId::try_new("a6e2d3f0-21c4-4322-a751-9b76a553d83a")?,
-            serde_json::json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}),
+            serde_json::json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}).into(),
         )?;
         let mut proposed = current.clone();
         proposed.configuration.insert(
@@ -422,7 +422,8 @@ mod tests {
                 "resetConfiguration": true,
                 "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}],
                 "sourceTransactions": {"maxChanges": 8, "maxBytes": 4096, "maxDurationMs": 1000},
-            }),
+            })
+            .into(),
         )?;
         factory.validate(&declared)?;
         let mut direct = declared.clone();
@@ -456,7 +457,7 @@ mod tests {
         let factory = plugin.query_factory()?;
         let mut current = factory.specification_from_config(
             ComponentId::try_new("2bf52676-2c7d-4c33-aa78-a0765a72c020")?,
-            serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value"}),
+            serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value"}).into(),
         )?;
         let mut proposed = current.clone();
         proposed.configuration.insert(
@@ -493,7 +494,7 @@ mod tests {
         let factory = plugin.query_factory()?;
         let mut specification = factory.specification_from_config(
             ComponentId::try_new("6b0e3c2d-5f0a-4a8e-9a43-0b3f53d9f1a2")?,
-            serde_json::json!({"query": "MATCH (n) RETURN n"}),
+            serde_json::json!({"query": "MATCH (n) RETURN n"}).into(),
         )?;
         assert_eq!(
             specification.implementation.name.as_ref(),
@@ -515,7 +516,8 @@ mod tests {
             serde_json::json!({
                 "query": "MATCH (n:Item) RETURN n.value AS value",
                 "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}]
-            }),
+            })
+            .into(),
         )?;
         let mut plugins = crate::PluginRegistry::new();
         plugins.register_plugin(plugin.clone())?;

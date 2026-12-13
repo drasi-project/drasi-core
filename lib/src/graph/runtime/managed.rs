@@ -93,6 +93,10 @@ pub(crate) fn merge(target: &mut ComponentBatch, addition: ComponentBatch) -> an
         addition.definition.resource_configurations,
     )?;
     merge_map(
+        &mut target.definition.resource_origins,
+        addition.definition.resource_origins,
+    )?;
+    merge_map(
         &mut target.definition.resource_dependencies,
         addition.definition.resource_dependencies,
     )?;

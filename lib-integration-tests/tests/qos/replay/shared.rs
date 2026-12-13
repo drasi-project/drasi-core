@@ -820,7 +820,7 @@ fn shared_graph_with_pipes(
     let storage = ResourceId::try_new("shared-storage")?;
     let mut specification = factory.specification_from_config(
         definition.id.clone(),
-        serde_json::json!({"query": query, "stream": "query/out", "outboxCapacity": 8}),
+        serde_json::json!({"query": query, "stream": "query/out", "outboxCapacity": 8}).into(),
     )?;
     specification
         .dependencies

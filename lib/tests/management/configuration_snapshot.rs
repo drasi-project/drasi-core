@@ -288,7 +288,7 @@ impl Factory {
             id: None,
             name: drasi_lib::ComponentName::try_new(label).expect("fixture component name"),
             implementation: self.descriptor.implementation.clone(),
-            configuration: json!({"setting": setting}),
+            configuration: json!({"setting": setting}).into(),
             dependencies: BTreeMap::new(),
             streams: BTreeMap::new(),
             lifecycle: LifecyclePolicy { auto_start: false },
@@ -310,8 +310,11 @@ impl ComponentFactory for Factory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
+        let configuration = configuration
+            .literal()
+            .ok_or_else(|| anyhow::anyhow!("fixture takes literal configuration"))?;
         Ok(self.specification_for(
             id,
             configuration["setting"]

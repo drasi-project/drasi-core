@@ -63,6 +63,70 @@ pub fn runtime_configuration_schema(
     }
 }
 
+/// Validate a stored configuration against a plugin's schema; each given key
+/// is kept as given, literal or reference, and nothing is resolved. A literal
+/// configuration is validated as a whole. In one with references, the graph's
+/// validation accepts a reference wherever the schema allows a value and
+/// applies the secret rule, and the plugin's details check the literal
+/// members. `ports_from` names the setting the component's ports derive
+/// from, which cannot take a reference. Returns the literal members, which
+/// describe the ports, and the stored configuration.
+pub(in crate::plugins) fn stored_configuration(
+    schema: &drasi_plugin_sdk::config::PublishedSchema,
+    details: Option<&drasi_plugin_sdk::config::PublishedDetails>,
+    runtime: &ConfigurationSchema,
+    ports_from: Option<&str>,
+    configuration: ConfigurationValue,
+) -> anyhow::Result<(serde_json::Value, BTreeMap<Arc<str>, ConfigurationValue>)> {
+    if let Some(literal) = configuration.literal() {
+        schema.validate(&literal)?;
+        if let Some(details) = details {
+            details.validate(&literal)?;
+        }
+        let stored = literal
+            .as_object()
+            .context("validated object")?
+            .iter()
+            .map(|(name, value)| {
+                (
+                    Arc::from(name.as_str()),
+                    ConfigurationValue::Literal(value.clone()),
+                )
+            })
+            .collect();
+        return Ok((literal, stored));
+    }
+    let ConfigurationValue::Object(members) = configuration else {
+        anyhow::bail!("component configuration must be an object");
+    };
+    if let Some(field) = ports_from {
+        if let Some(path) = members
+            .get(field)
+            .and_then(ConfigurationValue::first_reference)
+        {
+            let separator = if path.is_empty() || path.starts_with('[') {
+                ""
+            } else {
+                "."
+            };
+            anyhow::bail!(
+                "configuration field {field}{separator}{path} determines the component's ports and cannot take a reference"
+            );
+        }
+    }
+    runtime.validate_values(&members, &BTreeMap::new(), &BTreeMap::new())?;
+    let literals = serde_json::Value::Object(
+        members
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_string(), value.literal()?)))
+            .collect(),
+    );
+    if let Some(details) = details {
+        details.validate(&literals)?;
+    }
+    Ok((literals, members))
+}
+
 fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
     FactoryDescriptor {
         implementation: metadata.implementation.clone(),

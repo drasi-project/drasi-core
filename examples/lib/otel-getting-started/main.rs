@@ -59,7 +59,8 @@ async fn main() -> Result<()> {
             "metricAllowlist": ["latency_p99_ms"],
             "heartbeatMetric": "health.heartbeat",
             "dependencyTtlMs": 60000
-        }),
+        })
+        .into(),
     )?;
     let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
 
@@ -114,7 +115,8 @@ async fn main() -> Result<()> {
                     "updated": {"template": "Updated {{after.service}}: {{before.latencyMs}} -> {{after.latencyMs}} ms"},
                     "deleted": {"template": "Deleted {{before.service}}"}
                 }
-            }),
+            })
+            .into(),
         )?;
         drasi
             .add_components(

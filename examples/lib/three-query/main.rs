@@ -145,7 +145,8 @@ async fn main() -> Result<()> {
                 "minWaitMs": 10,
                 "maxWaitMs": 50
             }
-        }),
+        })
+        .into(),
     )?;
     let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
 
@@ -250,7 +251,8 @@ async fn run(
                 "updated": {"template": "[{{output.alias}}] ~ {{after.symbol}}: ${{before.price}} -> ${{after.price}}"},
                 "deleted": {"template": "[{{output.alias}}] - {{before.symbol}} removed"}
             }
-        }),
+        })
+        .into(),
     )?;
     core.add_components(
         batch

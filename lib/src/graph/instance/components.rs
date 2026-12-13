@@ -194,6 +194,8 @@ pub(crate) fn append_definition(
                 current == resource
                     && target.resource_configurations.get(&resource.id)
                         == addition.resource_configurations.get(&resource.id)
+                    && target.resource_origins.get(&resource.id)
+                        == addition.resource_origins.get(&resource.id)
                     && target.resource_dependencies.get(&resource.id)
                         == addition.resource_dependencies.get(&resource.id)
                     && existing
@@ -222,6 +224,9 @@ pub(crate) fn append_definition(
     target
         .resource_configurations
         .extend(addition.resource_configurations.clone());
+    target
+        .resource_origins
+        .extend(addition.resource_origins.clone());
     target
         .resource_dependencies
         .extend(addition.resource_dependencies.clone());

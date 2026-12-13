@@ -132,9 +132,11 @@ across accepted-definition restart.
 
 ## Desired-state API
 
-`management::DesiredInstance` contains `version: 1` and a `topology` describing
-managed components, their connections and resource recipes. Each component has
-its own `lifecycle.auto_start` policy. `DesiredInstance::from(topology)` creates
+`management::DesiredInstance` (stored version 4) contains a `topology`
+describing managed components, their connections and resource recipes, and the
+authored `providers`, `defaults` and `instance` settings. Each component has
+its own `lifecycle.auto_start` policy and keeps its authored description and
+bindings. `DesiredInstance::from(topology)` creates
 an instance-scoped definition from an assembled topology.
 
 ```rust,ignore

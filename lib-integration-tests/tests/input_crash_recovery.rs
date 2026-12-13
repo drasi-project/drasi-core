@@ -519,7 +519,8 @@ async fn fixture(
             "query": "MATCH (n:Item) RETURN n.id AS id, n.value AS value",
             "stream": "query/out",
             "outboxCapacity": TOTAL + 4,
-        }),
+        })
+        .into(),
     )?;
     let query_indexes = ResourceId::try_new("query-indexes")?;
     let query_progress = ResourceId::try_new("query-progress")?;

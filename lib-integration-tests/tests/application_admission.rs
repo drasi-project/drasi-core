@@ -563,7 +563,8 @@ async fn query_contract() -> Result<()> {
             "query": "MATCH (n:Item) RETURN count(n) AS count",
             "stream": "query/out",
             "outboxCapacity": 16,
-        }),
+        })
+        .into(),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
     let catalog_id = ResourceId::try_new("query-catalog")?;
@@ -889,7 +890,8 @@ fn reaction_graph(
             "query": "MATCH (n:Item) RETURN count(n) AS count",
             "stream": "query/out",
             "outboxCapacity": 16,
-        }),
+        })
+        .into(),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
     query

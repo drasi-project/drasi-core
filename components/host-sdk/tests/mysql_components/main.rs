@@ -537,7 +537,7 @@ async fn tracked_graph(
     builder = builder
         .component(
             name("provider"),
-            provider.specification_from_config(id("provider"), json!({}))?,
+            provider.specification_from_config(id("provider"), json!({}).into())?,
             provider,
         )
         .connect(

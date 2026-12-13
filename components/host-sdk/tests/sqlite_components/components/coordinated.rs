@@ -145,7 +145,7 @@ impl ComponentFactory for PairedProviderNode {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> Result<ComponentSpecification> {
         self.node.specification_from_config(id, configuration)
     }
@@ -347,7 +347,7 @@ async fn graph_with_options(
         supersede_stopped: options.supersede_stopped,
         superseded: superseded.clone(),
     });
-    let provider_spec = provider.specification_from_config(id("provider"), json!({}))?;
+    let provider_spec = provider.specification_from_config(id("provider"), json!({}).into())?;
     builder = builder
         .component(
             drasi_lib::graph::ComponentName::try_new("provider").expect("fixture component name"),
@@ -407,7 +407,7 @@ async fn graph_with_options(
             "stream":format!("{name}/out"), "outboxCapacity":32,
             "sourceTransactions":{"maxChanges":settings.transactions.max_changes,"maxBytes":settings.transactions.max_bytes,"maxDurationMs":settings.transactions.max_duration_ms},
             "recovery":match options.recovery { QueryRecoveryPolicy::Strict => "strict", QueryRecoveryPolicy::AutoReset => "autoReset" },
-        }))?;
+        }).into())?;
         query.dependencies = BTreeMap::from([
             ("indexes".into(), vec![resource(&indexes_id)?]),
             ("catalog".into(), vec![resource("catalog")?]),

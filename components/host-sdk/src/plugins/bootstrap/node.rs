@@ -116,23 +116,15 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
-        self.factory
-            .metadata()
-            .configuration
-            .validate(&configuration)?;
-        let configuration = configuration
-            .as_object()
-            .ok_or_else(|| anyhow::anyhow!("bootstrap configuration must be an object"))?
-            .iter()
-            .map(|(name, value)| {
-                (
-                    Arc::from(name.as_str()),
-                    ConfigurationValue::Literal(value.clone()),
-                )
-            })
-            .collect();
+        let (_, configuration) = crate::plugins::factory::stored_configuration(
+            &self.factory.metadata().configuration,
+            None,
+            &self.descriptor.configuration,
+            None,
+            configuration,
+        )?;
         Ok(ComponentSpecification {
             descriptor: Self::component_descriptor(id)?,
             role: ComponentRole::BootstrapProvider,

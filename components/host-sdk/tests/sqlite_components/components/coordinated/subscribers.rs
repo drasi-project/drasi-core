@@ -676,7 +676,7 @@ fn branch(
             "maxDurationMs": limits.max_duration_ms,
         });
     }
-    let mut query = factory.specification_from_config(label_id(label), configuration)?;
+    let mut query = factory.specification_from_config(label_id(label), configuration.into())?;
     query.dependencies = BTreeMap::from([
         ("indexes".into(), vec![ResourceId::try_new(indexes)?]),
         ("catalog".into(), vec![ResourceId::try_new("catalog")?]),
@@ -816,7 +816,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
         BTreeMap::from([("source_progress".into(), vec![ResourceId::try_new("view")?])]);
     let provider = Arc::new(PluginBootstrapNodeFactory::new(bootstrap));
     let provider_specification =
-        provider.specification_from_config(label_id("provider"), json!({}))?;
+        provider.specification_from_config(label_id("provider"), json!({}).into())?;
     builder = builder
         .component(name("provider"), provider_specification, provider)
         .component(name("source"), source, source_factory)

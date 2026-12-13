@@ -1002,7 +1002,8 @@ fn paired_node(
     let node = Arc::new(drasi_host_sdk::plugins::PluginBootstrapNodeFactory::new(
         factory,
     ));
-    let specification = node.specification_from_config(component_id(78), serde_json::json!({}))?;
+    let specification =
+        node.specification_from_config(component_id(78), serde_json::json!({}).into())?;
     Ok((
         specification,
         node,

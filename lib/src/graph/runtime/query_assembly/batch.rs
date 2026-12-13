@@ -205,7 +205,8 @@ impl Runtime {
                         )?);
                     }
                 }
-                let specification = factory.specification_from_config(id.clone(), deferred)?;
+                let specification =
+                    factory.specification_from_config(id.clone(), deferred.into())?;
                 anyhow::ensure!(
                     specification.descriptor.id() == &id,
                     "query factory substituted its assigned UUID"
@@ -227,6 +228,9 @@ impl Runtime {
                     },
                     input_merge: InputMergePolicy::default(),
                     construction: ComponentConstruction::Factory(specification),
+                    description: None,
+                    bindings: Default::default(),
+                    origin: None,
                 });
                 let mut bindings = TopologyBindings::default();
                 bindings.factories.register(factory)?;

@@ -223,7 +223,7 @@ fn components(
     let http_factory = factories.get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?.clone();
     let mut http_source = http_factory.specification_from_config(
         source_id.clone(),
-        json!({"stream": SOURCE_STREAM, "host": "127.0.0.1", "port": 9000}),
+        json!({"stream": SOURCE_STREAM, "host": "127.0.0.1", "port": 9000}).into(),
     )?;
     http_source
         .dependencies
@@ -245,7 +245,8 @@ fn components(
                              sp.previous_close AS previous_close, sp.volume AS volume",
             "stream": QUERY_STREAM,
             "outboxCapacity": 1000,
-        }),
+        })
+        .into(),
     )?;
 
     // Without templates the log reaction prints each change in compact form.
@@ -256,7 +257,8 @@ fn components(
             "outputs": {"all-prices": {"component": QUERY_ID, "port": "out"}},
             "output": "stdout",
             "format": "compact"
-        }),
+        })
+        .into(),
     )?;
 
     let mut batch = ComponentBatch::builder();

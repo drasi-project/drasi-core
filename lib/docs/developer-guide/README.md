@@ -3643,7 +3643,8 @@ let mut source = source_factory.specification_from_config(
         "restApi": true,
         "restPort": port,
         "sqlApi": true,
-    }),
+    })
+    .into(),
 )?;
 let token: String = rand::thread_rng()
     .sample_iter(&Alphanumeric)
@@ -3663,7 +3664,7 @@ source.configuration.insert(
 // the progress its subscribers save, so it names no query here.
 let progress_id = ResourceId::try_new("inventory-progress")?;
 let bootstrap = bootstrap_factory
-    .specification_from_config(component_id(760), serde_json::json!({}))?;
+    .specification_from_config(component_id(760), serde_json::json!({}).into())?;
 let inventory = InventoryClient {
     client: reqwest::Client::builder()
         .no_proxy()
@@ -5910,7 +5911,8 @@ let mut specification = factory.specification_from_config(
         "outbox_capacity": 128,
         "recovery": "strict",
         "publication": "atomic"
-    }),
+    })
+    .into(),
 )?;
 specification
     .dependencies

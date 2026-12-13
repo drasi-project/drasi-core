@@ -202,8 +202,11 @@ impl ComponentFactory for FormatFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
+        let configuration = configuration
+            .literal()
+            .ok_or_else(|| anyhow::anyhow!("fixture takes literal configuration"))?;
         let configuration: BTreeMap<Arc<str>, serde_json::Value> =
             serde_json::from_value(configuration)?;
         let role = self.descriptor.role;
@@ -281,9 +284,9 @@ impl Fixture {
     ) -> anyhow::Result<(ComponentSpecification, ComponentSpecification)> {
         Ok((
             self.source
-                .specification_from_config(component(77), source)?,
+                .specification_from_config(component(77), source.into())?,
             self.reaction
-                .specification_from_config(component(101), reaction)?,
+                .specification_from_config(component(101), reaction.into())?,
         ))
     }
 
@@ -465,7 +468,7 @@ fn unsupported_overrides_fail_when_describing_the_configuration() {
     ] {
         let error = fixture
             .source
-            .specification_from_config(component(77), configuration.clone())
+            .specification_from_config(component(77), configuration.clone().into())
             .expect_err("unsupported override");
         assert!(
             error.to_string().contains(expected),
@@ -477,7 +480,7 @@ fn unsupported_overrides_fail_when_describing_the_configuration() {
         .reaction
         .specification_from_config(
             component(101),
-            json!({"ports": {"out": {"format": "test.reading-v1"}}}),
+            json!({"ports": {"out": {"format": "test.reading-v1"}}}).into(),
         )
         .is_err());
     assert_eq!(fixture.creates.load(Ordering::SeqCst), 0);
@@ -530,7 +533,7 @@ fn handwritten_specifications_are_checked_before_any_construction() {
                     .reaction
                     .specification_from_config(
                         component(101),
-                        json!({"ports": {"in": {"format": CUSTOM_FORMAT}}}),
+                        json!({"ports": {"in": {"format": CUSTOM_FORMAT}}}).into(),
                     )
                     .expect("reaction");
             }

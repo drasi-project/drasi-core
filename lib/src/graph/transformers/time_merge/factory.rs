@@ -151,9 +151,10 @@ impl ComponentFactory for SourceTimeMergeFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        configuration: serde_json::Value,
+        configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
-        let recipe: Recipe = serde_json::from_value(configuration)?;
+        let recipe: Recipe =
+            serde_json::from_value(crate::graph::literal_configuration(configuration)?)?;
         anyhow::ensure!(
             recipe.definition.id == id,
             "time merge definition belongs to another component"

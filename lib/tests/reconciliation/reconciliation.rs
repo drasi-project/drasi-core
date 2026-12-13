@@ -289,6 +289,9 @@ fn definition(id: &ComponentId, name: ComponentName) -> DesiredComponent {
         construction: ComponentConstruction::External {
             binding: BindingToken::generate(),
         },
+        description: None,
+        bindings: Default::default(),
+        origin: None,
     }
 }
 fn relationship(to: &ComponentId) -> DesiredRelationship {
@@ -4111,6 +4114,9 @@ fn source_definition(id: &ComponentId, name: ComponentName, output: StreamId) ->
         construction: ComponentConstruction::External {
             binding: BindingToken::generate(),
         },
+        description: None,
+        bindings: Default::default(),
+        origin: None,
     }
 }
 

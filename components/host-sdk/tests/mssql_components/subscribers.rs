@@ -135,7 +135,8 @@ pub(crate) async fn graph(
         ),
     )?;
     let provider = Arc::new(PluginBootstrapNodeFactory::new(bootstrap));
-    let provider_specification = provider.specification_from_config(id("provider"), json!({}))?;
+    let provider_specification =
+        provider.specification_from_config(id("provider"), json!({}).into())?;
     builder = builder
         .component(component_name("provider"), provider_specification, provider)
         .component(component_name("items"), source, source_factory)
@@ -180,7 +181,8 @@ pub(crate) async fn graph(
                 "stream": stream(subscriber.name),
                 "outboxCapacity": 32,
                 "recovery": subscriber.recovery,
-            }),
+            })
+            .into(),
         )?;
         query.dependencies = BTreeMap::from([
             ("indexes".into(), vec![resource("indexes")]),

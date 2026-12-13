@@ -217,6 +217,53 @@ fn unsupported_selection_is_rejected_before_construction() -> anyhow::Result<()>
     Ok(())
 }
 
+#[test]
+fn stored_references_stay_unresolved_except_where_ports_derive() -> anyhow::Result<()> {
+    let plugin = unsafe {
+        PluginLibrary::from_entry_points(metadata, entry, super::foreign_entry_points())?
+    };
+    let factory = &plugin.factories()[0];
+    let id = ComponentId::try_new("cb197930-0ddd-5a6a-9633-9e2c0a2b740a")?;
+    let reference = ConfigurationValue::Reference {
+        resource: ResourceId::try_new("environment")?,
+        key: "env:COUNT".into(),
+        secret: false,
+    };
+    let specification = factory.specification_from_config(
+        id.clone(),
+        ConfigurationValue::Object(BTreeMap::from([
+            (Arc::from("count"), reference.clone()),
+            (
+                Arc::from("ports"),
+                json!({"out": {"format": ALTERNATIVE_FORMAT}}).into(),
+            ),
+        ])),
+    )?;
+    assert_eq!(specification.configuration["count"], reference);
+    assert_eq!(
+        specification.descriptor.ports()[0].schema(),
+        &alternative_descriptor()
+    );
+    factory.validate(&specification)?;
+
+    let error = factory
+        .specification_from_config(
+            id,
+            ConfigurationValue::Object(BTreeMap::from([(
+                Arc::from("ports"),
+                ConfigurationValue::Object(BTreeMap::from([(Arc::from("out"), reference)])),
+            )])),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("configuration field ports.out determines the component's ports"),
+        "{error}"
+    );
+    Ok(())
+}
+
 /// A manifest whose primary designation names a port that does not exist.
 struct InvalidPrimary;
 

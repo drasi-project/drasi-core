@@ -468,7 +468,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
         );
         let batch = ComponentBatch::builder()
             .component(ComponentName::try_new("source")?, source.specification(id("source"), flat(&settings(&path), Some(port), false))?, source)
-            .component(ComponentName::try_new("provider")?, provider.specification_from_config(id("provider"), json!({"path":path,"tables":["items"],"outputCapacity":1,"maxDurationMs":10000}))?, provider)
+            .component(ComponentName::try_new("provider")?, provider.specification_from_config(id("provider"), json!({"path":path,"tables":["items"],"outputCapacity":1,"maxDurationMs":10000}).into())?, provider)
             .connect(seed_edge.clone(), Box::new(BoundedPipeConfig { capacity: 1 }))
             .bind_stream(endpoint("source", "out"), StreamId::try_new("sqlite/out")?)
             .build()?;

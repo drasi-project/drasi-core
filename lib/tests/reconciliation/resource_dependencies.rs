@@ -729,6 +729,9 @@ fn selected_snapshots_and_inspection_preserve_transitive_resource_dependencies()
             configuration: BTreeMap::new(),
             dependencies: BTreeMap::from([(Arc::from("resource"), vec![id("a-leaf")])]),
         }),
+        description: None,
+        bindings: Default::default(),
+        origin: None,
     });
     let mut bindings = TopologyBindings::default();
     bindings.factories.register(factory)?;

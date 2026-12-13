@@ -971,7 +971,7 @@ fn update_planning_compares_secret_references_instead_of_refusing_them() -> Resu
     };
     let mut current = factory.specification_from_config(
         component_id(42),
-        serde_json::json!({"url": "https://receiver.example/drasi", "timeoutMs": 1000}),
+        serde_json::json!({"url": "https://receiver.example/drasi", "timeoutMs": 1000}).into(),
     )?;
     for (slot, requirement) in &ComponentFactory::descriptor(factory.as_ref()).dependencies {
         if requirement.minimum > 0 {

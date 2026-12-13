@@ -115,7 +115,8 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
             "stream": "query/out",
             "outboxCapacity": 16,
             "recovery": policy,
-        }),
+        })
+        .into(),
     )?;
     let catalog = QueryResultsCatalog::new(GRAPH)?;
     let query_input = Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("in")?);

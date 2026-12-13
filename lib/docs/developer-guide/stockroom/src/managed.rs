@@ -253,7 +253,7 @@ fn desired(
     let mut query_spec = query
         .specification_from_config(
             query_id.clone(),
-            serde_json::json!({"query":text, "stream":"low-stock/out"}),
+            serde_json::json!({"query":text, "stream":"low-stock/out"}).into(),
         )
         .map_err(|source| GraphError::Validation {
             component: query_id.clone(),

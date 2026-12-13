@@ -707,7 +707,8 @@ async fn graph_refuses_volatile_queries(
         let queries = crate::query_factory();
         let mut query = queries.specification_from_config(
             id("graph-query"),
-            json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "graph-query/out"}),
+            json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "graph-query/out"})
+                .into(),
         )?;
         query
             .dependencies

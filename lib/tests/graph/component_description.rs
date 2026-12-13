@@ -698,7 +698,7 @@ async fn queries_declare_through_their_index_provider() {
         let mut query = queries
             .specification_from_config(
                 component(10),
-                json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "query/out"}),
+                json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "query/out"}).into(),
             )
             .expect("query");
         let memory = ResourceId::try_new("memory").expect("resource");

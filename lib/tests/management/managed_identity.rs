@@ -305,7 +305,7 @@ impl ComponentFactory for PluginComponentFactory {
     fn specification_from_config(
         &self,
         id: ComponentId,
-        _: serde_json::Value,
+        _: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         Ok(ComponentSpecification {
             // A public reaction, so the component management API can remove it.
@@ -420,7 +420,7 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
             name: name("consumer"),
             id: None,
             implementation: factory.0.implementation.clone(),
-            configuration: serde_json::json!({}),
+            configuration: serde_json::json!({}).into(),
             dependencies: BTreeMap::new(),
             streams: BTreeMap::new(),
             lifecycle: LifecyclePolicy { auto_start: false },

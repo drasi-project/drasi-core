@@ -646,6 +646,9 @@ fn listener_desired() -> Result<DesiredInstance> {
                 configuration: BTreeMap::new(),
                 dependencies: BTreeMap::from([(Arc::from("listener"), vec![id])]),
             }),
+            description: None,
+            bindings: Default::default(),
+            origin: None,
         });
     }
     Ok(target.into())
@@ -1576,6 +1579,9 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
                 )]),
                 dependencies: BTreeMap::new(),
             }),
+            description: None,
+            bindings: Default::default(),
+            origin: None,
         });
     }
     for (source, reaction) in [

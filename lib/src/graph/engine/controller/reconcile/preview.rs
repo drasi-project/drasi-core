@@ -427,6 +427,9 @@ pub(super) fn remove_components(
         .resource_configurations
         .retain(|id, _| !unused.contains(id));
     desired
+        .resource_origins
+        .retain(|id, _| !unused.contains(id));
+    desired
         .resource_dependencies
         .retain(|id, _| !unused.contains(id));
     desired.boundary_relationships.retain(|edge| {
@@ -729,6 +732,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     .retain(|spec| !affected.contains(&spec.id));
                 desired
                     .resource_configurations
+                    .retain(|id, _| !affected.contains(id));
+                desired
+                    .resource_origins
                     .retain(|id, _| !affected.contains(id));
                 desired
                     .resource_dependencies
@@ -1277,6 +1283,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         .retain(|resource| !retired_reports.contains(&resource.id));
     desired
         .resource_configurations
+        .retain(|id, _| !retired_reports.contains(id));
+    desired
+        .resource_origins
         .retain(|id, _| !retired_reports.contains(id));
     desired
         .resource_dependencies

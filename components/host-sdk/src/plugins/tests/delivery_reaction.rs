@@ -654,7 +654,7 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
         let queries = super::bootstrap_node::query_factory();
         let mut query = queries.specification_from_config(
             id(78),
-            json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "query/out"}),
+            json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "query/out"}).into(),
         )?;
         let memory = ResourceId::try_new("memory")?;
         query
