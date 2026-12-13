@@ -379,6 +379,7 @@ impl Driver {
                 generations,
                 edit,
                 delete_owned_resources,
+                keep_data,
                 replay,
             } => {
                 let replay = replay
@@ -404,7 +405,7 @@ impl Driver {
                 edit(&mut desired)?;
                 desired.configuration.retain_known(&desired.topology);
                 anyhow::ensure!(
-                    delete_owned_resources.iter().all(|id| {
+                    delete_owned_resources.iter().chain(&keep_data).all(|id| {
                         !super::super::declarations::identities(&desired)
                             .iter()
                             .any(|node| &node.id == id)
@@ -416,6 +417,14 @@ impl Driver {
                         delete_owned_resources
                             .iter()
                             .cloned()
+                            .map(drasi_contracts::configuration_change::DataTargetId::Component)
+                            .collect(),
+                    ));
+                }
+                if !keep_data.is_empty() {
+                    directives.push(ChangeDirective::KeepData(
+                        keep_data
+                            .into_iter()
                             .map(drasi_contracts::configuration_change::DataTargetId::Component)
                             .collect(),
                     ));

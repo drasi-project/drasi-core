@@ -47,6 +47,7 @@ impl Runtime {
             .accept_auto(crate::management::AuthoringOperation::Edit {
                 generations: BTreeMap::from([(id.clone(), generation)]),
                 delete_owned_resources: BTreeSet::new(),
+                keep_data: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
                     if let Some(record) = desired
@@ -108,6 +109,7 @@ impl Runtime {
             crate::management::AuthoringOperation::Edit {
                 generations: BTreeMap::from([(id.clone(), generation)]),
                 delete_owned_resources: BTreeSet::new(),
+                keep_data: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
                     for node in &mut desired.topology.components {
@@ -187,6 +189,7 @@ impl Runtime {
                             generations: BTreeMap::new(),
                             edit: Box::new(|_| Ok(())),
                             delete_owned_resources: BTreeSet::new(),
+                            keep_data: BTreeSet::new(),
                             replay: Some(replay),
                         },
                     )
@@ -299,10 +302,17 @@ impl Runtime {
                 crate::management::AuthoringOperation::Edit {
                     generations: members,
                     replay,
+                    // The removal erases or keeps its data, as the caller
+                    // chose: `eraseData` or `keepData` (7.5).
                     delete_owned_resources: if cleanup {
                         BTreeSet::from([id.clone()])
                     } else {
                         BTreeSet::new()
+                    },
+                    keep_data: if cleanup {
+                        BTreeSet::new()
+                    } else {
+                        BTreeSet::from([id.clone()])
                     },
                     edit: Box::new(move |desired| {
                         let before = desired.topology.components.len();

@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_config_store_redb::{ConfigurationStoreOptions, RedbConfigurationStore};
 use drasi_contracts::configuration_change::ConfigurationChange;
@@ -90,13 +90,33 @@ struct FedInputFactory {
 
 impl FedInputFactory {
     fn new() -> Result<Self> {
+        Self::of_kind("test/durable-query-input", BTreeMap::new())
+    }
+
+    /// An input that keeps state in its store: its `state` slot binds it.
+    fn stateful() -> Result<Self> {
+        Self::of_kind(
+            "test/stateful-input",
+            BTreeMap::from([(
+                Arc::from("state"),
+                ResourceRequirement {
+                    role: ResourceRole::IndexBackend,
+                    minimum: 1,
+                    maximum: Some(1),
+                    concrete_type: None,
+                },
+            )]),
+        )
+    }
+
+    fn of_kind(kind: &str, dependencies: BTreeMap<Arc<str>, ResourceRequirement>) -> Result<Self> {
         Ok(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/durable-query-input", "1")?,
+                implementation: ImplementationIdentity::try_new(kind, "1")?,
                 role: ComponentRole::Source,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
-                dependencies: BTreeMap::new(),
+                dependencies,
             },
             sender: std::sync::Mutex::new(None),
             sequence: Arc::default(),
@@ -553,6 +573,448 @@ reactions:
         "a reopened instance builds `watch` once, and does not replace it again"
     );
     reopened.shutdown().await?;
+    Ok(())
+}
+
+/// Two durable queries on one store, both reading one source, and a reaction
+/// reading the first.
+const TWO_QUERIES: &str = r#"
+version: 1
+instance: {id: durable-removal}
+storage:
+  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+sources:
+  source: {kind: test/durable-query-input}
+transformers:
+  kept:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config: {query: "MATCH (n:Item) RETURN n.value AS value"}
+  gone:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config: {query: "MATCH (n:Item) RETURN n.value AS doubled"}
+reactions:
+  watch: {kind: application, completion: accepted, inputs: [kept]}
+"#;
+
+/// The query's next result rows the reaction receives, with their result
+/// sequence.
+async fn next_rows(
+    output: &mut tokio::sync::mpsc::Receiver<InputEnvelope>,
+) -> Result<(Vec<drasi_lib::query_results::ResultDiff>, u64)> {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let input = output
+                .recv()
+                .await
+                .ok_or_else(|| anyhow::anyhow!("the reaction closed"))?;
+            let envelope = &input.envelope;
+            if QueryChangeCodec::is_progress_only(envelope)
+                || QueryChangeCodec::is_snapshot(envelope)
+            {
+                continue;
+            }
+            let result = QueryChangeCodec::to_query_result(envelope)?;
+            if result.results.is_empty() {
+                continue;
+            }
+            return Ok((result.results, QueryChangeCodec::query_sequence(envelope)?));
+        }
+    })
+    .await?
+}
+
+/// How many input positions a durable query keeps in its store, read from
+/// the RocksDB database of query `query` of graph `graph`, found below
+/// `root`.
+async fn stored_positions(
+    root: &std::path::Path,
+    graph: &str,
+    query: &ComponentId,
+) -> Result<usize> {
+    use drasi_core::graph::IndexProvider;
+    fn find(directory: &std::path::Path, suffix: &str) -> Option<std::path::PathBuf> {
+        for entry in std::fs::read_dir(directory).ok()?.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if entry.file_name().to_string_lossy().ends_with(suffix) {
+                return Some(path);
+            }
+            if let Some(found) = find(&path, suffix) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    let database = find(root, &format!("_{query}"))
+        .ok_or_else(|| anyhow::anyhow!("query {query} has no database below {root:?}"))?;
+    let base = database
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("a database has a parent"))?;
+    let databases = std::fs::read_dir(base)?.count();
+    let provider = drasi_index_rocksdb::testing::provider(base);
+    let bundle = provider.create_indexes(graph, query).await?;
+    let checkpoints = bundle
+        .checkpoint_store()
+        .ok_or_else(|| anyhow::anyhow!("the store keeps checkpoints"))?;
+    let positions = checkpoints
+        .read_all_checkpoints()
+        .await?
+        .keys()
+        .filter(|key| key.metadata_name().is_none())
+        .count();
+    anyhow::ensure!(
+        std::fs::read_dir(base)?.count() == databases,
+        "the query's own database was read"
+    );
+    Ok(positions)
+}
+
+/// An instance of `yaml` ([`TWO_QUERIES`], or more) with its stores below
+/// `directory`, its configuration in `store`, its source `input`, and the
+/// reaction's inputs in `outputs`.
+fn two_queries(
+    yaml: &str,
+    directory: &std::path::Path,
+    store: Arc<dyn ConfigurationStore>,
+    input: &Arc<FedInputFactory>,
+    outputs: &Outputs,
+) -> Result<drasi_lib::DrasiLibBuilder> {
+    let mut factories = lib_integration_tests::query_registry();
+    factories.register(input.clone())?;
+    factories.register(Arc::new(FedInputFactory::stateful()?))?;
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_index_rocksdb::provider::plugin()?,
+    )?)?;
+    let resources = drasi_host_sdk::management::HostManagementResources::new(
+        &plugins,
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_storage_root(directory);
+    let outputs = outputs.clone();
+    Ok(DrasiLib::builder()
+        .with_component_factories(factories)
+        .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+        .with_management_resources(Arc::new(resources))
+        .with_configuration_store(store)
+        .with_application_component(
+            "watch",
+            move |context: drasi_lib::application::ApplicationContext| {
+                let (reaction, receiver) =
+                    drasi_lib::application::ApplicationReaction::channel_for(
+                        &context,
+                        std::num::NonZeroUsize::new(64).expect("capacity"),
+                    )?;
+                outputs.lock().expect("outputs").push(receiver);
+                Ok(ConstructedComponent::reaction(Box::new(reaction)))
+            },
+        )
+        .with_definition_yaml(yaml))
+}
+
+/// Waits until `core` has applied its configuration with nothing pending.
+async fn converged(core: &DrasiLib) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let status = core.reconcile_desired_state().await?;
+            let committed = core.desired_configuration()?;
+            if status.converged()
+                && committed.pending_directives.is_empty()
+                && committed.pending_updates.is_empty()
+            {
+                return Ok::<_, anyhow::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?
+}
+
+/// Starts `core` and waits for its components named `names`.
+async fn start_all(core: &DrasiLib, names: &[&str]) -> Result<()> {
+    core.start().await?;
+    for name in names {
+        core.component_by_name(&component_name(name))?
+            .wait_started()
+            .await?;
+    }
+    Ok(())
+}
+
+/// The row a query of [`TWO_QUERIES`] adds for input `value`.
+fn added(rows: &[drasi_lib::query_results::ResultDiff], value: i64) -> bool {
+    matches!(rows, [drasi_lib::query_results::ResultDiff::Add { data, .. }] if data == &json!({"value": value}))
+}
+
+/// The request that removes `gone` from [`TWO_QUERIES`], erasing or keeping
+/// its data.
+fn remove_gone(erase: bool) -> Result<(drasi_lib::definition::GraphDefinition, ApplyOptions)> {
+    use drasi_contracts::configuration_change::{DataTarget, Directive};
+    let mut definition: drasi_lib::definition::GraphDefinition =
+        drasi_lib::definition::GraphDefinitionExt::from_yaml(TWO_QUERIES)?;
+    definition.transformers.remove("gone");
+    let target = vec![DataTarget::Component("gone".into())];
+    Ok((
+        definition,
+        ApplyOptions {
+            directives: vec![if erase {
+                Directive::EraseData(target)
+            } else {
+                Directive::KeepData(target)
+            }],
+            ..ApplyOptions::default()
+        },
+    ))
+}
+
+/// Removing one durable query of a store from a running instance, with
+/// `eraseData` or `keepData` naming it: the removal converges, the other
+/// query on the same store keeps processing without loss or duplication,
+/// and the removed query's data is erased or kept. Its name added again is
+/// a new component with fresh state. Without a directive the removal is
+/// refused, naming the query.
+#[tokio::test]
+async fn one_durable_query_is_removed_from_a_running_instance() -> Result<()> {
+    for erase in [true, false] {
+        let directory = tempfile::tempdir()?;
+        let store = Arc::new(RedbConfigurationStore::new(
+            directory.path().join("config.redb"),
+            [31; 32],
+        )?);
+        let input = Arc::new(FedInputFactory::new()?);
+        let outputs = Outputs::default();
+        let core = two_queries(TWO_QUERIES, directory.path(), store, &input, &outputs)?
+            .build()
+            .await?;
+        start_all(&core, &["source", "kept", "gone", "watch"]).await?;
+        let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+        input.send(1).await?;
+        let (rows, first) = next_rows(&mut output).await?;
+        assert!(added(&rows, 1), "{rows:?}");
+        let graph = core.desired_configuration()?.desired.topology.graph_id;
+        let gone = core
+            .component_by_name(&component_name("gone"))?
+            .id()
+            .clone();
+
+        let (definition, options) = remove_gone(erase)?;
+        let refusal = core
+            .apply_definition(&definition, ApplyOptions::default())
+            .await
+            .expect_err("removing durable data needs a directive");
+        let refusal = format!("{refusal:#}");
+        assert!(
+            refusal.contains("`gone`") && refusal.contains("eraseData"),
+            "{refusal}"
+        );
+        core.apply_definition(&definition, options)
+            .await
+            .context("the removal")?;
+        converged(&core).await?;
+        assert!(core.component_by_name(&component_name("gone")).is_err());
+        input.send(2).await?;
+        let (rows, second) = next_rows(&mut output).await?;
+        assert!(added(&rows, 2), "{rows:?}");
+        assert_eq!(
+            second,
+            first + 1,
+            "the kept query loses and repeats nothing"
+        );
+
+        // The name added again is a new component.
+        core.apply_definition(
+            &drasi_lib::definition::GraphDefinitionExt::from_yaml(TWO_QUERIES)?,
+            ApplyOptions::default(),
+        )
+        .await
+        .context("the addition")?;
+        converged(&core).await?;
+        let again = core.component_by_name(&component_name("gone"))?;
+        assert_ne!(again.id(), &gone);
+        again.wait_started().await?;
+        input.send(3).await?;
+        let (rows, third) = next_rows(&mut output).await?;
+        assert!(added(&rows, 3), "{rows:?}");
+        assert_eq!(third, second + 1);
+        let again = again.id().clone();
+        core.shutdown().await?;
+        drop(output);
+
+        let positions = stored_positions(directory.path(), graph.as_str(), &gone).await?;
+        assert_eq!(
+            positions == 0,
+            erase,
+            "erased or kept: {positions} positions"
+        );
+        assert!(
+            stored_positions(directory.path(), graph.as_str(), &again).await? > 0,
+            "the new query keeps its own positions"
+        );
+    }
+    Ok(())
+}
+
+/// `remove_component` without `erase_data` removes a durable source from a
+/// running instance with its data kept: the request records `keepData`
+/// naming it, and the queries on the same store keep processing.
+#[tokio::test]
+async fn remove_component_keeps_the_data_of_a_durable_source() -> Result<()> {
+    use drasi_contracts::configuration_change::{ChangeDirective, DataTargetId};
+    let directory = tempfile::tempdir()?;
+    let store = Arc::new(RedbConfigurationStore::new(
+        directory.path().join("config.redb"),
+        [31; 32],
+    )?);
+    let input = Arc::new(FedInputFactory::new()?);
+    let outputs = Outputs::default();
+    let yaml = TWO_QUERIES.replace(
+        "  source: {kind: test/durable-query-input}\n",
+        "  source: {kind: test/durable-query-input}\n  spare: {kind: test/stateful-input, storage: main}\n",
+    );
+    let core = two_queries(&yaml, directory.path(), store, &input, &outputs)?
+        .build()
+        .await?;
+    start_all(&core, &["source", "spare", "kept", "gone", "watch"]).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    input.send(1).await?;
+    let (_, first) = next_rows(&mut output).await?;
+    let spare = core
+        .component_by_name(&component_name("spare"))?
+        .id()
+        .clone();
+    let receipt = core
+        .remove_component(&spare, ComponentRemoval::default())
+        .await
+        .context("the removal")?;
+    let changes = core.configuration_changes(receipt.revision - 1).await?;
+    assert_eq!(
+        changes[0].directives,
+        [ChangeDirective::KeepData(vec![DataTargetId::Component(
+            spare
+        )])]
+    );
+    converged(&core).await?;
+    assert!(core.component_by_name(&component_name("spare")).is_err());
+    input.send(2).await?;
+    let (rows, second) = next_rows(&mut output).await?;
+    assert!(added(&rows, 2), "{rows:?}");
+    assert_eq!(second, first + 1);
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "subprocess crash worker invoked by the removal crash test"]
+async fn removal_crash_worker() -> Result<()> {
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("DRASI_REMOVAL_CRASH_PATH").expect("worker path"),
+    );
+    let phase: usize = std::env::var("DRASI_REMOVAL_CRASH_PHASE")?.parse()?;
+    let fault = Arc::new(AtomicUsize::new(0));
+    let store = Arc::new(FaultStore {
+        inner: Arc::new(RedbConfigurationStore::new(
+            directory.join("config.redb"),
+            [31; 32],
+        )?),
+        fault: fault.clone(),
+    });
+    let input = Arc::new(FedInputFactory::new()?);
+    let outputs = Outputs::default();
+    let core = two_queries(TWO_QUERIES, &directory, store, &input, &outputs)?
+        .build()
+        .await?;
+    start_all(&core, &["source", "kept", "gone", "watch"]).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    input.send(1).await?;
+    next_rows(&mut output).await?;
+    let (definition, options) = remove_gone(true)?;
+    fault.store(phase, Ordering::SeqCst);
+    core.apply_definition(&definition, options).await?;
+    converged(&core).await?;
+    anyhow::bail!("removal crash worker unexpectedly completed")
+}
+
+/// A process that crashes after accepting the removal of one durable query
+/// with `eraseData`, or after erasing it but before recording that, reopens
+/// with the removal pending and converges: the query's data is erased and
+/// the other query continues its output.
+#[test]
+fn a_crash_during_a_durable_query_removal_converges_on_reopen() -> Result<()> {
+    use drasi_contracts::configuration_change::{ChangeDirective, DataTargetId};
+    for (phase, code) in [(3, 71), (13, 73)] {
+        let directory = tempfile::tempdir()?;
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        command
+            .args([
+                "--exact",
+                "removal_crash_worker",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("DRASI_REMOVAL_CRASH_PATH", directory.path())
+            .env("DRASI_REMOVAL_CRASH_PHASE", phase.to_string());
+        let result = command.output()?;
+        assert_eq!(
+            result.status.code(),
+            Some(code),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let store = Arc::new(RedbConfigurationStore::new(
+                    directory.path().join("config.redb"),
+                    [31; 32],
+                )?);
+                let input = Arc::new(FedInputFactory::new()?);
+                // The source continues after the positions the crashed
+                // process stored.
+                input.sequence.store(1_000, Ordering::SeqCst);
+                let outputs = Outputs::default();
+                let core = two_queries(TWO_QUERIES, directory.path(), store, &input, &outputs)?
+                    .build()
+                    .await?;
+                let gone = core
+                    .configuration_changes(0)
+                    .await?
+                    .iter()
+                    .flat_map(|change| &change.directives)
+                    .find_map(|directive| match directive {
+                        ChangeDirective::EraseData(targets) => match targets.as_slice() {
+                            [DataTargetId::Component(id)] => Some(id.clone()),
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                    .context("the removal is committed")?;
+                let graph = core.desired_configuration()?.desired.topology.graph_id;
+                start_all(&core, &["source", "kept", "watch"]).await?;
+                converged(&core).await?;
+                assert!(core.component_by_name(&component_name("gone")).is_err());
+                let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+                input.send(2).await?;
+                let (rows, _) = next_rows(&mut output).await?;
+                assert!(added(&rows, 2), "{rows:?}");
+                core.shutdown().await?;
+                drop(output);
+                assert_eq!(
+                    stored_positions(directory.path(), graph.as_str(), &gone).await?,
+                    0,
+                    "erased"
+                );
+                anyhow::Ok(())
+            })?;
+    }
     Ok(())
 }
 
@@ -2103,7 +2565,11 @@ impl ConfigurationSession for FaultSession {
         creation: Option<&AcceptedComponentCreation>,
         change: Option<&ConfigurationChange>,
     ) -> Result<AcceptanceReceipt> {
-        let fault = self.fault.swap(0, Ordering::SeqCst);
+        // Fault 13 is for the completion that follows the commit.
+        let fault = match self.fault.load(Ordering::SeqCst) {
+            13 => 0,
+            _ => self.fault.swap(0, Ordering::SeqCst),
+        };
         if fault == 1 {
             anyhow::bail!("injected failure before commit");
         }
@@ -2148,6 +2614,13 @@ impl ConfigurationSession for FaultSession {
         expected: u64,
         updates: &[ComponentUpdateCompletion],
     ) -> Result<CommittedConfiguration> {
+        if self
+            .fault
+            .compare_exchange(13, 0, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            std::process::exit(73);
+        }
         self.inner.complete_updates(expected, updates).await
     }
     async fn receipt(&self, id: &str) -> Result<Option<AcceptanceReceipt>> {

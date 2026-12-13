@@ -597,8 +597,10 @@ pub struct ComponentRemoval {
     /// `None` uses the current revision.
     pub expected_revision: Option<u64>,
     /// Erase the component's stored state (state-store partition, checkpoints,
-    /// recovery metadata) and let its plugin release external resources.
-    /// Queries always erase their state.
+    /// recovery metadata) and let its plugin release external resources: the
+    /// request's `eraseData` directive. Otherwise the data is left in its
+    /// store: its `keepData` directive (7.5). Queries always erase their
+    /// state.
     pub erase_data: bool,
 }
 

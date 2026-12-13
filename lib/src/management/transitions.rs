@@ -446,6 +446,110 @@ pub fn validate_recovery_resource_changes(
     }
 }
 
+/// The two sides of a transition without the components only one of them
+/// has: `previous` without the components `desired` removes, `desired`
+/// without the components it adds, and the removed components. Each
+/// component goes with its connections and with the resources only its side
+/// has that are built over resources both sides keep: its own state in a
+/// store that stays. A resource built over nothing that stays (a store, or
+/// one over a removed store) remains, so a request that adds or removes it
+/// still changes its recovery domain, which only the `retire` directive
+/// removes.
+pub(super) fn without_membership_changes(
+    previous: &DesiredTopology,
+    desired: &DesiredTopology,
+) -> (DesiredTopology, DesiredTopology, BTreeSet<ComponentId>) {
+    let removed = only_in(previous, desired);
+    let added = only_in(desired, previous);
+    (
+        without(previous, desired, &removed),
+        without(desired, previous, &added),
+        removed,
+    )
+}
+
+/// The components `side` has and `other` does not.
+fn only_in(side: &DesiredTopology, other: &DesiredTopology) -> BTreeSet<ComponentId> {
+    side.components
+        .iter()
+        .map(|node| node.descriptor.id())
+        .filter(|id| {
+            !other
+                .components
+                .iter()
+                .any(|node| node.descriptor.id() == *id)
+        })
+        .cloned()
+        .collect()
+}
+
+/// `side` without `members`, their connections and the resources only
+/// `side` has that are built over resources `other` has too.
+fn without(
+    side: &DesiredTopology,
+    other: &DesiredTopology,
+    members: &BTreeSet<ComponentId>,
+) -> DesiredTopology {
+    let shared = |id: &ResourceId| other.resources.iter().any(|resource| &resource.id == id);
+    let mut own = BTreeSet::new();
+    loop {
+        let found: Vec<ResourceId> = side
+            .resources
+            .iter()
+            .map(|resource| &resource.id)
+            .filter(|id| !shared(id) && !own.contains(*id))
+            .filter(|id| {
+                side.resource_dependencies.get(*id).is_some_and(|over| {
+                    !over.is_empty()
+                        && over
+                            .keys()
+                            .all(|store| shared(store) || own.contains(store))
+                })
+            })
+            .cloned()
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        own.extend(found);
+    }
+    let mut remaining = side.clone();
+    remaining
+        .components
+        .retain(|node| !members.contains(node.descriptor.id()));
+    for edges in [&mut remaining.relationships, &mut remaining.boundary_relationships] {
+        edges.retain(|edge| {
+            !members.contains(&edge.definition.from.component)
+                && !members.contains(&edge.definition.to.component)
+        });
+    }
+    for links in [&mut remaining.control_connections, &mut remaining.subscriptions] {
+        links.retain(|(from, to)| !members.contains(from) && !members.contains(to));
+    }
+    remaining
+        .recovery_requirements
+        .retain(|requirement| !members.contains(&requirement.consumer));
+    remaining
+        .readiness_required
+        .retain(|id| !members.contains(id));
+    remaining
+        .component_resources
+        .retain(|id, _| !members.contains(id));
+    remaining
+        .component_plugins
+        .retain(|id, _| !members.contains(id));
+    remaining
+        .resources
+        .retain(|resource| !own.contains(&resource.id));
+    remaining
+        .resource_configurations
+        .retain(|id, _| !own.contains(id));
+    remaining
+        .resource_dependencies
+        .retain(|id, _| !own.contains(id));
+    remaining
+}
+
 fn domain_unchanged(
     previous: &DesiredTopology,
     desired: &DesiredTopology,
@@ -833,5 +937,63 @@ mod tests {
         next.components.clear();
         next.control_connections.clear();
         assert!(validate(&previous, &next).is_err());
+    }
+
+    #[test]
+    fn members_that_come_and_go_with_their_own_resources_leave_the_domain_unchanged() {
+        let mut previous = definition();
+        let storage = ResourceId::try_new("storage").unwrap();
+        let own = ResourceId::try_new("processing/owner").unwrap();
+        previous.resources.push(ResourceSpecification {
+            id: own.clone(),
+            role: ResourceRole::StateStore,
+            ownership: ResourceOwnership::Graph,
+            binding: "processing".into(),
+        });
+        previous
+            .resource_configurations
+            .insert(own.clone(), recipe(serde_json::json!({})));
+        previous.resource_dependencies.insert(
+            own.clone(),
+            BTreeMap::from([(storage.clone(), ResourceRole::StateStore)]),
+        );
+        previous
+            .component_resources
+            .insert(component(1), BTreeSet::from([own.clone()]));
+        let mut without_owner = previous.clone();
+        without_owner
+            .components
+            .retain(|node| node.descriptor.id() != &component(1));
+        without_owner.control_connections.clear();
+        without_owner
+            .resources
+            .retain(|resource| resource.id != own);
+        without_owner.resource_configurations.remove(&own);
+        without_owner.resource_dependencies.remove(&own);
+        without_owner.component_resources.remove(&component(1));
+        assert!(validate(&previous, &without_owner).is_err());
+        let (before, after, removed) = without_membership_changes(&previous, &without_owner);
+        assert_eq!(removed, BTreeSet::from([component(1)]));
+        validate(&before, &after).unwrap();
+        let (before, after, removed) = without_membership_changes(&without_owner, &previous);
+        assert!(removed.is_empty());
+        validate(&before, &after).unwrap();
+        // The store goes too: its domain changes.
+        let mut without_store = without_owner.clone();
+        without_store
+            .resources
+            .retain(|resource| resource.id != storage);
+        without_store.resource_configurations.remove(&storage);
+        let (before, after, _) = without_membership_changes(&previous, &without_store);
+        assert!(validate(&before, &after).is_err());
+        // So does a store that stays and changes.
+        let mut changed = without_owner.clone();
+        edit(
+            changed.resource_configurations.get_mut(&storage).unwrap(),
+            "path",
+            "new",
+        );
+        let (before, after, _) = without_membership_changes(&previous, &changed);
+        assert!(validate(&before, &after).is_err());
     }
 }

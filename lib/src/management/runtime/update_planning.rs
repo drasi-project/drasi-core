@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::graph::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan};
+use crate::management::transitions::without_membership_changes;
 use crate::management::{AcceptedComponentUpdate, ComponentUpdateDefinition};
+use drasi_contracts::configuration_change::{DataTargetId, RecordKey};
 use sha2::{Digest, Sha256};
 
 fn validate_plan(plan: ComponentUpdatePlan) -> Result<()> {
@@ -328,6 +330,126 @@ impl Driver {
             anyhow::bail!("configuration store did not confirm completed directives");
         }
         Ok(())
+    }
+
+    /// The current configuration with each component of a pending `eraseData`
+    /// directive that this process has not built put back, as the change
+    /// that removed it found it, else None.
+    ///
+    /// A process that stops after committing a removal with `eraseData`,
+    /// before the reconciliation that erases it records its completion,
+    /// opens without the component, and erasing its data needs the
+    /// component. It comes back with its connections and its own resources
+    /// built over resources the configuration keeps
+    /// ([`super::super::transitions::without_membership_changes`]), without
+    /// starting, and the next reconciliation removes it with its data
+    /// erased, again if the stopped process had erased it already (7.5).
+    pub(super) async fn unbuilt_erasures(&mut self) -> Result<Option<DesiredInstance>> {
+        use crate::management::DirectiveAction;
+        use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
+        let desired = &self.current.desired;
+        let publication = self.graph.get().await?.control().registry_snapshot();
+        let pending: BTreeMap<&str, &ComponentId> = self
+            .current
+            .pending_directives
+            .iter()
+            .filter(|directive| {
+                let id = &directive.component_id;
+                directive.action == DirectiveAction::EraseData
+                    && self.pending_deprovision.contains(id)
+                    && !desired
+                        .topology
+                        .components
+                        .iter()
+                        .chain(&self.applied.components)
+                        .any(|node| node.descriptor.id() == id)
+                    && publication.desired.component_by_id(id).is_none()
+            })
+            .map(|directive| (directive.operation_id.as_str(), &directive.component_id))
+            .collect();
+        if pending.is_empty() {
+            return Ok(None);
+        }
+        let present = crate::management::configuration_records(desired)?;
+        let mut restore: BTreeMap<RecordKey, ChangeRecord> = BTreeMap::new();
+        for change in self.store.configuration_changes(0).await? {
+            let erased: BTreeSet<&ComponentId> =
+                crate::management::journal::accepted_directives(&change)
+                    .iter()
+                    .filter_map(|directive| pending.get(directive.operation_id.as_str()).copied())
+                    .collect();
+            if erased.is_empty() {
+                continue;
+            }
+            let deleted: Vec<&ChangeRecord> = change
+                .operations
+                .iter()
+                .filter_map(|operation| match operation {
+                    ConfigurationOperation::Deleted { before } => Some(before),
+                    _ => None,
+                })
+                .filter(|record| !present.contains_key(&record.key()))
+                .collect();
+            for record in &deleted {
+                if let ChangeRecord::Component(component) = record {
+                    if erased.contains(&component.id) {
+                        restore.insert(record.key(), (*record).clone());
+                    }
+                }
+            }
+            loop {
+                let found: Vec<&ChangeRecord> = deleted
+                    .iter()
+                    .copied()
+                    .filter(|record| !restore.contains_key(&record.key()))
+                    .filter(|record| match record {
+                        ChangeRecord::Resource(resource) => {
+                            !resource.dependencies.is_empty()
+                                && resource.dependencies.keys().all(|over| {
+                                    let key = RecordKey::Resource(over.clone());
+                                    present.contains_key(&key) || restore.contains_key(&key)
+                                })
+                        }
+                        _ => false,
+                    })
+                    .collect();
+                if found.is_empty() {
+                    break;
+                }
+                for record in found {
+                    restore.insert(record.key(), record.clone());
+                }
+            }
+            let known = |id: &ComponentId, restore: &BTreeMap<RecordKey, ChangeRecord>| {
+                let key = RecordKey::Component(id.clone());
+                present.contains_key(&key) || restore.contains_key(&key)
+            };
+            for record in &deleted {
+                if let ChangeRecord::Connection(connection) = record {
+                    if (erased.contains(&connection.consumer)
+                        || erased.contains(&connection.producer))
+                        && known(&connection.consumer, &restore)
+                        && known(&connection.producer, &restore)
+                    {
+                        restore.insert(record.key(), (*record).clone());
+                    }
+                }
+            }
+        }
+        if restore.is_empty() {
+            return Ok(None);
+        }
+        let operations: Vec<_> = restore
+            .into_values()
+            .map(|record| ConfigurationOperation::Added { record })
+            .collect();
+        let mut restored = crate::management::apply_change(desired, &operations)?;
+        for node in &mut restored.topology.components {
+            if pending.values().any(|id| *id == node.descriptor.id()) {
+                node.lifecycle.auto_start = false;
+            }
+        }
+        Ok(Some(restored))
     }
 
     fn assess_resource_updates(
@@ -678,30 +800,64 @@ impl Driver {
         factory.validate_update_plan(current, proposed, plan)
     }
 
-    /// The planned updates of a request whose change to a protected recovery
-    /// domain is only components the planner updates, else None.
+    /// The planned updates of a request whose change to the protected
+    /// recovery domains `required` is only components the planner updates,
+    /// components it adds and components it removes, else None.
     ///
     /// A factory-planned update keeps the component's resources and lets the
     /// component itself rebuild or reset its own state (for example a
     /// durable query's semantic change), so it neither retires nor rebinds
-    /// the domain's storage. The resolver's own policy decides: the request
-    /// with each planned component put back as it is now must be a transition
+    /// the domain's storage. An added or removed component comes or goes
+    /// with its connections and its own resources built over the stores that
+    /// stay ([`without_membership_changes`]): a new one starts with fresh
+    /// state, and a removed one that keeps data in the domain must be named
+    /// in an `eraseData` or `keepData` directive, which erases or leaves its
+    /// data when it is disposed. The rest of the domain keeps running. The
+    /// resolver's own policy decides: the current configuration without the
+    /// removed components, to the request without the added ones and with
+    /// each planned component put back as it is now, must be a transition
     /// the resolver accepts.
-    pub(super) async fn planned_domain_updates(
+    pub(super) async fn accepted_domain_changes(
         &mut self,
         desired: &DesiredInstance,
         request: &str,
         directives: &[ChangeDirective],
+        required: &RecoveryTransitionRequired,
     ) -> Option<Vec<AcceptedComponentUpdate>> {
         let updates = self
             .plan_updates(desired, request, None, directives)
             .await
             .ok()?;
-        if updates.is_empty() {
+        let current = &self.current.desired.topology;
+        let (remaining, mut unchanged, removed) =
+            without_membership_changes(current, &desired.topology);
+        if updates.is_empty() && remaining == *current && unchanged == desired.topology {
             return None;
         }
-        let current = &self.current.desired.topology;
-        let mut unchanged = desired.topology.clone();
+        let named: BTreeSet<&ComponentId> = directives
+            .iter()
+            .flat_map(|directive| match directive {
+                ChangeDirective::EraseData(targets) | ChangeDirective::KeepData(targets) => {
+                    targets.iter().collect()
+                }
+                _ => Vec::new(),
+            })
+            .filter_map(|target| match target {
+                DataTargetId::Component(id) => Some(id),
+                DataTargetId::Store(_) => None,
+            })
+            .collect();
+        let holders: BTreeSet<ComponentId> = required
+            .resources()
+            .iter()
+            .flat_map(|resource| current.component_resource_users(resource))
+            .collect();
+        if removed
+            .iter()
+            .any(|id| holders.contains(id) && !named.contains(id))
+        {
+            return None;
+        }
         for update in &updates {
             let before = current
                 .components
@@ -714,7 +870,7 @@ impl Driver {
             *node = before.clone();
         }
         self.resolver
-            .validate_transition(current, &unchanged)
+            .validate_transition(&remaining, &unchanged)
             .is_ok()
             .then_some(updates)
     }

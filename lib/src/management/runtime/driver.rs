@@ -395,11 +395,12 @@ impl Driver {
     /// transition it needs, if any.
     ///
     /// When the request changes a recovery domain the resolver protects, it
-    /// is accepted as planned component updates if those are all it changes
-    /// there ([`Self::planned_domain_updates`]); otherwise, while the
-    /// instance is stopped and applied, it needs a verified-drain transition
-    /// that retires and reconstructs the domain (or abandons it under the
-    /// `retire` directive), whose resources are then not live updates.
+    /// is accepted as planned component updates, additions and removals if
+    /// those are all it changes there ([`Self::accepted_domain_changes`]);
+    /// otherwise, while the instance is stopped and applied, it needs a
+    /// verified-drain transition that retires and reconstructs the domain
+    /// (or abandons it under the `retire` directive), whose resources are
+    /// then not live updates.
     pub(super) async fn assess_transition(
         &mut self,
         desired: &DesiredInstance,
@@ -418,7 +419,7 @@ impl Driver {
             };
             if !directives.contains(&ChangeDirective::Retire) {
                 if let Some(updates) = self
-                    .planned_domain_updates(desired, request, directives)
+                    .accepted_domain_changes(desired, request, directives, required)
                     .await
                 {
                     return Ok((updates, None));
@@ -896,6 +897,16 @@ impl Driver {
             let graph = self.graph.clone();
             let lifecycle = graph.lifecycle.clone().lock_owned().await;
             self.refresh_committed().await?;
+            if let Some(restored) = self.unbuilt_erasures().await? {
+                let erasures = self.pending_deprovision.clone();
+                let status = self.realize(&restored, lifecycle).await;
+                self.pending_deprovision.extend(erasures);
+                if status.error.is_some() {
+                    self.status.send_replace(status.clone());
+                    return Ok(status);
+                }
+                continue;
+            }
             let desired = self.current.desired.clone();
             let status = self.realize(&desired, lifecycle).await;
             self.status.send_replace(status.clone());
