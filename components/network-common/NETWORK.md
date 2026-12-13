@@ -192,7 +192,11 @@ Request and message sizes and HTTP batch counts have their own explicit limits.
 Both sources implement real Pause gating: new admissions are refused with a
 retryable status until Resume. Stop honours `Drain` and `Abort`. Both support
 managed updates at the Pause, Stop and Replace boundaries; the configuration
-documents list the boundary for each field.
+documents list the boundary for each field. Each published field carries the
+matching change class (`x-drasi-change`; `config::ingress_change` for the
+shared ingress fields): Pause fields are `live` and Stop fields `runtime`. No
+ingress setting invalidates the source's state, and the derived stream enters
+no fingerprint.
 
 HTTP exposes `POST /sources/{componentId}/events`, `POST
 /sources/{componentId}/events/batch` with `{"events":[...]}`, and `GET /health`,

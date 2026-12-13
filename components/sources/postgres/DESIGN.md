@@ -27,12 +27,22 @@ Outputs carry only source replay progress (`untracked` identity, no
 replay of their own). The source's progress is its own port view, which the
 graph keeps from its subscribers' saved progress; the declared dependency
 `source_progress` names the storage that keeps it. The transactions source and
-persistent or coordinated change sources declare durable progress and require that
-storage to declare durability, so the graph refuses wiring them to volatile (or
-undeclared) storage as an `Incompatible` binding before the source exists.
-Volatile change sources declare volatile progress and accept any resource. The
-source does not check durability itself at start or feedback. The in-process
-wrapper in `drasi-source-postgres` declares the same description.
+persistent or coordinated change sources require `persistence` of that
+storage, so the graph refuses wiring them to volatile (or undeclared) storage
+as an `Incompatible` binding before the source exists; they provide
+`persistence` and `restartableOutput` on `out`: a reader that kept its
+position resumes exactly after it. Volatile change sources claim neither and
+accept any resource. A managed slot is named after the graph and the source's
+ID, so it requires `stableComponentIds`. A coordinated source, and a volatile
+change source whose progress is on no persistent store, start after their
+readers (`startsAfterReaders`). The source does not check durability itself at
+start or feedback. The in-process wrapper in `drasi-source-postgres` declares
+the same description (`declaration`).
+
+Configuration fields are marked by what a change means (`x-drasi-change`,
+the Update column of [CONFIGURATION.md](CONFIGURATION.md)): what the cursor is
+bound to is `state`, Restart fields are `runtime`, and `reconnectBudgetMs` is
+`live`. The transaction limits are `runtime` although they may only grow.
 
 ### Cursors and feedback
 

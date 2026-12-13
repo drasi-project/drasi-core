@@ -73,10 +73,12 @@ type (no I/O): one node label with the properties above, plus the
 ## Ordering and recovery
 
 Changes are emitted in generation order; injected changes go before
-generated ones not yet queued. The source declares untracked outputs and no
-progress persistence. Reconstruction (a new object) restarts element IDs,
-sensors and sequence numbers, so downstream state can see `counter_1` again;
-do not feed durable consumers that require restart-stable input from it.
+generated ones not yet queued. The source claims nothing: its output
+carries no producer identity and is not restartable. Reconstruction (a new
+object) restarts element IDs, sensors and sequence numbers, so downstream
+state can see `counter_1` again; a persistent consumer, which requires a
+restartable input, is refused. `dataType` is a `state` field and `intervalMs`
+a `live` one.
 
 ## Lifecycle
 

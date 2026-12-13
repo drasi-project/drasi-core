@@ -96,14 +96,15 @@ impl MockSourceFactory {
 }
 
 impl Factory for MockSourceFactory {
-    /// Describes the output: it carries no producer identity of its own unless
-    /// published through a Host admission channel.
+    /// Declares nothing: the output carries no producer identity and is
+    /// generated again in every process, and the source owns no state. Its
+    /// kind's lists are empty.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<InstanceDeclaration> {
         self.check(request)?;
-        Ok(request.source_declaration(request.declaration()))
+        Ok(request.declaration())
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {

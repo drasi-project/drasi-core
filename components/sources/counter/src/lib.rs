@@ -69,14 +69,15 @@ impl CounterSourceFactory {
 }
 
 impl Factory for CounterSourceFactory {
-    /// Describes an untracked output: it carries only source replay progress
-    /// unless published through a Host admission channel.
+    /// Declares nothing: the output carries no producer identity, numbers
+    /// its changes again in every process (so it is not restartable), and
+    /// the source owns no state. Its kind's lists are empty.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         self.check(request)?;
-        Ok(request.source_declaration(request.declaration()))
+        Ok(request.declaration())
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -89,8 +90,6 @@ impl Factory for CounterSourceFactory {
                 control: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
-                // Outputs carry source replay progress, not a producer identity of their
-                // own (Host admission, when bound, publishes under its durable identity).
                 ..Capabilities::default()
             })
             .with_record_namespace(
@@ -122,3 +121,6 @@ impl drasi_plugin_sdk::UpdatePlanner for CounterSourceFactory {
         component::plan_update(request).map(Assessment::from)
     }
 }
+
+#[cfg(test)]
+mod tests;

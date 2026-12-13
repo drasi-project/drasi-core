@@ -595,3 +595,5 @@ fn refusals_use_the_shared_status_and_retry_headers() {
     assert_eq!(closed.status().as_u16(), 503);
     assert_eq!(closed.headers()["retry-after"], "1");
 }
+
+mod declaration;

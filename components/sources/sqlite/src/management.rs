@@ -179,7 +179,7 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_plugin_sdk::contracts::ComponentUpdateData;
+    use drasi_plugin_sdk::contracts::{ComponentUpdateData, FingerprintChange};
     use drasi_plugin_sdk::testing::network::self_signed;
     use serde_json::{json, Value};
 
@@ -200,6 +200,42 @@ mod tests {
         let proposed = SqliteSourceConfig::from_value(mode, &proposed_value)
             .unwrap_or_else(|error| panic!("{mode:?} {field}: {error:#}"));
         boundary(&plan(&current, &proposed))
+    }
+
+    /// The class of the change of `field` to `value` from `base(mode)`, by
+    /// the fingerprints of the factory's schema marks.
+    fn fingerprint_change(mode: Mode, field: &str, value: &Value) -> FingerprintChange {
+        let mut proposed = base(mode);
+        if value.is_null() {
+            proposed.as_object_mut().unwrap().remove(field);
+        } else {
+            proposed[field] = value.clone();
+        }
+        let schema = crate::config::definition(mode).published();
+        let fingerprints =
+            |value: &Value| drasi_plugin_sdk::config::fingerprints(&schema, 1, value, &[]);
+        fingerprints(&proposed).change_from(&fingerprints(&base(mode)))
+    }
+
+    /// The change class each boundary implies: in place changes no
+    /// fingerprint, a restart only the runtime one, an unsupported change
+    /// the state one. The derived stream and a secret's value enter none,
+    /// and a smaller journal limit is a runtime change too (see
+    /// `crate::config::options`).
+    fn class(field: &str, boundary: Option<UpdateBoundary>) -> FingerprintChange {
+        match (field, boundary) {
+            ("stream" | "authToken", _) => FingerprintChange::None,
+            (
+                "maxTransactionChanges"
+                | "maxTransactionBytes"
+                | "maxJournalTransactions"
+                | "maxJournalBytes",
+                None,
+            ) => FingerprintChange::Runtime,
+            (_, Some(UpdateBoundary::Pause)) => FingerprintChange::None,
+            (_, Some(UpdateBoundary::Stop)) => FingerprintChange::Runtime,
+            (_, _) => FingerprintChange::State,
+        }
     }
 
     fn boundary(assessment: &Assessment) -> Option<UpdateBoundary> {
@@ -258,6 +294,11 @@ mod tests {
                     *expected,
                     "{mode:?} {field} = {value}"
                 );
+                assert_eq!(
+                    fingerprint_change(mode, field, value),
+                    class(field, *expected),
+                    "{mode:?} {field} = {value}"
+                );
             }
         }
         let volatile: Vec<(&str, Value, Option<UpdateBoundary>)> = vec![
@@ -287,8 +328,17 @@ mod tests {
                 *expected,
                 "{field} = {value}"
             );
+            assert_eq!(
+                fingerprint_change(Mode::Changes, field, value),
+                class(field, *expected),
+                "{field} = {value}"
+            );
         }
         // Adding or removing authentication restarts.
+        assert_eq!(
+            fingerprint_change(Mode::Changes, "authToken", &Value::Null),
+            FingerprintChange::Runtime
+        );
         let mut unauthenticated = base(Mode::Changes);
         unauthenticated.as_object_mut().unwrap().remove("authToken");
         let current = SqliteSourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
@@ -309,6 +359,11 @@ mod tests {
             assert_eq!(
                 assess_change(Mode::Replay, field, value.clone()),
                 *expected,
+                "{field} = {value}"
+            );
+            assert_eq!(
+                fingerprint_change(Mode::Replay, field, value),
+                class(field, *expected),
                 "{field} = {value}"
             );
         }

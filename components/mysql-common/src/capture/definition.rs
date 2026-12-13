@@ -20,8 +20,56 @@ fn integer(name: &str, description: &str, default: u64, minimum: i64) -> Field {
         .minimum(minimum)
 }
 
-/// Every [`MySqlSourceSettings`] option, used by the source factories and
-/// the bootstrap providers.
+/// The change class of a [`MySqlSourceSettings`] option, as a tracked
+/// source's update plan classifies it: what its committed cursor and emitted
+/// element identities are bound to (the database, table selection and keys,
+/// and the start fields, which a cursor may already have passed) is `state`
+/// (unmarked); connection, credentials, TLS, `serverId`, timing and protocol
+/// limits are bound when replication opens (`runtime`);
+/// `reconnectBudgetMs` is read only when a connection fails (`live`). A
+/// factory without a cursor marks the start fields `runtime`
+/// ([`START_FIELDS`]).
+///
+/// The transaction limits may only grow for a source that retains a
+/// transaction, which no fingerprint can express: they are `runtime`, so
+/// raising one keeps the cursor; a smaller limit fails such a transaction
+/// again until it is raised.
+pub fn change(name: &str) -> Option<drasi_plugin_sdk::contracts::ChangeClass> {
+    use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
+    match name {
+        "reconnectBudgetMs" => Some(Live),
+        "host"
+        | "port"
+        | "user"
+        | "password"
+        | "sslMode"
+        | "tlsVerify"
+        | "tlsCaPem"
+        | "tlsClientCertificatePem"
+        | "tlsClientPrivateKeyPem"
+        | "serverId"
+        | "heartbeatIntervalMs"
+        | "snapshotLockTimeoutMs"
+        | "maxTransactionChanges"
+        | "maxTransactionBytes"
+        | "maxTransactionDurationMs"
+        | "maxProtocolBytes"
+        | "ioTimeoutMs" => Some(Runtime),
+        _ => None,
+    }
+}
+
+/// The options that choose where streaming starts before the first
+/// checkpoint.
+pub const START_FIELDS: [&str; 4] = [
+    "startFrom",
+    "startGtidSet",
+    "startBinlogFile",
+    "startBinlogPosition",
+];
+
+/// Every [`MySqlSourceSettings`] option, with its change class ([`change`]),
+/// used by the source factories and the bootstrap providers.
 pub fn options() -> Vec<Field> {
     vec![
         string("host", false, "MySQL host name or address.").default("localhost"),
@@ -68,6 +116,10 @@ pub fn options() -> Vec<Field> {
          client certificate requires an sslMode other than disable.",
         true,
     ))
+    .map(|field| match change(field.name()) {
+        Some(class) => field.change(class),
+        None => field,
+    })
     .collect()
 }
 

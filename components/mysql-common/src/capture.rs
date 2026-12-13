@@ -45,19 +45,25 @@ pub enum MySqlProgress {
     Single,
 }
 
-/// The declaration a MySQL source makes, for the loaded plugin and the
-/// in-process wrapper alike. Outputs carry only source replay progress, kept
-/// in the bound progress resource, so they claim no producer identity. A
-/// replaying source provides `persistence` and requires it of that resource,
-/// so the graph refuses binding it to volatile progress before anything
-/// starts; a source without replay keeps no progress of its own and claims
-/// nothing.
-pub fn declaration(progress: MySqlProgress) -> drasi_contracts::InstanceDeclaration {
+/// The declaration a MySQL source with `descriptor` makes, for the loaded
+/// plugin and the in-process wrapper alike. Outputs carry only source replay
+/// progress, kept in the bound progress resource, so they claim no producer
+/// identity. A replaying source provides `persistence` and requires it of
+/// that resource, so the graph refuses binding it to volatile progress
+/// before anything starts, and its output is restartable: a reader that
+/// kept its position resumes exactly after it. A source without replay
+/// keeps no progress of its own, starts again where it is configured to in
+/// every process, and claims nothing.
+pub fn declaration(
+    progress: MySqlProgress,
+    descriptor: &drasi_contracts::ComponentDescriptor,
+) -> drasi_contracts::InstanceDeclaration {
     use drasi_contracts::{Capability, Claim, InstanceDeclaration};
     match progress {
         MySqlProgress::None => InstanceDeclaration::undeclared(),
         MySqlProgress::Single => InstanceDeclaration::undeclared()
             .providing(Claim::component(Capability::Persistence))
+            .providing_on_outputs(descriptor, Capability::RestartableOutput)
             .requiring(Claim::slot(Capability::Persistence, "source_progress")),
     }
 }
@@ -69,6 +75,7 @@ pub fn kind_capabilities(progress: MySqlProgress) -> drasi_contracts::KindCapabi
         MySqlProgress::None => KindCapabilities::new(),
         MySqlProgress::Single => KindCapabilities::new()
             .with_provides(Claim::component(Capability::Persistence))
+            .with_provides(Claim::any_output(Capability::RestartableOutput))
             .with_requires(Claim::slot(Capability::Persistence, "source_progress")),
     }
 }

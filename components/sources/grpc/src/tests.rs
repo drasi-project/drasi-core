@@ -495,3 +495,5 @@ fn an_admission_timeout_is_deadline_exceeded() {
     let paused = IngressError::paused();
     assert_eq!(crate::component::status(&paused).code(), Code::Unavailable);
 }
+
+mod declaration;

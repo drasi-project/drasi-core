@@ -94,21 +94,26 @@ impl MockSourceConfig {
     /// Checks the ranges the published schema cannot express for nested
     /// fields, and the interval range.
     pub fn validate(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(
+        use drasi_plugin_sdk::contracts::ConfigurationRefusal;
+        ConfigurationRefusal::ensure(
             (1..=MAX_INTERVAL_MS).contains(&self.interval_ms),
-            "mock intervalMs must be between 1 and {MAX_INTERVAL_MS}"
-        );
+            "intervalMs",
+            format!("mock intervalMs must be between 1 and {MAX_INTERVAL_MS}"),
+        )?;
         if let DataType::SensorReading { sensor_count, .. } = self.data_type {
-            anyhow::ensure!(
+            ConfigurationRefusal::ensure(
                 (1..=MAX_SENSOR_COUNT).contains(&sensor_count),
-                "mock dataType.sensorCount must be between 1 and {MAX_SENSOR_COUNT}"
-            );
+                "dataType.sensorCount",
+                format!("mock dataType.sensorCount must be between 1 and {MAX_SENSOR_COUNT}"),
+            )?;
         }
         Ok(())
     }
 }
 
 /// The one declaration behind the factory's schema and field details.
+/// `dataType` decides the changes the source emits, so it is `state`;
+/// `intervalMs` is applied in place (`live`).
 pub(crate) fn definition() -> Schema {
     use drasi_plugin_sdk::{config::Field, config::ValueType::*};
     Schema::new([
@@ -137,7 +142,8 @@ pub(crate) fn definition() -> Schema {
         )
         .default(DEFAULT_INTERVAL_MS)
         .minimum(1)
-        .maximum(MAX_INTERVAL_MS),
+        .maximum(MAX_INTERVAL_MS)
+        .change(drasi_plugin_sdk::contracts::ChangeClass::Live),
     ])
 }
 

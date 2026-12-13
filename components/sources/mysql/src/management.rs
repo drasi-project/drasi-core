@@ -172,7 +172,7 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
 mod tests {
     use super::*;
     use crate::config::MODES;
-    use drasi_plugin_sdk::contracts::ComponentUpdateData;
+    use drasi_plugin_sdk::contracts::{ComponentUpdateData, FingerprintChange};
     use serde_json::{json, Value};
 
     fn base(mode: Mode) -> Value {
@@ -189,8 +189,7 @@ mod tests {
         value
     }
 
-    fn change(mode: Mode, edits: &[(&str, Value)], uncommitted: bool) -> Option<UpdateBoundary> {
-        let current = MySqlSourceConfig::from_value(mode, &base(mode)).unwrap();
+    fn edited(mode: Mode, edits: &[(&str, Value)]) -> Value {
         let mut proposed = base(mode);
         for (field, value) in edits {
             if value.is_null() {
@@ -199,7 +198,21 @@ mod tests {
                 proposed[*field] = value.clone();
             }
         }
-        let proposed = MySqlSourceConfig::from_value(mode, &proposed).unwrap();
+        proposed
+    }
+
+    /// The class of the change `edits` make, by the fingerprints of the
+    /// factory's schema marks.
+    fn fingerprint_change(mode: Mode, edits: &[(&str, Value)]) -> FingerprintChange {
+        let schema = crate::config::definition(mode).published();
+        let fingerprints =
+            |value: &Value| drasi_plugin_sdk::config::fingerprints(&schema, 1, value, &[]);
+        fingerprints(&edited(mode, edits)).change_from(&fingerprints(&base(mode)))
+    }
+
+    fn change(mode: Mode, edits: &[(&str, Value)], uncommitted: bool) -> Option<UpdateBoundary> {
+        let current = MySqlSourceConfig::from_value(mode, &base(mode)).unwrap();
+        let proposed = MySqlSourceConfig::from_value(mode, &edited(mode, edits)).unwrap();
         match plan(&current, &proposed, uncommitted) {
             Assessment::Supported { boundary, data, .. } => {
                 assert_eq!(data, ComponentUpdateData::Preserve);
@@ -253,6 +266,26 @@ mod tests {
                     expected,
                     "{mode:?}: {field} = {value}"
                 );
+                // The field's change class agrees: in place changes no
+                // fingerprint, a restart only the runtime one, an
+                // unsupported change the state one. The stream is derived,
+                // so it enters neither; a smaller transaction limit is a
+                // runtime change too (see
+                // `drasi_mysql_common::capture::definition::change`).
+                let class = match (field, expected) {
+                    ("stream", _) => FingerprintChange::None,
+                    ("maxTransactionChanges" | "maxTransactionBytes", None) => {
+                        FingerprintChange::Runtime
+                    }
+                    (_, Some(Pause)) => FingerprintChange::None,
+                    (_, Some(Stop)) => FingerprintChange::Runtime,
+                    (_, _) => FingerprintChange::State,
+                };
+                assert_eq!(
+                    fingerprint_change(mode, &[(field, value.clone())]),
+                    class,
+                    "{mode:?}: {field} = {value}"
+                );
             }
             let client = drasi_plugin_sdk::testing::network::self_signed(&["client"]);
             assert_eq!(
@@ -267,10 +300,25 @@ mod tests {
                 Some(Stop),
                 "{mode:?}: client certificate"
             );
+            assert_eq!(
+                fingerprint_change(
+                    mode,
+                    &[
+                        ("tlsClientCertificatePem", json!(client.certificate)),
+                        ("tlsClientPrivateKeyPem", json!(client.private_key))
+                    ]
+                ),
+                FingerprintChange::Runtime,
+                "{mode:?}: client certificate"
+            );
             if mode.tracked() {
                 assert_eq!(
                     change(mode, &[("retention", json!("untilProcessed"))], false),
                     None
+                );
+                assert_eq!(
+                    fingerprint_change(mode, &[("retention", json!("untilProcessed"))]),
+                    FingerprintChange::State
                 );
             }
             assert_eq!(
@@ -297,6 +345,18 @@ mod tests {
             assert_eq!(
                 change(mode, &position, false),
                 expected_committed,
+                "{mode:?}"
+            );
+            // A cursor may already have passed the start, so for a tracked
+            // factory they are state; without a cursor they only choose
+            // where the next activation starts.
+            assert_eq!(
+                fingerprint_change(mode, &position),
+                if mode.tracked() {
+                    FingerprintChange::State
+                } else {
+                    FingerprintChange::Runtime
+                },
                 "{mode:?}"
             );
             assert_eq!(

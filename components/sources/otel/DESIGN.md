@@ -198,6 +198,10 @@ limits (16 MiB, 1 MiB per shard).
 
 ## Management
 
+Each field's change class (`x-drasi-change`) follows the table below: Pause
+fields are `live`, Stop fields `runtime` and `metricIdentityAttributes`
+`state`.
+
 Updates are classified by the weakest safe boundary; the strongest changed
 field wins.
 

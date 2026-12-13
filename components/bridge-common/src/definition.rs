@@ -78,7 +78,33 @@ pub fn definition(role: ComponentRole) -> Schema {
         options = options.into_iter().map(sender_change).collect();
     }
     // Constant declarations; the crates' metadata tests prove they validate.
-    Schema::new(options)
+    Schema::new(
+        options
+            .into_iter()
+            .map(|field| match change_class(role, field.name()) {
+                Some(class) => field.change(class),
+                None => field,
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The change class of one of `role`'s settings, `None` where it is left
+/// unmarked (`state`). Neither endpoint applies a change in place. For the
+/// source, what the link carries and how its journal's records are named
+/// (`linkId`, the peer, `peerStream`, `delivery`, `failureScope`,
+/// `namespace`) is `state`; how it reaches its peer (`transport`, `limits`,
+/// `tls`) is `runtime`. The reaction's settings are its own kind's.
+fn change_class(role: ComponentRole, name: &str) -> Option<drasi_contracts::ChangeClass> {
+    use drasi_contracts::ChangeClass::{Runtime, State};
+    match (role, name) {
+        (ComponentRole::Source, "transport" | "limits" | "tls") => Some(Runtime),
+        (
+            ComponentRole::Source,
+            "linkId" | "senderInstance" | "peerStream" | "delivery" | "failureScope" | "namespace",
+        ) => Some(State),
+        _ => None,
+    }
 }
 
 /// Marks a bridge sender's setting with what a change means for it. Every

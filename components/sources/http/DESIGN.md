@@ -152,6 +152,10 @@ changed fields wins.
 - **Replace:** the stream.
 
 [CONFIGURATION.md](CONFIGURATION.md#updates) lists the boundary for every field.
+Each field's change class (`x-drasi-change`) matches it: Pause fields are
+`live`, Stop fields `runtime`; `webhooks` is `runtime` (adding or removing it
+switches the routes; its `cors` restarts) while its `routes` and
+`errorBehavior` are `live`.
 
 Apply re-checks three things before changing anything:
 

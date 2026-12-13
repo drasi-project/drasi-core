@@ -176,11 +176,19 @@ source's progress is its own port view, which the graph keeps from the
 committed cursors of the queries and durable middleware it feeds: the oldest
 cursor its running subscribers saved, and a reserved floor for its numbering.
 The optional `source_progress` binding names the IndexBackend resource that
-keeps the view; it declares exactly the durability that resource declares.
-Either binding is accepted (requirement `any`); an undeclared binding leaves
-the source's progress undeclared, which satisfies no downstream requirement.
-The source does not check durability at start. It numbers its changes above
-the floor it read at start, and serves any number of subscribers.
+keeps the view. Either binding is accepted. On a resource that provides
+`persistence` the source provides `persistence` and `restartableOutput` on
+`out`; on any other it claims neither, which satisfies no downstream
+requirement, and it starts after its readers (`startsAfterReaders`), because
+its view is ready only once each subscriber has recovered its progress. With a
+`barrierTable` it owns markers named after its ID, so it requires
+`stableComponentIds`. The source does not check durability at start. It
+numbers its changes above the floor it read at start, and serves any number of
+subscribers.
+
+Configuration fields are marked by what a change means (`x-drasi-change`,
+the Update column of [CONFIGURATION.md](CONFIGURATION.md)): unsupported fields
+are `state`, Restart fields `runtime` and InPlace fields `live`.
 
 The source declares its **ordering rule** (`input_position_policy`): its CDC
 cursors in `(lsn, seqval, table, image)` order, with a commit boundary after

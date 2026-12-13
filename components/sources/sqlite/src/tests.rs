@@ -984,5 +984,6 @@ async fn erase_is_a_no_op_for_volatile_sources() {
     assert!(path.exists(), "erase never removes the user's database");
 }
 
+mod declaration;
 mod engine;
 mod subscribers;

@@ -1,0 +1,201 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The kind's lists, each instance's claims, the fingerprints of the
+//! configuration and the refusals, through the checks a host makes.
+
+use super::*;
+use drasi_plugin_sdk::contracts::{
+    Capability, Claim, ComponentId, ConfigurationRefusal, FingerprintChange, IdentityGrade,
+    InstanceClaims, InstanceDeclaration, PortId, Site,
+};
+use drasi_plugin_sdk::wire::DeclareResponse;
+use serde_json::{json, Value};
+
+const ID: &str = "4ea31e22-2f20-57c8-8999-97cd2abc9ed0";
+
+fn configuration() -> Value {
+    json!({
+        "linkId": "link",
+        "senderInstance": "left",
+        "receiverInstance": "right",
+        "senderEndpoint": "f8c0597d-9354-50fc-a539-cb3112cc80ba",
+        "receiverEndpoint": ID,
+        "stream": "receiver/in",
+        "peerStream": "sender/out",
+        "delivery": "events",
+        "namespace": {"version": 1, "sourcePrefixes": ["sender"]},
+        "transport": {"kind": "unix", "dataPath": "bridge/data.sock", "controlPath": "bridge/control.sock"}
+    })
+}
+
+fn with(extra: Value) -> Value {
+    let mut value = configuration();
+    value
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    value
+}
+
+/// Declares `configuration` as a host does, with each slot of `bound`
+/// bound to resources that provide `persistence` or not.
+fn declared(
+    configuration: Value,
+    bound: &[(&str, bool)],
+) -> Result<InstanceDeclaration, ConfigurationRefusal> {
+    let metadata = BridgeSourceFactory.metadata();
+    let id = ComponentId::try_new(ID).unwrap();
+    let request = DeclareRequest {
+        request: CreateRequest {
+            id: id.clone(),
+            implementation: metadata.implementation.clone(),
+            configuration_version: metadata.configuration_version,
+            configuration,
+            scope: None,
+            inputs: Vec::new(),
+            activation_credentials_bound: false,
+            update_directive: None,
+        },
+        descriptor: metadata.descriptor(id).unwrap(),
+        bound: bound
+            .iter()
+            .map(|(slot, persistent)| {
+                let claims = if *persistent {
+                    vec![Claim::component(Capability::Persistence)]
+                } else {
+                    Vec::new()
+                };
+                ((*slot).to_owned(), claims)
+            })
+            .collect(),
+        unresolved: Vec::new(),
+    };
+    match drasi_plugin_sdk::checked_declaration(&BridgeSourceFactory, &metadata, &request)
+        .expect("the declaration is within the kind's lists")
+    {
+        DeclareResponse::Declared(declaration) => Ok(declaration),
+        DeclareResponse::Refused(refusal) => Err(refusal),
+    }
+}
+
+fn out(capability: Capability) -> Claim {
+    Claim::output(capability, PortId::output())
+}
+
+#[test]
+fn plugin_definition_is_valid() {
+    plugin().expect("valid bridge source plugin");
+    let metadata = BridgeSourceFactory.metadata();
+    metadata
+        .kind_capabilities
+        .validate(&metadata.kind_sites())
+        .unwrap();
+}
+
+/// A volatile link (no admission) publishes under a new volatile identity
+/// and serves its readers' starting state; a durable link (admission)
+/// publishes under its journal's durable identity with replay, requires
+/// `persistence` of that journal and serves no starting state. Together
+/// they make every claim of the kind's lists.
+#[test]
+fn claims_follow_the_profile_and_reach_the_lists() {
+    let volatile = InstanceClaims::new()
+        .providing(out(Capability::OutputIdentity(IdentityGrade::Volatile)))
+        .providing(out(Capability::StartingState));
+    let durable = InstanceClaims::new()
+        .providing(Claim::component(Capability::Persistence))
+        .providing(out(Capability::OutputIdentity(IdentityGrade::Durable)))
+        .providing(out(Capability::Replay))
+        .requiring(Claim::slot(Capability::Persistence, "admission"));
+    let mut all = Vec::new();
+    for (bound, expected) in [
+        (&[][..], &volatile),
+        (&[("admission", false)][..], &durable),
+        (&[("admission", true)][..], &durable),
+    ] {
+        let claims = declared(configuration(), bound)
+            .unwrap()
+            .claims()
+            .with_laws();
+        assert_eq!(claims, expected.with_laws(), "{bound:?}");
+        all.push(claims);
+    }
+    let lists = BridgeSourceFactory.metadata().kind_capabilities.with_laws();
+    for claim in lists.provides.iter().chain(&lists.may_provide) {
+        let claim = match claim.site {
+            Site::AnyOutput => out(claim.capability),
+            _ => claim.clone(),
+        };
+        assert!(
+            all.iter().any(|claims| claims.provides.contains(&claim)),
+            "no instance provides {claim}"
+        );
+    }
+    for claim in lists.requires.iter().chain(&lists.may_require) {
+        assert!(
+            all.iter().any(|claims| claims.requires.contains(claim)),
+            "no instance requires {claim}"
+        );
+    }
+}
+
+/// What the link carries is `state`; how it reaches its peer is `runtime`;
+/// derived settings never enter a fingerprint.
+#[test]
+fn fingerprints_follow_the_change_class_of_each_field() {
+    let fingerprints =
+        |configuration: Value| declared(configuration, &[]).unwrap().fingerprints.unwrap();
+    let current = configuration();
+    for (to, expected) in [
+        (json!({}), FingerprintChange::None),
+        (json!({"stream": "receiver/other"}), FingerprintChange::None),
+        (
+            json!({"receiverInstance": "elsewhere"}),
+            FingerprintChange::None,
+        ),
+        (
+            json!({"transport": {"kind": "unix", "dataPath": "other/data.sock", "controlPath": "other/control.sock"}}),
+            FingerprintChange::Runtime,
+        ),
+        (
+            json!({"limits": {"timeoutMs": 1000}}),
+            FingerprintChange::Runtime,
+        ),
+        (json!({"linkId": "other"}), FingerprintChange::State),
+        (json!({"senderInstance": "other"}), FingerprintChange::State),
+        (
+            json!({"peerStream": "sender/other"}),
+            FingerprintChange::State,
+        ),
+        (
+            json!({"delivery": "completeTransactions"}),
+            FingerprintChange::State,
+        ),
+        (
+            json!({"namespace": {"version": 1, "sourcePrefixes": ["other"]}}),
+            FingerprintChange::State,
+        ),
+    ] {
+        assert_eq!(
+            fingerprints(with(to.clone())).change_from(&fingerprints(current.clone())),
+            expected,
+            "{to}"
+        );
+    }
+}
+
+/// The bridge's validation names no setting; it refuses the configuration
+/// as a whole.
+#[test]
+fn invalid_links_are_refused() {
+    for configuration in [
+        with(json!({"namespace": {"version": 1, "sourcePrefixes": []}})),
+        with(json!({"linkId": ""})),
+    ] {
+        assert!(
+            declared(configuration.clone(), &[]).is_err(),
+            "{configuration}"
+        );
+    }
+}

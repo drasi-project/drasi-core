@@ -142,15 +142,19 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
 /// with a bootstrap provider: outputs carry only source replay progress, kept
 /// in the progress bound to the source. A replaying mode requires
 /// `persistence` of that progress, so the graph refuses wiring it to volatile
-/// progress before anything starts.
+/// progress before anything starts, and its output is restartable.
 fn declare(mode: Mode, request: &DeclareRequest) -> Result<InstanceDeclaration> {
     parse(mode, &request.request)?;
-    coordinator::declare(mode, request, declaration(mode))
+    coordinator::declare(mode, request, declaration(mode, &request.descriptor))
 }
 
-/// Returns the declaration of a `mode` source.
-pub fn declaration(mode: Mode) -> InstanceDeclaration {
-    drasi_mysql_common::capture::declaration(progress(mode))
+/// Returns the declaration of a `mode` source with `descriptor`, without
+/// its coordination offer.
+pub fn declaration(
+    mode: Mode,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
+) -> InstanceDeclaration {
+    drasi_mysql_common::capture::declaration(progress(mode), descriptor)
 }
 
 /// Returns where a `mode` source keeps its replay progress.

@@ -164,7 +164,7 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_plugin_sdk::contracts::{ComponentUpdateData, SecretString};
+    use drasi_plugin_sdk::contracts::{ComponentUpdateData, FingerprintChange, SecretString};
     use serde_json::{json, Value};
 
     fn base() -> Value {
@@ -177,6 +177,15 @@ mod tests {
         proposed_value[field] = value;
         let proposed = PostgresSourceConfig::from_value(mode, &proposed_value).unwrap();
         plan(&current, &proposed, uncommitted)
+    }
+
+    /// The class of the change from `current` to `proposed`, by the
+    /// fingerprints of the factory's schema marks.
+    fn fingerprint_change(mode: Mode, current: &Value, proposed: &Value) -> FingerprintChange {
+        let schema = crate::config::definition(mode).published();
+        let fingerprints =
+            |value: &Value| drasi_plugin_sdk::config::fingerprints(&schema, 1, value, &[]);
+        fingerprints(proposed).change_from(&fingerprints(current))
     }
 
     fn boundary(assessment: &Assessment) -> Option<UpdateBoundary> {
@@ -213,6 +222,7 @@ mod tests {
             ("maxProtocolBytes", json!(1 << 20), Some(Stop)),
             ("ioTimeoutMs", json!(1000), Some(Stop)),
             ("feedbackIntervalMs", json!(1000), Some(Stop)),
+            ("stoppedHistoryLimitBytes", json!(1024), Some(Stop)),
             ("stream", json!("other"), None),
             ("database", json!("other"), None),
             ("publication", json!("other"), None),
@@ -229,6 +239,27 @@ mod tests {
             assert_eq!(
                 boundary(&assess_change(mode, field, value.clone(), false)),
                 expected,
+                "{field} = {value}"
+            );
+            // The field's change class agrees: in place changes no
+            // fingerprint, a restart only the runtime one, an unsupported
+            // change the state one. The stream is derived, so it enters
+            // neither; a smaller transaction limit is a runtime change too
+            // (see `drasi_postgres_common::capture::definition`).
+            let mut proposed = base();
+            proposed[field] = value.clone();
+            let class = match (field, expected) {
+                ("stream", _) => FingerprintChange::None,
+                ("maxTransactionChanges" | "maxTransactionBytes", None) => {
+                    FingerprintChange::Runtime
+                }
+                (_, Some(Pause)) => FingerprintChange::None,
+                (_, Some(Stop)) => FingerprintChange::Runtime,
+                (_, _) => FingerprintChange::State,
+            };
+            assert_eq!(
+                fingerprint_change(mode, &base(), &proposed),
+                class,
                 "{field} = {value}"
             );
         }
@@ -250,6 +281,23 @@ mod tests {
         let current = PostgresSourceConfig::from_value(mode, &base()).unwrap();
         let proposed = PostgresSourceConfig::from_value(mode, &external).unwrap();
         assert_eq!(boundary(&plan(&current, &proposed, false)), None);
+        assert_eq!(
+            fingerprint_change(mode, &base(), &external),
+            FingerprintChange::State
+        );
+        let mut coordinated = base();
+        coordinated["coordinatedSnapshot"] = json!(true);
+        coordinated["persistent"] = json!(true);
+        assert_eq!(
+            fingerprint_change(mode, &base(), &coordinated),
+            FingerprintChange::State
+        );
+        let mut client = base();
+        client["tlsClientCertificatePem"] = json!("cert");
+        assert_eq!(
+            fingerprint_change(mode, &base(), &client),
+            FingerprintChange::Runtime
+        );
         assert_eq!(
             boundary(&plan(&current, &current, false)),
             Some(Pause),

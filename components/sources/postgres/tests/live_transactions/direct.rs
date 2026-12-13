@@ -21,6 +21,7 @@ use drasi_lib::graph::{
 use drasi_plugin_sdk::{
     lifecycle as plugin_lifecycle, DurableBootstrapProvider, PluginComponent, PluginSource,
 };
+use drasi_source_postgres::config::{Mode, PostgresSourceConfig};
 use drasi_source_postgres::{PostgresTransactionConfig, PostgresTransactionsSource};
 use std::sync::Arc;
 
@@ -37,6 +38,22 @@ pub struct DirectSource {
 }
 
 impl DirectSource {
+    /// The plugin's declaration of the same whole-commit source, on
+    /// persistent progress.
+    fn declaration(&self) -> drasi_lib::graph::InstanceDeclaration {
+        drasi_source_postgres::declaration(
+            self.inner.descriptor(),
+            &PostgresSourceConfig {
+                mode: Mode::Transactions,
+                stream: self.stream.as_str().to_owned(),
+                coordinated_snapshot: self.snapshot.is_some(),
+                persistent: false,
+                settings: self.config.clone(),
+            },
+            Some(true),
+        )
+    }
+
     pub fn new(
         id: ComponentId,
         stream: StreamId,
@@ -119,10 +136,10 @@ impl Component for DirectSource {
     /// The loaded plugin's declaration for the same mode: whole commits
     /// whose cursors require durable query progress.
     fn description(&self) -> ComponentDescription {
-        drasi_source_postgres::declaration(true).relations
+        self.declaration().relations
     }
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
-        drasi_source_postgres::declaration(true).claims()
+        self.declaration().claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()

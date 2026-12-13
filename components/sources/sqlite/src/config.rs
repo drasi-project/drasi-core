@@ -608,7 +608,29 @@ fn boolean(name: &str, description: &str) -> Field {
     Field::new(name, ValueType::Boolean, false, description).default(false)
 }
 
-/// Returns the published configuration options for `mode`.
+/// The change class of an option, as the update plan classifies it: what
+/// identifies the captured data and, in the journal factory, the journal
+/// binding (`path`, `tables`, `tableKeys`, `coordinatedSnapshot`) is `state`
+/// (unmarked); a second token is read per request (`live`); everything else
+/// is bound when the worker and listener start (`runtime`), including
+/// whether `authToken` is set (its value is a secret, so rotating it changes
+/// no fingerprint).
+///
+/// The journal factory's transaction and journal limits may only grow,
+/// which no fingerprint can express: they are `runtime`, so raising one
+/// keeps the journal; a smaller limit than a retained record fails the
+/// start until it is raised.
+fn change(name: &str) -> Option<drasi_plugin_sdk::contracts::ChangeClass> {
+    use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
+    match name {
+        STREAM | "path" | "tables" | "tableKeys" | COORDINATED => None,
+        "authTokenSecondary" => Some(Live),
+        _ => Some(Runtime),
+    }
+}
+
+/// Returns the published configuration options for `mode`, with their
+/// change classes ([`change`]).
 pub fn options(mode: Mode) -> Vec<Field> {
     let mut options = vec![
         Field::new(STREAM, ValueType::String, true, "Output stream identifier carried by every emitted change.").derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
@@ -668,6 +690,12 @@ pub fn options(mode: Mode) -> Vec<Field> {
         );
     }
     options
+        .into_iter()
+        .map(|field| match change(field.name()) {
+            Some(class) => field.change(class),
+            None => field,
+        })
+        .collect()
 }
 
 /// Returns the published configuration for `mode`.

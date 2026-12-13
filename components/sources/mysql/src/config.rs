@@ -231,7 +231,15 @@ pub fn definition(mode: Mode) -> Schema {
         "Output stream identifier carried by every emitted change.",
     )
     .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream)];
-    options.extend(definition::options());
+    // Without a cursor, the start fields only choose where the next
+    // activation starts.
+    options.extend(definition::options().into_iter().map(|field| {
+        if !mode.tracked() && definition::START_FIELDS.contains(&field.name()) {
+            field.change(drasi_plugin_sdk::contracts::ChangeClass::Runtime)
+        } else {
+            field
+        }
+    }));
     if mode.tracked() {
         options.push(
             string(RETENTION, false, "server: resume only while the server retains the history (a gap fails). untilProcessed: requires automatic binlog expiry disabled; never purges logs itself.")

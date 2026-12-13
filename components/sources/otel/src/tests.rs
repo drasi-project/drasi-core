@@ -884,3 +884,5 @@ fn an_admission_timeout_is_unavailable_on_both_transports() -> Result<()> {
     );
     Ok(())
 }
+
+mod declaration;

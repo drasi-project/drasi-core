@@ -469,6 +469,12 @@ impl IngressConfig {
 /// Field descriptions shared by the source listeners: the admission fields
 /// and [`ListenerSettings::options`]. The caller supplies its protocol's
 /// default port and message-size limit and what its header deadline bounds.
+///
+/// Each field carries its change class ([`ingress_change`]): the port,
+/// admission limits, address, connection limit, header deadline and TLS
+/// material are bound when the listener starts (`runtime`); tokens, the
+/// unauthenticated opt-in and rate limits are read per request (`live`). A
+/// network ingress source keeps no state that any of them invalidates.
 #[cfg(feature = "ingress")]
 pub fn ingress_options(
     default_port: u16,
@@ -518,6 +524,29 @@ pub fn ingress_options(
         header_read_timeout: header_read_timeout_description,
     }));
     fields
+        .into_iter()
+        .map(|field| match ingress_change(field.name()) {
+            Some(class) => field.change(class),
+            None => field,
+        })
+        .collect()
+}
+
+/// The change class of a shared ingress setting ([`ingress_options`]), as
+/// [`ListenerSettings::plan`] and [`crate::update::ingress_fields`] classify
+/// it; `None` for the derived `stream`.
+#[cfg(feature = "ingress")]
+pub fn ingress_change(name: &str) -> Option<drasi_contracts::ChangeClass> {
+    use drasi_contracts::ChangeClass::{Live, Runtime};
+    match name {
+        "stream" => None,
+        "authToken"
+        | "authTokenSecondary"
+        | "allowUnauthenticated"
+        | "rateLimitPerSecond"
+        | "rateLimitBurst" => Some(Live),
+        _ => Some(Runtime),
+    }
 }
 
 /// Upper bound on one logged field, so logs never carry whole bodies.

@@ -32,19 +32,25 @@ configuration also used by the bootstrap providers.
 Outputs carry only source replay progress (`untracked` identity, no replay
 of their own). `transactions` reads its own port view, which the graph keeps
 from its subscribers' saved progress; the declared dependency
-`source_progress` names the storage that keeps it. It declares durable
-progress and requires that storage to declare durability, so the graph
-refuses wiring it to volatile (or undeclared) storage as an `Incompatible`
-binding failure on the source node, before the source starts. The untracked factories
+`source_progress` names the storage that keeps it. It requires
+`persistence` of that storage, so the graph refuses wiring it to volatile (or
+undeclared) storage as an `Incompatible` binding failure on the source node,
+before the source starts, and provides `persistence` and `restartableOutput`
+on `out`. With `startFrom: snapshot` it requires its paired provider and
+starts after its readers (`startsAfterReaders`). The untracked factories
 (`changes`, `untracked-transactions`, `positional-changes`) keep no progress
-and declare volatile progress: after a restart they begin again at
-`startFrom`, so a persistent query they feed keeps its restored rows and
-misses changes made while the graph was stopped. The graph does not yet
-compare a producer's progress persistence with a consuming query's (MY-36
-in the remaining-work list), so that pairing is accepted. The source
-does not check durability itself at start or while running. The in-process
-wrapper in `drasi-source-mysql` declares the same description
-(`drasi_mysql_common::capture::description`).
+and claim nothing: after a restart they begin again at `startFrom`, so a
+persistent query they feed would keep its restored rows and miss changes made
+while the graph was stopped; such a reader requires `restartableOutput`,
+which they do not provide. The source does not check durability itself at
+start or while running. The in-process wrapper in `drasi-source-mysql`
+declares the same description (`drasi_mysql_common::capture::declaration`).
+
+Configuration fields are marked by what a change means (`x-drasi-change`):
+what the cursor and element identities are bound to is `state`, Restart
+fields are `runtime` (the start fields too, for the untracked factories), and
+`reconnectBudgetMs` is `live`. The transaction limits are `runtime` although
+they may only grow.
 
 ## Capture
 

@@ -121,7 +121,7 @@ pub(crate) use tests::cases as tests_cases;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use drasi_plugin_sdk::contracts::ComponentUpdateData;
+    use drasi_plugin_sdk::contracts::{ComponentUpdateData, FingerprintChange};
     use serde_json::{json, Value};
 
     pub(crate) fn base() -> Value {
@@ -185,6 +185,28 @@ pub(crate) mod tests {
                 "{field} = {value}"
             );
             covered.push(field);
+        }
+        // Every field's change class agrees with its boundary: in place
+        // changes no fingerprint, a restart only the runtime one, an
+        // unsupported change the state one. The derived stream and a
+        // secret's value enter none.
+        let schema = crate::config::definition().published();
+        let fingerprints =
+            |value: &Value| drasi_plugin_sdk::config::fingerprints(&schema, 1, value, &[]);
+        for (field, value, expected) in cases() {
+            let mut proposed = base();
+            proposed[field] = value.clone();
+            let class = match (field, expected) {
+                ("stream" | "password", _) => FingerprintChange::None,
+                (_, Some(UpdateBoundary::Pause)) => FingerprintChange::None,
+                (_, Some(UpdateBoundary::Stop)) => FingerprintChange::Runtime,
+                (_, _) => FingerprintChange::State,
+            };
+            assert_eq!(
+                fingerprints(&proposed).change_from(&fingerprints(&base())),
+                class,
+                "{field} = {value}"
+            );
         }
         covered.push("stream");
         for name in drasi_mssql_common::capture::settings::SETTINGS_FIELDS {

@@ -40,7 +40,9 @@ mod worker;
 
 use anyhow::{Context, Result};
 use config::{Mode, PostgresSourceConfig};
-use drasi_plugin_sdk::contracts::{ComponentUpdateMode, StreamId};
+use drasi_plugin_sdk::contracts::{
+    Capability, Claim, ComponentUpdateMode, KindCapabilities, StreamId,
+};
 use drasi_plugin_sdk::{
     contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
     wire::DeclareRequest, wire::UpdateRequest, ActivationCredentialContext,
@@ -115,9 +117,33 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         .with_record_namespace(
             drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
         )
-        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::progress_source(
-            PROGRESS_DEPENDENCY,
-        ))
+        .with_kind_capabilities(kind_capabilities(mode))
+}
+
+/// The kind's lists ([`declaration`]): a whole-commit source always
+/// resumes from its readers' committed progress, so it provides
+/// `persistence` and a restartable output and requires `persistence` of its
+/// progress; a row source does so when `persistent` or coordinated. Either
+/// requires stable component IDs when it owns a managed slot, whose name is
+/// derived from its ID.
+pub fn kind_capabilities(mode: Mode) -> KindCapabilities {
+    let lists =
+        KindCapabilities::new().with_may_require(Claim::component(Capability::StableComponentIds));
+    let restartable = [
+        Claim::component(Capability::Persistence),
+        Claim::any_output(Capability::RestartableOutput),
+    ];
+    let progress = Claim::slot(Capability::Persistence, PROGRESS_DEPENDENCY);
+    match mode {
+        Mode::Transactions => restartable
+            .into_iter()
+            .fold(lists, KindCapabilities::with_provides)
+            .with_requires(progress),
+        Mode::Changes => restartable
+            .into_iter()
+            .fold(lists, KindCapabilities::with_may_provide)
+            .with_may_require(progress),
+    }
 }
 
 /// Parses and validates a factory request for `mode`.
@@ -138,29 +164,56 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
     ActivationCredentialContext::new(config.settings.host, config.settings.port)
 }
 
-/// Returns the declared description: outputs carry only source replay progress,
-/// kept in the progress bound to the source. A mode whose cursors must
-/// survive a process restart requires that progress to be durable, so the
-/// graph refuses wiring it to volatile progress before anything starts.
 fn declare(mode: Mode, request: &DeclareRequest) -> Result<InstanceDeclaration> {
     let config = PostgresSourceConfig::from_value(mode, &request.request.configuration)?;
-    let declaration = declaration(config.recoverable());
-    // The source owns its paired providers' settings: it declares the
-    // protocol they must use instead of their configuration repeating its own.
-    Ok(match bootstrap::offer(mode, config.coordinated_snapshot) {
-        Some(offer) => {
-            let relations = declaration.relations.clone().with_coordination(offer);
-            declaration.with_relations(relations)
-        }
-        None => declaration,
-    })
+    Ok(declaration(
+        &request.descriptor,
+        &config,
+        request.bound_persistence(PROGRESS_DEPENDENCY),
+    ))
 }
 
-/// Returns the declaration of a source whose cursors are `recoverable`
-/// across a process restart; direct (test) bindings of the same source
+/// Returns the declaration of the source `config` configures, whose
+/// progress is bound to resources that provide `persistence` when
+/// `progress` is `Some(true)`; direct (test) bindings of the same source
 /// declare the same.
-pub fn declaration(recoverable: bool) -> InstanceDeclaration {
-    drasi_plugin_sdk::wire::progress_source_declaration(PROGRESS_DEPENDENCY, recoverable)
+///
+/// Outputs carry only source replay progress, kept in the progress bound to
+/// the source, so they claim no producer identity. A source whose cursors
+/// must survive a process restart ([`PostgresSourceConfig::recoverable`])
+/// requires that progress to be persistent, so the graph refuses wiring it
+/// to volatile progress before anything starts; it then provides
+/// `persistence`, and its output is restartable: a reader that kept its
+/// position resumes exactly after it. A managed slot is named after the
+/// graph and the source's ID, so the source requires stable component IDs.
+///
+/// Relations: the coordination offer its paired providers must use (the
+/// source owns their settings), and `startsAfterReaders` when its start
+/// waits for its readers: a coordinated source starts from the slot its
+/// paired provider hands over, and a row source whose progress is on no
+/// persistent store starts once each subscriber has recovered its progress.
+pub fn declaration(
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
+    config: &PostgresSourceConfig,
+    progress: Option<bool>,
+) -> InstanceDeclaration {
+    let recoverable = config.recoverable();
+    let mut declaration =
+        drasi_plugin_sdk::wire::progress_source_declaration(PROGRESS_DEPENDENCY, recoverable);
+    if recoverable {
+        declaration = declaration.providing_on_outputs(descriptor, Capability::RestartableOutput);
+    }
+    if config.settings.slot_ownership == SlotOwnership::Managed {
+        declaration = declaration.requiring(Claim::component(Capability::StableComponentIds));
+    }
+    let mut relations = declaration.relations.clone();
+    if let Some(offer) = bootstrap::offer(config.mode, config.coordinated_snapshot) {
+        relations = relations.with_coordination(offer);
+    }
+    if config.coordinated_snapshot || (!recoverable && progress != Some(true)) {
+        relations = relations.with_starts_after_readers();
+    }
+    declaration.with_relations(relations)
 }
 
 /// The dependency the source's progress is bound to.
@@ -265,6 +318,8 @@ fn create(
 
 #[cfg(test)]
 mod tests {
+    mod declaration;
+
     use super::*;
     use drasi_plugin_sdk::__host::ExportedPlugin;
     use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};

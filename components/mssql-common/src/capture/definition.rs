@@ -23,9 +23,37 @@ fn integer(name: &str, description: &str, default: u64, minimum: i64, maximum: u
         .maximum(maximum)
 }
 
-/// Every settings option, in [`SETTINGS_FIELDS`] order.
+/// The change class of a settings option, as the source's update plan
+/// classifies it: what its committed cursors and owned barrier markers are
+/// bound to (the database, table selection and keys, `barrierTable`) is
+/// `state` (unmarked); connection, credentials, encryption, timeouts, the
+/// server time zone and `startPosition` (which has no effect once cursors
+/// exist) are bound at the next start (`runtime`); polling, page and
+/// reconnect limits are read at the next poll (`live`).
+fn change(name: &str) -> Option<drasi_plugin_sdk::contracts::ChangeClass> {
+    use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
+    match name {
+        "pollIntervalMs" | "maxRows" | "maxBytes" | "reconnectBudgetMs" => Some(Live),
+        "host"
+        | "port"
+        | "user"
+        | "password"
+        | "encryption"
+        | "trustServerCertificate"
+        | "tlsCaPem"
+        | "hostNameInCertificate"
+        | "connectTimeoutMs"
+        | "commandTimeoutMs"
+        | "serverTimeZone"
+        | "startPosition" => Some(Runtime),
+        _ => None,
+    }
+}
+
+/// Every settings option, in [`SETTINGS_FIELDS`] order, with its change
+/// class ([`change`]).
 pub fn options() -> Vec<Field> {
-    vec![
+    let options = vec![
         string("host", false, "SQL Server host name or address. Also the endpoint passed to an activation identity provider.").default(DEFAULT_HOST),
         integer("port", "SQL Server TCP port.", u64::from(DEFAULT_PORT), 1, u64::from(u16::MAX)),
         string("database", true, "Database whose CDC capture instances are read."),
@@ -55,7 +83,14 @@ pub fn options() -> Vec<Field> {
         integer("maxRows", "Page size: the most change groups read and changes emitted per poll.", DEFAULT_MAX_ROWS as u64, 1, MAX_MAX_ROWS as u64),
         integer("maxBytes", "Most record payload bytes per page; one change must fit.", DEFAULT_MAX_BYTES as u64, MIN_MAX_BYTES as i64, MAX_MAX_BYTES as u64),
         integer("reconnectBudgetMs", "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.", DEFAULT_RECONNECT_BUDGET_MS, 0, MAX_RECONNECT_BUDGET_MS),
-    ]
+    ];
+    options
+        .into_iter()
+        .map(|field| match change(field.name()) {
+            Some(class) => field.change(class),
+            None => field,
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -747,3 +747,5 @@ async fn bootstrap_emits_ten_deterministic_nodes_in_the_served_namespace() -> an
     assert!(bootstrap(BootstrapSession::new(None, None)).await.is_err());
     Ok(())
 }
+
+mod declaration;

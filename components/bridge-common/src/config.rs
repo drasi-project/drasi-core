@@ -538,8 +538,10 @@ pub fn identifier(value: &str) -> Result<()> {
 
 /// The declaration of a bridge receiver (a source): a durable profile
 /// publishes through its Host admission channel, of which it requires
-/// `persistence`, under a restart-stable producer identity; a volatile
-/// profile publishes under a new volatile identity on every construction.
+/// `persistence`, under a restart-stable producer identity, and carries no
+/// starting state; a volatile profile publishes under a new volatile
+/// identity on every construction and serves the producer's current
+/// contents the link carries as its readers' starting state.
 pub fn receiver_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     profile: Profile,
@@ -548,7 +550,8 @@ pub fn receiver_declaration(
     match profile {
         Profile::Durable => InstanceDeclaration::origin_outputs(descriptor, true)
             .requiring(Claim::slot(Capability::Persistence, "admission")),
-        Profile::Volatile => InstanceDeclaration::origin_outputs(descriptor, false),
+        Profile::Volatile => InstanceDeclaration::origin_outputs(descriptor, false)
+            .providing_on_outputs(descriptor, Capability::StartingState),
     }
 }
 
@@ -556,6 +559,7 @@ pub fn receiver_declaration(
 pub fn receiver_kind_capabilities() -> drasi_contracts::KindCapabilities {
     use drasi_contracts::{Capability, Claim};
     drasi_contracts::KindCapabilities::origin_outputs()
+        .with_may_provide(Claim::any_output(Capability::StartingState))
         .with_may_require(Claim::slot(Capability::Persistence, "admission"))
 }
 

@@ -9,7 +9,7 @@
 //! graph elements. [`OtelSourceConfig::projection`] extracts the latter as
 //! the [`Projection`] read per request.
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use drasi_plugin_sdk::contracts::StreamId;
 use serde::{Deserialize, Serialize};
@@ -278,6 +278,7 @@ pub struct Projection {
 impl OtelSourceConfig {
     /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime, State};
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // The shared listener fields, with the single `port` replaced by one
         // port per protocol.
@@ -294,25 +295,25 @@ impl OtelSourceConfig {
             Field::new(name, Array, false, description).default(serde_json::json!([]))
         };
         fields.extend([
-            Field::new("ingressCapacity", Integer, false, "Maximum simultaneous export requests being admitted; also bounds the volatile ingress queue.").default(shared::ingress_capacity()).minimum(MIN_INGRESS_CAPACITY as i64).maximum(shared::MAX_INGRESS_CAPACITY as u64),
-            Field::new("protocols", Array, false, "OTLP transports to serve: \"grpc\" and/or \"http\" (binary protobuf). At least one, without duplicates.").default(serde_json::json!(["grpc"])),
-            Field::new("grpcPort", Integer, false, "OTLP/gRPC port, used when protocols contains grpc. Zero requests an available port.").default(grpc_port()).minimum(0).maximum(u16::MAX as u64),
-            Field::new("httpPort", Integer, false, "OTLP/HTTP port, used when protocols contains http. Zero requests an available port.").default(http_port()).minimum(0).maximum(u16::MAX as u64),
-            list("metricAllowlist", "Metric names that become Metric nodes. '*' is the only wildcard; an empty list admits no metric."),
-            list("metricIdentityAttributes", "Data-point attribute keys appended to a Metric's identity, so each combination of their values is its own node."),
-            Field::new("destinationAttributes", Array, false, "Span attribute keys tried in order to name a span's callee; the first nonempty value wins. Empty disables DEPENDS_ON.").default(destination_attributes()),
-            Field::new("spanKinds", Array, false, "Span kinds that may produce DEPENDS_ON: UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER.").default(serde_json::json!(["CLIENT"])),
-            Field::new("heartbeatMetric", String, false, "Metric name that refreshes a service's Heartbeat node; it need not be allowlisted."),
-            Field::new("heartbeatEventName", String, false, "Log event_name that refreshes a service's Heartbeat node, regardless of severity."),
-            Field::new("logMinSeverity", String, false, "Minimum severity of a LogEvent: TRACE, DEBUG, INFO, WARN, ERROR or FATAL.").default("ERROR"),
-            list("logEventNameAllowlist", "When nonempty, only log records whose event_name matches become LogEvents. '*' is the only wildcard."),
-            Field::new("logEventTtlMs", Integer, false, "LogEvent lifetime in milliseconds from receipt.").default(log_event_ttl_ms()).minimum(MIN_TTL_MS as i64).maximum(MAX_TTL_MS),
-            Field::new("dependencyTtlMs", Integer, false, "DEPENDS_ON lifetime in milliseconds from the last refreshing span's receipt.").default(dependency_ttl_ms()).minimum(MIN_TTL_MS as i64).maximum(MAX_TTL_MS),
-            Field::new("maxServices", Integer, false, "Maximum distinct live Service nodes.").default(max_services()).minimum(1).maximum(MAX_CARDINALITY as u64),
-            Field::new("maxMetrics", Integer, false, "Maximum distinct live Metric nodes.").default(max_metrics()).minimum(1).maximum(MAX_CARDINALITY as u64),
-            Field::new("maxDependencies", Integer, false, "Maximum live DEPENDS_ON relations.").default(max_dependencies()).minimum(1).maximum(MAX_CARDINALITY as u64),
-            Field::new("maxLogEvents", Integer, false, "Maximum live LogEvent nodes.").default(max_log_events()).minimum(1).maximum(MAX_CARDINALITY as u64),
-            Field::new("rejectDerived", Boolean, false, "Drop records whose resource or attributes carry drasi.source.origin=derived, so exported Drasi output cannot loop back.").default(reject_derived()),
+            Field::new("ingressCapacity", Integer, false, "Maximum simultaneous export requests being admitted; also bounds the volatile ingress queue.").default(shared::ingress_capacity()).minimum(MIN_INGRESS_CAPACITY as i64).maximum(shared::MAX_INGRESS_CAPACITY as u64).change(Runtime),
+            Field::new("protocols", Array, false, "OTLP transports to serve: \"grpc\" and/or \"http\" (binary protobuf). At least one, without duplicates.").default(serde_json::json!(["grpc"])).change(Runtime),
+            Field::new("grpcPort", Integer, false, "OTLP/gRPC port, used when protocols contains grpc. Zero requests an available port.").default(grpc_port()).minimum(0).maximum(u16::MAX as u64).change(Runtime),
+            Field::new("httpPort", Integer, false, "OTLP/HTTP port, used when protocols contains http. Zero requests an available port.").default(http_port()).minimum(0).maximum(u16::MAX as u64).change(Runtime),
+            list("metricAllowlist", "Metric names that become Metric nodes. '*' is the only wildcard; an empty list admits no metric.").change(Live),
+            list("metricIdentityAttributes", "Data-point attribute keys appended to a Metric's identity, so each combination of their values is its own node.").change(State),
+            Field::new("destinationAttributes", Array, false, "Span attribute keys tried in order to name a span's callee; the first nonempty value wins. Empty disables DEPENDS_ON.").default(destination_attributes()).change(Live),
+            Field::new("spanKinds", Array, false, "Span kinds that may produce DEPENDS_ON: UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER.").default(serde_json::json!(["CLIENT"])).change(Live),
+            Field::new("heartbeatMetric", String, false, "Metric name that refreshes a service's Heartbeat node; it need not be allowlisted.").change(Live),
+            Field::new("heartbeatEventName", String, false, "Log event_name that refreshes a service's Heartbeat node, regardless of severity.").change(Live),
+            Field::new("logMinSeverity", String, false, "Minimum severity of a LogEvent: TRACE, DEBUG, INFO, WARN, ERROR or FATAL.").default("ERROR").change(Live),
+            list("logEventNameAllowlist", "When nonempty, only log records whose event_name matches become LogEvents. '*' is the only wildcard.").change(Live),
+            Field::new("logEventTtlMs", Integer, false, "LogEvent lifetime in milliseconds from receipt.").default(log_event_ttl_ms()).minimum(MIN_TTL_MS as i64).maximum(MAX_TTL_MS).change(Live),
+            Field::new("dependencyTtlMs", Integer, false, "DEPENDS_ON lifetime in milliseconds from the last refreshing span's receipt.").default(dependency_ttl_ms()).minimum(MIN_TTL_MS as i64).maximum(MAX_TTL_MS).change(Live),
+            Field::new("maxServices", Integer, false, "Maximum distinct live Service nodes.").default(max_services()).minimum(1).maximum(MAX_CARDINALITY as u64).change(Live),
+            Field::new("maxMetrics", Integer, false, "Maximum distinct live Metric nodes.").default(max_metrics()).minimum(1).maximum(MAX_CARDINALITY as u64).change(Live),
+            Field::new("maxDependencies", Integer, false, "Maximum live DEPENDS_ON relations.").default(max_dependencies()).minimum(1).maximum(MAX_CARDINALITY as u64).change(Live),
+            Field::new("maxLogEvents", Integer, false, "Maximum live LogEvent nodes.").default(max_log_events()).minimum(1).maximum(MAX_CARDINALITY as u64).change(Live),
+            Field::new("rejectDerived", Boolean, false, "Drop records whose resource or attributes carry drasi.source.origin=derived, so exported Drasi output cannot loop back.").default(reject_derived()).change(Live),
         ]);
         Schema::new(fields)
     }
@@ -342,18 +343,17 @@ impl OtelSourceConfig {
             "ingressCapacity",
             format!("ingressCapacity must be at least {MIN_INGRESS_CAPACITY}"),
         )?;
-        ensure!(
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
             !self.protocols.is_empty(),
-            "protocols must name at least one transport"
-        );
-        ensure!(
-            self.protocols.len() == 1 || self.protocols[0] != self.protocols[1],
-            "protocols must not repeat a transport"
-        );
-        ensure!(
-            self.protocols.len() <= 2,
-            "protocols must not repeat a transport"
-        );
+            "protocols",
+            "protocols must name at least one transport",
+        )?;
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            self.protocols.len() <= 2
+                && (self.protocols.len() < 2 || self.protocols[0] != self.protocols[1]),
+            "protocols",
+            "protocols must not repeat a transport",
+        )?;
         if self.serves(Protocol::Grpc) && self.serves(Protocol::Http) {
             drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                 self.grpc_port == 0 || self.grpc_port != self.http_port,

@@ -75,30 +75,51 @@ pub fn plugin() -> Result<PluginDefinition> {
     )
 }
 
-/// Returns the declaration. Outputs carry only source replay progress, kept
-/// in the source's port view (`source_progress`), which confirms the oldest
-/// position its subscribers saved, so they claim no producer identity. The
-/// source replays from that position and holds a fresh origin until the
-/// owner committed it, so it provides `persistence` exactly when the bound
-/// owner does: a persistent owner gives a source that resumes after a
-/// process restart, another one that starts again at `startPosition`. Either
-/// binding is accepted.
+/// Returns the declaration of the source `config` configures, whose
+/// progress is bound to resources that provide `persistence` when
+/// `source_progress` is `Some(true)`, without its coordination offer.
+///
+/// Outputs carry only source replay progress, kept in the source's port view
+/// (`source_progress`), which confirms the oldest position its subscribers
+/// saved, so they claim no producer identity. The source replays from that
+/// position and holds a fresh origin until the owner committed it, so it
+/// provides `persistence` and a restartable output exactly when the bound
+/// owner is persistent: it then resumes after a process restart, otherwise
+/// it starts again at `startPosition`. Either binding is accepted. Progress
+/// on no persistent store is ready only once each subscriber has recovered
+/// its own, so the source then starts after its readers. The barrier markers
+/// a `barrierTable` holds are named after the source's ID, so they require
+/// stable component IDs.
 pub fn declaration(
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
+    config: &MsSqlSourceConfig,
     source_progress: Option<bool>,
 ) -> drasi_plugin_sdk::contracts::InstanceDeclaration {
-    use drasi_plugin_sdk::contracts::{Capability, Claim, InstanceDeclaration};
-    let declaration = InstanceDeclaration::undeclared();
+    use drasi_plugin_sdk::contracts::{
+        Capability, Claim, ComponentDescription, InstanceDeclaration,
+    };
+    let mut declaration = InstanceDeclaration::undeclared();
     if source_progress == Some(true) {
-        declaration.providing(Claim::component(Capability::Persistence))
+        declaration = declaration
+            .providing(Claim::component(Capability::Persistence))
+            .providing_on_outputs(descriptor, Capability::RestartableOutput);
     } else {
-        declaration
+        declaration = declaration
+            .with_relations(ComponentDescription::undeclared().with_starts_after_readers());
     }
+    if config.settings.barrier_table.is_some() {
+        declaration = declaration.requiring(Claim::component(Capability::StableComponentIds));
+    }
+    declaration
 }
 
 /// The lists of the source ([`declaration`]).
 pub fn kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
     use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
-    KindCapabilities::new().with_may_provide(Claim::component(Capability::Persistence))
+    KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_may_provide(Claim::any_output(Capability::RestartableOutput))
+        .with_may_require(Claim::component(Capability::StableComponentIds))
 }
 
 impl MsSqlChangesFactory {
@@ -138,9 +159,14 @@ impl Factory for MsSqlChangesFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        let config = MsSqlSourceConfig::from_value(&request.request.configuration)?;
         coordinator::declare(
             request,
-            declaration(request.bound_persistence("source_progress")),
+            declaration(
+                &request.descriptor,
+                &config,
+                request.bound_persistence("source_progress"),
+            ),
         )
     }
     fn metadata(&self) -> FactoryMetadata {
@@ -264,51 +290,159 @@ mod tests {
     }
 
     /// The source's progress is its owner's cursor, so it provides
-    /// `persistence` exactly when the bound owner does and accepts either
-    /// binding; outputs carry no producer identity.
+    /// `persistence` and a restartable output exactly when the bound owner
+    /// is persistent, and otherwise starts after its readers; it accepts
+    /// either binding, and outputs carry no producer identity. Owned barrier
+    /// markers require stable component IDs. Together the variants make
+    /// every claim of the kind's lists.
     #[test]
-    fn declaration_follows_the_bound_source_progress_persistence() -> Result<()> {
+    fn declaration_follows_the_bound_progress_and_the_barrier_table() -> Result<()> {
         use drasi_plugin_sdk::contracts::{
-            check_dependency, Capability, Claim, ComponentDescriptor, PortId, Site,
+            check_dependency, Capability, Claim, InstanceClaims, PortId, Site,
         };
+        use drasi_plugin_sdk::wire::{DeclareRequest, DeclareResponse};
         let id = drasi_plugin_sdk::contracts::ComponentId::generate();
-        let request = drasi_plugin_sdk::testing::create_request(
-            &MsSqlChangesFactory,
-            &id,
-            serde_json::json!({"stream": "s/out", "database": "d", "user": "u", "password": "p"}),
-        );
-        let descriptor = ComponentDescriptor::try_new(id, MsSqlSource::ports())?;
         let metadata = MsSqlChangesFactory.metadata();
-        for (bound, persistent) in [
-            (Some(vec![Claim::component(Capability::Persistence)]), true),
-            (Some(Vec::new()), false),
-            (None, false),
+        metadata
+            .kind_capabilities
+            .validate(&metadata.kind_sites())?;
+        let descriptor = metadata.descriptor(id.clone())?;
+        let out = PortId::try_new("out")?;
+        let persistent = InstanceClaims::new()
+            .providing(Claim::component(Capability::Persistence))
+            .providing(Claim::output(Capability::RestartableOutput, out.clone()));
+        let barrier = Claim::component(Capability::StableComponentIds);
+        let mut all = Vec::new();
+        for (bound, barrier_table, expected, starts_after_readers) in [
+            (Some(true), false, persistent.clone(), false),
+            (Some(false), false, InstanceClaims::new(), true),
+            (None, false, InstanceClaims::new(), true),
+            (
+                Some(true),
+                true,
+                persistent.clone().requiring(barrier.clone()),
+                false,
+            ),
+            (
+                None,
+                true,
+                InstanceClaims::new().requiring(barrier.clone()),
+                true,
+            ),
         ] {
-            let declared =
-                MsSqlChangesFactory.declare(&drasi_plugin_sdk::wire::DeclareRequest {
-                    request: request.clone(),
-                    descriptor: descriptor.clone(),
-                    bound: bound
-                        .map(|claims| ("source_progress".to_owned(), claims))
-                        .into_iter()
-                        .collect(),
-                    unresolved: Vec::new(),
-                })?;
-            let claims = declared.claims();
+            let mut configuration = serde_json::json!({"stream": "s/out", "database": "d", "user": "u", "password": "p"});
+            if barrier_table {
+                configuration["barrierTable"] = serde_json::json!("drasi.Barrier");
+            }
+            let request = DeclareRequest {
+                request: drasi_plugin_sdk::testing::create_request(
+                    &MsSqlChangesFactory,
+                    &id,
+                    configuration,
+                ),
+                descriptor: descriptor.clone(),
+                bound: bound
+                    .map(|persistent| {
+                        let claims = if persistent {
+                            vec![Claim::component(Capability::Persistence)]
+                        } else {
+                            Vec::new()
+                        };
+                        ("source_progress".to_owned(), claims)
+                    })
+                    .into_iter()
+                    .collect(),
+                unresolved: Vec::new(),
+            };
+            let DeclareResponse::Declared(declared) =
+                drasi_plugin_sdk::checked_declaration(&MsSqlChangesFactory, &metadata, &request)?
+            else {
+                anyhow::bail!("refused");
+            };
+            let claims = declared.claims().with_laws();
+            assert_eq!(claims, expected.with_laws(), "{bound:?} {barrier_table}");
             assert_eq!(
-                claims.provides(Capability::Persistence, &Site::Component),
-                persistent
+                declared.relations.starts_after_readers,
+                starts_after_readers
             );
-            assert_eq!(claims.output_identity(&PortId::try_new("out")?), None);
-            declared
-                .validate(&descriptor)
-                .map_err(|error| anyhow::anyhow!("{error}"))?;
-            metadata
-                .kind_capabilities
-                .admits(&claims, &metadata.kind_sites())?;
+            assert!(declared.relations.coordination.is_some());
+            assert_eq!(claims.output_identity(&out), None);
             for resource in [vec![Claim::component(Capability::Persistence)], Vec::new()] {
                 assert!(check_dependency(&claims, "source_progress", &resource).is_ok());
             }
+            all.push(claims);
+        }
+        let lists = metadata.kind_capabilities.with_laws();
+        for claim in lists.provides.iter().chain(&lists.may_provide) {
+            let claim = match claim.site {
+                Site::AnyOutput => Claim::output(claim.capability, out.clone()),
+                _ => claim.clone(),
+            };
+            assert!(
+                all.iter().any(|claims| claims.provides.contains(&claim)),
+                "{claim}"
+            );
+        }
+        for claim in lists.requires.iter().chain(&lists.may_require) {
+            assert!(
+                all.iter().any(|claims| claims.requires.contains(claim)),
+                "{claim}"
+            );
+        }
+        Ok(())
+    }
+
+    /// A secret's value, written or as a placeholder, never enters a
+    /// fingerprint; the factory's own rules refuse at their setting.
+    #[test]
+    fn secrets_never_change_a_fingerprint_and_refusals_name_their_setting() -> Result<()> {
+        use drasi_plugin_sdk::wire::{DeclareRequest, DeclareResponse};
+        let id = drasi_plugin_sdk::contracts::ComponentId::generate();
+        let metadata = MsSqlChangesFactory.metadata();
+        let declare = |extra: serde_json::Value, unresolved: &[&str]| -> Result<DeclareResponse> {
+            let mut configuration =
+                serde_json::json!({"stream": "s/out", "database": "d", "user": "u"});
+            for (key, value) in extra.as_object().into_iter().flatten() {
+                configuration[key] = value.clone();
+            }
+            let request = DeclareRequest {
+                request: drasi_plugin_sdk::testing::create_request(
+                    &MsSqlChangesFactory,
+                    &id,
+                    configuration,
+                ),
+                descriptor: metadata.descriptor(id.clone())?,
+                bound: Default::default(),
+                unresolved: unresolved.iter().map(|place| (*place).to_owned()).collect(),
+            };
+            drasi_plugin_sdk::checked_declaration(&MsSqlChangesFactory, &metadata, &request)
+        };
+        let fingerprints = |password: &str, unresolved: &[&str]| -> Result<_> {
+            match declare(serde_json::json!({"password": password}), unresolved)? {
+                DeclareResponse::Declared(declared) => Ok(declared.fingerprints),
+                DeclareResponse::Refused(refusal) => anyhow::bail!("{refusal}"),
+            }
+        };
+        let one = fingerprints("first", &[])?;
+        assert_eq!(one, fingerprints("first", &[])?);
+        assert_eq!(one, fingerprints("second", &[])?);
+        assert_eq!(one, fingerprints("${secret:sql-password}", &["/password"])?);
+        for (extra, field) in [
+            (serde_json::json!({"maxRows": 0}), "maxRows"),
+            (serde_json::json!({"serverTimeZone": ""}), "serverTimeZone"),
+            (
+                serde_json::json!({"barrierTable": "dbo.Items", "tables": ["dbo.Items"]}),
+                "barrierTable",
+            ),
+            (
+                serde_json::json!({"tables": ["dbo.Items", "dbo.Items"]}),
+                "tables",
+            ),
+        ] {
+            let DeclareResponse::Refused(refusal) = declare(extra.clone(), &[])? else {
+                anyhow::bail!("{extra} was declared");
+            };
+            assert_eq!(refusal.field.as_deref(), Some(field), "{extra}: {refusal}");
         }
         Ok(())
     }

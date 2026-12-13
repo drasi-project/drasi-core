@@ -61,28 +61,39 @@ pub enum SqliteProgress {
     Single,
 }
 
-/// The declaration a SQLite source makes. Outputs carry only source replay
-/// progress, so they claim no producer identity. A journal replays from
-/// cursors kept in the bound progress, so the source then provides
-/// `persistence` and requires it of its `source_progress` slot (the graph
-/// refuses a volatile binding); without a journal the source keeps no
-/// progress and claims nothing.
-pub fn declaration(progress: SqliteProgress) -> drasi_contracts::InstanceDeclaration {
+/// The declaration a SQLite source with `descriptor` makes. Outputs carry
+/// only source replay progress, so they claim no producer identity. A
+/// journal replays from cursors kept in the bound progress, so the source
+/// then provides `persistence` and requires it of its `source_progress` slot
+/// (the graph refuses a volatile binding), and its output is restartable: a
+/// reader that kept its position resumes exactly after it. The journal
+/// tables are bound to the source's ID, so a journal also requires stable
+/// component IDs. Without a journal the source keeps no progress and claims
+/// nothing.
+pub fn declaration(
+    progress: SqliteProgress,
+    descriptor: &drasi_contracts::ComponentDescriptor,
+) -> drasi_contracts::InstanceDeclaration {
     use drasi_contracts::{Capability, Claim, InstanceDeclaration};
     if progress == SqliteProgress::None {
         return InstanceDeclaration::undeclared();
     }
     InstanceDeclaration::undeclared()
         .providing(Claim::component(Capability::Persistence))
+        .providing_on_outputs(descriptor, Capability::RestartableOutput)
         .requiring(Claim::slot(Capability::Persistence, "source_progress"))
+        .requiring(Claim::component(Capability::StableComponentIds))
 }
 
-/// The lists of a SQLite source ([`declaration`]).
+/// The lists of a SQLite journal source ([`declaration`]): every instance
+/// keeps a journal.
 pub fn kind_capabilities() -> drasi_contracts::KindCapabilities {
     use drasi_contracts::{Capability, Claim, KindCapabilities};
     KindCapabilities::new()
-        .with_may_provide(Claim::component(Capability::Persistence))
-        .with_may_require(Claim::slot(Capability::Persistence, "source_progress"))
+        .with_provides(Claim::component(Capability::Persistence))
+        .with_provides(Claim::any_output(Capability::RestartableOutput))
+        .with_requires(Claim::slot(Capability::Persistence, "source_progress"))
+        .with_requires(Claim::component(Capability::StableComponentIds))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -73,7 +73,8 @@ impl Factory for BridgeSourceFactory {
     /// Declares the output: a durable link publishes through its admission
     /// journal, of which it requires `persistence`, under a restart-stable
     /// producer identity; a volatile link under a new volatile identity on
-    /// every construction.
+    /// every construction, and serves the producer's current contents as
+    /// its readers' starting state.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = definition::parse(
             &request.request,
@@ -127,11 +128,4 @@ impl Factory for BridgeSourceFactory {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn plugin_definition_is_valid() {
-        plugin().expect("valid bridge source plugin");
-    }
-}
+mod tests;

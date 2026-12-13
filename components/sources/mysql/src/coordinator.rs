@@ -63,6 +63,10 @@ pub fn offer(config: &MySqlSourceConfig) -> Option<BootstrapCoordination> {
 }
 
 /// Adds the configured source's coordination offer to its description.
+///
+/// A source that requires its paired provider (`startFrom: snapshot`)
+/// starts from the boundary that provider hands over, so it starts only
+/// after its readers have started (`startsAfterReaders`).
 pub(crate) fn declare(
     mode: Mode,
     request: &drasi_plugin_sdk::wire::DeclareRequest,
@@ -71,8 +75,11 @@ pub(crate) fn declare(
     let config = MySqlSourceConfig::from_value(mode, &request.request.configuration)?;
     Ok(match offer(&config) {
         Some(offer) => {
-            let relations = declaration.relations.clone().with_coordination(offer);
-            declaration.with_relations(relations)
+            let mut relations = declaration.relations.clone();
+            if offer.required {
+                relations = relations.with_starts_after_readers();
+            }
+            declaration.with_relations(relations.with_coordination(offer))
         }
         None => declaration,
     })

@@ -3,7 +3,7 @@
 
 //! Configuration for `drasi.network/http-source`.
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::contracts::RefusesSetting;
 pub mod webhook;
 use drasi_network_common::batching::{AdaptiveBatchSettings, BatchLimit};
@@ -66,6 +66,7 @@ pub struct HttpSourceConfig {
 /// authentication secrets are secret positions, so the Host resolves secret
 /// references there.
 fn webhooks_option() -> drasi_plugin_sdk::config::Field {
+    use drasi_plugin_sdk::contracts::ChangeClass;
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;
     let behavior = || ["acceptAndLog", "acceptAndSkip", "reject"].map(|behavior| json!(behavior));
@@ -255,6 +256,9 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
             Field::item(Object, "One mapping.").members(mapping),
         ),
     ]);
+    // Routes are resolved per request, so they change in place; CORS and
+    // whether webhooks replace the standard routes are bound when the
+    // listener starts.
     let webhooks = Schema::new([
         Field::new(
             "errorBehavior",
@@ -263,14 +267,16 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
             "What a mapping or routing problem does: acceptAndLog, acceptAndSkip or reject.",
         )
         .default(json!("acceptAndLog"))
-        .allowed(behavior()),
+        .allowed(behavior())
+        .change(ChangeClass::Live),
         Field::object("cors", false, "CORS settings (see CONFIGURATION.md).", cors),
         Field::array(
             "routes",
             true,
             "Webhook routes.",
             Field::item(Object, "One route.").members(route),
-        ),
+        )
+        .change(ChangeClass::Live),
     ]);
     Field::object(
         "webhooks",
@@ -278,11 +284,13 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
         "Custom webhook routes with authentication, JSON/XML/YAML/text parsing, conditions, mapping, timestamps and CORS. When present, replaces the standard event routes. See CONFIGURATION.md.",
         webhooks,
     )
+    .change(ChangeClass::Runtime)
 }
 
 impl HttpSourceConfig {
     /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::contracts::ChangeClass;
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         let mut fields = shared::ingress_options(
             port(),
@@ -291,8 +299,8 @@ impl HttpSourceConfig {
             "Deadline in milliseconds for a client to send complete request headers; bounds slow clients and graceful shutdown.",
         );
         fields.extend([
-            Field::new("maxBatchSize", Integer, false, "Maximum events in one batch request.").default(default_max_batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64),
-            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Bounded prefetch in volatile mode using throughput tiers; each event remains a separate graph envelope. Not allowed with durable admission.", "ingressCapacity")),
+            Field::new("maxBatchSize", Integer, false, "Maximum events in one batch request.").default(default_max_batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64).change(ChangeClass::Live),
+            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Bounded prefetch in volatile mode using throughput tiers; each event remains a separate graph envelope. Not allowed with durable admission.", "ingressCapacity")).change(ChangeClass::Runtime),
             webhooks_option(),
         ]);
         Schema::new(fields)
@@ -384,15 +392,18 @@ impl HttpSourceConfig {
             .validate_exposure(!self.webhook_mode() || durable)?;
         if let Some(webhooks) = &self.webhooks {
             if !self.listener.ip()?.is_loopback() && !self.listener.allow_unauthenticated {
-                for route in &webhooks.routes {
-                    ensure!(
+                for (index, route) in webhooks.routes.iter().enumerate() {
+                    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
                         route
                             .auth
                             .as_ref()
                             .is_some_and(|auth| auth.signature.is_some() || auth.bearer.is_some()),
-                        "webhook route {} has no authentication; a non-loopback listener requires route authentication or allowUnauthenticated: true",
-                        route.path
-                    );
+                        format!("webhooks.routes[{index}].auth"),
+                        format!(
+                            "webhook route {} has no authentication; a non-loopback listener requires route authentication or allowUnauthenticated: true",
+                            route.path
+                        ),
+                    )?;
                 }
             }
         }

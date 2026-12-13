@@ -144,14 +144,21 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         })
 }
 
-/// Returns the declaration of a `mode` source: the journal factory requires
-/// persistent progress; the others keep none.
-pub fn declaration(mode: Mode) -> drasi_plugin_sdk::contracts::InstanceDeclaration {
+/// Returns the declaration of a `mode` source with `descriptor`: the
+/// journal factory requires persistent progress and stable component IDs,
+/// and its output is restartable; the others keep no progress.
+pub fn declaration(
+    mode: Mode,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
+) -> drasi_plugin_sdk::contracts::InstanceDeclaration {
     use drasi_sqlite_common::capture::SqliteProgress;
-    let declaration = drasi_sqlite_common::capture::declaration(match mode {
-        Mode::Replay => SqliteProgress::Single,
-        Mode::Changes | Mode::Transactions => SqliteProgress::None,
-    });
+    let declaration = drasi_sqlite_common::capture::declaration(
+        match mode {
+            Mode::Replay => SqliteProgress::Single,
+            Mode::Changes | Mode::Transactions => SqliteProgress::None,
+        },
+        descriptor,
+    );
     if mode.journal() {
         let relations = declaration.relations.clone().with_rereads();
         declaration.with_relations(relations)
@@ -160,27 +167,31 @@ pub fn declaration(mode: Mode) -> drasi_plugin_sdk::contracts::InstanceDeclarati
     }
 }
 
-/// Returns the declaration for one configuration: the progress claims of
-/// [`declaration`], the element identities every factory produces (compared
-/// with a connected file snapshot), and, for a journal factory with
-/// `coordinatedSnapshot: true`, the coordination protocol its paired
-/// providers must use. Coordination is then required: the source admits no
-/// live write before its coordinated snapshot.
+/// Returns the declaration for one configuration of a source with
+/// `descriptor`: the progress claims of [`declaration`], the element
+/// identities every factory produces (compared with a connected file
+/// snapshot), and, for a journal factory with `coordinatedSnapshot: true`,
+/// the coordination protocol its paired providers must use. Coordination is
+/// then required: the source admits no live write before its coordinated
+/// snapshot, which its paired providers hand over, so it starts only after
+/// its readers have started (`startsAfterReaders`).
 pub fn configuration_declaration(
     config: &SqliteSourceConfig,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
     let keys: Vec<drasi_sqlite_common::TableKey> = config.settings.table_keys.clone();
-    let declaration = declaration(config.mode);
+    let declaration = declaration(config.mode, descriptor);
     let mut relations = declaration.relations.clone().with_element_identity(
         drasi_sqlite_common::capture::element_identity(&config.settings.tables, &keys)?,
     );
     if config.mode.journal() && config.coordinated_snapshot {
-        relations =
-            relations.with_coordination(drasi_plugin_sdk::contracts::BootstrapCoordination {
+        relations = relations
+            .with_coordination(drasi_plugin_sdk::contracts::BootstrapCoordination {
                 protocol: drasi_sqlite_common::capture::coordination_protocol(),
                 required: true,
                 catch_up: true,
-            });
+            })
+            .with_starts_after_readers();
     }
     Ok(declaration.with_relations(relations))
 }
@@ -288,7 +299,7 @@ macro_rules! sqlite_factory {
                 &self,
                 request: &drasi_plugin_sdk::wire::DeclareRequest,
             ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-                configuration_declaration(&parse($mode, &request.request)?)
+                configuration_declaration(&parse($mode, &request.request)?, &request.descriptor)
             }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)

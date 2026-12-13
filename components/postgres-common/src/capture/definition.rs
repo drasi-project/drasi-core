@@ -20,7 +20,40 @@ fn integer(name: &str, description: &str, default: u64, minimum: i64) -> Field {
         .minimum(minimum)
 }
 
-/// Every [`PostgresTransactionConfig`] option.
+/// The change class of a [`PostgresTransactionConfig`] option, as a
+/// source's update plan classifies it: what its committed cursor and slot
+/// are bound to (the database, publication, table selection and keys, slot
+/// ownership and name, and `startLsn`, which a cursor may already have
+/// passed) is `state` (unmarked); connection, credentials, TLS, timing and
+/// protocol limits are bound when replication opens (`runtime`);
+/// `reconnectBudgetMs` is read only when a connection fails (`live`).
+///
+/// The transaction limits may only grow for a source that retains a
+/// transaction, which no fingerprint can express: they are `runtime`, so
+/// raising one (the remedy for a commit that exceeds it) keeps the cursor;
+/// a smaller limit fails such a commit again until it is raised.
+fn change(name: &str) -> Option<drasi_plugin_sdk::contracts::ChangeClass> {
+    use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
+    match name {
+        "reconnectBudgetMs" => Some(Live),
+        "host"
+        | "port"
+        | "user"
+        | "password"
+        | "sslMode"
+        | "maxTransactionChanges"
+        | "maxTransactionBytes"
+        | "maxTransactionDurationMs"
+        | "maxProtocolBytes"
+        | "ioTimeoutMs"
+        | "feedbackIntervalMs"
+        | "stoppedHistoryLimitBytes" => Some(Runtime),
+        name if tls_options().iter().any(|field| field.name() == name) => Some(Runtime),
+        _ => None,
+    }
+}
+
+/// Every [`PostgresTransactionConfig`] option, with its change class.
 pub fn options() -> Vec<Field> {
     vec![
         string("host", false, "PostgreSQL host name or address.").default("localhost"),
@@ -58,6 +91,10 @@ pub fn options() -> Vec<Field> {
     ]
     .into_iter()
     .chain(tls_options())
+    .map(|field| match change(field.name()) {
+        Some(class) => field.change(class),
+        None => field,
+    })
     .collect()
 }
 

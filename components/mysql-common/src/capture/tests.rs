@@ -153,9 +153,10 @@ fn paired_snapshots_connect_with_the_sources_activation_credentials() {
 }
 
 /// Each progress binding declares exactly the persistence its replay needs:
-/// a whole-transaction source provides `persistence` and requires it of its
-/// progress (so binding it to volatile progress is refused before anything
-/// starts), and a source without replay claims nothing.
+/// a whole-transaction source provides `persistence` and a restartable
+/// output and requires `persistence` of its progress (so binding it to
+/// volatile progress is refused before anything starts), and a source
+/// without replay claims nothing.
 #[test]
 fn declarations_claim_the_progress_persistence_each_binding_requires() -> Result<()> {
     use drasi_contracts::{check_dependency, Capability, Claim, KindSites, PortId, Site};
@@ -164,10 +165,15 @@ fn declarations_claim_the_progress_persistence_each_binding_requires() -> Result
     let out = PortId::try_new("out")?;
     let sites = KindSites::of(&descriptor).with_slots(["source_progress"]);
     for (progress, persistent) in [(MySqlProgress::None, false), (MySqlProgress::Single, true)] {
-        let declared = declaration(progress);
+        let declared = declaration(progress, &descriptor);
         let claims = declared.claims();
         assert_eq!(
             claims.provides(Capability::Persistence, &Site::Component),
+            persistent,
+            "{progress:?}"
+        );
+        assert_eq!(
+            claims.provides(Capability::RestartableOutput, &Site::Output(out.clone())),
             persistent,
             "{progress:?}"
         );

@@ -129,10 +129,10 @@ impl MySqlSource {
 #[async_trait]
 impl Component for MySqlSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        declaration(self.declared).relations
+        declaration(self.declared, self.inner.descriptor()).relations
     }
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
-        declaration(self.declared).claims()
+        declaration(self.declared, self.inner.descriptor()).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()

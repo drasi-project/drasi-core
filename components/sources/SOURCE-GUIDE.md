@@ -106,6 +106,31 @@ A source whose only work is network admission refuses new input while paused
   `LiveStartProvider`, whose session completes at once with nothing, and the
   offer does not require the provider (`required: false`).
 
+## Declared claims and fingerprints
+
+- Publish the kind's four lists (`FactoryMetadata::with_kind_capabilities`)
+  and claim, in `Factory::declare`, exactly what the configured instance
+  does; test that each variant's claims are admitted and that together they
+  make every claim of the lists.
+- Outputs published through Host admission carry its identity
+  (`DeclareRequest::source_declaration`). A source that resumes from its
+  readers' committed progress on persistent storage provides `persistence`
+  and `restartableOutput` on its outputs and requires `persistence` of that
+  progress when it must survive a restart. A source that numbers its changes
+  again in every process claims neither, so a persistent reader is refused.
+- External state named after the component's ID (a replication slot, journal
+  tables, markers) requires `stableComponentIds`. DrasiLib derives the
+  requirements of the fields every kind shares (`identity`, secret
+  references, `admission`, `storage`), so do not claim them.
+- Declare `startsAfterReaders` when the source starts only after its
+  readers: it requires its paired provider's handover, or its progress view
+  is on no persistent store.
+- Mark every configuration field with what a change means
+  (`Field::change`): `state` (unmarked) when stored state or the data the
+  source emits no longer applies, `runtime` when the field is bound at start,
+  `live` when the live object applies it in place. Keep the marks in step
+  with `UpdatePlanner::assess` and test both from one table of fields.
+
 ## Management
 
 - Implement `UpdatePlanner::assess` and return it from `Factory::update_planner`. The

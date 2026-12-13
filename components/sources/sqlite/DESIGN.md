@@ -28,11 +28,17 @@ All factories use implementation and configuration version `1`. The output
 port is `out`.
 
 The description is declared: outputs carry only source replay progress.
-The journal factory reads its own port view, and requires the storage bound
-to `source_progress` to declare durability, so the graph refuses wiring it
-to volatile or undeclared storage (an `Incompatible` binding failure on the
+The journal factory reads its own port view, and requires `persistence` of
+the storage bound to `source_progress`, so the graph refuses wiring it to
+volatile or undeclared storage (an `Incompatible` binding failure on the
 source node) before the database is opened; the source does not check
-durability itself. The volatile factories keep no progress.
+durability itself. It provides `persistence` and `restartableOutput` on `out`,
+and its journal is bound to its ID, so it requires `stableComponentIds`; with
+`coordinatedSnapshot` it starts after its readers (`startsAfterReaders`). The
+volatile factories keep no progress and claim nothing. Configuration fields are
+marked by what a change means (`x-drasi-change`): `path`, `tables`,
+`tableKeys` and `coordinatedSnapshot` are `state`, `authTokenSecondary` is
+`live`, and every other field is `runtime`.
 
 - **changes** emits each committed transaction's row changes as one graph
   change envelope. Nothing is retained: output not taken by the host before
