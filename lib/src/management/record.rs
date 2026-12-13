@@ -46,6 +46,9 @@ impl ConfigurationRecord {
     pub(crate) fn retain_known(&mut self, topology: &DesiredTopology) {
         let (components, resources) = known(topology);
         self.components.retain(|id, _| components.contains(id));
+        for record in self.components.values_mut() {
+            record.inputs.retain(|edge| connected(topology, edge));
+        }
         self.resource_origins.retain(|id, _| resources.contains(id));
         self.references
             .retain(|site| site.address.targets(topology, &components, &resources));
@@ -57,6 +60,18 @@ impl ConfigurationRecord {
         let (components, resources) = known(topology);
         if let Some(id) = self.components.keys().find(|id| !components.contains(id)) {
             anyhow::bail!("configuration record names undeclared component {id}");
+        }
+        if let Some(edge) = self
+            .components
+            .values()
+            .flat_map(|record| &record.inputs)
+            .find(|edge| !connected(topology, edge))
+        {
+            anyhow::bail!(
+                "the input order names a connection from {} to {} the desired state does not have",
+                edge.from.component,
+                edge.to.component
+            );
         }
         if let Some(id) = self
             .resource_origins
@@ -77,6 +92,13 @@ impl ConfigurationRecord {
         }
         Ok(())
     }
+}
+
+fn connected(topology: &DesiredTopology, edge: &EdgeDefinition) -> bool {
+    topology
+        .relationships
+        .iter()
+        .any(|relationship| &relationship.definition == edge)
 }
 
 fn known(topology: &DesiredTopology) -> (BTreeSet<&ComponentId>, BTreeSet<&ResourceId>) {
@@ -107,6 +129,13 @@ pub struct ComponentRecord {
     /// Set only on a component DrasiLib generated for another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<GeneratedFor>,
+    /// The connections into the component in the order its `inputs` are
+    /// written, their rank (3.4). Kept for a component with more than one
+    /// input whose plugin takes no derived setting that keeps their order
+    /// (`inputs` or `inputStreams`); the connections themselves are stored
+    /// in canonical order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<EdgeDefinition>,
 }
 
 impl ComponentRecord {
@@ -116,9 +145,10 @@ impl ComponentRecord {
     }
 }
 
-/// The stores, identity and settings an author named for a component,
-/// exactly as written; `None` is a field the author did not write. Effective
-/// values follow from these and the instance's defaults.
+/// The stores, identity and settings an author named for a component, as
+/// written in normal form: `None` is a field the author did not write or
+/// wrote equal to its default. Effective values follow from these and the
+/// instance's defaults.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentBindings {
@@ -203,6 +233,9 @@ pub enum ResourceOrigin {
     Pipe {
         /// The connection.
         edge: EdgeDefinition,
+        /// The store that keeps the history, named also when it is volatile
+        /// and the entry depends on no store resource.
+        storage: String,
     },
     /// The graph as a whole, for a graph-wide entry such as `configuration`.
     Graph,

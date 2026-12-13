@@ -18,7 +18,7 @@ use crate::management::references;
 use crate::management::{ConnectionSetting, ReferenceAddress, ResourceOrigin, ResourceSetting};
 
 /// The default capacity of a pipe that names none (3.9).
-const DEFAULT_PIPE_CAPACITY: u64 = 32;
+pub(crate) const DEFAULT_PIPE_CAPACITY: u64 = 32;
 
 /// One resolved input of a component.
 pub(super) struct Input {
@@ -34,6 +34,26 @@ pub(super) struct Input {
     /// Where the connection's pipe is written: the input's `pipe`, else the
     /// input.
     pub(super) pipe_location: Location,
+}
+
+/// What the normal form of one resolved input needs (3.13 rules 7 and 8).
+pub(super) struct InputFacts {
+    /// The input's index in `inputs`.
+    pub(super) position: usize,
+    pub(super) producer: usize,
+    pub(super) from_port: g::PortId,
+    pub(super) to_port: g::PortId,
+    /// Whether `from_port` is the producer's primary output port.
+    pub(super) primary_from: bool,
+    /// Whether `to_port` is the consumer's primary input port.
+    pub(super) primary_to: bool,
+    /// Whether the input asks for starting state.
+    pub(super) requested: bool,
+    /// Whether its activation defaults to `requiresRunning`.
+    pub(super) requires_running: bool,
+    /// Whether the producer is a source with `admission`, whose journal the
+    /// input reads.
+    pub(super) journal: bool,
 }
 
 /// A producer port read through `qos` pipes in one store.
@@ -241,6 +261,7 @@ impl Compiler<'_, '_> {
         };
         let provider = matches!(entry.bootstrap, Some(BootstrapEntry::Provider(_)));
         let mut resolved: Vec<Input> = Vec::new();
+        let mut facts = Vec::new();
         let mut endpoints: BTreeMap<(g::Endpoint, g::PortId), usize> = BTreeMap::new();
         let mut labels: BTreeMap<String, usize> = BTreeMap::new();
         for (position, input) in entry.inputs.iter().enumerate() {
@@ -526,6 +547,22 @@ impl Compiler<'_, '_> {
                     continue;
                 }
             }
+            let consumer = &self.members[index];
+            let consumer_primary = consumer
+                .primaries()
+                .resolve(consumer.ports(), g::PortDirection::Input, None)
+                .ok();
+            facts.push(InputFacts {
+                position,
+                producer,
+                from_port: from_port.clone(),
+                to_port: to_port.clone(),
+                primary_from: primary.as_ref() == Some(&from_port),
+                primary_to: consumer_primary.as_ref() == Some(&to_port),
+                requested,
+                requires_running,
+                journal: self.members[producer].journal.is_some(),
+            });
             resolved.push(Input {
                 producer,
                 from_port,
@@ -545,6 +582,7 @@ impl Compiler<'_, '_> {
                 },
             });
         }
+        self.members[index].facts = facts;
         resolved
     }
 
@@ -1079,7 +1117,12 @@ impl Compiler<'_, '_> {
                             capacity,
                             durable,
                             retention: references::qos_retention(retention),
-                            max_entry_bytes: entry.max_entry_bytes.as_ref().map(|_| max_entry),
+                            max_entry_bytes: written_limit(
+                                entry.max_entry_bytes.is_some(),
+                                max_entry,
+                                self.expressions
+                                    .contains_key(location.key("maxEntryBytes").as_str()),
+                            ),
                         },
                         provider: None,
                         recovery,
@@ -1257,6 +1300,19 @@ impl Compiler<'_, '_> {
     pub(super) fn wire(&mut self) {
         let mut issues = Vec::new();
         for member in &mut self.members {
+            let keeps_order = member.derived.values().any(|setting| {
+                matches!(
+                    setting,
+                    DerivedSetting::Inputs | DerivedSetting::InputStreams
+                )
+            });
+            if member.inputs.len() > 1 && !keeps_order {
+                member.order = member
+                    .inputs
+                    .iter()
+                    .map(|input| input.relationship.definition.clone())
+                    .collect();
+            }
             for input in std::mem::take(&mut member.inputs) {
                 self.connection_locations
                     .insert(input.relationship.definition.clone(), input.pipe_location);
@@ -1334,7 +1390,10 @@ impl Compiler<'_, '_> {
                 retention: references::qos_retention(retention),
                 durable,
             },
-            ResourceOrigin::Pipe { edge: edge.clone() },
+            ResourceOrigin::Pipe {
+                edge: edge.clone(),
+                storage: storage.clone(),
+            },
         );
         self.resource_sites(
             &resource,
@@ -1379,6 +1438,18 @@ pub(super) struct Journal {
     pub(super) definition: g::QosChannelDefinition,
     /// The source's `admission` field.
     pub(super) field: Location,
+}
+
+/// A written `maxEntryBytes`: kept unless it is the literal default, which
+/// is stored as unwritten so that the normal form compiles alike (6.4). A
+/// reference is kept, because each start resolves it again.
+pub(super) fn written_limit(
+    written: bool,
+    value: NonZeroUsize,
+    reference: bool,
+) -> Option<NonZeroUsize> {
+    (written && (reference || value != drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES))
+        .then_some(value)
 }
 
 fn kind_name(kind: PipeKind) -> &'static str {

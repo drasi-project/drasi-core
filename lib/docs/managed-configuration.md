@@ -64,8 +64,10 @@ directory of this run, allocates every component ID, and commits the complete
 desired state (topology, configuration record, parameters, stores and
 providers, defaults and `instance`) in one request through the session's
 `ConfigurationSession::initialize_if_absent`, which every store implements. The
-definition is not kept, and the builder never changes configuration that
-already exists.
+authored settings it keeps are kept in normal form: a setting equal to its
+default is left out, and a provider's `version` is the one the host resolved,
+so a definition and its normal form store the same state. The definition is
+not kept, and the builder never changes configuration that already exists.
 
 The instance's ID is the builder's `with_id`, else the definition's
 `instance.id`, else `drasi-lib`; a definition for a different instance is
@@ -92,6 +94,32 @@ one. A temporary store is volatile whatever its provider declares, as `memory`
 is: its components get no saved source progress and their derived `volatile`
 setting is `true`. `temporaryFile` state transfers still use the system
 temporary directory (CW-136).
+
+### Exporting a definition
+
+`DrasiLib::export_definition(ExportOptions)` writes the stored configuration
+back as a graph definition in normal form (specification 3.13). It reads only
+the stored desired state, never the running graph: each component by its role
+section and name with its `kind`, `version` and `config` (derived settings left
+out, component IDs written as names, references in their `${...}` spelling),
+its inputs in rank order, each setting that differs from its default, the
+declared stores and providers, `defaults`, `instance` and `parameters`. It
+writes no generated component, resource entry, port or default stream, never a
+secret (the stored state holds only references) and never the value an
+environment or parameter reference last resolved to. `ExportOptions { exact:
+true }` also writes every component `id` and `instance.id`. A state that holds
+what a definition cannot say (a custom resource entry, a resource with no
+recorded origin, an external pipe, an object the program supplied) is refused
+with an `ExportRefused` that lists every item. Seeding an instance from an
+export and exporting it again gives the same document, and compiling an export
+gives the stored state back apart from the IDs DrasiLib assigns.
+
+`DrasiLib::normalize_definition` returns a definition's normal form, its
+omitted versions filled from the instance's registered factories, and
+`DrasiLib::definition_schema` the definition schema with one `config` branch
+for each registered kind. `definition::export`, `definition::normalize` and
+`definition::definition_schema` are the same over a `DesiredInstance` and a
+`CompileContext`.
 
 Hosts that initialize from a startup file only once can also use
 `RedbConfigurationStore::initialize_if_absent` before building the instance.
@@ -191,8 +219,9 @@ across accepted-definition restart.
 describing managed components, their connections and resource recipes, and the
 authored `providers`, `defaults` and `instance` settings. Each component has
 its own `lifecycle.auto_start` policy. Facts only configuration needs, such as a
-component's authored description and bindings, the component a generated
-component serves and what each generated resource entry was generated for, are
+component's authored description and bindings, the rank order of its inputs
+where its plugin keeps none, the component a generated component serves and
+what each generated resource entry was generated for, are
 kept in the `configuration` record (`ConfigurationRecord`), keyed by component
 and resource ID; the running graph never receives them. Management prunes the
 record when a component or resource is removed and refuses an entry for one the

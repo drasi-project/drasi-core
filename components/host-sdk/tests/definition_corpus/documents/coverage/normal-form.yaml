@@ -1,0 +1,56 @@
+# Normal form (3.13): fields written in a spelling an export does not write,
+# so that the laws (6.4) check each compiles as its normal form does: explicit
+# defaults, a secret that names the definition's only secret store, an input
+# map that says only its producer, a label equal to its default, and
+# `bootstrap: inputs` with every input declining starting state (which is
+# `bootstrap: none`).
+
+version: 1
+instance:
+  allowExternalComponentIds: false
+  shutdownTimeoutMs: 60000
+  telemetry: {profile: "off", tracing: true, linkLimits: {maxLinks: 128}}
+defaults:
+  storage: memory
+  autoStart: true
+  pipeCapacity: 32
+  bootstrapPipeCapacity: 32
+  snapshots: {maxReaders: 16, timeoutMs: 300000}
+secretStores:
+  vault: {kind: drasi.file/secret-store, config: {path: ./secrets.json}}
+storage:
+  main:
+    kind: drasi.rocksdb/indexes
+    temporary: false
+    config: {path: ./state/normal-form/indexes}
+sources:
+  orders:
+    kind: drasi.postgres/changes
+    autoStart: true
+    waitForReaders: false
+    config:
+      database: shop
+      user: drasi
+      password: ${secret:vault/PG_PASSWORD}
+      publication: orders_pub
+      tables: [orders]
+transformers:
+  late-orders:
+    kind: drasi.query/indexed
+    storage: memory
+    publication: atomic
+    inputMerge: arrival
+    bootstrap: inputs
+    inputs:
+    - from: orders
+      initialState: false
+      pipe: {kind: bounded, capacity: 32}
+      policy: {requiredForBinding: true, orphanPermitted: false}
+    config:
+      query: MATCH (o:orders) WHERE o.status = 'late' RETURN o.id AS id
+reactions:
+  log:
+    kind: drasi.standard/log
+    identity: none
+    inputs:
+    - {from: late-orders, as: late-orders}

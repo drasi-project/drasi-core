@@ -35,7 +35,8 @@ pub trait GraphDefinitionExt: Sized {
     /// problem of the document, with its location.
     fn from_path(path: impl AsRef<Path>) -> Result<Self, DefinitionError>;
 
-    /// Writes the definition as YAML.
+    /// Writes the definition as YAML: its sections in the order of the
+    /// format and every map's keys sorted, without anchors or comments.
     fn to_yaml(&self) -> String;
 }
 
@@ -62,11 +63,39 @@ impl GraphDefinitionExt for GraphDefinition {
     }
 
     fn to_yaml(&self) -> String {
-        // The definition types have string keys and serializable values only.
-        yaml_serde::to_string(self)
-            .unwrap_or_else(|error| format!("# the definition cannot be written: {error}\n"))
+        // Sections in the order of 3.1 and every other map's keys sorted
+        // (3.13 rules 1 and 2): a JSON object's keys are sorted.
+        let written = serde_json::to_value(self).and_then(|document| {
+            let mut sections = yaml_serde::Mapping::new();
+            for key in SECTIONS {
+                if let Some(value) = document.get(key) {
+                    sections.insert(
+                        yaml_serde::Value::String(key.to_owned()),
+                        yaml_serde::to_value(value).map_err(serde::ser::Error::custom)?,
+                    );
+                }
+            }
+            yaml_serde::to_string(&sections).map_err(serde::ser::Error::custom)
+        });
+        written.unwrap_or_else(|error| format!("# the definition cannot be written: {error}\n"))
     }
 }
+
+/// The sections of a definition in the order of 3.1.
+const SECTIONS: [&str; 12] = [
+    "version",
+    "parameters",
+    "instance",
+    "defaults",
+    "storage",
+    "secretStores",
+    "identityProviders",
+    "sources",
+    "bootstrapProviders",
+    "transformers",
+    "reactions",
+    "services",
+];
 
 /// The message `check_structure` gives a key the format does not have.
 const UNKNOWN_KEY: &str = "unknown key";

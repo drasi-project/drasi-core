@@ -25,6 +25,12 @@
 //! resolved values, and the configuration record keeps each reference and
 //! the place its value lands (3.10). A reference where the graph's shape is
 //! written is refused.
+//!
+//! The authored facts the desired state keeps as written (the configuration
+//! record, `defaults`, `instance` and the declared providers) are kept in
+//! normal form (3.13), which the compile works out as it goes
+//! ([`normalize`](fn@normalize) returns it), so that a definition and its
+//! normal form compile to one desired state and an export reads it back.
 
 use std::{
     cell::Cell,
@@ -51,17 +57,23 @@ use crate::management::{
 
 mod generated;
 mod inputs;
+mod normal;
 mod providers;
 mod recovery;
 mod settings;
 mod slots;
 mod steps;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod values;
 
+pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
+pub(super) use normal::{input_entry, secret_reference};
+pub(super) use values::CONFIGURATION_RESOURCE;
+
 /// The kinds DrasiLib generates itself; a definition never names one.
-const INTERNAL_KINDS: [&str; 2] = [g::LIB_QUERY_RESULTS_OUTLET, g::LIB_QUERY_SCHEDULED_SOURCE];
+pub(super) const INTERNAL_KINDS: [&str; 2] =
+    [g::LIB_QUERY_RESULTS_OUTLET, g::LIB_QUERY_SCHEDULED_SOURCE];
 
 /// What a definition is compiled against.
 ///
@@ -160,7 +172,43 @@ pub fn compile(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
 ) -> Result<DesiredInstance, DefinitionError> {
-    compile_into(definition, context, None)
+    compile_into(definition, context, None, Mode::Compile).map(|(desired, _)| desired)
+}
+
+/// The normal form of `definition` (3.13): the definition as written, with
+/// every `version` the host resolves filled in, every structural field equal
+/// to its effective default omitted, inputs in their shortest form,
+/// `bootstrap` and `initialState` as rule 8 says, no `id` and no
+/// `instance.id`, and secret references in their shortest spelling.
+/// References, parameters included, stay as written.
+///
+/// Normalizing compiles the definition with the factories, provider
+/// factories and parameter values of `context`, to learn the versions and
+/// ports it needs, and refuses a definition that does not compile. It does
+/// not need what only a run supplies: the program's application components,
+/// a temporary directory, or the instance the definition names.
+///
+/// # Errors
+///
+/// Returns every problem of the definition, each at its place in the
+/// document.
+pub fn normalize(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+) -> Result<GraphDefinition, DefinitionError> {
+    compile_into(definition, context, None, Mode::Normalize).map(|(_, normal)| normal)
+}
+
+/// Whether a compile is for a run, or only to learn a definition's normal
+/// form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Compile,
+    /// Skips the checks that depend on the run rather than the document:
+    /// the program supplying each application component, the instance's
+    /// temporary directory, the instance a definition names, and whether a
+    /// chosen `id` is allowed.
+    Normalize,
 }
 
 /// Compiles `definition` as [`compile`](fn@compile) does, taking the ID of each new
@@ -178,14 +226,15 @@ pub fn compile_with_ids(
     context: &CompileContext<'_>,
     ids: &mut g::ComponentIds,
 ) -> Result<DesiredInstance, DefinitionError> {
-    compile_into(definition, context, Some(ids))
+    compile_into(definition, context, Some(ids), Mode::Compile).map(|(desired, _)| desired)
 }
 
 fn compile_into(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
     ids: Option<&mut g::ComponentIds>,
-) -> Result<DesiredInstance, DefinitionError> {
+    mode: Mode,
+) -> Result<(DesiredInstance, GraphDefinition), DefinitionError> {
     let run = Run {
         declarations: &definition.parameters,
         parameters: context.parameters,
@@ -194,6 +243,7 @@ fn compile_into(
     let mut resolved = definition.clone();
     settings.definition(&mut resolved);
     let mut compiler = Compiler::new(&resolved, definition, context);
+    compiler.mode = mode;
     compiler.issues.extend(run.undeclared());
     compiler.issues.extend(settings.issues);
     compiler.expressions = settings.expressions;
@@ -217,7 +267,9 @@ fn compile_into(
             issues: compiler.issues,
         });
     }
-    compiler.assemble()
+    let normal = compiler.normal_form();
+    let desired = compiler.assemble(&normal)?;
+    Ok((desired, normal))
 }
 
 /// A store a definition can name: `memory` or a declared one. Its entry is
@@ -258,6 +310,10 @@ struct Member<'d> {
     store: String,
     /// The admission journal of a source with `admission`.
     journal: Option<inputs::Journal>,
+    /// What the normal form of each resolved input needs (3.13).
+    facts: Vec<inputs::InputFacts>,
+    /// The input connections in rank order, when nothing else keeps it.
+    order: Vec<g::EdgeDefinition>,
 }
 
 impl Member<'_> {
@@ -327,6 +383,7 @@ pub(super) struct Compiler<'d, 'c> {
     /// The fresh ID of each new transaction step, by component and step
     /// name, so that every description of the component gives it one ID.
     new_step_ids: std::cell::RefCell<BTreeMap<(usize, String), g::ComponentId>>,
+    mode: Mode,
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
@@ -362,6 +419,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             readiness: BTreeSet::new(),
             scheduled: Vec::new(),
             new_step_ids: Default::default(),
+            mode: Mode::Compile,
         }
     }
 
@@ -442,7 +500,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .as_ref()
             .and_then(|instance| instance.id.as_deref())
         {
-            if id != self.context.instance_id {
+            if id != self.context.instance_id && self.mode == Mode::Compile {
                 self.issue(
                     &location.key("id"),
                     format!(
@@ -570,6 +628,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     .clone()
                     .unwrap_or_else(|| self.default_store(section)),
                 journal: None,
+                facts: Vec::new(),
+                order: Vec::new(),
             };
             if let Err(error) = g::ComponentName::try_new(name.as_str()) {
                 self.issue(&location, format!("invalid component name: {error}"));
@@ -598,7 +658,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         "an application component takes no `config`; a component that needs settings registers a factory with its own kind",
                     );
                 }
-                if !self.context.application_components.contains(name) {
+                if self.mode == Mode::Compile && !self.context.application_components.contains(name)
+                {
                     self.issue(
                         &location.key("kind"),
                         format!("the program supplies no application component named `{name}`"),
@@ -650,7 +711,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .filter(|name| !declared.contains(name.as_str()))
             .cloned()
             .collect();
-        if !extra.is_empty() {
+        if !extra.is_empty() && self.mode == Mode::Compile {
             self.issue(
                 &Location::root(),
                 format!(
@@ -867,7 +928,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     }
                 }
                 None => {
-                    let refused = !allows_external
+                    let refused = self.mode == Mode::Compile && !allows_external
                         || allocator
                             .as_deref_mut()
                             .is_some_and(|ids| ids.allocate_requested(Some(id.clone())).is_err());
@@ -955,7 +1016,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
     }
 
     /// The desired state, checked by the graph's own validation.
-    fn assemble(mut self) -> Result<DesiredInstance, DefinitionError> {
+    fn assemble(mut self, normal: &GraphDefinition) -> Result<DesiredInstance, DefinitionError> {
         if self.uses_configuration.get() {
             if let Ok(id) = g::ResourceId::try_new(values::CONFIGURATION_RESOURCE) {
                 self.resource(
@@ -973,7 +1034,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
             topology.revision = current.topology.revision;
         }
         let mut locations = BTreeMap::new();
-        let authored = self.authored;
         for member in std::mem::take(&mut self.members) {
             let (Some(id), Some(descriptor)) = (member.id.clone(), member.descriptor.clone())
             else {
@@ -1015,8 +1075,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 },
                 construction,
             });
-            // The record keeps the settings as written, references included.
-            let entry = authored
+            // The record keeps the settings as written, references included,
+            // in normal form, so that a definition and its normal form
+            // compile to one desired state (6.4).
+            let entry = normal
                 .section(member.section)
                 .get(member.name)
                 .unwrap_or(entry);
@@ -1041,6 +1103,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     results: entry.results.clone(),
                 },
                 origin: None,
+                inputs: member.order.clone(),
             };
             if !record.is_empty() {
                 self.configuration.components.insert(id.clone(), record);
@@ -1099,9 +1162,9 @@ impl<'d, 'c> Compiler<'d, 'c> {
             topology,
             retirement: None,
             providers,
-            defaults: self.authored.defaults.clone(),
-            instance: self.authored.instance.clone(),
-            parameters: self.authored.parameters.clone(),
+            defaults: normal.defaults.clone(),
+            instance: normal.instance.clone(),
+            parameters: normal.parameters.clone(),
             configuration: std::mem::take(&mut self.configuration),
         };
         // Every site resolves to the value just compiled; a start resolves
@@ -1229,7 +1292,7 @@ impl Compiler<'_, '_> {
 }
 
 /// The derived setting a configuration field is, from its marker.
-fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
+pub(super) fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
     let schema = field.constraint.as_ref()?.schema();
     let marker = schema.get(DERIVED_KEYWORD).or_else(|| {
         schema

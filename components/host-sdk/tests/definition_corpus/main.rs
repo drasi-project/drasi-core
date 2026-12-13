@@ -7,12 +7,14 @@
 //! - Tier 2: every document whose kinds the test host registers compiles,
 //!   and together these documents use every field of the schema.
 //! - Tier 3: a fixed set seeds an instance and runs.
+//! - Laws: tier 2 round-trips through export (6.4).
 //! - Refusals: each invalid document is refused at exactly the document
 //!   locations it names.
 
 mod corpus;
 mod coverage;
 mod host;
+mod laws;
 mod refusals;
 mod run;
 mod stand_ins;

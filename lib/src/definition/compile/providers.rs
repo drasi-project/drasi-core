@@ -245,12 +245,18 @@ impl Compiler<'_, '_> {
                     entry: g::ResourceEntry::MemoryIndexes { enable_archive },
                 },
             );
-            self.record(provider, config);
+            self.record(provider, None, config);
             return;
         } else {
             self.factory_provider(provider, &location, &mut config)
         };
-        self.record(provider, config);
+        // A provider built by a factory is stored with the version the host
+        // resolved, which an export writes (3.13 rule 9).
+        let version = match &reference {
+            Some(ProviderReference::Factory(selector)) => selector.version.clone(),
+            _ => provider.version.map(str::to_owned),
+        };
+        self.record(provider, version, config);
         let Some(reference) = reference else {
             return;
         };
@@ -462,7 +468,7 @@ impl Compiler<'_, '_> {
         descriptor: &ProviderDescriptor,
         location: &Location,
     ) -> Option<String> {
-        if self.context.temporary_directory.is_none() {
+        if self.context.temporary_directory.is_none() && self.mode == super::Mode::Compile {
             self.issue(
                 &location.key("temporary"),
                 "a temporary store needs the instance's temporary directory, and the program gave none (`with_temporary_directory`)",
@@ -495,17 +501,19 @@ impl Compiler<'_, '_> {
     fn record(
         &mut self,
         provider: &Declared<'_>,
+        version: Option<String>,
         config: Option<BTreeMap<Arc<str>, g::ConfigurationValue>>,
     ) {
         self.providers.push(DesiredProvider {
             name: provider.name.to_owned(),
             section: provider.section,
             kind: provider.kind.to_owned(),
-            version: provider.version.map(str::to_owned),
+            version,
             description: provider
                 .description
                 .and_then(|text| values::literal_text(text).ok()),
-            temporary: provider.temporary,
+            // `false` is the default, so it is not kept (3.13 rule 5).
+            temporary: provider.temporary.filter(|temporary| *temporary),
             context: provider.context.cloned().unwrap_or_default(),
             config,
         });

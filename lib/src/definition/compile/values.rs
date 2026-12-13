@@ -28,7 +28,7 @@ use crate::graph::{ComponentId, ConfigurationValue, ResourceId};
 use crate::management::references::{self, Piece, Run};
 
 /// The resource that resolves environment references.
-pub(super) const CONFIGURATION_RESOURCE: &str = "configuration";
+pub(crate) const CONFIGURATION_RESOURCE: &str = "configuration";
 
 /// What a setting's references and names resolve against.
 pub(super) struct Scope<'c> {

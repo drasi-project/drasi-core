@@ -756,6 +756,24 @@ pub fn graph_definition_schema() -> Value {
         .to_value()
 }
 
+/// The JSON Schema of one step entry ([`StepEntry`]), which a plugin's
+/// `config` holds at a position marked `x-drasi-nested: steps`. A schema
+/// that composes the plugins' `config` schemas with the format's types such
+/// a position with it.
+#[cfg(feature = "schema")]
+pub fn step_entry_schema() -> Value {
+    let generator = schemars::generate::SchemaSettings::draft07()
+        .with_transform(schemars::transform::RecursiveTransform(
+            optional_as_condition,
+        ))
+        .into_generator();
+    let mut schema = generator.into_root_schema_for::<StepEntry>().to_value();
+    if let Value::Object(members) = &mut schema {
+        members.remove("$schema");
+    }
+    schema
+}
+
 /// Writes an optional value's `anyOf: [<schema>, null]` as `if null then
 /// true else <schema>`, so that a problem inside the value is reported at its
 /// own location instead of at the optional field.

@@ -22,14 +22,14 @@ use crate::management::{references, ResourceOrigin, ResourceSetting};
 /// The resource of the graph's one catalog of results (5.3).
 const CATALOG_RESOURCE: &str = "query-catalog";
 /// The default capacity of an admission journal (3.5).
-const ADMISSION_CAPACITY: u64 = 10_000;
+pub(super) const ADMISSION_CAPACITY: u64 = 10_000;
 /// The default number of writers an admission journal keeps sessions for.
-const ADMISSION_MAX_PRODUCERS: u64 = 64;
+pub(super) const ADMISSION_MAX_PRODUCERS: u64 = 64;
 /// The default number of retry receipts kept per writer.
-const ADMISSION_RECEIPTS: u64 = 128;
+pub(super) const ADMISSION_RECEIPTS: u64 = 128;
 /// The default limits of a reader of current output (3.9).
-const SNAPSHOT_MAX_READERS: u64 = 16;
-const SNAPSHOT_TIMEOUT_MS: u64 = 300_000;
+pub(super) const SNAPSHOT_MAX_READERS: u64 = 16;
+pub(super) const SNAPSHOT_TIMEOUT_MS: u64 = 300_000;
 
 /// What a dependency slot is bound to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +211,9 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
+        let entry_reference = self
+            .expressions
+            .contains_key(location.key("maxEntryBytes").as_str());
         let mut limit = |key: &str, value: Option<u64>, default: u64| {
             let limit = positive(value.unwrap_or(default));
             if limit.is_none() {
@@ -231,7 +234,11 @@ impl Compiler<'_, '_> {
         );
         let max_entry_bytes = match lit(&admission.max_entry_bytes) {
             None => None,
-            Some(bytes) => Some(limit("maxEntryBytes", Some(bytes), bytes)?),
+            Some(bytes) => super::inputs::written_limit(
+                true,
+                limit("maxEntryBytes", Some(bytes), bytes)?,
+                entry_reference,
+            ),
         };
         let (capacity, max_producers, receipts) = (capacity?, max_producers?, receipts?);
         let retention = lit(&admission.retention).unwrap_or(Retention::Backpressure);

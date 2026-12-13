@@ -48,6 +48,12 @@ impl Management {
             return Err(close_failed_restore(store.as_ref(), error).await);
         }
         let (desired, desired_rx) = watch::channel(current.clone());
+        let (registered, factories) = watch::channel(options.factories.clone());
+        let definitions = DefinitionContext {
+            instance_id: instance_id.clone(),
+            providers: options.temporary.providers.clone(),
+            parameters: options.parameters.clone(),
+        };
         let (status, status_rx) = watch::channel(ManagementStatus {
             revision: current.revision,
             persistent: guarantees.durable,
@@ -76,6 +82,7 @@ impl Management {
             pending_activation_guard: None,
             current,
             desired,
+            registered,
             status,
             confirmed: confirmed.clone(),
             transition: None,
@@ -89,6 +96,8 @@ impl Management {
         let management = Self {
             commands,
             desired: desired_rx,
+            factories,
+            definitions,
             status: status_rx,
             task: tokio::sync::Mutex::new(ManagementTask::new(task)),
             graph,
@@ -378,6 +387,12 @@ impl Management {
             ConfigurationRequest::adding([NewComponentDefinition::Component(definition)]),
         )
         .await
+    }
+
+    /// The registered component factories and what else a definition is
+    /// compiled, normalized and exported against.
+    pub(crate) fn definition_context(&self) -> (FactoryRegistry, DefinitionContext) {
+        (self.factories.borrow().clone(), self.definitions.clone())
     }
 
     pub(crate) fn configuration(&self) -> Result<CommittedConfiguration> {

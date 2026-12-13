@@ -10,18 +10,25 @@
 //! the document's structure, reporting every problem with its location in
 //! the document. [`compile`](fn@crate::definition::compile) turns a loaded definition into the desired state
 //! it describes, resolving its environment and parameter references with the
-//! values of this run.
+//! values of this run. [`export`](fn@crate::definition::export) writes a stored
+//! desired state back as a definition in normal form, and
+//! [`normalize`](fn@crate::definition::normalize) gives a definition's normal
+//! form.
 
 mod compile;
 mod error;
+mod export;
 mod load;
 mod registry;
+mod schema;
 mod settings;
 
 pub(crate) use settings::{check_stored_settings, resolved_instance};
 
-pub use compile::{compile, compile_with_ids, CompileContext};
+pub use compile::{compile, compile_with_ids, normalize, CompileContext};
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
+pub use export::{export, ExportOptions, ExportRefused};
 pub use load::GraphDefinitionExt;
 pub use registry::{ProviderDescriptor, ProviderRegistry};
+pub use schema::definition_schema;

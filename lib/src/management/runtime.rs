@@ -111,6 +111,12 @@ enum Command {
 pub(crate) struct Management {
     commands: mpsc::Sender<Command>,
     desired: watch::Receiver<CommittedConfiguration>,
+    /// The registered component factories, published again whenever one
+    /// is registered.
+    factories: watch::Receiver<FactoryRegistry>,
+    /// What compiling, normalizing and exporting a definition read besides
+    /// the factories.
+    definitions: DefinitionContext,
     status: watch::Receiver<ManagementStatus>,
     task: tokio::sync::Mutex<ManagementTask>,
     graph: Arc<InstanceGraph>,
@@ -118,6 +124,15 @@ pub(crate) struct Management {
     confirmed: Arc<AtomicBool>,
     guarantees: ConfigurationStoreGuarantees,
     runtime: std::sync::Weak<crate::graph::runtime::Runtime>,
+}
+
+/// The instance's ID, its provider factories and the parameter values of
+/// this run.
+#[derive(Clone)]
+pub(crate) struct DefinitionContext {
+    pub(crate) instance_id: String,
+    pub(crate) providers: crate::definition::ProviderRegistry,
+    pub(crate) parameters: BTreeMap<String, serde_json::Value>,
 }
 
 struct ManagementTask {

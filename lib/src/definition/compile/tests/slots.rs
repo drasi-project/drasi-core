@@ -490,7 +490,8 @@ transformers:
     assert_eq!(
         desired.configuration.resource_origins[&history],
         ResourceOrigin::Pipe {
-            edge: relationship(&desired, "orders", "kept").definition.clone()
+            edge: relationship(&desired, "orders", "kept").definition.clone(),
+            storage: "main".into(),
         }
     );
     let volatile = resource(format!("retained/{brief}/in/{orders}/out"));

@@ -134,10 +134,11 @@ pub struct DesiredInstance {
     /// authored; at most one per section and name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub providers: Vec<DesiredProvider>,
-    /// The authored `defaults`.
+    /// The authored `defaults`, in normal form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defaults: Option<Defaults>,
-    /// The authored `instance` settings.
+    /// The authored `instance` settings, in normal form: without `id`, which
+    /// is the instance's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<InstanceSettings>,
     /// The declared parameters. The values of a run are never stored.
@@ -159,13 +160,14 @@ pub struct DesiredProvider {
     pub section: ProviderSection,
     /// The provider factory kind, or `memory` or `application`.
     pub kind: String,
-    /// The provider factory version, when written.
+    /// The provider factory version the host resolved; none for a memory or
+    /// application store or provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// The author's free text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// A store's request for a private, empty location, when written.
+    /// `Some(true)` for a store that asks for a private, empty location.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temporary: Option<bool>,
     /// An identity provider's operator-fixed properties.
@@ -745,6 +747,93 @@ impl crate::DrasiLib {
         self.management()?.configuration().map_err(Into::into)
     }
 
+    /// Exports the stored configuration as a graph definition in normal form
+    /// (6.1).
+    ///
+    /// The export reads only the stored desired state, never the running
+    /// graph. It writes each component by name with its `kind`, `version`
+    /// and `config`, its inputs and each setting that differs from its
+    /// default; every environment and parameter reference as written, never
+    /// the value it last resolved to; and no secret, because the stored
+    /// state holds only references. Seeding another instance from it
+    /// creates the same components with that instance's own IDs, unless
+    /// `options.exact` writes them too.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::DrasiError::InvalidState`] if the instance is not
+    /// initialized or its configuration cannot be confirmed, and
+    /// [`crate::DrasiError::InvalidConfig`] carrying
+    /// [`crate::definition::ExportRefused`], which lists every item, when the
+    /// stored state holds something only the low-level API can store: a
+    /// custom resource entry, a resource with no recorded origin or an
+    /// external pipe (6.2).
+    pub async fn export_definition(
+        &self,
+        options: crate::definition::ExportOptions,
+    ) -> crate::Result<crate::definition::GraphDefinition> {
+        let management = self.management()?;
+        let committed = management.configuration()?;
+        let (factories, context) = management.definition_context();
+        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
+            .with_provider_registry(&context.providers);
+        crate::definition::export(&committed.desired, &compile, options).map_err(|refused| {
+            crate::DrasiError::invalid_config(refused.to_string()).with_cause(refused)
+        })
+    }
+
+    /// The normal form of `definition` (3.13), with each omitted `version`
+    /// filled from this instance's registered factories.
+    ///
+    /// Normalizing compiles the definition against the instance's
+    /// factories, provider factories and the parameter values of this run,
+    /// and changes nothing. It needs nothing the program supplies at a run:
+    /// application components and a temporary directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::DrasiError::InvalidState`] if the instance is not
+    /// initialized, and [`crate::DrasiError::InvalidConfig`] carrying the
+    /// [`crate::definition::DefinitionError`] when the definition does not
+    /// compile.
+    pub fn normalize_definition(
+        &self,
+        definition: crate::definition::GraphDefinition,
+    ) -> crate::Result<crate::definition::GraphDefinition> {
+        let (factories, context) = self.management()?.definition_context();
+        // A value is given only for a parameter the definition declares.
+        let parameters: BTreeMap<String, serde_json::Value> = context
+            .parameters
+            .iter()
+            .filter(|(name, _)| definition.parameters.contains_key(*name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
+            .with_provider_registry(&context.providers)
+            .with_parameters(&parameters);
+        crate::definition::normalize(&definition, &compile).map_err(|error| {
+            crate::DrasiError::invalid_config(format!("invalid graph definition: {error}"))
+                .with_cause(error)
+        })
+    }
+
+    /// The JSON Schema of a graph definition for this instance (8.3): the
+    /// format's schema, with one `if kind / then config` branch for each
+    /// registered component, store, secret store and identity provider kind
+    /// whose `config` schema has its derived settings removed, its positions
+    /// that name components typed as names, and its nested positions typed as
+    /// steps or as a definition. Before the instance is initialized it is the
+    /// format's schema alone.
+    pub fn definition_schema(&self) -> serde_json::Value {
+        match self.management() {
+            Ok(management) => {
+                let (factories, context) = management.definition_context();
+                crate::definition::definition_schema(&factories, &context.providers)
+            }
+            Err(_) => drasi_contracts::definition::graph_definition_schema(),
+        }
+    }
+
     /// Returns the current management status: the accepted revision and how far
     /// the graph has applied it.
     ///
@@ -1033,7 +1122,7 @@ mod tests {
                         results: Some(ResultsEntry::Enabled(true)),
                         ..Default::default()
                     },
-                    origin: None,
+                    ..Default::default()
                 },
             ),
             (

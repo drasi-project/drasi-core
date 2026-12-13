@@ -455,6 +455,76 @@ async fn the_builder_example_runs() -> anyhow::Result<()> {
     .await
 }
 
+/// Law 1 through a built instance (8.2): `export_definition` of the
+/// instance a document seeds is `normalize_definition` of that document; an
+/// exact export carries every stored ID and the instance's own; and the
+/// instance's definition schema has a branch for each kind it registers.
+#[tokio::test]
+async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow::Result<()> {
+    within("export through the API", async {
+        for document in [
+            "drasi-core/examples/lib/builder.yaml",
+            "built-ins/transaction-transformer.yaml",
+            "built-ins/query-replay.yaml",
+        ] {
+            let run = Run::new(document);
+            let core = run.build().await?;
+            let exported = core
+                .export_definition(drasi_lib::definition::ExportOptions::default())
+                .await?;
+            let normal = core.normalize_definition(run.definition.clone())?;
+            anyhow::ensure!(
+                exported == normal,
+                "{document}: the export\n{}\nis not the normal form\n{}",
+                exported.to_yaml(),
+                normal.to_yaml()
+            );
+            let exact = core
+                .export_definition(drasi_lib::definition::ExportOptions { exact: true })
+                .await?;
+            let desired = core.desired_configuration()?.desired;
+            for component in &desired.topology.components {
+                if desired
+                    .configuration
+                    .origin(component.descriptor.id())
+                    .is_some()
+                {
+                    continue;
+                }
+                let id = exact
+                    .components()
+                    .find(|(_, name, _)| name.as_str() == component.name.as_str())
+                    .and_then(|(_, _, entry)| entry.id.clone());
+                anyhow::ensure!(
+                    id.as_ref() == Some(component.descriptor.id()),
+                    "{document}: `{}` is exported with ID {id:?}",
+                    component.name
+                );
+            }
+            anyhow::ensure!(
+                exact
+                    .instance
+                    .as_ref()
+                    .and_then(|instance| instance.id.as_deref())
+                    == Some(core.config().id.as_str()),
+                "{document}: the exact export names another instance"
+            );
+            let schema = core.definition_schema();
+            anyhow::ensure!(
+                schema["definitions"]["ComponentEntry"]["allOf"]
+                    .as_array()
+                    .is_some_and(|branches| branches.iter().any(|branch| {
+                        branch["if"]["properties"]["kind"]["const"] == "drasi.query/indexed"
+                    })),
+                "{document}: the schema has no branch for the query kind"
+            );
+            core.shutdown().await?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// `examples/lib/with-rocksdb-index.yaml`: a durable store, a durable query
 /// and an HTTP source on port 9000 whose admission journal, a QoS channel in
 /// that store, the query reads. The query reads the provider's prices.

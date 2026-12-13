@@ -27,6 +27,7 @@ pub(super) struct Driver {
     pub(super) pending_cleanup_target: Option<DesiredInstance>,
     pub(super) pending_activation_guard: Option<crate::graph::instance::StartupCancellation>,
     pub(super) desired: watch::Sender<CommittedConfiguration>,
+    pub(super) registered: watch::Sender<FactoryRegistry>,
     pub(super) status: watch::Sender<ManagementStatus>,
     pub(super) confirmed: Arc<AtomicBool>,
     pub(super) transition: Option<super::super::transitions::PreparedRecoveryTransition>,
@@ -925,6 +926,9 @@ impl Driver {
                             .map_err(anyhow::Error::from)
                     };
                     let registered = result.is_ok();
+                    if registered {
+                        self.registered.send_replace(self.factories.clone());
+                    }
                     let _ = reply.send(result);
                     if registered {
                         if let Err(error) = self.reconcile().await {
