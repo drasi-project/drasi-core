@@ -14,6 +14,38 @@ pub enum QosRecoveryOptions {
 }
 
 impl QosRecoveryOptions {
+    /// The options a `qos` or `sharedQos` resource entry's recovery describes.
+    /// The construction scope and graph come from the owning instance.
+    pub fn from_entry(
+        recovery: &drasi_contracts::resources::QosRecovery,
+        instance: &str,
+        graph: &str,
+    ) -> Self {
+        use drasi_contracts::resources::QosRecovery;
+        match recovery {
+            QosRecovery::Admission {
+                component,
+                failure_scope,
+                max_producers,
+                receipts_per_producer,
+            } => Self::Admission(AdmissionOptions {
+                construction_scope: instance.into(),
+                graph_id: graph.into(),
+                component_id: component.clone(),
+                failure_scope: *failure_scope,
+                max_producers: *max_producers,
+                receipts_per_producer: *receipts_per_producer,
+            }),
+            QosRecovery::Replay {
+                failure_scope,
+                receipt_capacity,
+            } => Self::Replay(ReplayOptions {
+                failure_scope: *failure_scope,
+                receipt_capacity: *receipt_capacity,
+            }),
+        }
+    }
+
     pub fn validate(&self, definition: &QosChannelDefinition) -> Result<(), PipeError> {
         definition.validate()?;
         match self {

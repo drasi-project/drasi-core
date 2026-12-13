@@ -558,6 +558,17 @@ mod tests {
         ComponentId::from_uuid(uuid::Uuid::from_u128(number))
     }
 
+    fn recipe(config: serde_json::Value) -> crate::graph::ResourceEntry {
+        crate::graph::ResourceEntry::custom("test.host/storage", config).unwrap()
+    }
+
+    fn edit(entry: &mut crate::graph::ResourceEntry, key: &str, value: &str) {
+        let crate::graph::ResourceEntry::Custom { config, .. } = entry else {
+            panic!("custom fixture entry");
+        };
+        config[key] = value.into();
+    }
+
     fn definition() -> DesiredTopology {
         let mut topology = DesiredInstance::default().topology;
         let resource = ResourceId::try_new("storage").unwrap();
@@ -569,7 +580,7 @@ mod tests {
         });
         topology
             .resource_configurations
-            .insert(resource.clone(), serde_json::json!({"path": "old"}));
+            .insert(resource.clone(), recipe(serde_json::json!({"path": "old"})));
         for (number, name) in [(1, "owner"), (2, "reader"), (3, "independent")] {
             let id = component(number);
             let descriptor = ComponentDescriptor::try_new(id, vec![]).unwrap();
@@ -689,15 +700,20 @@ mod tests {
             ownership: ResourceOwnership::Graph,
             binding: "independent".into(),
         });
-        previous
-            .resource_configurations
-            .insert(independent.clone(), serde_json::json!({"path": "other"}));
+        previous.resource_configurations.insert(
+            independent.clone(),
+            recipe(serde_json::json!({"path": "other"})),
+        );
         previous
             .component_resources
             .insert(component(3), BTreeSet::from([independent.clone()]));
         let mut desired = previous.clone();
         let changed = ResourceId::try_new("storage").unwrap();
-        desired.resource_configurations.get_mut(&changed).unwrap()["path"] = "replacement".into();
+        edit(
+            desired.resource_configurations.get_mut(&changed).unwrap(),
+            "path",
+            "replacement",
+        );
         let error = validate_recovery_resource_changes(
             &previous,
             &desired,
@@ -713,7 +729,11 @@ mod tests {
     fn protected_changes_require_retirement_but_unrelated_and_lifecycle_changes_do_not() {
         let previous = definition();
         let mut next = previous.clone();
-        next.resource_configurations.values_mut().next().unwrap()["path"] = "new".into();
+        edit(
+            next.resource_configurations.values_mut().next().unwrap(),
+            "path",
+            "new",
+        );
         assert!(validate(&previous, &next)
             .unwrap_err()
             .is::<RecoveryTransitionRequired>());
@@ -755,15 +775,20 @@ mod tests {
             ownership: ResourceOwnership::Graph,
             binding: "parent".into(),
         });
-        previous
-            .resource_configurations
-            .insert(parent.clone(), serde_json::json!({"provider":"disk"}));
+        previous.resource_configurations.insert(
+            parent.clone(),
+            recipe(serde_json::json!({"provider":"disk"})),
+        );
         previous.resource_dependencies.insert(
             ResourceId::try_new("storage").unwrap(),
             BTreeMap::from([(parent.clone(), ResourceRole::IndexBackend)]),
         );
         let mut next = previous.clone();
-        next.resource_configurations.get_mut(&parent).unwrap()["provider"] = "other".into();
+        edit(
+            next.resource_configurations.get_mut(&parent).unwrap(),
+            "provider",
+            "other",
+        );
         assert!(validate(&previous, &next).is_err());
         let mut next = previous.clone();
         next.control_connections.push((component(1), component(3)));

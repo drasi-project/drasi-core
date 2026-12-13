@@ -8,9 +8,9 @@
 use super::*;
 
 /// The resources configuration shorthand resolves through. Environment
-/// references become `env:NAME` keys and secret references `secret:NAME`
-/// keys, as the `configuration` recipe and `secretStore` resources resolve
-/// them.
+/// references become `env:NAME` keys, which the `configuration` entry
+/// resolves, and secret references `secret:NAME` keys, which a `secretStore`
+/// resource resolves.
 ///
 /// Recognised forms, at any depth:
 ///
@@ -31,12 +31,19 @@ pub struct ConfigurationReferences {
 
 impl ConfigurationReferences {
     /// Resolve environment and secret references through `resource`, such as
-    /// a `configuration` recipe.
+    /// a `configuration` entry; see [`Self::with_secrets`].
     pub fn new(resource: ResourceId) -> Self {
         Self {
             secrets: resource.clone(),
             environment: resource,
         }
+    }
+
+    /// Resolve secret references through `resource`, such as a
+    /// `secretStore` resource, instead of the environment resource.
+    pub fn with_secrets(mut self, resource: ResourceId) -> Self {
+        self.secrets = resource;
+        self
     }
 
     /// Convert one configuration object.

@@ -46,7 +46,7 @@ pub struct GraphBuilder {
     pub(super) lifecycle_policies: BTreeMap<ComponentId, LifecyclePolicy>,
     pub(super) relationship_policies: BTreeMap<EdgeDefinition, RelationshipPolicy>,
     pub(super) resources: BTreeMap<ResourceId, ResourceSpecification>,
-    pub(super) resource_configurations: BTreeMap<ResourceId, serde_json::Value>,
+    pub(super) resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     pub(super) resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
     pub(super) resource_handles: BTreeMap<ResourceId, ResourceHandle>,
     pub(super) resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
@@ -142,11 +142,11 @@ impl GraphBuilder {
     pub fn resource_configuration(
         mut self,
         resource: ResourceId,
-        configuration: serde_json::Value,
+        configuration: crate::graph::ResourceEntry,
     ) -> GraphResult<Self> {
-        if !configuration.is_object() {
-            return Err(topology("resource configuration must be an object"));
-        }
+        configuration
+            .validate()
+            .map_err(|error| topology(error.to_string()))?;
         if self
             .resource_configurations
             .insert(resource, configuration)

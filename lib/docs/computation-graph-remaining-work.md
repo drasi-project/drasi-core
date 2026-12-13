@@ -6408,8 +6408,8 @@ admission path are not yet covered by a real process-kill test.
 2. Add process-kill cases for the remaining durable connectors and initial-load
    paths: the shared and row modes of the database sources (the
    paired-handover matrix covers the single-owner transaction modes), SQL
-   Server once its fixture runs in CI, and sources with the `SourceDurability`
-   shortcut, including `PruneOldest` retention.
+   Server once its fixture runs in CI, and sources with durable admission
+   journals, including `PruneOldest` retention.
 
 **Example gap:** A producer admits 100 events through lossless QoS into a loaded
 query plugin; the query has committed 60 when the process is SIGKILLed and the

@@ -60,16 +60,16 @@ externally provisioned encryption key, and optionally applies a JSON desired
 definition. It demonstrates the real APIs without requiring a Server or another
 public wrapper class.
 
-### QoS resource recipes
+### QoS resource entries
 
 Managed definitions can use `DesiredPipe::Qos` and a graph-owned `qos` resource
-recipe. `HostManagementResources::with_index_provider(name, provider)` registers
+entry. `HostManagementResources::with_index_provider(name, provider)` registers
 external processing storage for durable channels; a volatile channel needs none.
 The same provider can back query resources with
 `{"kind":"indexes","provider":"processing-storage"}`.
 These are independent of the configuration store. Factory `record_schemas()`
 supplies executable validators for custom persisted records. See the
-[QoS guide](computation-graph-qos.md) for the complete recipe and retention rules.
+[QoS guide](computation-graph-qos.md) for the complete entry and retention rules.
 
 ## Resource dependencies
 
@@ -427,16 +427,18 @@ key retention and secure disposal remain operator responsibilities.
 
 ## Secrets and snapshots
 
-Host SDK's `HostManagementResources` supports `configuration` recipes with named
-local secrets, or an externally supplied `SecretStoreProvider`. Graph fields keep
-references such as `secret:DB_PASSWORD`; values resolve during construction.
-Locally supplied secret values live in the encrypted desired definition and
-commit atomically with references to them. Changing the resource recipe causes
-dependent components to be reconciled with the new resolver.
+Resource entries (`drasi_contracts::resources::ResourceEntry`) never hold a
+secret value: the `configuration` entry has no settings and resolves only
+environment references, and secrets come from a `secretStore` entry naming a
+secret-store provider (a provider factory, a host instance, or an object the
+program registered with `HostManagementResources::with_application_provider`).
+Graph fields keep references such as `secret:DB_PASSWORD`; values resolve
+during construction. Changing a `secretStore` entry causes dependent
+components to be reconciled with the new resolver.
 
 `desired_configuration`, `snapshot_desired_configuration(name)` and
 `load_configuration_snapshot(name)` are **privileged Rust APIs**. Their returned
-definitions may contain literal secrets in provider recipes or component fields.
+definitions may contain literal secrets in component fields.
 The database stores them encrypted, but returned Rust values are plaintext.
 Do not log or serve them through unprivileged endpoints. Public topology
 inspection remains separate.
@@ -455,9 +457,11 @@ Custom session wrappers must forward request-ID generation and snapshot
 housekeeping to preserve their provider's policy. Snapshot housekeeping defaults
 to an explicit unsupported-operation error for providers that do not implement it.
 
-`HostManagementResources` supplies standard memory-index, middleware,
-transactional-registry and configuration-resolver recipes. Applications supply
-additional `ManagementResourceResolver` implementations for their providers.
+`HostManagementResources` resolves the shared resource entry kinds, such as
+memory indexes, middleware, transactional registries and configuration
+resolvers, and refuses other kinds by name (`UnsupportedResourceEntry`).
+Applications supply additional `ManagementResourceResolver` implementations
+for their own `custom` entry kinds (`<family>/<name>`).
 No opaque provider object is inferred from its type or serialized as a pointer.
 Plugin factories come from libraries loaded or linked through the Host SDK; a
 library of any other ABI is rejected.

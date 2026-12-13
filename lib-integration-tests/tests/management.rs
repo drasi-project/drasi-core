@@ -638,7 +638,7 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             _: &str,
             _: &str,
             spec: &ResourceSpecification,
-            _: &Value,
+            _: &ResourceEntry,
         ) -> Result<ResourceHandle> {
             anyhow::ensure!(self.provider, "secret provider is unavailable");
             Ok(ResourceHandle::new(
@@ -668,10 +668,10 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             ownership: ResourceOwnership::Graph,
             binding: "secrets".into(),
         });
-        target
-            .topology
-            .resource_configurations
-            .insert(resource.clone(), json!({}));
+        target.topology.resource_configurations.insert(
+            resource.clone(),
+            ResourceEntry::custom("test.integration/secrets", json!({}))?,
+        );
         let ComponentConstruction::Factory(spec) = &mut target.topology.components[0].construction
         else {
             unreachable!()
@@ -2016,10 +2016,13 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
             desired: &DesiredTopology,
         ) -> Result<ComponentUpdatePlan> {
             for topology in [previous, desired] {
+                let ResourceEntry::Custom { config, .. } =
+                    &topology.resource_configurations[resource]
+                else {
+                    anyhow::bail!("provider owner entries are custom");
+                };
                 anyhow::ensure!(
-                    topology.resource_configurations[resource]["value"]
-                        .as_u64()
-                        .is_some(),
+                    config["value"].as_u64().is_some(),
                     "provider owner updates require an unsigned value"
                 );
             }
@@ -2034,8 +2037,11 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
             _: &str,
             _: &str,
             spec: &ResourceSpecification,
-            value: &Value,
+            entry: &ResourceEntry,
         ) -> Result<ResourceHandle> {
+            let ResourceEntry::Custom { config: value, .. } = entry else {
+                anyhow::bail!("provider owner entries are custom");
+            };
             self.created.fetch_add(1, Ordering::SeqCst);
             Ok(ResourceHandle::new(
                 spec.role,
@@ -2081,10 +2087,10 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
         ownership: ResourceOwnership::Graph,
         binding: Arc::from("provider"),
     });
-    first
-        .topology
-        .resource_configurations
-        .insert(resource.clone(), json!({"value":1}));
+    first.topology.resource_configurations.insert(
+        resource.clone(),
+        ResourceEntry::custom("test.integration/provider", json!({"value":1}))?,
+    );
     let ComponentConstruction::Factory(spec) = &mut first.topology.components[0].construction
     else {
         unreachable!()
@@ -2098,10 +2104,10 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(created.load(Ordering::SeqCst), 1);
     fail.store(true, Ordering::SeqCst);
-    first
-        .topology
-        .resource_configurations
-        .insert(resource, json!({"value":2}));
+    first.topology.resource_configurations.insert(
+        resource,
+        ResourceEntry::custom("test.integration/provider", json!({"value":2}))?,
+    );
     core.apply_desired_state(1, "two", first).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(core.desired_configuration()?.revision, 2);

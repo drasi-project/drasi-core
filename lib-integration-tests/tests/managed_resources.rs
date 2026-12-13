@@ -63,6 +63,18 @@ impl Journals {
     }
 }
 
+/// This test's own resource kind, whose settings DrasiLib does not read.
+fn fixture_entry(config: serde_json::Value) -> ResourceEntry {
+    ResourceEntry::custom("test.integration/fixture", config).expect("qualified fixture kind")
+}
+
+fn fixture_config(entry: &ResourceEntry) -> Result<&serde_json::Value> {
+    match entry {
+        ResourceEntry::Custom { config, .. } => Ok(config),
+        other => anyhow::bail!("unexpected resource kind {}", other.kind_name()),
+    }
+}
+
 #[async_trait]
 impl ManagementResourceResolver for Journals {
     async fn resolve(
@@ -70,7 +82,7 @@ impl ManagementResourceResolver for Journals {
         _: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
     ) -> Result<ResourceHandle> {
         if self.fail.swap(false, Ordering::AcqRel) {
             anyhow::bail!("injected replacement construction failure");
@@ -78,7 +90,8 @@ impl ManagementResourceResolver for Journals {
         if self.crash.load(Ordering::Acquire) == 1 {
             std::process::exit(81);
         }
-        let definition: QosChannelDefinition = serde_json::from_value(configuration.clone())?;
+        let definition: QosChannelDefinition =
+            serde_json::from_value(fixture_config(configuration)?.clone())?;
         let indexes = self
             .indexes
             .create_indexes(graph, &component_id(749))
@@ -124,9 +137,10 @@ fn desired(capacity: usize) -> Result<DesiredInstance> {
         ownership: ResourceOwnership::Graph,
         binding: "journal".into(),
     });
-    topology
-        .resource_configurations
-        .insert(id, serde_json::to_value(definition(capacity))?);
+    topology.resource_configurations.insert(
+        id,
+        fixture_entry(serde_json::to_value(definition(capacity))?),
+    );
     Ok(topology.into())
 }
 
@@ -405,7 +419,7 @@ impl ManagementResourceResolver for Listeners {
             "listener owner refused update"
         );
         for topology in [previous, desired] {
-            let configuration = &topology.resource_configurations[resource];
+            let configuration = fixture_config(&topology.resource_configurations[resource])?;
             anyhow::ensure!(
                 configuration
                     .as_object()
@@ -429,7 +443,7 @@ impl ManagementResourceResolver for Listeners {
         _: &str,
         _: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
     ) -> Result<ResourceHandle> {
         let gate = self.gate.lock().expect("construction gate").take();
         if let Some(gate) = gate {
@@ -440,7 +454,7 @@ impl ManagementResourceResolver for Listeners {
             std::process::exit(83);
         }
         let socket = tokio::net::TcpListener::bind(
-            configuration["listen"]
+            fixture_config(configuration)?["listen"]
                 .as_str()
                 .context("missing listener address")?,
         )
@@ -480,7 +494,7 @@ impl ManagementResourceResolver for Listeners {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         for dependency in dependencies.values() {
@@ -609,9 +623,10 @@ fn listener_desired() -> Result<DesiredInstance> {
             ownership: ResourceOwnership::Graph,
             binding: name.into(),
         });
-        target
-            .resource_configurations
-            .insert(id.clone(), serde_json::json!({"listen":"127.0.0.1:0"}));
+        target.resource_configurations.insert(
+            id.clone(),
+            fixture_entry(serde_json::json!({"listen":"127.0.0.1:0"})),
+        );
         let descriptor =
             ComponentDescriptor::try_new(topology_component_id(&format!("{name}-user")), vec![])?;
         target.components.push(DesiredComponent {
@@ -694,7 +709,7 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
     let before = core.desired_configuration()?;
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     resolver.reject_update.store(true, Ordering::Release);
     let error = core
@@ -819,7 +834,7 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
     });
     desired.topology.resource_configurations.insert(
         dependent.clone(),
-        serde_json::json!({"listen":"127.0.0.1:0"}),
+        fixture_entry(serde_json::json!({"listen":"127.0.0.1:0"})),
     );
     desired.topology.resource_dependencies.insert(
         dependent.clone(),
@@ -834,7 +849,7 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
     let prerequisite = resolver.listener("unrelated")?;
     desired.topology.resource_configurations.insert(
         changed,
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     core.apply_desired_state(1, "transitive", desired).await?;
     assert_listener_converged(&core).await?;
@@ -860,7 +875,7 @@ async fn resource_owner_update_preserves_stopped_consumer_intent() -> Result<()>
     let unrelated = resolver.listener("unrelated")?;
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     let receipt = core
         .apply_desired_state(1, "stopped-owner-update", desired)
@@ -910,7 +925,7 @@ async fn resource_owner_retry_preserves_manual_start_with_auto_start_disabled() 
     old.fail_cleanup.store(true, Ordering::Release);
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     core.apply_desired_state(1, "manual", desired).await?;
     core.configuration_receipt("manual").await?;
@@ -941,7 +956,7 @@ async fn listener_resolution_timeout_releases_partial_acquisition_and_preserves_
     let id = ResourceId::try_new("changed")?;
     desired.topology.resource_configurations.insert(
         id.clone(),
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     let gate = Arc::new(Gate::default());
     *resolver.after_bind.lock().unwrap() = Some(gate.clone());
@@ -980,7 +995,7 @@ async fn external_listener_contention_does_not_lose_accepted_target_or_restart_u
     let id = ResourceId::try_new("changed")?;
     desired.topology.resource_configurations.insert(
         id.clone(),
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     let gate = Arc::new(Gate::default());
     *resolver.gate.lock().unwrap() = Some(gate.clone());
@@ -1019,7 +1034,9 @@ async fn listener_replacement_crash_worker() -> Result<()> {
     core.start().await?;
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
-        serde_json::json!({"listen":resolver.listener("changed")?.address.to_string()}),
+        fixture_entry(
+            serde_json::json!({"listen":resolver.listener("changed")?.address.to_string()}),
+        ),
     );
     resolver.crash.store(phase, Ordering::Release);
     core.apply_desired_state(1, "replace", desired).await?;
@@ -1066,8 +1083,10 @@ async fn process_death_before_and_after_listener_bind_restores_committed_replace
         core.start().await?;
         let changed = resolver.listener("changed")?;
         assert_eq!(
-            committed.desired.topology.resource_configurations[&ResourceId::try_new("changed")?]
-                ["listen"],
+            fixture_config(
+                &committed.desired.topology.resource_configurations
+                    [&ResourceId::try_new("changed")?]
+            )?["listen"],
             changed.address.to_string()
         );
         changed.connect().await?;
@@ -1132,7 +1151,7 @@ async fn listener_handover_retries_cleanup_and_survives_cancelled_wait_without_r
     old.fail_cleanup.store(true, Ordering::Release);
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     core.apply_desired_state(1, "replace", desired).await?;
     core.configuration_receipt("replace").await?;
@@ -1145,7 +1164,7 @@ async fn listener_handover_retries_cleanup_and_survives_cancelled_wait_without_r
     let mut conflicting = accepted.desired.clone();
     conflicting.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
-        serde_json::json!({"listen":"127.0.0.1:0"}),
+        fixture_entry(serde_json::json!({"listen":"127.0.0.1:0"})),
     );
     let error = core
         .apply_desired_state(2, "overlapping", conflicting)
@@ -1205,7 +1224,7 @@ async fn wrong_role_resource_is_not_injected_and_retains_cleanup_ownership_until
     let id = ResourceId::try_new("changed")?;
     desired.topology.resource_configurations.insert(
         id.clone(),
-        serde_json::json!({"listen":old.address.to_string()}),
+        fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     resolver.wrong_role.store(true, Ordering::Release);
     core.apply_desired_state(1, "replace", desired).await?;
@@ -1489,10 +1508,10 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
     let graph = &mut target;
     let journal = ResourceId::try_new("journal")?;
     let channel = definition(capacity);
-    graph
-        .topology
-        .resource_configurations
-        .insert(journal.clone(), serde_json::to_value(&channel)?);
+    graph.topology.resource_configurations.insert(
+        journal.clone(),
+        fixture_entry(serde_json::to_value(&channel)?),
+    );
     for (id, source) in [
         ("producer", true),
         ("consumer", false),

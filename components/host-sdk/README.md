@@ -92,10 +92,18 @@ level on target `drasi::providers`; Host errors name the resource, the secret
 or provider and a reason (`notFound`, `denied`, `invalid`, `unavailable`),
 never a value. Only `unavailable` is retryable.
 
-### Recipes
+### Resource entries
 
-`management::HostManagementResources` resolves three provider recipes. Each
-names its provider as a host instance or as a factory the graph constructs:
+DrasiLib stores each resource's settings as a typed
+`drasi_contracts::resources::ResourceEntry`, tagged by `kind` (re-exported as
+`drasi_lib::graph::ResourceEntry`). `management::HostManagementResources`
+resolves the shared kinds and refuses any other kind by name with
+`drasi_lib::management::UnsupportedResourceEntry`: a `custom` kind it does not
+know, `childSupervisor`, and the kinds DrasiLib resolves itself (`inspection`,
+`queryRecovery`, `scheduling`).
+
+Three provider entries name their provider as a host instance or as a factory
+the graph constructs:
 
 ```json
 {"kind":"secretStore","provider":"secrets"}
@@ -115,28 +123,43 @@ names its provider as a host instance or as a factory the graph constructs:
   `secret:NAME` and `secret-json:NAME`; the Host caches nothing. An instance can
   have any number of named stores. A store's own configuration may reference
   only the environment (`env:`/`env-json:`), so stores never depend on stores.
-- `identity` resources are `plugins::IdentityResource`s. The recipe's
+- `identity` resources are `plugins::IdentityResource`s. The entry's
   fixed `context` overrides properties components supply. A provider lives as
-  long as its resource; rotating its own secrets takes a recipe change
+  long as its resource; rotating its own secrets takes an entry change
   (recreate) or a provider that re-reads its source.
 - `indexes` resources take a factory form or a host instance; only the instance
   form accepts the `implementation`/`configurationVersion` pins. Factory-form
   indexes are protected recovery domains unless the factory declares
   `volatile`. `with_storage_root(root)` gives file-backed providers
   `root/<instance name>` for host instances and
-  `root/<instance>/<graph>/<resource>` for graph-owned ones.
-- Changing a `secretStore` or `identity` recipe recreates the resource and
+  `root/<instance>/<graph>/<resource>` for graph-owned ones. A `temporary`
+  store is refused: this resolver does not provide private locations yet.
+- Changing a `secretStore` or `identity` entry recreates the resource and
   keeps its users' state (`plan_update`).
 
 `HostManagementResources::with_provider_instance(name, ProviderSelector)`
 constructs a named host instance eagerly. Instance configuration may
 reference the reserved `environment` resolver and, except for secret stores,
-secret stores registered earlier by name. `with_index_provider` and
-`with_versioned_index_provider` remain in-process helpers for tests.
+secret stores registered earlier by name.
+`with_application_provider(name, ApplicationProvider)` registers an object the
+program built itself (index provider, secret store or identity provider) under
+a name; an entry whose provider names it resolves to that object, which the
+program keeps owning. `with_index_provider` and
+`with_versioned_index_provider` register index providers the same way.
 
-The `configuration` recipe resolves environment values and its own local
-`secrets` only; it no longer falls back to a host secret store. Reference a
-`secretStore` resource instead.
+Entries built over a component's store take that store as their single
+`IndexBackend` dependency: `{"kind":"processing","publication":"atomic"}` is a
+stateful plugin's `PluginProcessingResource` (`processing` slot, `StateStore`
+role), and `{"kind":"deliveryProgress","component":<reaction>}` is the
+`DeliveryProgressResource` a `drasi.lib/query-replay` reads. `memoryIndexes`
+takes `enableArchive` (keep element history for past-value functions). A `qos`
+entry's `channel` restates the QoS channel definition plus `maxEntryBytes`, the
+journal entry limit (default 64 MiB).
+
+The `configuration` entry has no settings and resolves environment values
+only, so stored state never holds a secret value. Reference a `secretStore`
+resource for secrets. `HostConfigurationResolver::with_secret` remains for a
+resolver a program binds directly.
 
 ## Identity and credentials
 
@@ -178,12 +201,12 @@ effects. Ordinary factories require no delivery resource and acquire no ledger.
 See the [delivery-reaction contract](../plugin-sdk/README.md#optional-host-owned-delivery-reaction-completion)
 for lifecycle, storage, retry and handler restrictions.
 
-Managed construction uses a graph-owned `IndexBackend` recipe:
+Managed construction uses a graph-owned `IndexBackend` entry:
 `{"kind":"deliveryReaction","failureScope":"processRestart","maxStreams":16,
 "receiptsPerStream":64}`. Its `resource_dependencies` must name exactly one actual
 index-provider resource. The runner makes one attempt per delivery; a failed
 operation keeps the completed prefix and the graph retries the input in place
-under the reaction delivery-failure model. The recipe reuses the
+under the reaction delivery-failure model. The entry reuses the
 declared provider while isolating delivery storage by instance and graph. It
 cannot substitute a producer's shared transaction group for the reaction's
 own per-operation transaction. Component specifications bind this resource
@@ -424,13 +447,14 @@ cargo test -p drasi-host-sdk --lib bootstrap_coordination
 
 Managed graphs support shared QoS channels as well as component factories.
 `HostManagementResources::with_index_provider` registers external processing
-storage for `qos` recipes. Factories expose their executable record
+storage for `qos` entries. Factories expose their executable record
 schemas so persistent channels use the same validators when replaying data.
 See [pipe QoS](../../lib/docs/computation-graph-qos.md) for profiles, subscription
 retirement and the difference between durable acceptance and completed effects.
 
-QoS recipes optionally select `recovery` through the shared
-`management::QosRecoveryConfig`. `kind: admission` names the actual source
+QoS entries optionally select `recovery` through the shared
+`drasi_contracts::resources::QosRecovery` (re-exported as
+`management::QosRecoveryConfig`). `kind: admission` names the actual source
 `component`, `failureScope`, `maxProducers` and `receiptsPerProducer`;
 `kind: replay` selects `failureScope` and `receiptCapacity` for retained
 producer output. The host supplies the actual instance/graph identity, not
@@ -438,12 +462,12 @@ configuration-provided identity claims. Both modes require a durable,
 backpressured channel and evidence that its storage survives the requested
 failure. They cannot be combined. Omission is explicitly disabled: reopening
 a tracked journal without the matching mode fails rather than silently
-disabling or restoring an unrequested service. Plain volatile recipes retain
+disabling or restoring an unrequested service. Plain volatile entries retain
 their ordinary path without receipt machinery.
 
 Shared transactions use `{"kind":"sharedStorage","provider":"disk","component":"query"}`
 for the producer's graph-owned `IndexBackend`, and `{"kind":"sharedQos",
-"definition":{...},"recovery":{"kind":"replay","failureScope":"processRestart",
+"channel":{...},"recovery":{"kind":"replay","failureScope":"processRestart",
 "receiptCapacity":64}}` for each graph-owned journal. The latter has exactly one
 `IndexBackend` entry in `DesiredTopology.resource_dependencies`. The graph passes
 the actual group handle into its constructor and releases journals before storage.
@@ -469,7 +493,7 @@ them in `PluginRegistry`, and supply `factory_registry()` to
 standard graph factories and the loaded implementations. DrasiLib does
 not load library paths from stored definitions.
 
-`management::HostManagementResources` provides standard resource recipes for
+`management::HostManagementResources` resolves the standard resource entries for
 memory indexes, query-result catalogs, source progress, middleware, transactional
 factories and configuration references.
 It also resolves `sourceTimeMergeStorage`: a version-pinned, graph-owned
@@ -485,36 +509,37 @@ Index providers are provider plugins (see above). `index_provider(name)`
 returns a host instance's provider, for example to register it on a DrasiLib
 instance with `DrasiLibBuilder::with_index_provider` for query storage. A host
 instance created by `with_provider_instance` records its actual implementation and configuration
-version, so an `indexes` recipe can pin `implementation` and
+version, so an `indexes` entry can pin `implementation` and
 `configurationVersion` alongside `provider`. Both pins are required together,
 and mismatches remain resource-construction failures. The test helpers
 `with_index_provider` (unversioned) and `with_versioned_index_provider` register
 an in-process provider directly.
 
 Use `GraphConfigurationSnapshot::reconstructible_topology()` to extract a
-factory-only definition with explicit resource recipes. Captured object
+factory-only definition with explicit resource entries. Captured object
 properties are inspection data, not an automatic reconstruction contract, and
 resolved secret values are never substituted into exported references. Restoring
 configuration selects the same declared resource scope; it does not restore an
 earlier processing position.
 
 The `{"kind":"sourceProgress","component":"query","indexes":"query-indexes"}`
-recipe creates a checkpoint resource for the named consumer in the current graph.
+entry creates a checkpoint resource for the named consumer in the current graph.
 Declare the query's own index resource (`indexes`) as its only dependency: the
 query commits its checkpoints there, so the progress resource declares exactly
 the durability that index resource declares, and the query refuses a progress
 binding that declares a different one. Bind that resource ID to the consumer
 using `source_progress`; its replayable source reads it through its own port
 view, without a binding of its own. The consumer publishes its
-actual recovered state; the recipe cannot supply checkpoints, readiness or
+actual recovered state; the entry cannot supply checkpoints, readiness or
 durability claims. Resolution creates a separate owner per instance,
 not a global cache keyed by component names. Sources across the boundary
 must explicitly negotiate recovery-v1; plugin ABI compatibility is not
 recovery support. `{"kind":"queryCatalog"}` creates a catalog shared by queries
 and a result outlet through their `catalog` dependencies.
-Its `configuration` recipe can include local `secrets`; stored secrets come
-from `secretStore` resources. These values are privileged configuration; use
-an encrypted `ConfigurationStore` when persisting them.
+The `configuration` entry resolves environment references only; secrets come
+from `secretStore` resources, so stored entries never hold a secret value.
+Component configuration is still privileged; use an encrypted
+`ConfigurationStore` when persisting it.
 
 Persistence is a separate opt-in provider, such as
 `RedbConfigurationStore` from the `drasi-config-store-redb` crate. Share one provider

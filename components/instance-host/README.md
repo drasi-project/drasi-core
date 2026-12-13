@@ -42,14 +42,14 @@ Additional fields:
 
 | Field | Meaning |
 |---|---|
-| `desired` | Normal `drasi_lib::management::DesiredInstance`: topology, resource recipes, lifecycle policies and recovery assertions. |
+| `desired` | Normal `drasi_lib::management::DesiredInstance`: topology, typed resource entries, lifecycle policies and recovery assertions. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
 | `configurationStore` | Optional `{"keyFile":"/absolute/private/key"}`. Uses existing encrypted redb management, at `stateDir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
-| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Recipes name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
+| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Resource entries name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
 | `runtime` | Host executor, child count, control framing, diagnostics, deadline and shared RocksDB budgets described below. |
 | `stopStages` | Explicit ordered composition cuts, described below. |
 
-The normal Host SDK `PluginRegistry`, `HostManagementResources` recipes,
+The normal Host SDK `PluginRegistry`, `HostManagementResources` entries,
 standard factories and public DrasiLib management APIs remain the
 authorities. Supported middleware recipes register `map` and `relabel`; this is
 not a second component registry. Configuration persistence is **opt-in**.

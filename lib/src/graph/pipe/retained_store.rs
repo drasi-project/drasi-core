@@ -41,6 +41,24 @@ pub enum RetentionPolicy {
     PruneOldest,
 }
 
+impl From<drasi_contracts::resources::QosRetention> for RetentionPolicy {
+    fn from(retention: drasi_contracts::resources::QosRetention) -> Self {
+        match retention {
+            drasi_contracts::resources::QosRetention::Backpressure => Self::Backpressure,
+            drasi_contracts::resources::QosRetention::PruneOldest => Self::PruneOldest,
+        }
+    }
+}
+
+impl From<RetentionPolicy> for drasi_contracts::resources::QosRetention {
+    fn from(retention: RetentionPolicy) -> Self {
+        match retention {
+            RetentionPolicy::Backpressure => Self::Backpressure,
+            RetentionPolicy::PruneOldest => Self::PruneOldest,
+        }
+    }
+}
+
 pub struct StoredEnvelope {
     pub position: u64,
     pub envelope: ChangeEnvelope,

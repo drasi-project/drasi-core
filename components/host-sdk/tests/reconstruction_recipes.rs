@@ -19,7 +19,7 @@ use drasi_core::{
     models::{ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_host_sdk::{
-    management::{HostManagementResources, SourceTimeMergeStorageConfig},
+    management::{source_time_merge_storage, HostManagementResources},
     PluginRegistry,
 };
 use drasi_lib::{
@@ -411,7 +411,7 @@ async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_ide
     };
     let mut recipe = json!({"kind":"indexes","provider":"external"});
     let handle = resolver
-        .resolve("instance", "graph", &specification, &recipe)
+        .resolve("instance", "graph", &specification, &entry(recipe.clone()))
         .await?;
     assert!(Arc::ptr_eq(
         &provider,
@@ -420,9 +420,21 @@ async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_ide
     recipe["implementation"] = serde_json::to_value(storage_identity())?;
     recipe["configurationVersion"] = 1.into();
     assert!(resolver
-        .resolve("instance", "graph", &specification, &recipe)
+        .resolve("instance", "graph", &specification, &entry(recipe))
         .await
         .is_err());
+    Ok(())
+}
+
+fn entry(recipe: serde_json::Value) -> ResourceEntry {
+    serde_json::from_value(recipe).expect("resource entry")
+}
+
+/// Sets one field of a stored entry, as a hand-edited definition would.
+fn edit_entry(entry: &mut ResourceEntry, field: &str, value: serde_json::Value) -> Result<()> {
+    let mut edited = serde_json::to_value(&*entry)?;
+    edited[field] = value;
+    *entry = serde_json::from_value(edited)?;
     Ok(())
 }
 
@@ -441,7 +453,7 @@ fn add_resource(
     desired
         .topology
         .resource_configurations
-        .insert(resource(name), recipe);
+        .insert(resource(name), entry(recipe));
 }
 
 fn add_component(
@@ -529,7 +541,7 @@ fn definition(
                 "configurationVersion":1
             }),
         );
-        let mut recipe = serde_json::to_value(SourceTimeMergeStorageConfig::new(
+        let mut recipe = serde_json::to_value(source_time_merge_storage(
             merge_id.clone(),
             resource("indexes"),
         )?)?;
@@ -562,7 +574,7 @@ fn definition(
                 &format!("{to}-journal"),
                 ResourceRole::StateStore,
                 json!({
-                    "kind":"qos", "provider":"disk", "definition":channel,
+                    "kind":"qos", "provider":"disk", "channel":channel.settings(None),
                     "recovery":{"kind":"replay","failureScope":"processRestart","receiptCapacity":8}
                 }),
             );
@@ -1174,12 +1186,15 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
         .await?;
         let desired =
             declare_definition(&core, "restore", source, reaction, true, move |desired| {
-                desired
-                    .topology
-                    .resource_configurations
-                    .get_mut(&resource(name))
-                    .context("recipe")?[field] = value;
-                Ok(())
+                edit_entry(
+                    desired
+                        .topology
+                        .resource_configurations
+                        .get_mut(&resource(name))
+                        .context("recipe")?,
+                    field,
+                    value,
+                )
             })
             .await?;
         let status = core.reconcile_desired_state().await?;
@@ -1266,12 +1281,15 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
         reaction,
         true,
         |desired| {
-            desired
-                .topology
-                .resource_configurations
-                .get_mut(&resource("indexes"))
-                .context("indexes")?["provider"] = "invalid".into();
-            Ok(())
+            edit_entry(
+                desired
+                    .topology
+                    .resource_configurations
+                    .get_mut(&resource("indexes"))
+                    .context("indexes")?,
+                "provider",
+                "invalid".into(),
+            )
         },
     )
     .await?;

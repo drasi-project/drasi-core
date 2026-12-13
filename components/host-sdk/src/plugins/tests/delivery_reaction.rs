@@ -864,8 +864,10 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
         ownership: ResourceOwnership::Graph,
         binding: "delivery".into(),
     };
-    let recipe = json!({"kind":"deliveryReaction","failureScope":FailureMode::ProcessRestart,
-        "maxStreams":2,"receiptsPerStream":2});
+    let recipe: drasi_lib::graph::ResourceEntry = serde_json::from_value(
+        json!({"kind":"deliveryReaction","failureScope":FailureMode::ProcessRestart,
+        "maxStreams":2,"receiptsPerStream":2}),
+    )?;
     assert!(resolver
         .resolve(GRAPH, GRAPH, &delivery_reaction, &recipe)
         .await
@@ -876,7 +878,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
                 instance,
                 GRAPH,
                 &indexes,
-                &json!({"kind":"indexes","provider":"disk"}),
+                &serde_json::from_value(json!({"kind":"indexes","provider":"disk"}))?,
             )
             .await?;
         let binding = resolver

@@ -95,6 +95,11 @@ impl ResourceCleanup for Owner {
 
 struct Resolver(Arc<State>);
 
+/// This test's own resource kind, opaque to DrasiLib.
+fn fixture_entry(config: serde_json::Value) -> ResourceEntry {
+    ResourceEntry::custom("test.lib/owner", config).expect("qualified fixture kind")
+}
+
 #[async_trait]
 impl ManagementResourceResolver for Resolver {
     async fn resolve(
@@ -102,7 +107,7 @@ impl ManagementResourceResolver for Resolver {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
     ) -> Result<ResourceHandle> {
         self.resolve_with_dependencies(
             instance,
@@ -119,7 +124,7 @@ impl ManagementResourceResolver for Resolver {
         _: &str,
         _: &str,
         specification: &ResourceSpecification,
-        _: &serde_json::Value,
+        _: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         self.0.record("open", &specification.id);
@@ -174,7 +179,9 @@ fn definition(revision: u32) -> DesiredInstance {
         });
         desired.topology.resource_configurations.insert(
             id(name),
-            serde_json::json!({"revision": if name == "z-root" { revision } else { 0 }}),
+            fixture_entry(
+                serde_json::json!({"revision": if name == "z-root" { revision } else { 0 }}),
+            ),
         );
     }
     desired.topology.resource_dependencies = BTreeMap::from([
@@ -441,7 +448,7 @@ async fn failed_dependency_blocks_only_its_descendants_and_retry_reuses_parent()
     desired
         .topology
         .resource_configurations
-        .insert(id("zz-unrelated"), serde_json::json!({}));
+        .insert(id("zz-unrelated"), fixture_entry(serde_json::json!({})));
     core.apply_desired_state(0, "initial", desired).await?;
     let status = core.management_status().await?;
     assert!(!status.converged());
@@ -514,7 +521,7 @@ async fn cancelled_dispose_retains_dependencies_and_retry_finishes_in_reverse_or
                 "instance",
                 &desired.graph_id,
                 spec,
-                &serde_json::json!({}),
+                &fixture_entry(serde_json::json!({})),
                 &dependencies,
             )
             .await?;
@@ -757,7 +764,7 @@ impl ManagementResourceResolver for IndependentResolver {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
     ) -> Result<ResourceHandle> {
         self.0
             .resolve(instance, graph, specification, configuration)

@@ -255,6 +255,8 @@ pub mod workers;
 pub mod error;
 
 pub mod application;
+/// Graph definitions: one YAML document that describes a whole graph.
+pub mod definition;
 pub mod graph;
 pub mod management;
 

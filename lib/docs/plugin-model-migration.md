@@ -58,7 +58,7 @@ nothing may depend on them.
 | Legacy AWS, Azure and test identity providers | The test identity provider plugin; AWS and Azure are not ported yet |
 | `IndexBackendPluginDescriptor`, `LegacyIndexProviderAdapter` | Index provider plugins (`drasi_index_rocksdb::computation::plugin()`, `drasi_index_garnet::computation::plugin()`) |
 | State stores (`StateStoreProvider`) | Component state (`HostServices::component_state`) for plugin state; consumer progress stored in the query's index provider for delivery positions |
-| Write-ahead logs (`WalProvider`) | Durable source admission through a persistent QoS journal (the Host SDK's `SourceDurability` shortcut); `retention: PruneOldest` replaces `OverwriteOldest` |
+| Write-ahead logs (`WalProvider`) | Durable source admission through a persistent QoS journal (a `qos` resource entry with `admission` recovery); `retention: pruneOldest` replaces `OverwriteOldest` |
 | The linked query runtime (`ContinuousQueryFactory::default()`, `drasi/continuous-query`) | The query plugin, registered with `with_query_factory(plugin.query_factory()?)` |
 
 ## DrasiLib APIs

@@ -341,12 +341,12 @@ impl ManagementResourceResolver for PluginResources {
         _: &str,
         _: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
     ) -> anyhow::Result<ResourceHandle> {
-        anyhow::ensure!(
-            configuration["fail"] != true,
-            "fixture resource is unavailable"
-        );
+        let ResourceEntry::Custom { config, .. } = configuration else {
+            anyhow::bail!("fixture resources are custom entries");
+        };
+        anyhow::ensure!(config["fail"] != true, "fixture resource is unavailable");
         Ok(ResourceHandle::new(specification.role, Arc::new(())))
     }
 }
@@ -368,10 +368,10 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
         ownership: ResourceOwnership::Borrowed,
         binding: "fixture".into(),
     });
-    desired
-        .topology
-        .resource_configurations
-        .insert(resource.clone(), serde_json::json!({"fail":true}));
+    desired.topology.resource_configurations.insert(
+        resource.clone(),
+        ResourceEntry::custom("test.lib/fixture", serde_json::json!({"fail":true}))?,
+    );
     let receipt = core
         .apply_desired_state(0, "resource", desired.clone())
         .await?;
@@ -380,10 +380,10 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
     let status = core.management_status().await?;
     assert!(!status.topology_converged);
     assert!(status.resource_errors.contains_key(&resource));
-    desired
-        .topology
-        .resource_configurations
-        .insert(resource, serde_json::json!({"fail":false}));
+    desired.topology.resource_configurations.insert(
+        resource,
+        ResourceEntry::custom("test.lib/fixture", serde_json::json!({"fail":false}))?,
+    );
     core.apply_desired_state(receipt.revision, "repair", desired)
         .await?;
     settle(&core).await?;

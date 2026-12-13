@@ -90,25 +90,16 @@
       "type": "object"
     },
     "BootstrapEntry": {
-      "anyOf": [
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/BootstrapMode"
-            }
-          ],
-          "description": "`inputs` or `none`."
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/BootstrapProvider"
-            }
-          ],
-          "description": "A bootstrap provider."
-        }
-      ],
-      "description": "Where a component's starting state comes from."
+      "description": "`inputs`, `none`, or a bootstrap provider.",
+      "else": {
+        "$ref": "#/definitions/BootstrapProvider"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/definitions/BootstrapMode"
+      }
     },
     "BootstrapMode": {
       "description": "`inputs`: each input supplies its current state; `none`: the component\nstarts empty.",
@@ -624,21 +615,17 @@
       "type": "object"
     },
     "InputEntry": {
-      "anyOf": [
-        {
-          "description": "A producer, or `producer.port`.",
-          "type": "string"
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/InputSettings"
-            }
-          ],
-          "description": "A producer with settings."
-        }
-      ],
-      "description": "One entry of a component's `inputs`: `name`, `name.port` or a map."
+      "description": "A producer, `producer.port`, or an input map.",
+      "else": {
+        "$ref": "#/definitions/InputSettings"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "minLength": 1,
+        "type": "string"
+      }
     },
     "InputMerge": {
       "description": "How a component with several inputs takes their events.",
@@ -1251,21 +1238,16 @@
       "type": "object"
     },
     "ResultsEntry": {
-      "anyOf": [
-        {
-          "description": "Whether the results are served with every default.",
-          "type": "boolean"
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/ResultsSettings"
-            }
-          ],
-          "description": "The results are served with these settings."
-        }
-      ],
-      "description": "`results`: `false`, `true` or settings. `true` is the settings with every\ndefault."
+      "description": "`false`, `true` (every default), or results settings.",
+      "else": {
+        "$ref": "#/definitions/ResultsSettings"
+      },
+      "if": {
+        "type": "boolean"
+      },
+      "then": {
+        "type": "boolean"
+      }
     },
     "ResultsMode": {
       "description": "How subscribers to a component's results are served.",
@@ -1383,22 +1365,18 @@
       "type": "object"
     },
     "Sampling": {
-      "anyOf": [
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/SamplingName"
-            }
-          ],
-          "description": "`always` or `never`."
-        },
-        {
-          "description": "A fraction of root traces.",
-          "format": "double",
-          "type": "number"
-        }
-      ],
-      "description": "Root trace sampling: `always`, `never`, or a fraction from 0 to 1."
+      "description": "`always`, `never`, or a fraction of root traces from 0 to 1.",
+      "else": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/definitions/SamplingName"
+      }
     },
     "SamplingName": {
       "description": "A named sampling rule.",
@@ -1525,25 +1503,16 @@
       "type": "object"
     },
     "StateTransfer": {
-      "anyOf": [
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/StateTransferName"
-            }
-          ],
-          "description": "`stream`."
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/TemporaryFileTransfer"
-            }
-          ],
-          "description": "Through a temporary file."
-        }
-      ],
-      "description": "How starting state travels: `stream` or `{temporaryFile: {maxFileBytes}}`."
+      "description": "`stream`, or `{temporaryFile: {maxFileBytes}}`.",
+      "else": {
+        "$ref": "#/definitions/TemporaryFileTransfer"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/definitions/StateTransferName"
+      }
     },
     "StateTransferName": {
       "description": "A named state transfer.",
@@ -1556,21 +1525,17 @@
       ]
     },
     "StorageDefault": {
-      "anyOf": [
-        {
-          "description": "The store of every role.",
-          "type": "string"
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/RoleStorage"
-            }
-          ],
-          "description": "The store of each role section that names one."
-        }
-      ],
-      "description": "The default store: one name, or one per role section."
+      "description": "The store of every role, or one per role section.",
+      "else": {
+        "$ref": "#/definitions/RoleStorage"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "minLength": 1,
+        "type": "string"
+      }
     },
     "StoreEntry": {
       "additionalProperties": false,
@@ -1616,25 +1581,16 @@
       "type": "object"
     },
     "SubscriptionStart": {
-      "anyOf": [
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/SubscriptionStartName"
-            }
-          ],
-          "description": "`earliest` or `latest`."
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/definitions/StartAfter"
-            }
-          ],
-          "description": "After a position."
-        }
-      ],
-      "description": "Where a new QoS subscriber begins."
+      "description": "`earliest`, `latest`, or `{after: <position>}`.",
+      "else": {
+        "$ref": "#/definitions/StartAfter"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/definitions/SubscriptionStartName"
+      }
     },
     "SubscriptionStartName": {
       "description": "A named start.",

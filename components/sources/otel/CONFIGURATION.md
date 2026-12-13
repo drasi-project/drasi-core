@@ -151,7 +151,7 @@ producer identity.
 ## Durable admission
 
 Bind the `admission` dependency to a persistent QoS journal with producer
-admission (or apply the host-sdk `SourceDurability` shortcut), as for the HTTP
+admission (a `qos` resource entry with `admission` recovery), as for the HTTP
 and gRPC sources. Exports are then acknowledged after the journal commit and
 replayed to consumers after a restart, and the projection state (live
 elements and TTL expiries) commits with each admitted group and is restored at

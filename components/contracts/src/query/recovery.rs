@@ -128,7 +128,9 @@ pub enum QueryRecoveryPolicy {
 }
 
 /// How a query publishes output relative to its commit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum QueryPublicationMode {
     /// Output is published in the same commit as the query's state.
     #[default]

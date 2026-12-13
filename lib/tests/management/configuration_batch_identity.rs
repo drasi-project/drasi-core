@@ -385,7 +385,7 @@ impl ManagementResourceResolver for Resources {
         _: &str,
         _: &str,
         specification: &ResourceSpecification,
-        _: &serde_json::Value,
+        _: &ResourceEntry,
     ) -> anyhow::Result<ResourceHandle> {
         let core = self
             .0
@@ -406,7 +406,7 @@ impl ManagementResourceResolver for Resources {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> anyhow::Result<ResourceHandle> {
         if specification.id.as_str() == "second" {
@@ -445,9 +445,11 @@ async fn resources_and_connections_are_accepted_with_the_complete_group() -> any
                 ownership: ResourceOwnership::Borrowed,
                 binding: name.into(),
             });
-            topology
-                .resource_configurations
-                .insert(id, serde_json::json!({"kind":"fixture"}));
+            topology.resource_configurations.insert(
+                id,
+                ResourceEntry::custom("test.lib/fixture", serde_json::json!({}))
+                    .expect("qualified fixture kind"),
+            );
         }
         topology.resource_dependencies.insert(
             ResourceId::try_new("second")?,

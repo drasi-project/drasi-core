@@ -107,7 +107,7 @@ pub struct DesiredTopology {
     pub relationships: Vec<DesiredRelationship>,
     pub resources: Vec<ResourceSpecification>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub resource_configurations: BTreeMap<ResourceId, serde_json::Value>,
+    pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     /// Dependent resource -> required resource and its expected role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,

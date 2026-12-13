@@ -776,9 +776,13 @@ async fn graph_binding_matrix() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn entry(recipe: Value) -> drasi_lib::graph::ResourceEntry {
+    serde_json::from_value(recipe).expect("resource entry")
+}
+
 fn topology(
     specification: &ResourceSpecification,
-    recipe: Value,
+    recipe: drasi_lib::graph::ResourceEntry,
     dependencies: BTreeMap<ResourceId, ResourceRole>,
 ) -> DesiredTopology {
     let mut topology = drasi_lib::management::DesiredInstance::default().topology;
@@ -847,11 +851,11 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         ownership: ResourceOwnership::Graph,
         binding: "database-identity".into(),
     };
-    let recipe = json!({"kind":"identity","provider":{
+    let recipe = entry(json!({"kind":"identity","provider":{
         "kind":TEST_IDENTITY,"configurationVersion":1,
         "configuration":{"username":{"Reference":{
             "resource":"store","key":"secret:database-user","secret":true}}}
-    }});
+    }}));
     let persisted = serde_json::to_string(&recipe)?;
     let empty = drasi_lib::management::DesiredInstance::default().topology;
     resolver.validate_transition(
@@ -870,7 +874,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
                 "instance",
                 "graph",
                 &store,
-                &json!({"kind":"secretStore","provider":"secrets"}),
+                &entry(json!({"kind":"secretStore","provider":"secrets"})),
             )
             .await?;
         assert!(!store_handle.has_cleanup(), "the host owns its instances");
@@ -916,7 +920,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
                 "instance",
                 "graph",
                 &specification,
-                &json!({"kind":"identity","provider":"test-identity","context":{"scope":"pinned"}}),
+                &entry(json!({"kind":"identity","provider":"test-identity","context":{"scope":"pinned"}})),
             )
             .await?;
         assert!(!instance.has_cleanup());
@@ -1004,15 +1008,13 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
                 "config_version":"1","config":{}}}),
         ),
     ] {
-        assert!(
+        // A structurally invalid entry is refused when it is read.
+        let refused = serde_json::from_value(recipe.clone()).map_or(true, |parsed| {
             resolver
-                .validate_transition(
-                    &empty,
-                    &topology(declaration, recipe.clone(), BTreeMap::new())
-                )
-                .is_err(),
-            "{recipe}"
-        );
+                .validate_transition(&empty, &topology(declaration, parsed, BTreeMap::new()))
+                .is_err()
+        });
+        assert!(refused, "{recipe}");
     }
     let selector: ProviderSelector = serde_json::from_value(json!({
         "kind":TEST_IDENTITY,"configurationVersion":1,

@@ -1,10 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Provider recipes: `secretStore`, `identity` and `indexes` name a provider
+//! Provider entries: `secretStore`, `identity` and `indexes` name a provider
 //! either as a host instance (`"provider": "<name>"`) or as a factory the
-//! graph constructs (`"provider": {"kind", "version"?,
-//! "configurationVersion", "configuration"}`).
+//! graph constructs ([`ProviderSelector`]).
 
 use super::*;
 use crate::plugins::{
@@ -17,205 +16,144 @@ use drasi_plugin_sdk::IndexProviderRequest;
 /// environment values (`env:NAME`, `env-json:NAME`).
 pub const ENVIRONMENT_RESOLVER: &str = "environment";
 
-/// A provider factory and its configuration. Configuration values use
-/// `ConfigurationValue`'s serialized form: `{"Literal": value}` or
-/// `{"Reference": {"resource", "key", "secret"}}`.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProviderSelector {
-    /// The provider kind (implementation name), such as
-    /// `drasi.file/secret-store`.
-    pub kind: String,
-    /// The implementation version; needed only when several are registered.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    pub configuration_version: u32,
-    #[serde(default)]
-    pub configuration: BTreeMap<Arc<str>, ConfigurationValue>,
+/// The registered factory a selector names, with its configuration version.
+pub(super) fn selector_entry<'a>(
+    selector: &ProviderSelector,
+    registry: &'a ProviderRegistry,
+) -> Result<&'a ProviderEntry> {
+    let entry = registry.lookup(&selector.kind, selector.version.as_deref())?;
+    anyhow::ensure!(
+        entry.metadata().configuration_version == selector.configuration_version,
+        "provider {} accepts configuration version {}, not {}",
+        selector.kind,
+        entry.metadata().configuration_version,
+        selector.configuration_version
+    );
+    Ok(entry)
 }
 
-impl std::fmt::Debug for ProviderSelector {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProviderSelector")
-            .field("kind", &self.kind)
-            .field("version", &self.version)
-            .field("configuration_version", &self.configuration_version)
-            .field(
-                "configuration",
-                &self.configuration.keys().collect::<Vec<_>>(),
-            )
-            .finish()
+/// Pure checks: category rules, the schema against dependency roles and,
+/// for an all-literal configuration, the plugin's own validation.
+pub(super) fn validate_selector(
+    selector: &ProviderSelector,
+    registry: &ProviderRegistry,
+    category: ProviderCategory,
+    declarations: &BTreeMap<ResourceId, ResourceRole>,
+) -> Result<()> {
+    let entry = selector_entry(selector, registry)?;
+    anyhow::ensure!(
+        entry.metadata().category == category,
+        "provider {} is a {} provider, not {category}",
+        selector.kind,
+        entry.metadata().category
+    );
+    if category == ProviderCategory::SecretStore {
+        environment_only(&selector.configuration)?;
     }
-}
-
-impl ProviderSelector {
-    pub fn new(kind: impl Into<String>, configuration_version: u32) -> Self {
-        Self {
-            kind: kind.into(),
-            version: None,
-            configuration_version,
-            configuration: BTreeMap::new(),
-        }
-    }
-    pub fn with_literal(mut self, key: &str, value: impl Into<serde_json::Value>) -> Self {
-        self.configuration
-            .insert(Arc::from(key), ConfigurationValue::Literal(value.into()));
-        self
-    }
-    // INVARIANT: valid resource identifier
-    #[allow(clippy::expect_used)]
-    pub fn with_reference(
-        mut self,
-        key: &str,
-        resource: &str,
-        reference: &str,
-        secret: bool,
-    ) -> Self {
-        self.configuration.insert(
-            Arc::from(key),
-            ConfigurationValue::Reference {
-                resource: ResourceId::try_new(resource).expect("valid resource identifier"),
-                key: Arc::from(reference),
-                secret,
-            },
-        );
-        self
-    }
-
-    /// The registered factory, its category and configuration version.
-    pub(super) fn entry<'a>(&self, registry: &'a ProviderRegistry) -> Result<&'a ProviderEntry> {
-        let entry = registry.lookup(&self.kind, self.version.as_deref())?;
-        anyhow::ensure!(
-            entry.metadata().configuration_version == self.configuration_version,
-            "provider {} accepts configuration version {}, not {}",
-            self.kind,
-            entry.metadata().configuration_version,
-            self.configuration_version
-        );
-        Ok(entry)
-    }
-
-    /// Pure checks: category rules, the schema against dependency roles and,
-    /// for an all-literal configuration, the plugin's own validation.
-    pub(super) fn validate(
-        &self,
-        registry: &ProviderRegistry,
-        category: ProviderCategory,
-        declarations: &BTreeMap<ResourceId, ResourceRole>,
-    ) -> Result<()> {
-        let entry = self.entry(registry)?;
-        anyhow::ensure!(
-            entry.metadata().category == category,
-            "provider {} is a {} provider, not {category}",
-            self.kind,
-            entry.metadata().category
-        );
-        if category == ProviderCategory::SecretStore {
-            environment_only(&self.configuration)?;
-        }
-        let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
-        schema.validate_values(&self.configuration, declarations, &BTreeMap::new())?;
-        if let Some(configuration) = literal_configuration(&self.configuration) {
-            entry.validate(&self.request(
-                entry,
-                configuration,
-                provider_scope("validation", None, "provider"),
-            ))?;
-        }
-        Ok(())
-    }
-
-    fn request(
-        &self,
-        entry: &ProviderEntry,
-        configuration: serde_json::Value,
-        scope: ProviderScope,
-    ) -> ProviderCreateRequest {
-        ProviderCreateRequest {
-            implementation: entry.metadata().implementation.clone(),
-            configuration_version: self.configuration_version,
+    let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
+    schema.validate_values(&selector.configuration, declarations, &BTreeMap::new())?;
+    if let Some(configuration) = literal_configuration(&selector.configuration) {
+        entry.validate(&request(
+            selector,
+            entry,
             configuration,
-            scope,
-        }
+            provider_scope("validation", None, "provider"),
+        ))?;
     }
+    Ok(())
+}
 
-    /// Resolve the configuration with `resources` and construct the provider.
-    pub(super) async fn construct(
-        &self,
-        registry: &ProviderRegistry,
-        category: ProviderCategory,
-        scope: ProviderScope,
-        resources: &BTreeMap<ResourceId, ResourceHandle>,
-        storage_root: Option<std::path::PathBuf>,
-    ) -> Result<ProviderInstance> {
-        let entry = self.entry(registry)?;
-        anyhow::ensure!(
-            entry.metadata().category == category,
-            "provider {} is a {} provider, not {category}",
-            self.kind,
-            entry.metadata().category
-        );
-        if category == ProviderCategory::SecretStore {
-            environment_only(&self.configuration)?;
-        }
-        let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
-        let declarations = resources
-            .iter()
-            .map(|(id, handle)| (id.clone(), handle.role()))
-            .collect();
-        schema.validate_values(&self.configuration, &declarations, resources)?;
-        let configuration = schema
-            .resolve_values(&self.configuration, resources)
-            .await
-            .map_err(|error| {
-                let retryable = matches!(
-                    error.disposition,
-                    drasi_lib::graph::FailureDisposition::Retryable
-                );
-                crate::plugins::classify_provider_error(error.source, retryable)
-            })?;
-        let configuration = serde_json::Value::Object(
-            configuration
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value))
-                .collect(),
-        );
-        let request = self.request(entry, configuration, scope);
-        let identity = (
-            entry.metadata().implementation.clone(),
-            entry.metadata().configuration_version,
-        );
-        let resource = match entry {
-            ProviderEntry::Plugin(factory) => {
-                let provider = factory.create(request).await?;
-                match category {
-                    ProviderCategory::SecretStore => {
-                        let resource = provider.scope().resource.clone();
-                        InstanceResource::SecretStore(Arc::new(SecretStoreResolver::new(
-                            provider, resource,
-                        )?))
-                    }
-                    ProviderCategory::Identity => InstanceResource::Identity(provider),
-                    ProviderCategory::Index => {
-                        anyhow::bail!("index providers are in-process only")
-                    }
+fn request(
+    selector: &ProviderSelector,
+    entry: &ProviderEntry,
+    configuration: serde_json::Value,
+    scope: ProviderScope,
+) -> ProviderCreateRequest {
+    ProviderCreateRequest {
+        implementation: entry.metadata().implementation.clone(),
+        configuration_version: selector.configuration_version,
+        configuration,
+        scope,
+    }
+}
+
+/// Resolve the selector's configuration with `resources` and construct the
+/// provider.
+pub(super) async fn construct(
+    selector: &ProviderSelector,
+    registry: &ProviderRegistry,
+    category: ProviderCategory,
+    scope: ProviderScope,
+    resources: &BTreeMap<ResourceId, ResourceHandle>,
+    storage_root: Option<std::path::PathBuf>,
+) -> Result<ProviderInstance> {
+    let entry = selector_entry(selector, registry)?;
+    anyhow::ensure!(
+        entry.metadata().category == category,
+        "provider {} is a {} provider, not {category}",
+        selector.kind,
+        entry.metadata().category
+    );
+    if category == ProviderCategory::SecretStore {
+        environment_only(&selector.configuration)?;
+    }
+    let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
+    let declarations = resources
+        .iter()
+        .map(|(id, handle)| (id.clone(), handle.role()))
+        .collect();
+    schema.validate_values(&selector.configuration, &declarations, resources)?;
+    let configuration = schema
+        .resolve_values(&selector.configuration, resources)
+        .await
+        .map_err(|error| {
+            let retryable = matches!(
+                error.disposition,
+                drasi_lib::graph::FailureDisposition::Retryable
+            );
+            crate::plugins::classify_provider_error(error.source, retryable)
+        })?;
+    let configuration = serde_json::Value::Object(
+        configuration
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect(),
+    );
+    let request = request(selector, entry, configuration, scope);
+    let identity = (
+        entry.metadata().implementation.clone(),
+        entry.metadata().configuration_version,
+    );
+    let resource = match entry {
+        ProviderEntry::Plugin(factory) => {
+            let provider = factory.create(request).await?;
+            match category {
+                ProviderCategory::SecretStore => {
+                    let resource = provider.scope().resource.clone();
+                    InstanceResource::SecretStore(Arc::new(SecretStoreResolver::new(
+                        provider, resource,
+                    )?))
+                }
+                ProviderCategory::Identity => InstanceResource::Identity(provider),
+                ProviderCategory::Index => {
+                    anyhow::bail!("index providers are in-process only")
                 }
             }
-            ProviderEntry::Indexes(factory) => InstanceResource::Indexes {
-                provider: factory
-                    .create(&IndexProviderRequest {
-                        request,
-                        storage_root,
-                    })
-                    .await?,
-                volatile: factory.metadata().volatile,
-            },
-        };
-        Ok(ProviderInstance {
-            identity: Some(identity),
-            resource,
-        })
-    }
+        }
+        ProviderEntry::Indexes(factory) => InstanceResource::Indexes {
+            provider: factory
+                .create(&IndexProviderRequest {
+                    request,
+                    storage_root,
+                })
+                .await?,
+            volatile: factory.metadata().volatile,
+        },
+    };
+    Ok(ProviderInstance {
+        identity: Some(identity),
+        resource,
+    })
 }
 
 pub(super) fn provider_scope(instance: &str, graph: Option<&str>, resource: &str) -> ProviderScope {
@@ -251,12 +189,16 @@ fn environment_only(configuration: &BTreeMap<Arc<str>, ConfigurationValue>) -> R
     Ok(())
 }
 
-/// A provider recipe's reference to a host instance or a factory.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ProviderReference {
-    Instance(String),
-    Factory(ProviderSelector),
+/// A provider object a program built itself, registered under a name with
+/// [`HostManagementResources::with_application_provider`]: the object of a
+/// store, secret store or identity provider declared `kind: application`.
+pub enum ApplicationProvider {
+    /// A store's index provider.
+    Indexes(Arc<dyn drasi_core::graph::IndexProvider>),
+    /// A secret store, resolving `secret:NAME` and `secret-json:NAME` keys.
+    SecretStore(Arc<dyn ConfigurationResolver>),
+    /// An identity provider.
+    Identity(Arc<ProviderProxy>),
 }
 
 /// A constructed provider: a named host instance or a graph-owned resource.
@@ -267,6 +209,8 @@ pub(super) struct ProviderInstance {
 
 pub(super) enum InstanceResource {
     SecretStore(Arc<SecretStoreResolver>),
+    /// A secret store the program built; the host keeps owning it.
+    ApplicationSecretStore(Arc<dyn ConfigurationResolver>),
     Identity(Arc<ProviderProxy>),
     Indexes {
         provider: Arc<dyn drasi_core::graph::IndexProvider>,
@@ -275,9 +219,35 @@ pub(super) enum InstanceResource {
 }
 
 impl ProviderInstance {
+    /// The host instance of an application-built provider.
+    pub(super) fn application(provider: ApplicationProvider) -> Result<Self> {
+        let resource = match provider {
+            ApplicationProvider::Indexes(provider) => InstanceResource::Indexes {
+                provider,
+                volatile: false,
+            },
+            ApplicationProvider::SecretStore(resolver) => {
+                InstanceResource::ApplicationSecretStore(resolver)
+            }
+            ApplicationProvider::Identity(provider) => {
+                anyhow::ensure!(
+                    provider.category() == ProviderCategory::Identity,
+                    "an application identity provider must be an identity provider"
+                );
+                InstanceResource::Identity(provider)
+            }
+        };
+        Ok(Self {
+            identity: None,
+            resource,
+        })
+    }
+
     pub(super) fn category(&self) -> ProviderCategory {
         match &self.resource {
-            InstanceResource::SecretStore(_) => ProviderCategory::SecretStore,
+            InstanceResource::SecretStore(_) | InstanceResource::ApplicationSecretStore(_) => {
+                ProviderCategory::SecretStore
+            }
             InstanceResource::Identity(_) => ProviderCategory::Identity,
             InstanceResource::Indexes { .. } => ProviderCategory::Index,
         }
@@ -326,6 +296,14 @@ impl ProviderInstance {
                     ),
                     resolver.provider(),
                 )
+            }
+            InstanceResource::ApplicationSecretStore(resolver) => {
+                anyhow::ensure!(context.is_empty(), "a secret store has no identity context");
+                ResourceHandle::new(
+                    ResourceRole::SecretStore,
+                    Arc::new(ConfigurationResolverResource(resolver.clone())),
+                )
+                .with_shared_identity(resolver.clone())
             }
             InstanceResource::Identity(provider) => cleanup(
                 Arc::new(IdentityResource::new(provider.clone(), context.clone())?).resource(),
@@ -402,14 +380,14 @@ pub(super) fn environment_handle() -> ResourceHandle {
     )
 }
 
-/// The category a resource declaration requires of its provider recipe.
+/// The category a resource declaration requires of its provider entry.
 pub(super) fn recipe_category(
     specification: &ResourceSpecification,
     expected: ProviderCategory,
 ) -> Result<ProviderCategory> {
     anyhow::ensure!(
         role_category(specification.role) == Some(expected),
-        "a {expected} recipe requires a {:?} resource declaration",
+        "a {expected} entry requires a {:?} resource declaration",
         category_role(expected)
     );
     Ok(expected)

@@ -102,7 +102,9 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
             "providers",
             "graph",
             &specification("store", ResourceRole::SecretStore),
-            &serde_json::json!({"kind":"secretStore","provider":"secrets"}),
+            &serde_json::from_value(
+                serde_json::json!({"kind":"secretStore","provider":"secrets"}),
+            )?,
         )
         .await?;
     assert_eq!(
@@ -118,7 +120,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
             "providers",
             "graph",
             &specification("identity", ResourceRole::Identity),
-            &serde_json::json!({"kind":"identity","provider":"identity"}),
+            &serde_json::from_value(serde_json::json!({"kind":"identity","provider":"identity"}))?,
         )
         .await?;
     let credentials = identity
@@ -134,7 +136,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
             "providers",
             "graph",
             &specification("indexes", ResourceRole::IndexBackend),
-            &serde_json::json!({"kind":"indexes","provider":"local"}),
+            &serde_json::from_value(serde_json::json!({"kind":"indexes","provider":"local"}))?,
         )
         .await?;
     assert!(!indexes.get::<QueryIndexProviderResource>()?.0.is_volatile());

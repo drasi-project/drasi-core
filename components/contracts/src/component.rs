@@ -5,6 +5,7 @@
 //! update vocabulary, the durable state service and the failure taxonomy.
 
 pub(crate) mod configuration_constraint;
+pub(crate) mod configuration_value;
 pub(crate) mod description;
 pub(crate) mod failure_kind;
 pub(crate) mod identity;

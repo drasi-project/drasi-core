@@ -3,6 +3,7 @@
 
 use super::*;
 use drasi_config_store_redb::RedbConfigurationStore;
+use drasi_lib::graph::ResourceEntry;
 use drasi_lib::management::{ConfigurationStore, ManagementResourceResolver};
 
 struct FileFactory(FactoryDescriptor);
@@ -174,13 +175,16 @@ impl ManagementResourceResolver for MemoryResources {
         _instance: &str,
         _graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        configuration: &ResourceEntry,
     ) -> anyhow::Result<ResourceHandle> {
         ensure!(
             specification.id.as_str() == "query-indexes"
                 && specification.role == ResourceRole::IndexBackend
                 && specification.binding.as_ref() == "query-indexes"
-                && configuration == &serde_json::json!({"kind":"memory"}),
+                && configuration
+                    == &ResourceEntry::MemoryIndexes {
+                        enable_archive: false,
+                    },
             "unsupported managed resource"
         );
         Ok(
@@ -268,7 +272,12 @@ fn desired(
             ownership: ResourceOwnership::Graph,
             binding: "query-indexes".into(),
         })?
-        .resource_configuration(indexes, serde_json::json!({"kind":"memory"}))?;
+        .resource_configuration(
+            indexes,
+            ResourceEntry::MemoryIndexes {
+                enable_archive: false,
+            },
+        )?;
     for (name, producer) in [("inventory", inventory_id.clone()), ("low-stock", query_id.clone())] {
         batch = batch.bind_stream(
             endpoint(producer, "out")?,

@@ -4007,8 +4007,8 @@ multi-component store.
 
 Durable input history belongs to source admission: a persistent `QosChannel`
 with admission recovery, bound to the source's `admission` dependency (see
-[Alternative: durable source admission](#alternative-durable-source-admission) below, and the host-sdk
-`SourceDurability` shortcut for managed definitions). Its positions are journal
+[Alternative: durable source admission](#alternative-durable-source-admission) below, and a `qos`
+resource entry with `admission` recovery for managed definitions). Its positions are journal
 positions, not element namespaces. Retention is `Backpressure` or
 `PruneOldest`; pruned history fails explicitly for a lagging subscriber unless
 its pipe skips gaps with a notification.
@@ -6203,8 +6203,8 @@ let token = ConfigurationValue::Reference {
 };
 ```
 
-`warehouse-secrets` is a declared `SecretStore` resource. Its saved recipe
-names a host instance, or a provider kind and configuration that the graph
+`warehouse-secrets` is a declared `SecretStore` resource. Its saved resource
+entry names a host instance, or a provider kind and configuration that the graph
 constructs for that resource and closes with it:
 
 ```json
@@ -6214,14 +6214,14 @@ constructs for that resource and closes with it:
 A secret configuration field requires a secret reference to such a resource,
 not a plaintext literal. `secret:NAME` resolves to a string and
 `secret-json:NAME` to parsed JSON. Resolution also requires the correctly typed
-resource: the `secretStore` recipe produces a `ConfigurationResolverResource`
-around the Host SDK's `SecretStoreResolver`, while a `configuration` recipe
-resolves only environment values and its own local secrets. Each resolution is
+resource: the `secretStore` entry produces a `ConfigurationResolverResource`
+around the Host SDK's `SecretStoreResolver`, while a `configuration` entry
+has no settings and resolves only environment values. Each resolution is
 one provider request during construction, and the host caches nothing. A
 process-local batch can instead provide the `SecretStore` handle itself, as the
 persistent lesson does with `HostConfigurationResolver::with_secret`.
 Resolved values are runtime configuration, not values to copy back into saved
-recipes or logs.
+resource entries or logs.
 
 Changing a secret does not automatically refresh existing network connections.
 Define reconnect or refresh behavior in the component's lifecycle.
@@ -6234,7 +6234,7 @@ file lesson.
 
 A component receives credentials through an optional `identity` dependency of
 concrete type `drasi_host_sdk::computation::IdentityResource`; another Identity
-resource is not interchangeable. Declare it with an `identity` recipe that names
+resource is not interchangeable. Declare it with an `identity` entry that names
 the provider and an optional fixed context:
 
 ```json
@@ -6560,7 +6560,7 @@ configuration extends it to the multi-input protocols of
 does not need it.
 
 Each query's progress owner is a Checkpoint resource with a `sourceProgress`
-recipe for its query component,
+entry for its query component,
 `{"kind":"sourceProgress","component":<query>,"indexes":<that query's index resource>}`,
 with that index resource as its only dependency. It contains an already
 assigned component UUID, not a name selector, and declares the durability its

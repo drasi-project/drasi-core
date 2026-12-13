@@ -231,16 +231,22 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
         )
         .build()?;
     let mut definition = DesiredInstance::from(graph.snapshot().select(GraphSelection::All)?);
-    let secret_id = ResourceId::try_new("configuration")?;
+    // The capture path is a secret the program's own secret store supplies;
+    // the stored definition holds only the reference.
+    let secret_id = ResourceId::try_new("capture-secrets")?;
     definition.topology.resources.push(ResourceSpecification {
         id: secret_id.clone(),
         role: ResourceRole::SecretStore,
         ownership: ResourceOwnership::Borrowed,
-        binding: Arc::from("host.configuration"),
+        binding: Arc::from("host.capture-secrets"),
     });
     definition.topology.resource_configurations.insert(
         secret_id.clone(),
-        json!({"kind":"configuration","secrets":{"capture-path":output_path}}),
+        ResourceEntry::SecretStore {
+            provider: drasi_host_sdk::management::ProviderReference::Instance(
+                "capture-secrets".into(),
+            ),
+        },
     );
     let capture = definition
         .topology
@@ -267,10 +273,19 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     for plugin in &plugin {
         plugins.register_plugin(plugin.clone())?;
     }
-    let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
-        &plugins,
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-    )?);
+    let resources = Arc::new(
+        drasi_host_sdk::management::HostManagementResources::new(
+            &plugins,
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )?
+        .with_application_provider(
+            "capture-secrets",
+            drasi_host_sdk::management::ApplicationProvider::SecretStore(Arc::new(
+                drasi_host_sdk::management::HostConfigurationResolver::new()
+                    .with_secret("capture-path", output_path.to_string_lossy()),
+            )),
+        )?,
+    );
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(query_factory())
@@ -526,7 +541,12 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from("memory"),
         })?
-        .resource_configuration(indexes, json!({"kind":"memoryIndexes"}))?
+        .resource_configuration(
+            indexes,
+            ResourceEntry::MemoryIndexes {
+                enable_archive: false,
+            },
+        )?
         .component(
             name("counter"),
             source.specification(
@@ -1662,17 +1682,26 @@ impl EnvelopeSource for StableSource {
     }
 }
 
-fn restore_indexes(recipe: &Value) -> Result<Arc<RocksDbGraphIndexProvider>> {
+/// The fixture's custom entry kinds: storage only this test's host restores.
+const FIXTURE_INDEXES: &str = "test.host/rocksdb-indexes";
+const FIXTURE_JOURNAL: &str = "test.host/indexed-envelope-store";
+
+fn custom_config<'a>(entry: &'a ResourceEntry, kind: &str) -> Result<&'a Value> {
+    match entry {
+        ResourceEntry::Custom { name, config } if name == kind => Ok(config),
+        other => anyhow::bail!("unknown recipe kind {}", other.kind_name()),
+    }
+}
+
+fn restore_indexes(recipe: &ResourceEntry) -> Result<Arc<RocksDbGraphIndexProvider>> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Recipe {
-        kind: String,
         path: PathBuf,
         enable_archive: bool,
         direct_io: bool,
     }
-    let recipe: Recipe = serde_json::from_value(recipe.clone())?;
-    anyhow::ensure!(recipe.kind == "rocksdbIndexes", "unknown index recipe");
+    let recipe: Recipe = serde_json::from_value(custom_config(recipe, FIXTURE_INDEXES)?.clone())?;
     Ok(Arc::new(rocksdb(
         recipe.path,
         recipe.enable_archive,
@@ -1680,11 +1709,10 @@ fn restore_indexes(recipe: &Value) -> Result<Arc<RocksDbGraphIndexProvider>> {
     )))
 }
 
-async fn restore_retained(recipe: &Value) -> Result<ResourceHandle> {
+async fn restore_retained(recipe: &ResourceEntry) -> Result<ResourceHandle> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Recipe {
-        kind: String,
         path: PathBuf,
         graph_id: String,
         component_id: ComponentId,
@@ -1693,11 +1721,7 @@ async fn restore_retained(recipe: &Value) -> Result<ResourceHandle> {
         retention: RetentionPolicy,
         schemas: Vec<SchemaDescriptor>,
     }
-    let recipe: Recipe = serde_json::from_value(recipe.clone())?;
-    anyhow::ensure!(
-        recipe.kind == "indexedEnvelopeStore",
-        "unknown journal recipe"
-    );
+    let recipe: Recipe = serde_json::from_value(custom_config(recipe, FIXTURE_JOURNAL)?.clone())?;
     anyhow::ensure!(
         recipe.schemas == vec![GraphChangeCodec::schema().descriptor().clone()],
         "this fixture's journal requires the exact graph-change schema"
@@ -1729,11 +1753,16 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     let capture = factory(&plugin, STANDARD_CAPTURE)?;
     let output_path = directory.path().join("durable-output.jsonl");
     let journal_root = directory.path().join("journal");
-    let recipe =
-        json!({"kind":"rocksdbIndexes","path":root,"enable_archive":false,"direct_io":false});
-    let journal_recipe = json!({"kind":"indexedEnvelopeStore","path":journal_root,"graph_id":"plugin-transactions",
+    let recipe = ResourceEntry::custom(
+        FIXTURE_INDEXES,
+        json!({"path":root,"enable_archive":false,"direct_io":false}),
+    )?;
+    let journal_recipe = ResourceEntry::custom(
+        FIXTURE_JOURNAL,
+        json!({"path":journal_root,"graph_id":"plugin-transactions",
         "component_id":id("delivery"),"key":"delivery","capacity":8,"retention":"Backpressure",
-        "schemas":[GraphChangeCodec::schema().descriptor()]});
+        "schemas":[GraphChangeCodec::schema().descriptor()]}),
+    )?;
     let specification =
         definition.specification(&registry, participants.clone(), indexes.clone())?;
     let mut graph = Graph::builder(definition.graph_id.as_str())
@@ -1915,7 +1944,11 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         ownership: ResourceOwnership::Graph,
         binding: "host.qos".into(),
     };
-    let recipe = json!({"kind":"qos", "definition":definition, "provider":"persistent"});
+    let recipe = ResourceEntry::Qos {
+        channel: definition.settings(None),
+        provider: Some("persistent".into()),
+        recovery: None,
+    };
     let mut source = factory(&plugin, STANDARD_COUNTER)?.create_component(
         id("counter"),
         json!({"stream":"counter/out","count":1,"start":7,"step":1,"intervalMs":1}),

@@ -1,27 +1,36 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Resource recipes for integrated DrasiLib management. Library loading and
-//! factory registration use PluginRegistry; no second component registry exists.
+//! Resource entries for integrated DrasiLib management. [`HostManagementResources`]
+//! resolves the shared [`ResourceEntry`] kinds into live resources. Library
+//! loading and factory registration use PluginRegistry; no second component
+//! registry exists.
 
-use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_lib::{graph::*, management::ManagementResourceResolver};
-use serde::{Deserialize, Serialize};
+use drasi_contracts::resources::QosRecovery;
+use drasi_lib::{
+    graph::*,
+    management::{ManagementResourceResolver, UnsupportedResourceEntry},
+};
 
-mod durability;
+mod memory;
 mod plugin_services;
 mod providers;
 mod references;
 mod time_merge;
-pub use durability::SourceDurability;
-pub use plugin_services::{OutputSnapshotSelector, OutputSnapshotsConfig};
+pub use drasi_contracts::resources::{
+    DeliveryReaction as DeliveryReactionConfig, OutputSnapshotSelector,
+    OutputSnapshots as OutputSnapshotsConfig, ProviderReference, ProviderSelector,
+    QosRecovery as QosRecoveryConfig, SharedQos as SharedQosConfig,
+    SourceTimeMergeStorage as SourceTimeMergeStorageConfig,
+};
+pub use providers::{ApplicationProvider, ENVIRONMENT_RESOLVER};
 use providers::{InstanceResource, ProviderInstance};
-pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};
 pub use references::ConfigurationReferences;
-pub use time_merge::{SourceTimeMergeStorageConfig, HOST_SOURCE_TIME_MERGE_STORAGE};
+pub use time_merge::{source_time_merge_storage, HOST_SOURCE_TIME_MERGE_STORAGE};
 
 fn managed_resource_component_id(
     instance: &str,
@@ -40,186 +49,194 @@ fn managed_resource_component_id(
     )?)
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-enum Recipe {
-    MemoryIndexes,
-    QueryCatalog {},
-    SourceProgress {
-        component: ComponentId,
-        /// The owning query's index resource. The query commits its
-        /// checkpoints there, so the progress resource declares exactly the
-        /// durability that resource declares.
-        indexes: ResourceId,
-    },
-    /// Index storage from a host instance (optionally pinned to its
-    /// implementation and configuration version) or a graph-owned provider.
-    Indexes {
-        provider: ProviderReference,
-        #[serde(default)]
-        implementation: Option<ImplementationIdentity>,
-        #[serde(default, rename = "configurationVersion")]
-        configuration_version: Option<u32>,
-    },
-    /// A secret store bound as a configuration resolver for `secret:NAME`
-    /// and `secret-json:NAME` references.
-    SecretStore {
-        provider: ProviderReference,
-    },
-    /// An identity provider. `context` is fixed by the operator and
-    /// overrides properties components supply.
-    Identity {
-        provider: ProviderReference,
-        #[serde(default)]
-        context: BTreeMap<String, String>,
-    },
-    SharedStorage {
-        provider: String,
-        component: ComponentId,
-    },
-    SharedQos(SharedQosConfig),
-    SourceTimeMergeStorage(SourceTimeMergeStorageConfig),
-    DeliveryReaction(DeliveryReactionConfig),
-    OutputSnapshots(OutputSnapshotsConfig),
-    Middleware,
-    TransactionalTransformers,
-    Qos {
-        definition: QosChannelDefinition,
-        provider: Option<String>,
-        recovery: Option<QosRecoveryConfig>,
-    },
-    Configuration {
-        #[serde(default)]
-        secrets: BTreeMap<String, String>,
-    },
+/// The dependency roles of `dependencies`.
+fn dependency_roles(
+    dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+) -> BTreeMap<ResourceId, ResourceRole> {
+    dependencies
+        .iter()
+        .map(|(id, handle)| (id.clone(), handle.role()))
+        .collect()
 }
 
-/// Host configuration cannot supply a different construction scope or graph.
-/// These identities come from the actual owning instance during resolution.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum QosRecoveryConfig {
-    Admission {
-        component: ComponentId,
-        failure_scope: drasi_core::interface::FailureMode,
-        max_producers: NonZeroUsize,
-        receipts_per_producer: NonZeroUsize,
-    },
-    Replay {
-        failure_scope: drasi_core::interface::FailureMode,
-        receipt_capacity: NonZeroUsize,
-    },
+/// A `sharedQos` entry's replay options, checked against its declaration.
+fn validate_shared_qos(
+    config: &SharedQosConfig,
+    specification: &ResourceSpecification,
+) -> Result<ReplayOptions> {
+    anyhow::ensure!(
+        specification.role == ResourceRole::StateStore
+            && specification.ownership == ResourceOwnership::Graph,
+        "shared QoS requires a graph-owned state-store declaration"
+    );
+    let QosRecovery::Replay {
+        failure_scope,
+        receipt_capacity,
+    } = &config.recovery
+    else {
+        anyhow::bail!("shared QoS requires output replay, not client admission");
+    };
+    let replay = ReplayOptions {
+        failure_scope: *failure_scope,
+        receipt_capacity: *receipt_capacity,
+    };
+    QosRecoveryOptions::Replay(replay.clone())
+        .validate(&QosChannelDefinition::from(&config.channel))?;
+    Ok(replay)
 }
 
-impl QosRecoveryConfig {
-    pub fn options(&self, instance: &str, graph: &str) -> QosRecoveryOptions {
-        match self {
-            Self::Admission {
-                component,
-                failure_scope,
-                max_producers,
-                receipts_per_producer,
-            } => QosRecoveryOptions::Admission(AdmissionOptions {
-                construction_scope: instance.into(),
-                graph_id: graph.into(),
-                component_id: component.clone(),
-                failure_scope: *failure_scope,
-                max_producers: *max_producers,
-                receipts_per_producer: *receipts_per_producer,
-            }),
-            Self::Replay {
-                failure_scope,
-                receipt_capacity,
-            } => QosRecoveryOptions::Replay(ReplayOptions {
-                failure_scope: *failure_scope,
-                receipt_capacity: *receipt_capacity,
-            }),
-        }
+/// A journal constructed from the actual declared group, never another open
+/// of its backing storage. The graph retains that group until journal cleanup
+/// ends.
+async fn resolve_shared_qos(
+    config: &SharedQosConfig,
+    specification: &ResourceSpecification,
+    dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    factories: &FactoryRegistry,
+) -> Result<ResourceHandle> {
+    let replay = validate_shared_qos(config, specification)?;
+    anyhow::ensure!(
+        dependencies.len() == 1,
+        "shared QoS requires exactly its declared storage group"
+    );
+    let resource = dependencies
+        .values()
+        .next()
+        .context("shared QoS storage dependency is unavailable")?;
+    anyhow::ensure!(
+        resource.role() == ResourceRole::IndexBackend,
+        "shared QoS storage dependency has the wrong role"
+    );
+    let provider = resource.get::<QueryIndexProviderResource>()?;
+    let group = provider
+        .0
+        .transaction_group()
+        .context("shared QoS requires an actual shared transaction group")?;
+    Ok(QosChannel::shared(
+        QosChannelDefinition::from(&config.channel),
+        group,
+        specification.id.as_str(),
+        factories.envelope_codec(config.channel.entry_byte_limit())?,
+        replay,
+    )
+    .await?
+    .resource())
+}
+
+/// Delivery runner options of a `deliveryReaction` entry.
+fn delivery_options(config: &DeliveryReactionConfig) -> DeliveryOptions {
+    DeliveryOptions {
+        scope: RecoveryScope::Failure(config.failure_scope),
+        max_streams: config.max_streams,
+        receipts_per_stream: config.receipts_per_stream,
     }
 }
 
-/// A journal constructed from the actual declared group, never another open of
-/// its backing storage. The graph retains that group until journal cleanup ends.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SharedQosConfig {
-    pub definition: QosChannelDefinition,
-    pub recovery: QosRecoveryConfig,
+/// A `deliveryReaction` entry needs a graph-owned index-backend declaration
+/// and exactly one index-provider dependency.
+fn validate_delivery_reaction(
+    config: &DeliveryReactionConfig,
+    specification: &ResourceSpecification,
+    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+) -> Result<()> {
+    anyhow::ensure!(
+        specification.role == ResourceRole::IndexBackend
+            && specification.ownership == ResourceOwnership::Graph,
+        "delivery reaction requires a graph-owned index-backend declaration"
+    );
+    delivery_options(config).validate()?;
+    anyhow::ensure!(
+        dependencies.len() == 1
+            && dependencies
+                .values()
+                .all(|role| *role == ResourceRole::IndexBackend),
+        "delivery reaction requires exactly one index-provider dependency"
+    );
+    Ok(())
 }
 
-impl SharedQosConfig {
-    pub fn validate(&self, specification: &ResourceSpecification) -> Result<ReplayOptions> {
-        anyhow::ensure!(
-            specification.role == ResourceRole::StateStore
-                && specification.ownership == ResourceOwnership::Graph,
-            "shared QoS requires a graph-owned state-store declaration"
-        );
-        let QosRecoveryConfig::Replay {
-            failure_scope,
-            receipt_capacity,
-        } = &self.recovery
-        else {
-            anyhow::bail!("shared QoS requires output replay, not client admission");
-        };
-        let replay = ReplayOptions {
-            failure_scope: *failure_scope,
-            receipt_capacity: *receipt_capacity,
-        };
-        QosRecoveryOptions::Replay(replay.clone()).validate(&self.definition)?;
-        Ok(replay)
-    }
+/// Delivery tracking over the entry's declared provider dependency.
+fn resolve_delivery_reaction(
+    config: &DeliveryReactionConfig,
+    instance: &str,
+    graph: &str,
+    specification: &ResourceSpecification,
+    dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+) -> Result<ResourceHandle> {
+    validate_delivery_reaction(config, specification, &dependency_roles(dependencies))?;
+    let dependency = dependencies
+        .values()
+        .next()
+        .context("missing delivery reaction indexes")?;
+    let provider = dependency.get::<QueryIndexProviderResource>()?.0.clone();
+    anyhow::ensure!(
+        provider.transaction_group().is_none(),
+        "delivery reaction requires its own progress transaction, not a producer's shared group"
+    );
+    Ok(ResourceHandle::new(
+        ResourceRole::IndexBackend,
+        Arc::new(drasi_lib::graph::DeliveryReactionResource {
+            provider: plugin_services::delivery_reaction_provider(instance, graph, provider),
+            options: delivery_options(config),
+        }),
+    ))
+}
 
-    pub async fn resolve(
-        &self,
-        specification: &ResourceSpecification,
-        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-        factories: &FactoryRegistry,
-    ) -> Result<ResourceHandle> {
-        let replay = self.validate(specification)?;
-        anyhow::ensure!(
-            dependencies.len() == 1,
-            "shared QoS requires exactly its declared storage group"
-        );
-        let resource = dependencies
-            .values()
-            .next()
-            .context("shared QoS storage dependency is unavailable")?;
-        anyhow::ensure!(
-            resource.role() == ResourceRole::IndexBackend,
-            "shared QoS storage dependency has the wrong role"
-        );
-        let provider = resource.get::<QueryIndexProviderResource>()?;
-        let group = provider
-            .0
-            .transaction_group()
-            .context("shared QoS requires an actual shared transaction group")?;
-        Ok(QosChannel::shared(
-            self.definition.clone(),
-            group,
-            specification.id.as_str(),
-            factories.envelope_codec(
-                const { NonZeroUsize::new(64 * 1024 * 1024).expect("constant size") },
-            )?,
-            replay,
-        )
-        .await?
-        .resource())
+/// An entry built over its component's store: a declaration of `role` whose
+/// only dependency is that store, of role `IndexBackend`.
+fn validate_store_entry(
+    kind: &str,
+    role: ResourceRole,
+    specification: &ResourceSpecification,
+    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+) -> Result<()> {
+    anyhow::ensure!(
+        specification.role == role,
+        "a `{kind}` entry requires a {role:?} resource declaration"
+    );
+    anyhow::ensure!(
+        dependencies.len() == 1
+            && dependencies
+                .values()
+                .all(|role| *role == ResourceRole::IndexBackend),
+        "a `{kind}` entry requires exactly one IndexBackend store dependency"
+    );
+    Ok(())
+}
+
+/// The store handle of an entry built over its component's store.
+fn store_dependency<'a>(
+    kind: &str,
+    role: ResourceRole,
+    specification: &ResourceSpecification,
+    dependencies: &'a BTreeMap<ResourceId, ResourceHandle>,
+) -> Result<&'a ResourceHandle> {
+    validate_store_entry(kind, role, specification, &dependency_roles(dependencies))?;
+    dependencies
+        .values()
+        .next()
+        .with_context(|| format!("the `{kind}` store dependency is unavailable"))
+}
+
+/// Closes the delivery progress view a `deliveryProgress` entry opened.
+struct DeliveryProgressCleanup(Arc<IndexDeliveryProgress>);
+
+#[async_trait]
+impl ResourceCleanup for DeliveryProgressCleanup {
+    async fn shutdown(&self) -> Result<()> {
+        self.0.shutdown().await
     }
 }
 
-/// Standard host-owned recipes, including provider recipes resolved from
-/// the plugin registry's provider factories. Supply a custom
-/// ManagementResourceResolver for other recipe kinds; backend implementation
+/// Standard host-owned resource entries, including provider entries resolved
+/// from the plugin registry's provider factories. Supply a custom
+/// ManagementResourceResolver for other entry kinds; backend implementation
 /// dependencies do not belong in drasi-lib.
 ///
 /// Named host instances of providers (secret stores, identity providers and
 /// index providers) are constructed eagerly by [`Self::with_provider_instance`]
-/// and share one namespace; recipes name them as `"provider": "<name>"`.
+/// or supplied built by [`Self::with_application_provider`], and share one
+/// namespace; entries name them as `"provider": "<name>"`.
 pub struct HostManagementResources {
     middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
     transactional: Arc<TransactionalTransformerRegistry>,
@@ -227,81 +244,6 @@ pub struct HostManagementResources {
     providers: crate::plugins::ProviderRegistry,
     instances: BTreeMap<String, ProviderInstance>,
     storage_root: Option<std::path::PathBuf>,
-}
-
-/// Delivery reaction settings; the actual provider is a declared graph dependency.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeliveryReactionConfig {
-    pub failure_scope: drasi_core::interface::FailureMode,
-    pub max_streams: NonZeroUsize,
-    pub receipts_per_stream: NonZeroUsize,
-}
-impl DeliveryReactionConfig {
-    pub fn options(&self) -> DeliveryOptions {
-        DeliveryOptions {
-            scope: RecoveryScope::Failure(self.failure_scope),
-            max_streams: self.max_streams,
-            receipts_per_stream: self.receipts_per_stream,
-        }
-    }
-    pub fn validate(&self, specification: &ResourceSpecification) -> Result<()> {
-        anyhow::ensure!(
-            specification.role == ResourceRole::IndexBackend
-                && specification.ownership == ResourceOwnership::Graph,
-            "delivery reaction requires a graph-owned index-backend declaration"
-        );
-        self.options().validate()
-    }
-    pub fn resolve(
-        &self,
-        instance: &str,
-        graph: &str,
-        specification: &ResourceSpecification,
-        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-    ) -> Result<ResourceHandle> {
-        self.validate_dependencies(
-            specification,
-            &dependencies
-                .iter()
-                .map(|(id, handle)| (id.clone(), handle.role()))
-                .collect(),
-        )?;
-        let dependency = dependencies
-            .values()
-            .next()
-            .context("missing delivery reaction indexes")?;
-        let provider = dependency.get::<QueryIndexProviderResource>()?.0.clone();
-        anyhow::ensure!(
-            provider.transaction_group().is_none(),
-            "delivery reaction requires its own progress transaction, not a producer's shared group"
-        );
-        Ok(ResourceHandle::new(
-            ResourceRole::IndexBackend,
-            Arc::new(drasi_lib::graph::DeliveryReactionResource {
-                provider: plugin_services::delivery_reaction_provider(instance, graph, provider),
-                options: self.options(),
-            }),
-        ))
-    }
-}
-
-impl DeliveryReactionConfig {
-    pub fn validate_dependencies(
-        &self,
-        specification: &ResourceSpecification,
-        dependencies: &BTreeMap<ResourceId, ResourceRole>,
-    ) -> Result<()> {
-        self.validate(specification)?;
-        anyhow::ensure!(
-            dependencies.len() == 1
-                && dependencies
-                    .values()
-                    .all(|role| *role == ResourceRole::IndexBackend),
-            "delivery reaction requires exactly one index-provider dependency"
-        );
-        Ok(())
-    }
 }
 
 impl HostManagementResources {
@@ -327,6 +269,15 @@ impl HostManagementResources {
         self
     }
 
+    fn check_instance_name(&self, name: &str) -> Result<()> {
+        ResourceId::try_new(name)?;
+        anyhow::ensure!(
+            name != ENVIRONMENT_RESOLVER && !self.instances.contains_key(name),
+            "duplicate provider instance {name}"
+        );
+        Ok(())
+    }
+
     /// Construct the named host instance of a registered provider now. Its
     /// configuration may reference the reserved `environment` resolver
     /// (`env:NAME`, `env-json:NAME`) and, unless it is itself a secret store,
@@ -337,12 +288,9 @@ impl HostManagementResources {
         selector: ProviderSelector,
     ) -> Result<Self> {
         let name = name.into();
+        self.check_instance_name(&name)?;
         let id = ResourceId::try_new(name.clone())?;
-        anyhow::ensure!(
-            name != ENVIRONMENT_RESOLVER && !self.instances.contains_key(&name),
-            "duplicate provider instance {name}"
-        );
-        let entry = selector.entry(&self.providers)?;
+        let entry = providers::selector_entry(&selector, &self.providers)?;
         let category = entry.metadata().category;
         let mut resources = BTreeMap::from([(
             ResourceId::try_new(ENVIRONMENT_RESOLVER)?,
@@ -350,7 +298,7 @@ impl HostManagementResources {
         )]);
         if category != crate::plugins::ProviderCategory::SecretStore {
             for (other, instance) in &self.instances {
-                if let InstanceResource::SecretStore(_) = &instance.resource {
+                if instance.category() == crate::plugins::ProviderCategory::SecretStore {
                     resources.insert(
                         ResourceId::try_new(other.clone())?,
                         instance.handle(&BTreeMap::new(), false)?,
@@ -359,21 +307,38 @@ impl HostManagementResources {
             }
         }
         let storage_root = self.storage_root.as_ref().map(|root| root.join(&name));
-        let instance = selector
-            .construct(
-                &self.providers,
-                category,
-                providers::provider_scope("host", None, id.as_str()),
-                &resources,
-                storage_root,
-            )
-            .await
-            .with_context(|| format!("provider instance {name}"))?;
+        let instance = providers::construct(
+            &selector,
+            &self.providers,
+            category,
+            providers::provider_scope("host", None, id.as_str()),
+            &resources,
+            storage_root,
+        )
+        .await
+        .with_context(|| format!("provider instance {name}"))?;
         self.instances.insert(name, instance);
         Ok(self)
     }
 
-    /// Register an external index implementation for durable QoS journal recipes.
+    /// Register a provider object the program built itself under `name`: the
+    /// object of a store, secret store or identity provider declared
+    /// `kind: application`. An `indexes`, `secretStore` or `identity` entry
+    /// whose provider names it resolves to this object, which the host keeps
+    /// owning: the graph never closes it.
+    pub fn with_application_provider(
+        mut self,
+        name: impl Into<String>,
+        provider: ApplicationProvider,
+    ) -> Result<Self> {
+        let name = name.into();
+        self.check_instance_name(&name)?;
+        let instance = ProviderInstance::application(provider)?;
+        self.instances.insert(name, instance);
+        Ok(self)
+    }
+
+    /// Register an external index implementation for durable QoS journal entries.
     pub fn with_index_provider(
         self,
         name: impl Into<String>,
@@ -383,10 +348,10 @@ impl HostManagementResources {
     }
 
     /// Register the actual implementation/configuration identity used by a host
-    /// index recipe. An `indexes` recipe can pin `implementation` and
+    /// index entry. An `indexes` entry can pin `implementation` and
     /// `configurationVersion`; mismatches fail resource construction without
     /// discarding the accepted declaration. Unversioned registrations remain
-    /// supported but cannot satisfy a version-pinned recipe.
+    /// supported but cannot satisfy a version-pinned entry.
     pub fn with_versioned_index_provider(
         self,
         name: impl Into<String>,
@@ -412,11 +377,8 @@ impl HostManagementResources {
         provider: Arc<dyn drasi_core::graph::IndexProvider>,
         identity: Option<(ImplementationIdentity, u32)>,
     ) -> Result<Self> {
-        ResourceId::try_new(name.clone())?;
-        anyhow::ensure!(
-            name != ENVIRONMENT_RESOLVER && !self.instances.contains_key(&name),
-            "duplicate managed index provider"
-        );
+        self.check_instance_name(&name)
+            .context("duplicate managed index provider")?;
         self.instances.insert(
             name,
             ProviderInstance {
@@ -439,7 +401,7 @@ impl HostManagementResources {
         self.instances.get(name).and_then(ProviderInstance::indexes)
     }
 
-    /// Pure validation of a provider recipe against the declaration.
+    /// Pure validation of a provider entry against the declaration.
     fn validate_provider(
         &self,
         specification: &ResourceSpecification,
@@ -468,14 +430,14 @@ impl HostManagementResources {
             ProviderReference::Factory(selector) => {
                 anyhow::ensure!(
                     specification.ownership == ResourceOwnership::Graph,
-                    "a provider factory recipe requires a graph-owned declaration"
+                    "a provider factory entry requires a graph-owned declaration"
                 );
-                selector.validate(&self.providers, category, dependencies)
+                providers::validate_selector(selector, &self.providers, category, dependencies)
             }
         }
     }
 
-    /// Resolve a provider recipe: a host instance without cleanup, or a
+    /// Resolve a provider entry: a host instance without cleanup, or a
     /// graph-owned provider closed with its resource.
     async fn resolve_provider(
         &self,
@@ -490,10 +452,7 @@ impl HostManagementResources {
             specification,
             category,
             provider,
-            &dependencies
-                .iter()
-                .map(|(id, handle)| (id.clone(), handle.role()))
-                .collect(),
+            &dependency_roles(dependencies),
         )?;
         match provider {
             ProviderReference::Instance(name) => self
@@ -507,24 +466,200 @@ impl HostManagementResources {
                         .join(graph)
                         .join(specification.id.as_str())
                 });
-                selector
-                    .construct(
-                        &self.providers,
-                        category,
-                        providers::provider_scope(instance, Some(graph), specification.id.as_str()),
-                        dependencies,
-                        storage_root,
-                    )
-                    .await?
-                    .handle(context, true)
+                providers::construct(
+                    selector,
+                    &self.providers,
+                    category,
+                    providers::provider_scope(instance, Some(graph), specification.id.as_str()),
+                    dependencies,
+                    storage_root,
+                )
+                .await?
+                .handle(context, true)
             }
+        }
+    }
+
+    /// Resolve an `indexes` entry.
+    async fn resolve_indexes(
+        &self,
+        scope: (&str, &str),
+        specification: &ResourceSpecification,
+        entry: (
+            &ProviderReference,
+            Option<&ImplementationIdentity>,
+            Option<u32>,
+        ),
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> Result<ResourceHandle> {
+        let (provider, implementation, configuration_version) = entry;
+        let name = match provider {
+            ProviderReference::Factory(_) => {
+                anyhow::ensure!(
+                    implementation.is_none() && configuration_version.is_none(),
+                    "indexes pins apply only to a host provider instance"
+                );
+                return self
+                    .resolve_provider(
+                        scope,
+                        specification,
+                        crate::plugins::ProviderCategory::Index,
+                        provider,
+                        &BTreeMap::new(),
+                        dependencies,
+                    )
+                    .await;
+            }
+            ProviderReference::Instance(name) => name,
+        };
+        anyhow::ensure!(
+            dependencies.is_empty(),
+            "a host provider instance takes no resource dependencies"
+        );
+        let instance = self
+            .instances
+            .get(name)
+            .filter(|instance| instance.indexes().is_some())
+            .context("managed index provider is not registered")?;
+        match (implementation, configuration_version) {
+            (None, None) => {}
+            (Some(implementation), Some(version)) if version > 0 => {
+                anyhow::ensure!(
+                    instance
+                        .identity
+                        .as_ref()
+                        .is_some_and(|(actual, actual_version)| {
+                            actual.name == implementation.name
+                                && actual.version == implementation.version
+                                && *actual_version == version
+                        }),
+                    "managed index provider implementation or configuration version mismatch"
+                );
+            }
+            _ => anyhow::bail!(
+                "version-pinned indexes require implementation and a positive configurationVersion"
+            ),
+        }
+        instance.handle(&BTreeMap::new(), false)
+    }
+
+    /// Resolve a `qos` entry.
+    async fn resolve_qos(
+        &self,
+        (instance, graph): (&str, &str),
+        specification: &ResourceSpecification,
+        channel: &drasi_contracts::resources::QosChannelSettings,
+        provider: Option<&str>,
+        recovery: Option<&QosRecovery>,
+    ) -> Result<ResourceHandle> {
+        anyhow::ensure!(
+            specification.role == ResourceRole::StateStore,
+            "QoS entries require the state-store resource role"
+        );
+        anyhow::ensure!(
+            specification.ownership == ResourceOwnership::Graph,
+            "host-created QoS resources require graph ownership"
+        );
+        let definition = QosChannelDefinition::from(channel);
+        let recovery = recovery
+            .map(|recovery| QosRecoveryOptions::from_entry(recovery, instance, graph))
+            .unwrap_or_default();
+        recovery.validate(&definition)?;
+        let channel = if definition.durable {
+            let indexes = provider
+                .and_then(|name| self.index_provider(name))
+                .context("durable QoS requires a registered index provider")?;
+            anyhow::ensure!(
+                !indexes.is_volatile(),
+                "durable QoS cannot use volatile indexes"
+            );
+            let scope = format!("qos/{}/{instance}/{graph}", instance.len());
+            let component = managed_resource_component_id(instance, graph, &specification.id)?;
+            let indexes = indexes.create_indexes(&scope, &component).await?;
+            QosChannel::persistent_with_recovery(
+                definition,
+                indexes,
+                self.factories.envelope_codec(channel.entry_byte_limit())?,
+                specification.id.as_str(),
+                recovery,
+            )
+            .await?
+        } else {
+            anyhow::ensure!(
+                provider.is_none(),
+                "volatile QoS must not declare durable storage"
+            );
+            QosChannel::volatile(definition)?
+        };
+        Ok(channel.resource())
+    }
+
+    /// Resolve a `sharedStorage` entry.
+    async fn resolve_shared_storage(
+        &self,
+        (instance, graph): (&str, &str),
+        specification: &ResourceSpecification,
+        provider: &str,
+        component: &ComponentId,
+    ) -> Result<ResourceHandle> {
+        anyhow::ensure!(
+            specification.role == ResourceRole::IndexBackend
+                && specification.ownership == ResourceOwnership::Graph,
+            "shared storage requires a graph-owned index-backend declaration"
+        );
+        let provider = self
+            .index_provider(provider)
+            .context("shared storage index provider is not registered")?;
+        let scope = format!("shared/{}/{instance}/{graph}", instance.len());
+        let indexes = provider.create_indexes(&scope, component).await?;
+        Ok(SharedStorageGroup::new(graph, component.clone(), indexes)?.resource())
+    }
+
+    /// Whether a previous entry can retain processing obligations, so its
+    /// recovery domain is protected until retirement.
+    fn persistent(&self, entry: &ResourceEntry) -> bool {
+        match entry {
+            ResourceEntry::Indexes {
+                temporary: true, ..
+            } => false,
+            ResourceEntry::Indexes {
+                provider: ProviderReference::Instance(provider),
+                ..
+            } => self
+                .instances
+                .get(provider)
+                .is_none_or(ProviderInstance::persistent),
+            ResourceEntry::Indexes {
+                provider: ProviderReference::Factory(selector),
+                ..
+            } => providers::selector_entry(selector, &self.providers)
+                .map_or(true, |entry| !entry.metadata().volatile),
+            ResourceEntry::SharedStorage { .. }
+            | ResourceEntry::SharedQos(_)
+            | ResourceEntry::DeliveryReaction(_)
+            | ResourceEntry::SourceTimeMergeStorage(_) => true,
+            ResourceEntry::Qos {
+                provider, recovery, ..
+            } => provider.is_some() || recovery.is_some(),
+            _ => false,
         }
     }
 }
 
-/// The `configuration` recipe: environment values and the recipe's own
-/// literal `secrets`. Secrets from a store come from a `secretStore`
-/// resource, never from this resolver.
+/// Refuses a `temporary` store, whose private location this host cannot
+/// provide yet.
+fn refuse_temporary(temporary: bool) -> Result<()> {
+    anyhow::ensure!(
+        !temporary,
+        "temporary stores are not supported by the Host SDK resource resolver"
+    );
+    Ok(())
+}
+
+/// The `configuration` entry's resolver: environment values. A program that
+/// binds this resolver itself may add literal secrets with
+/// [`Self::with_secret`]; the stored `configuration` entry never carries one,
+/// so secrets from a store come from a `secretStore` resource.
 pub struct HostConfigurationResolver {
     local: BTreeMap<String, String>,
 }
@@ -536,7 +671,7 @@ impl HostConfigurationResolver {
         }
     }
 
-    /// Add a local secret, as the `configuration` recipe's `secrets` map does.
+    /// Add a local secret to a resolver the program binds itself.
     pub fn with_secret(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.local.insert(name.into(), value.into());
         self
@@ -549,7 +684,7 @@ impl Default for HostConfigurationResolver {
     }
 }
 
-/// A `sourceProgress` recipe is a Checkpoint resource whose only dependency
+/// A `sourceProgress` entry is a Checkpoint resource whose only dependency
 /// is the owning query's index resource.
 fn validate_source_progress(
     specification: &ResourceSpecification,
@@ -596,8 +731,8 @@ impl ConfigurationResolver for HostConfigurationResolver {
         }
         let value = self.local.get(name).cloned().with_context(|| {
             format!(
-                "secret {name} is not in the configuration recipe; resolve stored secrets \
-                 through a secretStore resource"
+                "secret {name} is not available from the configuration resolver; resolve \
+                 stored secrets through a secretStore resource"
             )
         })?;
         if kind.ends_with("-json") {
@@ -620,23 +755,25 @@ impl ConfigurationResolver for HostConfigurationResolver {
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
     /// Secret-store and identity providers hold no recoverable state, so a
-    /// changed recipe recreates the resource and its users keep their state.
+    /// changed entry recreates the resource and its users keep their state.
     fn plan_update(
         &self,
         resource: &ResourceId,
         _previous: &DesiredTopology,
         desired: &DesiredTopology,
     ) -> Result<ComponentUpdatePlan> {
-        let configuration = desired
+        let entry = desired
             .resource_configurations
             .get(resource)
-            .context("managed resource recipe is unavailable")?;
-        match serde_json::from_value(configuration.clone())? {
-            Recipe::SecretStore { .. } | Recipe::Identity { .. } => Ok(ComponentUpdatePlan {
-                mode: ComponentUpdateMode::Recreate,
-                data: ComponentUpdateData::Preserve,
-            }),
-            _ => anyhow::bail!("resource {resource} owner does not support live recipe updates"),
+            .context("managed resource entry is unavailable")?;
+        match entry {
+            ResourceEntry::SecretStore { .. } | ResourceEntry::Identity { .. } => {
+                Ok(ComponentUpdatePlan {
+                    mode: ComponentUpdateMode::Recreate,
+                    data: ComponentUpdateData::Preserve,
+                })
+            }
+            _ => anyhow::bail!("resource {resource} owner does not support live entry updates"),
         }
     }
 
@@ -646,95 +783,89 @@ impl ManagementResourceResolver for HostManagementResources {
         desired: &DesiredTopology,
     ) -> Result<()> {
         for resource in &desired.resources {
-            let configuration = desired
+            let entry = desired
                 .resource_configurations
                 .get(&resource.id)
-                .context("managed resource recipe is unavailable")?;
+                .context("managed resource entry is unavailable")?;
             let dependencies = desired
                 .resource_dependencies
                 .get(&resource.id)
                 .cloned()
                 .unwrap_or_default();
-            match serde_json::from_value(configuration.clone())? {
-                Recipe::DeliveryReaction(config) => {
-                    config.validate_dependencies(resource, &dependencies)?
+            match entry {
+                ResourceEntry::DeliveryReaction(config) => {
+                    validate_delivery_reaction(config, resource, &dependencies)?
                 }
-                Recipe::OutputSnapshots(config) => config.validate(resource, &dependencies)?,
-                Recipe::SourceProgress { indexes, .. } => {
-                    validate_source_progress(resource, &indexes, &dependencies)?
+                ResourceEntry::OutputSnapshots(config) => {
+                    plugin_services::validate_output_snapshots(config, resource, &dependencies)?
                 }
-                Recipe::SecretStore { provider } => self.validate_provider(
+                ResourceEntry::SourceProgress { indexes, .. } => {
+                    validate_source_progress(resource, indexes, &dependencies)?
+                }
+                ResourceEntry::Processing { .. } => validate_store_entry(
+                    entry.kind_name(),
+                    ResourceRole::StateStore,
                     resource,
-                    crate::plugins::ProviderCategory::SecretStore,
-                    &provider,
                     &dependencies,
                 )?,
-                Recipe::Identity { provider, context } => {
+                ResourceEntry::DeliveryProgress { .. } => validate_store_entry(
+                    entry.kind_name(),
+                    ResourceRole::StateStore,
+                    resource,
+                    &dependencies,
+                )?,
+                ResourceEntry::SecretStore { provider } => self.validate_provider(
+                    resource,
+                    crate::plugins::ProviderCategory::SecretStore,
+                    provider,
+                    &dependencies,
+                )?,
+                ResourceEntry::Identity { provider, context } => {
                     self.validate_provider(
                         resource,
                         crate::plugins::ProviderCategory::Identity,
-                        &provider,
+                        provider,
                         &dependencies,
                     )?;
                     drasi_plugin_sdk::CredentialRequest {
-                        properties: context,
+                        properties: context.clone(),
                     }
                     .validate()?;
                 }
-                Recipe::Indexes {
-                    provider: provider @ ProviderReference::Factory(_),
+                ResourceEntry::Indexes {
+                    provider,
                     implementation,
                     configuration_version,
+                    temporary,
                 } => {
-                    anyhow::ensure!(
-                        implementation.is_none() && configuration_version.is_none(),
-                        "indexes pins apply only to a host provider instance"
-                    );
-                    self.validate_provider(
-                        resource,
-                        crate::plugins::ProviderCategory::Index,
-                        &provider,
-                        &dependencies,
-                    )?
+                    refuse_temporary(*temporary)?;
+                    if let ProviderReference::Factory(_) = provider {
+                        anyhow::ensure!(
+                            implementation.is_none() && configuration_version.is_none(),
+                            "indexes pins apply only to a host provider instance"
+                        );
+                        self.validate_provider(
+                            resource,
+                            crate::plugins::ProviderCategory::Index,
+                            provider,
+                            &dependencies,
+                        )?
+                    }
                 }
-                Recipe::SourceTimeMergeStorage(config) => {
-                    config.validate(resource, &dependencies)?;
-                    config.validate_owner(&resource.id, desired)?;
+                ResourceEntry::SourceTimeMergeStorage(config) => {
+                    time_merge::validate(config, resource, &dependencies)?;
+                    time_merge::validate_owner(config, &resource.id, desired)?;
                 }
                 _ => {}
             }
         }
         let mut protected = Vec::new();
         for resource in &previous.resources {
-            let configuration = previous
+            let entry = previous
                 .resource_configurations
                 .get(&resource.id)
-                .context("managed resource recipe is unavailable")?;
-            let recipe: Recipe = serde_json::from_value(configuration.clone())?;
-            let persistent = match recipe {
-                Recipe::Indexes {
-                    provider: ProviderReference::Instance(provider),
-                    ..
-                } => self
-                    .instances
-                    .get(&provider)
-                    .is_none_or(ProviderInstance::persistent),
-                Recipe::Indexes {
-                    provider: ProviderReference::Factory(selector),
-                    ..
-                } => selector
-                    .entry(&self.providers)
-                    .map_or(true, |entry| !entry.metadata().volatile),
-                Recipe::SharedStorage { .. }
-                | Recipe::SharedQos(_)
-                | Recipe::DeliveryReaction(_)
-                | Recipe::SourceTimeMergeStorage(_) => true,
-                Recipe::Qos {
-                    provider, recovery, ..
-                } => provider.is_some() || recovery.is_some(),
-                _ => false,
-            };
-            if persistent {
+                .context("managed resource entry is unavailable")?;
+            if self.persistent(entry) {
                 protected.push(resource.id.clone());
             }
         }
@@ -748,258 +879,200 @@ impl ManagementResourceResolver for HostManagementResources {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        entry: &ResourceEntry,
     ) -> Result<ResourceHandle> {
-        self.resolve_with_dependencies(
-            instance,
-            graph,
-            specification,
-            configuration,
-            &BTreeMap::new(),
-        )
-        .await
+        self.resolve_with_dependencies(instance, graph, specification, entry, &BTreeMap::new())
+            .await
     }
 
-    // INVARIANT: graph-owned indexes resolved separately; provider recipes resolved separately;
-    // shared QoS resolved with dependencies; delivery reaction resolved with dependencies; time merge
-    // storage resolved with dependencies; output snapshots resolved separately; source progress
-    // resolved with dependencies
-    #[allow(clippy::unreachable)]
     async fn resolve_with_dependencies(
         &self,
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        entry: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
-        let recipe: Recipe = serde_json::from_value(configuration.clone())
-            .context("unsupported host resource recipe")?;
-        if let Recipe::SharedQos(config) = recipe {
-            return config
-                .resolve(specification, dependencies, &self.factories)
-                .await;
-        }
-        if let Recipe::DeliveryReaction(config) = recipe {
-            return config.resolve(instance, graph, specification, dependencies);
-        }
-        if let Recipe::SourceTimeMergeStorage(config) = recipe {
-            return config.resolve(instance, graph, specification, dependencies);
-        }
-        if let Recipe::OutputSnapshots(config) = recipe {
-            return config.resolve(specification, dependencies);
-        }
-        if let Recipe::SourceProgress { component, indexes } = recipe {
-            validate_source_progress(
-                specification,
-                &indexes,
-                &dependencies
-                    .iter()
-                    .map(|(id, handle)| (id.clone(), handle.role()))
-                    .collect(),
-            )?;
-            let capabilities = dependencies
-                .get(&indexes)
-                .context("source progress index dependency is unavailable")?
-                .capabilities();
-            return Ok(ResourceHandle::new(
-                ResourceRole::Checkpoint,
-                Arc::new(QuerySourceProgressResource(Arc::new(
-                    QuerySourceProgress::new(graph, component)?,
-                ))),
-            )
-            .with_capabilities(capabilities));
-        }
-        match &recipe {
-            Recipe::SecretStore { provider } => {
-                return self
-                    .resolve_provider(
-                        (instance, graph),
-                        specification,
-                        crate::plugins::ProviderCategory::SecretStore,
-                        provider,
-                        &BTreeMap::new(),
-                        dependencies,
-                    )
-                    .await;
+        let no_dependencies = || {
+            anyhow::ensure!(
+                dependencies.is_empty(),
+                "a `{}` entry does not accept resource dependencies",
+                entry.kind_name()
+            );
+            Ok(())
+        };
+        let resource = match entry {
+            ResourceEntry::SharedQos(config) => {
+                resolve_shared_qos(config, specification, dependencies, &self.factories).await?
             }
-            Recipe::Identity { provider, context } => {
-                return self
-                    .resolve_provider(
-                        (instance, graph),
-                        specification,
-                        crate::plugins::ProviderCategory::Identity,
-                        provider,
-                        context,
-                        dependencies,
-                    )
-                    .await;
+            ResourceEntry::DeliveryReaction(config) => {
+                resolve_delivery_reaction(config, instance, graph, specification, dependencies)?
             }
-            Recipe::Indexes {
-                provider: provider @ ProviderReference::Factory(_),
-                implementation,
-                configuration_version,
-            } => {
-                anyhow::ensure!(
-                    implementation.is_none() && configuration_version.is_none(),
-                    "indexes pins apply only to a host provider instance"
-                );
-                return self
-                    .resolve_provider(
-                        (instance, graph),
-                        specification,
-                        crate::plugins::ProviderCategory::Index,
-                        provider,
-                        &BTreeMap::new(),
-                        dependencies,
-                    )
-                    .await;
+            ResourceEntry::SourceTimeMergeStorage(config) => {
+                time_merge::resolve(config, instance, graph, specification, dependencies)?
             }
-            _ => {}
-        }
-        anyhow::ensure!(
-            dependencies.is_empty(),
-            "this host recipe does not accept resource dependencies"
-        );
-        let resource = match recipe {
-            Recipe::MemoryIndexes => drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
-                Arc::new(drasi_core::graph::InMemoryIndexProvider),
-            ),
-            Recipe::QueryCatalog {} => ResourceHandle::new(
-                ResourceRole::QueryCatalog,
-                Arc::new(QueryResultsCatalog::new(graph)?),
-            ),
-            Recipe::Indexes {
-                provider: ProviderReference::Instance(provider),
-                implementation,
-                configuration_version,
-            } => {
-                let entry = self
-                    .instances
-                    .get(&provider)
-                    .filter(|entry| entry.indexes().is_some())
-                    .context("managed index provider is not registered")?;
-                match (implementation, configuration_version) {
-                    (None, None) => {}
-                    (Some(implementation), Some(version)) if version > 0 => {
-                        anyhow::ensure!(
-                            entry.identity.as_ref().is_some_and(|(actual, actual_version)| {
-                                actual.name == implementation.name
-                                    && actual.version == implementation.version
-                                    && *actual_version == version
-                            }),
-                            "managed index provider implementation or configuration version mismatch"
-                        );
-                    }
-                    _ => anyhow::bail!(
-                        "version-pinned indexes require implementation and a positive configurationVersion"
+            ResourceEntry::OutputSnapshots(config) => {
+                plugin_services::resolve_output_snapshots(config, specification, dependencies)?
+            }
+            ResourceEntry::SourceProgress { component, indexes } => {
+                validate_source_progress(specification, indexes, &dependency_roles(dependencies))?;
+                let capabilities = dependencies
+                    .get(indexes)
+                    .context("source progress index dependency is unavailable")?
+                    .capabilities();
+                ResourceHandle::new(
+                    ResourceRole::Checkpoint,
+                    Arc::new(QuerySourceProgressResource(Arc::new(
+                        QuerySourceProgress::new(graph, component.clone())?,
+                    ))),
+                )
+                .with_capabilities(capabilities)
+            }
+            ResourceEntry::Processing { publication } => {
+                let store = store_dependency(
+                    entry.kind_name(),
+                    ResourceRole::StateStore,
+                    specification,
+                    dependencies,
+                )?;
+                let provider = store.get::<QueryIndexProviderResource>()?.0.clone();
+                ResourceHandle::new(
+                    ResourceRole::StateStore,
+                    Arc::new(
+                        crate::plugins::PluginProcessingResource::new(provider)
+                            .with_publication(*publication),
                     ),
-                }
-                entry.handle(&BTreeMap::new(), false)?
+                )
+                .with_capabilities(store.capabilities())
             }
-            Recipe::Indexes { .. } => unreachable!("graph-owned indexes resolved separately"),
-            Recipe::SecretStore { .. } | Recipe::Identity { .. } => {
-                unreachable!("provider recipes resolved separately")
+            ResourceEntry::DeliveryProgress { component } => {
+                let store = store_dependency(
+                    entry.kind_name(),
+                    ResourceRole::StateStore,
+                    specification,
+                    dependencies,
+                )?;
+                let provider = store.get::<QueryIndexProviderResource>()?.0.clone();
+                let progress = Arc::new(
+                    IndexDeliveryProgress::open(provider.as_ref(), graph, component).await?,
+                );
+                ResourceHandle::new(
+                    ResourceRole::StateStore,
+                    Arc::new(DeliveryProgressResource(progress.clone())),
+                )
+                .with_capabilities(store.capabilities())
+                .with_cleanup(Arc::new(DeliveryProgressCleanup(progress)))
             }
-            Recipe::SharedStorage {
+            ResourceEntry::SecretStore { provider } => {
+                self.resolve_provider(
+                    (instance, graph),
+                    specification,
+                    crate::plugins::ProviderCategory::SecretStore,
+                    provider,
+                    &BTreeMap::new(),
+                    dependencies,
+                )
+                .await?
+            }
+            ResourceEntry::Identity { provider, context } => {
+                self.resolve_provider(
+                    (instance, graph),
+                    specification,
+                    crate::plugins::ProviderCategory::Identity,
+                    provider,
+                    context,
+                    dependencies,
+                )
+                .await?
+            }
+            ResourceEntry::Indexes {
+                provider,
+                implementation,
+                configuration_version,
+                temporary,
+            } => {
+                refuse_temporary(*temporary)?;
+                self.resolve_indexes(
+                    (instance, graph),
+                    specification,
+                    (provider, implementation.as_ref(), *configuration_version),
+                    dependencies,
+                )
+                .await?
+            }
+            ResourceEntry::MemoryIndexes { enable_archive } => {
+                no_dependencies()?;
+                drasi_lib::graph::QueryIndexProviderResource::handle(
+                    ResourceRole::IndexBackend,
+                    memory::provider(*enable_archive),
+                )
+            }
+            ResourceEntry::QueryCatalog {} => {
+                no_dependencies()?;
+                ResourceHandle::new(
+                    ResourceRole::QueryCatalog,
+                    Arc::new(QueryResultsCatalog::new(graph)?),
+                )
+            }
+            ResourceEntry::SharedStorage {
                 provider,
                 component,
             } => {
-                anyhow::ensure!(
-                    specification.role == ResourceRole::IndexBackend
-                        && specification.ownership == ResourceOwnership::Graph,
-                    "shared storage requires a graph-owned index-backend declaration"
-                );
-                let provider = self
-                    .index_provider(&provider)
-                    .context("shared storage index provider is not registered")?;
-                let scope = format!("shared/{}/{instance}/{graph}", instance.len());
-                let indexes = provider.create_indexes(&scope, &component).await?;
-                SharedStorageGroup::new(graph, component, indexes)?.resource()
+                no_dependencies()?;
+                self.resolve_shared_storage((instance, graph), specification, provider, component)
+                    .await?
             }
-            Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
-            Recipe::DeliveryReaction(_) => {
-                unreachable!("delivery reaction resolved with dependencies")
+            ResourceEntry::Middleware {} => {
+                no_dependencies()?;
+                ResourceHandle::new(
+                    ResourceRole::Middleware,
+                    Arc::new(QueryMiddlewareResource(self.middleware.clone())),
+                )
             }
-            Recipe::SourceTimeMergeStorage(_) => {
-                unreachable!("time merge storage resolved with dependencies")
+            ResourceEntry::TransactionalTransformers {} => {
+                no_dependencies()?;
+                ResourceHandle::new(
+                    ResourceRole::Component,
+                    Arc::new(TransactionalTransformerRegistryResource(
+                        self.transactional.clone(),
+                    )),
+                )
             }
-            Recipe::OutputSnapshots(_) => {
-                unreachable!("output snapshots resolved separately")
-            }
-            Recipe::SourceProgress { .. } => {
-                unreachable!("source progress resolved with dependencies")
-            }
-            Recipe::Middleware => ResourceHandle::new(
-                ResourceRole::Middleware,
-                Arc::new(QueryMiddlewareResource(self.middleware.clone())),
-            ),
-            Recipe::TransactionalTransformers => ResourceHandle::new(
-                ResourceRole::Component,
-                Arc::new(TransactionalTransformerRegistryResource(
-                    self.transactional.clone(),
-                )),
-            ),
-            Recipe::Qos {
-                definition,
+            ResourceEntry::Qos {
+                channel,
                 provider,
                 recovery,
             } => {
-                anyhow::ensure!(
-                    specification.role == ResourceRole::StateStore,
-                    "QoS recipes require the state-store resource role"
-                );
-                anyhow::ensure!(
-                    specification.ownership == ResourceOwnership::Graph,
-                    "host-created QoS resources require graph ownership"
-                );
-                let recovery = recovery
-                    .map(|recovery| recovery.options(instance, graph))
-                    .unwrap_or_default();
-                recovery.validate(&definition)?;
-                let channel = if definition.durable {
-                    let provider = provider
-                        .as_ref()
-                        .and_then(|name| self.index_provider(name))
-                        .context("durable QoS requires a registered index provider")?;
-                    anyhow::ensure!(
-                        !provider.is_volatile(),
-                        "durable QoS cannot use volatile indexes"
-                    );
-                    let scope = format!("qos/{}/{instance}/{graph}", instance.len());
-                    let component =
-                        managed_resource_component_id(instance, graph, &specification.id)?;
-                    let indexes = provider.create_indexes(&scope, &component).await?;
-                    QosChannel::persistent_with_recovery(
-                        definition,
-                        indexes,
-                        self.factories.envelope_codec(
-                            const { NonZeroUsize::new(64 * 1024 * 1024).expect("constant size") },
-                        )?,
-                        specification.id.as_str(),
-                        recovery,
-                    )
-                    .await?
-                } else {
-                    anyhow::ensure!(
-                        provider.is_none(),
-                        "volatile QoS must not declare durable storage"
-                    );
-                    QosChannel::volatile(definition)?
-                };
-                channel.resource()
+                no_dependencies()?;
+                self.resolve_qos(
+                    (instance, graph),
+                    specification,
+                    channel,
+                    provider.as_deref(),
+                    recovery.as_ref(),
+                )
+                .await?
             }
-            Recipe::Configuration { secrets } => ResourceHandle::new(
-                ResourceRole::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(
-                    HostConfigurationResolver { local: secrets },
-                ))),
-            ),
+            ResourceEntry::Configuration {} => {
+                no_dependencies()?;
+                ResourceHandle::new(
+                    ResourceRole::SecretStore,
+                    Arc::new(ConfigurationResolverResource(Arc::new(
+                        HostConfigurationResolver::new(),
+                    ))),
+                )
+            }
+            ResourceEntry::Inspection {}
+            | ResourceEntry::QueryRecovery { .. }
+            | ResourceEntry::Scheduling { .. }
+            | ResourceEntry::ChildSupervisor {}
+            | ResourceEntry::Custom { .. } => {
+                return Err(UnsupportedResourceEntry::new(entry).into())
+            }
         };
         anyhow::ensure!(
             resource.role() == specification.role,
-            "resource recipe role differs from declaration"
+            "resource entry role differs from declaration"
         );
         Ok(resource)
     }

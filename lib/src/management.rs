@@ -46,7 +46,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::graph::{
     ComponentId, ComponentName, DesiredTopology, FactoryRegistry, ImplementationIdentity,
-    LifecyclePolicy, PortId, ResourceHandle, ResourceId, ResourceSpecification, StreamId,
+    LifecyclePolicy, PortId, ResourceEntry, ResourceHandle, ResourceId, ResourceSpecification,
+    StreamId,
 };
 
 /// A reconstructible component definition: a factory kind and its configuration.
@@ -226,7 +227,11 @@ impl DesiredInstance {
     }
 }
 
-/// Resolves persisted resource recipes into resource handles for the graph.
+/// Resolves persisted resource entries into resource handles for the graph.
+///
+/// Every resolver resolves the shared entry kinds it supports and refuses any
+/// other kind by its name ([`ResourceEntry::kind_name`]), including the kinds
+/// only DrasiLib resolves ([`ResourceEntry::resolved_by_drasi_lib`]).
 ///
 /// Implementations keep plugin loading, secret and backend-specific policy
 /// outside DrasiLib. Successful resources transfer
@@ -273,13 +278,13 @@ pub trait ManagementResourceResolver: Send + Sync {
     }
 
     /// Constructs the resource for `specification` from its persisted
-    /// `configuration` recipe.
+    /// resource `entry`.
     async fn resolve(
         &self,
         instance_id: &str,
         graph_id: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        entry: &ResourceEntry,
     ) -> anyhow::Result<ResourceHandle>;
 
     /// Constructs a resource that depends on other resources.
@@ -292,19 +297,19 @@ pub trait ManagementResourceResolver: Send + Sync {
         instance_id: &str,
         graph_id: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        entry: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> anyhow::Result<ResourceHandle> {
         anyhow::ensure!(
             dependencies.is_empty(),
             "resource resolver does not support dependencies"
         );
-        self.resolve(instance_id, graph_id, specification, configuration)
+        self.resolve(instance_id, graph_id, specification, entry)
             .await
     }
 }
 
-/// Returns a resource constructor that resolves a recipe through `resolver` later.
+/// Returns a resource constructor that resolves an entry through `resolver` later.
 ///
 /// Nothing is acquired now: the graph constructs the resource after its
 /// dependencies exist and previous owners have completed cleanup.
@@ -313,15 +318,46 @@ pub fn resource_constructor(
     instance_id: impl Into<String>,
     graph_id: impl Into<String>,
     specification: ResourceSpecification,
-    configuration: serde_json::Value,
+    entry: ResourceEntry,
 ) -> Arc<dyn crate::graph::ResourceConstructor> {
     Arc::new(runtime::ManagedResource {
         resolver,
         instance_id: instance_id.into(),
         graph_id: graph_id.into(),
         specification,
-        configuration,
+        entry,
     })
+}
+
+/// A resolver's refusal of a resource entry whose kind it does not resolve.
+///
+/// Resolvers return it inside their `anyhow` error so callers can match the
+/// refused kind with `downcast_ref`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", unsupported_message(.kind, *.resolved_by_drasi_lib))]
+pub struct UnsupportedResourceEntry {
+    /// The refused kind ([`ResourceEntry::kind_name`]).
+    pub kind: String,
+    /// Whether the kind is one DrasiLib resolves itself.
+    pub resolved_by_drasi_lib: bool,
+}
+
+impl UnsupportedResourceEntry {
+    /// The refusal of `entry`'s kind.
+    pub fn new(entry: &ResourceEntry) -> Self {
+        Self {
+            kind: entry.kind_name().to_owned(),
+            resolved_by_drasi_lib: entry.resolved_by_drasi_lib(),
+        }
+    }
+}
+
+fn unsupported_message(kind: &str, resolved_by_drasi_lib: bool) -> String {
+    if resolved_by_drasi_lib {
+        format!("resource entry kind `{kind}` is resolved by DrasiLib, not by a host resolver")
+    } else {
+        format!("this resolver does not resolve resource entries of kind `{kind}`")
+    }
 }
 
 /// The default resource resolver: it resolves nothing, so a definition that
@@ -336,9 +372,14 @@ impl ManagementResourceResolver for NoManagementResources {
         _: &str,
         _: &str,
         specification: &ResourceSpecification,
-        _: &serde_json::Value,
+        entry: &ResourceEntry,
     ) -> anyhow::Result<ResourceHandle> {
-        anyhow::bail!("no resolver supplied for resource {}", specification.id)
+        Err(
+            anyhow::Error::new(UnsupportedResourceEntry::new(entry)).context(format!(
+                "no resolver supplied for resource {}",
+                specification.id
+            )),
+        )
     }
 }
 

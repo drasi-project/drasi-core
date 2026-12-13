@@ -80,7 +80,7 @@ impl ComponentBatchBuilder {
     pub fn resource_configuration(
         mut self,
         resource: ResourceId,
-        configuration: serde_json::Value,
+        configuration: crate::graph::ResourceEntry,
     ) -> GraphResult<Self> {
         self.inner = self.inner.resource_configuration(resource, configuration)?;
         Ok(self)

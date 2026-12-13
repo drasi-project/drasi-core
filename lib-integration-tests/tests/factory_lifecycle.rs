@@ -306,6 +306,12 @@ fn channel_definition() -> QosChannelDefinition {
     }
 }
 
+/// This test's own resource kinds, named `test.integration/<kind>`.
+fn fixture_entry(kind: &str) -> ResourceEntry {
+    ResourceEntry::custom(format!("test.integration/{kind}"), json!({}))
+        .expect("qualified fixture kind")
+}
+
 #[async_trait]
 impl ManagementResourceResolver for Resources {
     async fn resolve(
@@ -313,9 +319,13 @@ impl ManagementResourceResolver for Resources {
         instance: &str,
         graph_id: &str,
         specification: &ResourceSpecification,
-        config: &Value,
+        config: &ResourceEntry,
     ) -> Result<ResourceHandle> {
-        let handle = match config["kind"].as_str().context("resource kind")? {
+        let handle = match config
+            .kind_name()
+            .strip_prefix("test.integration/")
+            .context("fixture resource kind")?
+        {
             "log" => ResourceHandle::new(
                 ResourceRole::StateStore,
                 Arc::new(ItemLog(self.log(instance))),
@@ -541,7 +551,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         });
         topology
             .resource_configurations
-            .insert(resource(id), json!({"kind":id}));
+            .insert(resource(id), fixture_entry(id));
     }
     if durable_input {
         topology.resources.push(ResourceSpecification {
@@ -552,7 +562,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         });
         topology
             .resource_configurations
-            .insert(resource("incoming"), json!({"kind":"incoming"}));
+            .insert(resource("incoming"), fixture_entry("incoming"));
     }
     let source = ComponentSpecification {
         descriptor: source_descriptor()?,

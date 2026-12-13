@@ -101,7 +101,7 @@ fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> R
     });
     topology
         .resource_configurations
-        .insert(secret, json!({"kind":"configuration"}));
+        .insert(secret, ResourceEntry::Configuration {});
     let snapshot = GraphConfigurationSnapshot {
         topology: topology.clone(),
         configurations: BTreeMap::from([(

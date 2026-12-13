@@ -50,9 +50,9 @@ factory refuses queries. The query plugin owns middleware selection
 not bring their own storage:
 
 - durable source admission: a source declaring `admission` publishes through a
-  persistent QoS journal; the Host SDK's `SourceDurability` shortcut
-  (`{"enabled": true, "capacity": 10000, "provider": "disk"}`) creates the
-  journal, the binding and the QoS edges;
+  persistent QoS journal: a graph-owned `qos` resource entry with `admission`
+  recovery, bound to the source's `admission` slot, with QoS pipes on its
+  outgoing edges;
 - component state: sources and sinks keep their own resume or deduplication
   state with `HostServices::component_state`, committed atomically and, for a
   source with admission, together with an admitted event;

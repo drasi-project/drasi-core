@@ -21,6 +21,8 @@ use crate::ComponentId;
 
 mod entries;
 mod markers;
+#[cfg(feature = "schema")]
+mod schema;
 #[cfg(test)]
 mod tests;
 
@@ -284,7 +286,6 @@ pub const NO_IDENTITY: &str = "none";
 /// One entry of a component's `inputs`: `name`, `name.port` or a map.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum InputEntry {
     /// A producer, or `producer.port`.
     Name(String),
@@ -347,7 +348,6 @@ pub struct InputSettings {
 /// Where a component's starting state comes from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum BootstrapEntry {
     /// `inputs` or `none`.
     Mode(BootstrapMode),
@@ -509,7 +509,6 @@ pub struct Admission {
 /// default.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ResultsEntry {
     /// Whether the results are served with every default.
     Enabled(bool),
@@ -718,4 +717,64 @@ pub fn graph_definition_schema() -> Value {
     generator
         .into_root_schema_for::<GraphDefinition>()
         .to_value()
+}
+
+/// One structural problem of a definition document: its location as a JSON
+/// pointer into the document, and what is wrong there.
+#[cfg(feature = "schema")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructureIssue {
+    /// The JSON pointer of the offending value, for example
+    /// `/transformers/late-orders/inputs/1`.
+    pub pointer: String,
+    /// What is wrong.
+    pub message: String,
+}
+
+/// Checks a definition document against the format's schema and returns
+/// every problem found, not only the first. An unknown key is reported at the
+/// key itself.
+#[cfg(feature = "schema")]
+pub fn check_structure(document: &Value) -> Vec<StructureIssue> {
+    static SCHEMA: std::sync::OnceLock<Result<jsonschema::JSONSchema, String>> =
+        std::sync::OnceLock::new();
+    let schema = SCHEMA.get_or_init(|| {
+        jsonschema::JSONSchema::options()
+            .with_draft(jsonschema::Draft::Draft7)
+            .compile(&graph_definition_schema())
+            .map_err(|error| error.to_string())
+    });
+    let schema = match schema {
+        Ok(schema) => schema,
+        Err(error) => {
+            return vec![StructureIssue {
+                pointer: String::new(),
+                message: format!("the graph definition schema does not compile: {error}"),
+            }]
+        }
+    };
+    let Err(errors) = schema.validate(document) else {
+        return Vec::new();
+    };
+    let mut issues = Vec::new();
+    for error in errors {
+        let pointer = error.instance_path.to_string();
+        match &error.kind {
+            jsonschema::error::ValidationErrorKind::AdditionalProperties { unexpected } => {
+                for key in unexpected {
+                    issues.push(StructureIssue {
+                        pointer: format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1")),
+                        message: "unknown key".into(),
+                    });
+                }
+            }
+            _ => issues.push(StructureIssue {
+                pointer,
+                message: error.to_string(),
+            }),
+        }
+    }
+    issues.sort_by(|left, right| left.pointer.cmp(&right.pointer));
+    issues.dedup();
+    issues
 }

@@ -255,7 +255,7 @@ fn resource(
         .desired
         .topology
         .resource_configurations
-        .insert(id.clone(), recipe);
+        .insert(id.clone(), serde_json::from_value(recipe)?);
     Ok(id)
 }
 
@@ -512,7 +512,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         "journal",
         ResourceRole::StateStore,
         json!({
-            "kind":"qos", "definition":journal_definition, "provider":"persistent",
+            "kind":"qos", "channel":journal_definition.settings(None), "provider":"persistent",
             "recovery":admission_recovery(&incoming.receiver_endpoint)
         }),
     )?;

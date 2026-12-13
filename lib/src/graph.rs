@@ -258,6 +258,7 @@ pub use delivery::{
     DeliveryOptions, DeliveryProgress, DeliveryReactionResource, DeliveryRetirementState,
     DeliveryRunner, DeliveryScope, TransactionalDeliveryHandler,
 };
+pub use drasi_contracts::resources::ResourceEntry;
 pub use drasi_contracts::{
     check_bootstrap_edge, relayed_completion, BootstrapAcceptance, BootstrapCompletionKind,
     BootstrapCoordination, BootstrapInputDescription, BootstrapOutputDescription,

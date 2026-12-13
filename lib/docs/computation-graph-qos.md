@@ -796,33 +796,34 @@ moves the input to the journal's head, which becomes that snapshot's cut.
 and gap policy. The resource and pipe definitions must agree. The start is part
 of the edge's description, so changing one edge's start rebinds only that edge.
 
-`HostManagementResources` accepts:
+`HostManagementResources` resolves the `qos` resource entry
+(`drasi_contracts::resources::ResourceEntry::Qos`):
 
 ```json
 {
   "kind": "qos",
-  "definition": {
+  "channel": {
     "stream": "producer/out",
     "capacity": 128,
     "durable": true,
-    "retention": "Backpressure"
+    "retention": "backpressure",
+    "maxEntryBytes": 67108864
   },
   "provider": "processing-storage"
 }
 ```
 
 Register `processing-storage` with `HostManagementResources::with_index_provider`.
-For volatile channels omit `provider`.
+For volatile channels omit `provider`. `maxEntryBytes` bounds one journal entry
+and defaults to 64 MiB. `QosChannelDefinition::settings` converts a channel
+definition into the entry's `channel`.
 
-`management::SourceDurability` is a shortcut for a source with durable
-admission: `{"enabled": true, "capacity": 10000, "provider": "processing-storage"}`
-(optionally `failureScope`, `retention`, `maxProducers`, `receiptsPerProducer`)
-applied to a desired topology adds a graph-owned `qos` journal recipe with
-admission for that source, owned by the source, binds the source's `admission`
-dependency to it and turns every outgoing edge into a strict QoS pipe whose
-subscriber is `{consumer}/{port}`, starting from the earliest retained input.
-Adding or removing a consumer changes only its own edge. Host-created channels require graph
-cleanup ownership. Drasi Server supports the same `qos` resource kind with a
+A source with durable admission is a graph-owned `qos` journal entry with an
+`admission` recovery for that source, owned by the source; the source's
+`admission` dependency is bound to it and every outgoing edge is a strict QoS
+pipe whose subscriber is `{consumer}/{port}`, starting from the earliest
+retained input. Adding or removing a consumer changes only its own edge.
+Host-created channels require graph cleanup ownership. Drasi Server supports the same `qos` resource kind with a
 `path` for a RocksDB-backed channel instead of a registered provider name;
 volatile channels omit `path`.
 

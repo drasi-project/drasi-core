@@ -97,7 +97,7 @@ pub struct GraphSnapshot {
     pub resources: BTreeMap<ResourceId, ResourceSpecification>,
     /// Host-supplied construction recipes. These are privileged configuration,
     /// not properties inferred from arbitrary provider objects.
-    pub resource_configurations: BTreeMap<ResourceId, serde_json::Value>,
+    pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
     pub unbound_relationships: Arc<[DesiredRelationship]>,
     /// Host-declared control-only adjacency.

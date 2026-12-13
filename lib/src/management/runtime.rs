@@ -201,7 +201,7 @@ pub(super) struct ManagedResource {
     pub(super) instance_id: String,
     pub(super) graph_id: String,
     pub(super) specification: ResourceSpecification,
-    pub(super) configuration: serde_json::Value,
+    pub(super) entry: crate::graph::ResourceEntry,
 }
 
 #[async_trait::async_trait]
@@ -219,7 +219,7 @@ impl ResourceConstructor for ManagedResource {
                 &self.instance_id,
                 &self.graph_id,
                 &self.specification,
-                &self.configuration,
+                &self.entry,
                 dependencies,
             )
             .await

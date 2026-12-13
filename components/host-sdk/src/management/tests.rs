@@ -3,6 +3,11 @@
 
 use super::*;
 use serde_json::json;
+use std::num::NonZeroUsize;
+
+fn entry(value: serde_json::Value) -> ResourceEntry {
+    serde_json::from_value(value).expect("resource entry")
+}
 
 fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
@@ -39,12 +44,12 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
             true,
         ),
         (
-            json!({"kind":"qos","definition":definition}),
+            json!({"kind":"qos","channel":definition.settings(None)}),
             ResourceRole::StateStore,
             false,
         ),
         (
-            json!({"kind":"qos","definition":definition,"provider":"unavailable"}),
+            json!({"kind":"qos","channel":definition.settings(None),"provider":"unavailable"}),
             ResourceRole::StateStore,
             true,
         ),
@@ -57,7 +62,7 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
             ownership: ResourceOwnership::Graph,
             binding: "resource".into(),
         });
-        previous.resource_configurations.insert(id, recipe);
+        previous.resource_configurations.insert(id, entry(recipe));
         resolver.validate_transition(&previous, &previous)?;
         let result = resolver.validate_transition(
             &previous,
@@ -99,15 +104,18 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
         binding: "journal".into(),
     };
     let query = component_id(46);
-    let group_recipe = json!({"kind":"sharedStorage","provider":"disk","component":query.as_str()});
+    let group_recipe =
+        entry(json!({"kind":"sharedStorage","provider":"disk","component":query.as_str()}));
     let definition = QosChannelDefinition {
         stream: StreamId::try_new("query/out")?,
         capacity: const { NonZeroUsize::new(4).expect("capacity") },
         durable: true,
         retention: RetentionPolicy::Backpressure,
     };
-    let recipe = json!({"kind":"sharedQos","definition":definition,
-        "recovery":{"kind":"replay","failureScope":drasi_core::interface::FailureMode::ProcessRestart,"receiptCapacity":8}});
+    let recipe = entry(
+        json!({"kind":"sharedQos","channel":definition.settings(None),
+        "recovery":{"kind":"replay","failureScope":drasi_core::interface::FailureMode::ProcessRestart,"receiptCapacity":8}}),
+    );
     assert!(resolver
         .resolve("first", "graph", &journal, &recipe)
         .await
@@ -200,7 +208,8 @@ fn recovery_recipes_bind_actual_scope_and_reject_identity_overrides() -> Result<
     });
     let config: QosRecoveryConfig = serde_json::from_value(recipe.clone())?;
     assert_eq!(serde_json::to_value(&config)?, recipe);
-    let QosRecoveryOptions::Admission(options) = config.options("actual-instance", "actual-graph")
+    let QosRecoveryOptions::Admission(options) =
+        QosRecoveryOptions::from_entry(&config, "actual-instance", "actual-graph")
     else {
         anyhow::bail!("admission options");
     };
@@ -224,10 +233,11 @@ fn recovery_recipes_bind_actual_scope_and_reject_identity_overrides() -> Result<
         .is_err());
     let mut volatile = definition;
     volatile.durable = false;
-    assert!(config
-        .options("actual-instance", "actual-graph")
-        .validate(&volatile)
-        .is_err());
+    assert!(
+        QosRecoveryOptions::from_entry(&config, "actual-instance", "actual-graph")
+            .validate(&volatile)
+            .is_err()
+    );
     Ok(())
 }
 
@@ -255,12 +265,12 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
         durable: true,
         retention: RetentionPolicy::Backpressure,
     };
-    let mut recipe = json!({
-        "kind":"qos", "definition":definition, "provider":"disk",
+    let mut recipe = entry(json!({
+        "kind":"qos", "channel":definition.settings(None), "provider":"disk",
         "recovery":{"kind":"admission","component":component_id(77).as_str(),
             "failureScope":drasi_core::interface::FailureMode::ProcessRestart,
             "maxProducers":2,"receiptsPerProducer":4}
-    });
+    }));
     let event = GraphChangeCodec::encode_change(
         SourceChange::Delete {
             metadata: ElementMetadata {
@@ -313,7 +323,10 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
     assert_eq!(channel.progress().await?.accepted, 1);
     assert_eq!(channel.progress().await?.processed["consumer"], 0);
     channel.shutdown().await?;
-    recipe.as_object_mut().expect("recipe").remove("recovery");
+    let ResourceEntry::Qos { recovery, .. } = &mut recipe else {
+        anyhow::bail!("qos entry");
+    };
+    *recovery = None;
     assert!(resolver
         .resolve("first", "graph", &specification, &recipe)
         .await
@@ -355,7 +368,11 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
         |id: &ResourceId, capabilities| BTreeMap::from([(id.clone(), indexes(capabilities))]);
     let specification = checkpoint("progress")?;
     let query = component_id(46);
-    let recipe = |indexes: &ResourceId| json!({"kind":"sourceProgress","component":query.as_str(),"indexes":indexes.as_str()});
+    let recipe = |indexes: &ResourceId| {
+        entry(
+            json!({"kind":"sourceProgress","component":query.as_str(),"indexes":indexes.as_str()}),
+        )
+    };
     let durable_deps = index_deps(&durable_indexes, ResourceCapabilities::DURABLE);
     let volatile_deps = index_deps(&volatile_indexes, ResourceCapabilities::VOLATILE);
     let first = resolver
@@ -392,8 +409,11 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
         json!({"kind":"sourceProgress","component":query.as_str(),"indexes":"durable-indexes","persistent":true}),
         json!({"kind":"sourceProgress","component":query.as_str(),"indexes":"durable-indexes","ready":true}),
         json!({"kind":"sourceProgress","component":query.as_str(),"indexes":"durable-indexes","checkpoints":{}}),
-        recipe(&volatile_indexes),
+        serde_json::to_value(recipe(&volatile_indexes))?,
     ] {
+        let Ok(forged) = serde_json::from_value::<ResourceEntry>(forged) else {
+            continue;
+        };
         assert!(resolver
             .resolve_with_dependencies("first", "instance", &specification, &forged, &durable_deps)
             .await
@@ -443,18 +463,231 @@ async fn query_catalog_recipe_reconstructs_a_typed_catalog() -> Result<()> {
             "first",
             "instance",
             &specification,
-            &json!({"kind":"queryCatalog"}),
+            &ResourceEntry::QueryCatalog {},
         )
         .await?;
     handle.get::<QueryResultsCatalog>()?;
-    assert!(resolver
-        .resolve(
-            "first",
+    assert!(serde_json::from_value::<ResourceEntry>(
+        json!({"kind":"queryCatalog","graph":"other"})
+    )
+    .is_err());
+    Ok(())
+}
+
+fn host_resources() -> Result<HostManagementResources> {
+    HostManagementResources::new(
+        &crate::PluginRegistry::new(),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )
+}
+
+fn declaration(id: &str, role: ResourceRole) -> Result<ResourceSpecification> {
+    Ok(ResourceSpecification {
+        id: ResourceId::try_new(id)?,
+        role,
+        ownership: ResourceOwnership::Graph,
+        binding: id.into(),
+    })
+}
+
+fn memory_store() -> ResourceHandle {
+    QueryIndexProviderResource::handle(
+        ResourceRole::IndexBackend,
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+    )
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn kinds_the_host_does_not_resolve_are_refused_by_name() -> Result<()> {
+    let resolver = host_resources()?;
+    let specification = declaration("resource", ResourceRole::Component)?;
+    for entry in [
+        ResourceEntry::custom("acme.storage/vault", json!({}))?,
+        ResourceEntry::Inspection {},
+        ResourceEntry::Scheduling {
+            component: component_id(1),
+        },
+        ResourceEntry::ChildSupervisor {},
+    ] {
+        let Err(error) = resolver
+            .resolve("instance", "graph", &specification, &entry)
+            .await
+        else {
+            anyhow::bail!("kind {} must be refused", entry.kind_name());
+        };
+        let refusal = error
+            .downcast_ref::<drasi_lib::management::UnsupportedResourceEntry>()
+            .expect("typed refusal");
+        assert_eq!(refusal.kind, entry.kind_name());
+        assert_eq!(refusal.resolved_by_drasi_lib, entry.resolved_by_drasi_lib());
+        assert!(error.to_string().contains(entry.kind_name()), "{error}");
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn processing_resolves_over_its_index_dependency_with_its_publication() -> Result<()> {
+    let resolver = host_resources()?;
+    let specification = declaration("processing", ResourceRole::StateStore)?;
+    let store = memory_store();
+    let entry = ResourceEntry::Processing {
+        publication: QueryPublicationMode::NonAtomic,
+    };
+    let handle = resolver
+        .resolve_with_dependencies(
             "instance",
+            "graph",
             &specification,
-            &json!({"kind":"queryCatalog","graph":"other"}),
+            &entry,
+            &BTreeMap::from([(ResourceId::try_new("store")?, store.clone())]),
         )
+        .await?;
+    let processing = handle.get::<crate::plugins::PluginProcessingResource>()?;
+    assert_eq!(processing.publication(), QueryPublicationMode::NonAtomic);
+    assert!(processing.provider().is_volatile());
+    assert_eq!(handle.capabilities(), store.capabilities());
+    // The store is the entry's single, required dependency.
+    assert!(resolver
+        .resolve("instance", "graph", &specification, &entry)
         .await
         .is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn delivery_progress_opens_over_its_index_dependency() -> Result<()> {
+    let resolver = host_resources()?;
+    let specification = declaration("progress", ResourceRole::StateStore)?;
+    let handle = resolver
+        .resolve_with_dependencies(
+            "instance",
+            "graph",
+            &specification,
+            &ResourceEntry::DeliveryProgress {
+                component: component_id(5),
+            },
+            &BTreeMap::from([(ResourceId::try_new("store")?, memory_store())]),
+        )
+        .await?;
+    handle.get::<DeliveryProgressResource>()?;
+    assert!(handle.has_cleanup());
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_configuration_entry_holds_no_secrets() -> Result<()> {
+    assert!(serde_json::from_value::<ResourceEntry>(
+        json!({"kind":"configuration","secrets":{"token":"literal"}})
+    )
+    .is_err());
+    let handle = host_resources()?
+        .resolve(
+            "instance",
+            "graph",
+            &declaration("configuration", ResourceRole::SecretStore)?,
+            &ResourceEntry::Configuration {},
+        )
+        .await?;
+    let resolver = handle.get::<ConfigurationResolverResource>()?;
+    let Err(error) = resolver.0.resolve("secret:token").await else {
+        anyhow::bail!("the configuration entry resolves no secret");
+    };
+    assert!(error.to_string().contains("secretStore"), "{error}");
+    assert_eq!(
+        resolver
+            .0
+            .resolve_optional("env:DRASI_TEST_UNSET_CONFIGURATION_VALUE")
+            .await?,
+        None
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn application_providers_resolve_the_entries_that_name_them() -> Result<()> {
+    let secrets = Arc::new(HostConfigurationResolver::new().with_secret("token", "t0ken"));
+    let indexes: Arc<dyn drasi_core::graph::IndexProvider> =
+        Arc::new(drasi_core::graph::InMemoryIndexProvider);
+    let resolver = host_resources()?
+        .with_application_provider("vault", ApplicationProvider::SecretStore(secrets))?
+        .with_application_provider("main", ApplicationProvider::Indexes(indexes.clone()))?;
+    assert!(host_resources()?
+        .with_application_provider(
+            ENVIRONMENT_RESOLVER,
+            ApplicationProvider::Indexes(indexes.clone())
+        )
+        .is_err());
+    let store = declaration("vault", ResourceRole::SecretStore)?;
+    let entry = ResourceEntry::SecretStore {
+        provider: ProviderReference::Instance("vault".into()),
+    };
+    let mut desired = drasi_lib::management::DesiredInstance::default().topology;
+    desired.resources.push(store.clone());
+    desired
+        .resource_configurations
+        .insert(store.id.clone(), entry.clone());
+    resolver.validate_transition(&desired, &desired)?;
+    let handle = resolver
+        .resolve("instance", "graph", &store, &entry)
+        .await?;
+    assert!(!handle.has_cleanup(), "the program keeps owning its object");
+    assert_eq!(
+        handle
+            .get::<ConfigurationResolverResource>()?
+            .0
+            .resolve("secret:token")
+            .await?,
+        json!("t0ken")
+    );
+    let handle = resolver
+        .resolve(
+            "instance",
+            "graph",
+            &declaration("main", ResourceRole::IndexBackend)?,
+            &ResourceEntry::Indexes {
+                provider: ProviderReference::Instance("main".into()),
+                implementation: None,
+                configuration_version: None,
+                temporary: false,
+            },
+        )
+        .await?;
+    assert!(Arc::ptr_eq(
+        &handle.get::<QueryIndexProviderResource>()?.0,
+        &indexes
+    ));
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn memory_indexes_keep_element_history_when_archive_is_enabled() -> Result<()> {
+    let resolver = host_resources()?;
+    let specification = declaration("memory", ResourceRole::IndexBackend)?;
+    let mut archived = Vec::new();
+    for enable_archive in [false, true] {
+        let handle = resolver
+            .resolve(
+                "instance",
+                "graph",
+                &specification,
+                &ResourceEntry::MemoryIndexes { enable_archive },
+            )
+            .await?;
+        let indexes = handle
+            .get::<QueryIndexProviderResource>()?
+            .0
+            .create_indexes("graph", &component_id(9))
+            .await?;
+        // An element index without its archive refuses past-value reads.
+        archived.push(
+            indexes
+                .indexes()
+                .archive_index
+                .get_element_as_at(&drasi_core::models::ElementReference::new("s", "e"), 1)
+                .await
+                .is_ok(),
+        );
+    }
+    assert_eq!(archived, [false, true]);
     Ok(())
 }

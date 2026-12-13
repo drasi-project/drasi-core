@@ -189,9 +189,10 @@ async fn detached_dependent_resources_leave_no_dangling_recipes_or_dependencies(
             binding: id.as_str().into(),
         });
     }
-    current
-        .resource_configurations
-        .insert(child.clone(), serde_json::json!({}));
+    current.resource_configurations.insert(
+        child.clone(),
+        crate::graph::ResourceEntry::custom("test.lib/child", serde_json::json!({})).unwrap(),
+    );
     current.resource_dependencies.insert(
         child.clone(),
         BTreeMap::from([(parent.clone(), ResourceRole::StateStore)]),

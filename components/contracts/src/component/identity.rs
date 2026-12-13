@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 /// The plugin package an implementation comes from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PluginIdentity {
     /// The plugin's identifier.
     pub id: Arc<str>,
@@ -15,6 +16,7 @@ pub struct PluginIdentity {
 
 /// The implementation a component runs: its factory kind, version and plugin.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImplementationIdentity {
     /// The factory kind, such as `drasi.postgres/transactions`.
     pub name: Arc<str>,

@@ -110,6 +110,10 @@ fn specification(id: &str, role: ResourceRole) -> ResourceSpecification {
     }
 }
 
+fn entry(recipe: &Value) -> ResourceEntry {
+    serde_json::from_value(recipe.clone()).expect("resource entry")
+}
+
 fn topology(
     specification: &ResourceSpecification,
     recipe: Value,
@@ -119,7 +123,7 @@ fn topology(
     topology.resources.push(specification.clone());
     topology
         .resource_configurations
-        .insert(specification.id.clone(), recipe);
+        .insert(specification.id.clone(), entry(&recipe));
     if !dependencies.is_empty() {
         topology
             .resource_dependencies
@@ -249,7 +253,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
             "instance",
             "graph",
             &environment,
-            &json!({"kind":"configuration"}),
+            &ResourceEntry::Configuration {},
         )
         .await?;
     let first_handle = resolver
@@ -257,7 +261,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
             "instance",
             "graph",
             &instance,
-            &json!({"kind":"secretStore","provider":"first"}),
+            &entry(&json!({"kind":"secretStore","provider":"first"})),
         )
         .await?;
     assert!(!first_handle.has_cleanup());
@@ -266,7 +270,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
             "instance",
             "graph",
             &owned,
-            &owned_recipe,
+            &entry(&owned_recipe),
             &BTreeMap::from([(environment.id.clone(), environment_handle.clone())]),
         )
         .await?;
@@ -380,9 +384,11 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
             "instance",
             "graph",
             &owned,
-            &json!({"kind":"secretStore","provider":{"kind":FILE_SECRET_STORE,
+            &entry(
+                &json!({"kind":"secretStore","provider":{"kind":FILE_SECRET_STORE,
                 "configurationVersion":1,"configuration":{"path":{"Reference":{
-                    "resource":"first-store","key":"env:HOME","secret":false}}}}}),
+                    "resource":"first-store","key":"env:HOME","secret":false}}}}})
+            ),
             &BTreeMap::from([(instance.id.clone(), first_handle)]),
         )
         .await
@@ -491,7 +497,7 @@ async fn unavailable_secrets_retry_panics_damage_and_retirement_closes() -> Resu
     let recipe = json!({"kind":"secretStore","provider":{
         "kind":"test/scripted-secrets","configurationVersion":1}});
     let handle = resolver
-        .resolve("instance", "graph", &store, &recipe)
+        .resolve("instance", "graph", &store, &entry(&recipe))
         .await?;
     let resources = BTreeMap::from([(store.id.clone(), handle)]);
     let schema = secret_schema(&["value"], ConfigurationType::String);
@@ -630,7 +636,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
     };
     for restart in [false, true] {
         let handle = resolver
-            .resolve("instance", "graph", &indexes, &owned)
+            .resolve("instance", "graph", &indexes, &entry(&owned))
             .await?;
         let provider = handle.get::<QueryIndexProviderResource>()?.0.clone();
         assert!(!provider.is_volatile());
@@ -666,17 +672,17 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
             "plugin":{"id":"drasi-index-rocksdb","version":env!("CARGO_PKG_VERSION")}},
         "configurationVersion":1});
     let pinned_error = resolver
-        .resolve("instance", "graph", &indexes, &pinned)
+        .resolve("instance", "graph", &indexes, &entry(&pinned))
         .await
         .err();
     let unpinned = json!({"kind":"indexes","provider":"disk"});
     resolver
-        .resolve("instance", "graph", &indexes, &unpinned)
+        .resolve("instance", "graph", &indexes, &entry(&unpinned))
         .await?;
     let mut wrong = pinned.clone();
     wrong["configurationVersion"] = json!(2);
     assert!(resolver
-        .resolve("instance", "graph", &indexes, &wrong)
+        .resolve("instance", "graph", &indexes, &entry(&wrong))
         .await
         .is_err());
     assert!(

@@ -512,7 +512,8 @@ async fn builtin_config_getters_preserve_definitions_and_do_not_include_processi
 #[test]
 fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resources() {
     let resource = ResourceId::try_new("indexes").unwrap();
-    let recipe = json!({"kind":"rocksdbIndexes","path":"data/plugin"});
+    let recipe =
+        ResourceEntry::custom("test.lib/rocksdb-indexes", json!({"path":"data/plugin"})).unwrap();
     let graph = Graph::builder("resource-config")
         .service(
             drasi_lib::ComponentName::try_new("service").expect("fixture component name"),
@@ -589,7 +590,8 @@ fn opaque_components_export_an_explicit_configuration_error_not_an_empty_configu
 async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_provider() {
     let factory = Arc::new(Factory::new(false));
     let resource = ResourceId::try_new("provider").unwrap();
-    let recipe = json!({"kind":"example","setting":"old-provider"});
+    let recipe =
+        ResourceEntry::custom("test.lib/example", json!({"setting":"old-provider"})).unwrap();
     let mut graph = Graph::builder("provider-recipes")
         .component(
             drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),

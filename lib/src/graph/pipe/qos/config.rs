@@ -73,6 +73,34 @@ impl QosChannelDefinition {
     }
 }
 
+impl From<&drasi_contracts::resources::QosChannelSettings> for QosChannelDefinition {
+    fn from(settings: &drasi_contracts::resources::QosChannelSettings) -> Self {
+        Self {
+            stream: settings.stream.clone(),
+            capacity: settings.capacity,
+            durable: settings.durable,
+            retention: settings.retention.into(),
+        }
+    }
+}
+
+impl QosChannelDefinition {
+    /// The channel's resource-entry settings, with an optional journal entry
+    /// size limit.
+    pub fn settings(
+        &self,
+        max_entry_bytes: Option<NonZeroUsize>,
+    ) -> drasi_contracts::resources::QosChannelSettings {
+        drasi_contracts::resources::QosChannelSettings {
+            stream: self.stream.clone(),
+            capacity: self.capacity,
+            durable: self.durable,
+            retention: self.retention.into(),
+            max_entry_bytes,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QosPipeConfig {

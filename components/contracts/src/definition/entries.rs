@@ -105,7 +105,6 @@ pub enum TelemetryProfileName {
 /// Root trace sampling: `always`, `never`, or a fraction from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Sampling {
     /// `always` or `never`.
     Named(SamplingName),
@@ -208,7 +207,6 @@ pub struct Defaults {
 /// The default store: one name, or one per role section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum StorageDefault {
     /// The store of every role.
     All(String),
@@ -370,7 +368,6 @@ pub enum LagPolicy {
 /// Where a new QoS subscriber begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum SubscriptionStart {
     /// `earliest` or `latest`.
     Named(SubscriptionStartName),
@@ -485,7 +482,6 @@ pub struct PolicyEntry {
 /// How starting state travels: `stream` or `{temporaryFile: {maxFileBytes}}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum StateTransfer {
     /// `stream`.
     Named(StateTransferName),

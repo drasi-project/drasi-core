@@ -11,7 +11,7 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_lib::{graph::*, management::ManagementResourceResolver};
 
-/// The instance's resource resolver. It delegates every recipe and keeps
+/// The instance's resource resolver. It forwards every entry and keeps
 /// weak access to resolved QoS journals, so composition shutdown can read a
 /// durable bridge ingress journal's subscriber progress. The graph owns the
 /// resources.
@@ -55,16 +55,10 @@ impl ManagementResourceResolver for InstanceResources {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        entry: &ResourceEntry,
     ) -> Result<ResourceHandle> {
-        self.resolve_with_dependencies(
-            instance,
-            graph,
-            specification,
-            configuration,
-            &BTreeMap::new(),
-        )
-        .await
+        self.resolve_with_dependencies(instance, graph, specification, entry, &BTreeMap::new())
+            .await
     }
 
     async fn resolve_with_dependencies(
@@ -72,7 +66,7 @@ impl ManagementResourceResolver for InstanceResources {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
+        entry: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         {
@@ -89,7 +83,7 @@ impl ManagementResourceResolver for InstanceResources {
         }
         let handle = self
             .inner
-            .resolve_with_dependencies(instance, graph, specification, configuration, dependencies)
+            .resolve_with_dependencies(instance, graph, specification, entry, dependencies)
             .await?;
         if let Ok(journal) = handle.get::<QosChannel>() {
             let mut journals = self.journals.lock_checked("journal resource access")?;

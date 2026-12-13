@@ -94,6 +94,7 @@ equivalent = "1"
 rmp-serde = "1"
 sha2 = "0.10"
 tempfile = "3.8"
+yaml_serde = "0.10"
 
 
 
@@ -111,7 +112,6 @@ drasi-host-sdk = { workspace = true }
 drasi-transformer-query = { path = "../components/transformers/query" }
 
 ordered-float = "3.7"
-yaml_serde = "0.10"
 rstest = "0.18"
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }

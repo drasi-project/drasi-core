@@ -16,7 +16,7 @@ impl ManagementResourceResolver for Journals {
         _: &str,
         _: &str,
         _: &ResourceSpecification,
-        _: &serde_json::Value,
+        _: &ResourceEntry,
     ) -> Result<ResourceHandle> {
         let definition = QosChannelDefinition {
             stream: StreamId::try_new("receiver/in")?,
@@ -37,7 +37,7 @@ async fn journal_lookup_is_weak_and_namespaces_cannot_be_shared() -> Result<()> 
         ownership: ResourceOwnership::Graph,
         binding: "journal".into(),
     };
-    let config = serde_json::json!({"kind":"qos"});
+    let config = ResourceEntry::custom("test.host/journal", serde_json::json!({}))?;
     let handle = resources.resolve("one", "graph", &spec, &config).await?;
     let actual = handle.get::<QosChannel>()?;
     assert!(Arc::ptr_eq(&actual, &resources.journal(&spec.id)?));

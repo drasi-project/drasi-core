@@ -769,7 +769,10 @@ reconfiguration boundaries, so snapshotting does not borrow a component from an
 in-flight processing call. Collection detects concurrent graph/instance changes
 and retries; sustained changes produce an explicit retry error.
 
-`DesiredTopology::resource_configurations` retains host-supplied provider recipes.
+`DesiredTopology::resource_configurations` retains each resource's typed
+`ResourceEntry` (`drasi_contracts::resources`), the recipe a host's
+`ManagementResourceResolver` resolves; a host's own kinds are `custom` entries
+named `<family>/<name>`.
 It does not inspect arbitrary provider objects or transfer ownership. Recipes
 for replaced/rebound resources are discarded rather than kept with a different
 live object. Missing recipes and external component/pipe bindings must be

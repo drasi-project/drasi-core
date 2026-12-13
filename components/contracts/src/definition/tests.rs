@@ -363,3 +363,25 @@ fn the_example_validates_against_the_generated_schema_and_unknown_keys_do_not() 
     config["sources"]["orders"]["config"]["anything"] = json!({"goes": true});
     assert!(schema.is_valid(&config));
 }
+
+#[cfg(feature = "schema")]
+#[test]
+fn a_structure_check_reports_every_problem_at_its_location() {
+    let document: Value = yaml_serde::from_str(
+        "version: 1\n\
+         sources:\n  s: {kind: k, enabled: true}\n\
+         reactions:\n  r: {kind: k, inputs: [s, {from: s, capcity: 1}], autoStart: maybe}\n",
+    )
+    .unwrap();
+    let issues = check_structure(&document);
+    let pointers: Vec<_> = issues.iter().map(|issue| issue.pointer.as_str()).collect();
+    assert!(pointers.contains(&"/sources/s/enabled"), "{issues:#?}");
+    assert!(pointers.contains(&"/reactions/r/autoStart"), "{issues:#?}");
+    assert!(
+        pointers
+            .iter()
+            .any(|pointer| pointer.starts_with("/reactions/r/inputs/1")),
+        "{issues:#?}"
+    );
+    assert!(check_structure(&yaml_serde::from_str(COMPLETE_EXAMPLE).unwrap()).is_empty());
+}

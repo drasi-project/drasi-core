@@ -66,6 +66,11 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
             "desired topology references undeclared nodes or resources",
         ));
     }
+    for (id, entry) in &desired.resource_configurations {
+        entry
+            .validate()
+            .map_err(|error| topology(format!("resource {id}: {error}")))?;
+    }
     for node in &desired.components {
         if let ComponentConstruction::Factory(spec) = &node.construction {
             if spec.descriptor != node.descriptor
