@@ -379,7 +379,10 @@ impl Compiler<'_, '_> {
                     None => {
                         self.issue(
                             &at,
-                            format!("`{text}` names no component declared in this definition [R3]"),
+                            super::undeclared_component(
+                                &format!("`{}`", self.members[index].name),
+                                text,
+                            ),
                         );
                         continue;
                     }
@@ -391,9 +394,9 @@ impl Compiler<'_, '_> {
             let Some(&producer) = self.by_name.get(&settings.from) else {
                 self.issue(
                     &field("from"),
-                    format!(
-                        "`{}` names no component declared in this definition [R3]",
-                        settings.from
+                    super::undeclared_component(
+                        &format!("`{}`", self.members[index].name),
+                        &settings.from,
                     ),
                 );
                 continue;
@@ -937,7 +940,10 @@ impl Compiler<'_, '_> {
                 self.issue(
                     &location.key(key),
                     format!(
-                        "`{source}` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start` [R5]"
+                        "this input sets `{key}` on its pipe from `{source}` [R5]; `{source}` has \
+                         `admission` and offers only its journal, whose readers set only \
+                         `subscriber` and `start`: remove `{key}`, or remove `admission` from \
+                         `{source}`"
                     ),
                 );
                 ok = false;
@@ -1108,7 +1114,10 @@ impl Compiler<'_, '_> {
             return None;
         };
         let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
-            self.issue(&location.key("storage"), super::undeclared_store(&storage));
+            self.issue(
+                &location.key("storage"),
+                super::undeclared_store("this pipe", &storage),
+            );
             return None;
         };
         let Some(capacity) = lit(&entry.capacity) else {
@@ -1318,13 +1327,11 @@ impl Compiler<'_, '_> {
         };
         let location = member.location.key("bootstrap");
         let kind = member.entry.kind.clone();
+        let who = format!("`{}`", member.name);
         let Some(&source) = self.by_name.get(&provider.provider) else {
             self.issue(
                 &location.key("provider"),
-                format!(
-                    "`{}` names no component declared in this definition [R3]",
-                    provider.provider
-                ),
+                super::undeclared_component(&who, &provider.provider),
             );
             return true;
         };
@@ -1333,8 +1340,11 @@ impl Compiler<'_, '_> {
             self.issue(
                 &location.key("provider"),
                 format!(
-                    "`{}` is not declared under bootstrapProviders [R3]",
-                    provider.provider
+                    "{who} requires bootstrap provider `{0}` [R3]; `{0}` is declared under \
+                     `{1}`, not `bootstrapProviders`: name a declared bootstrap provider, or \
+                     declare `{0}` under `bootstrapProviders`",
+                    provider.provider,
+                    supplier.section.key(),
                 ),
             );
             return true;
@@ -1444,7 +1454,7 @@ impl Compiler<'_, '_> {
                 match self.ids.get(name) {
                     None => issues.push(DefinitionIssue::new(
                         at.as_str(),
-                        format!("`{name}` names no component declared in this definition [R3]"),
+                        super::undeclared_component(&format!("`{}`", member.name), name),
                     )),
                     Some(from) if from == id => issues.push(DefinitionIssue::new(
                         at.as_str(),
@@ -1475,7 +1485,10 @@ impl Compiler<'_, '_> {
             return None;
         };
         let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
-            self.issue(&location.key("storage"), super::undeclared_store(&storage));
+            self.issue(
+                &location.key("storage"),
+                super::undeclared_store("this pipe", &storage),
+            );
             return None;
         };
         let Some(capacity) = lit(&entry.capacity) else {

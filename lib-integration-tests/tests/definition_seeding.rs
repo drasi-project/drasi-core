@@ -318,7 +318,10 @@ async fn constructors_must_match_the_declared_application_components() -> anyhow
     .context("a declared name without a constructor is refused")?;
     let message = format!("{error:#}");
     assert!(message.contains("reactions.watch.kind"), "{message}");
-    assert!(message.contains("does not declare: audit"), "{message}");
+    assert!(
+        message.contains("declares no application component `audit`"),
+        "{message}"
+    );
     Ok(())
 }
 
@@ -484,8 +487,11 @@ async fn rename_in_place() -> anyhow::Result<()> {
     .err()
     .context("the old name's constructor alone is refused")?;
     let message = format!("{error:#}");
-    assert!(message.contains("no constructor for: watch"), "{message}");
-    assert!(message.contains("does not declare: audit"), "{message}");
+    assert!(message.contains("no constructor for `watch`"), "{message}");
+    assert!(
+        message.contains("declares no application component `audit`"),
+        "{message}"
+    );
     Ok(())
 }
 
@@ -605,6 +611,62 @@ async fn a_temporary_store_gets_a_fresh_subdirectory_removed_at_shutdown() -> an
     tokio::time::timeout(Duration::from_secs(60), temporary_store())
         .await
         .context("the temporary store did not open in time")?
+}
+
+/// A restored snapshot is a whole proposed state, matched at check point 1
+/// (5.5) against this process: a snapshot with a temporary store, taken
+/// where the program gave a temporary directory, is refused where it gives
+/// none (M1.m), and the current state stays.
+async fn restored_snapshot() -> anyhow::Result<()> {
+    let (registry, resources) = host()?;
+    let seen: Seen = Arc::default();
+    let directory = tempfile::tempdir()?;
+    let temporary = tempfile::tempdir()?;
+    let path = directory.path().join("config.redb");
+    let builder = || -> anyhow::Result<DrasiLibBuilder> {
+        Ok(DrasiLib::builder()
+            .with_provider_registry(registry.clone())
+            .with_management_resources(resources.clone())
+            .with_configuration_store(Arc::new(RedbConfigurationStore::new(&path, [9; 32])?)))
+    };
+    let core = keeper(builder()?, &seen)
+        .with_temporary_directory(temporary.path())
+        .with_definition_yaml(TEMPORARY)
+        .build()
+        .await?;
+    core.snapshot_desired_configuration("scratch").await?;
+    core.apply_definition(
+        &<drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(
+            "version: 1\n",
+        )?,
+        drasi_lib::management::ApplyOptions::default(),
+    )
+    .await?;
+    core.shutdown().await?;
+    drop(core);
+
+    let core = builder()?.build().await?;
+    let revision = core.desired_configuration()?.revision;
+    let error = core
+        .restore_configuration_snapshot("scratch", revision, "restore")
+        .await
+        .err()
+        .context("the snapshot's temporary store needs a temporary directory")?;
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("storage.scratch.temporary") && message.contains("[M1.m]"),
+        "{message}"
+    );
+    assert_eq!(core.desired_configuration()?.revision, revision);
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_restored_snapshot_is_matched_against_this_process() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), restored_snapshot())
+        .await
+        .context("the snapshot was not restored in time")?
 }
 
 fn late_provider() -> anyhow::Result<ProviderDescriptor> {

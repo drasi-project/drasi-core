@@ -857,16 +857,14 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
         for (at, store) in named {
             if !self.stores.contains_key(store) {
-                self.issue(&at, undeclared_store(store));
+                self.issue(&at, undeclared_store("`defaults`", store));
             }
         }
         if let Some(identity) = &defaults.identity {
             if !self.identity_providers.contains_key(identity) {
                 self.issue(
                     &location.key("identity"),
-                    format!(
-                        "identity provider `{identity}` is not declared under identityProviders [R3]"
-                    ),
+                    undeclared_identity("`defaults`", identity),
                 );
             }
         }
@@ -979,7 +977,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     self.issue(
                         &location.key("kind"),
                         format!(
-                            "the program supplies no application component named `{name}` [R3]"
+                            "`{name}` requires an application component of the program [R3]; \
+                             the program supplies no constructor for `{name}`: supply one \
+                             (`DrasiLibBuilder::with_application_component`), or give `{name}` \
+                             a plugin kind"
                         ),
                     );
                 }
@@ -1030,14 +1031,17 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .filter(|name| !declared.contains(name.as_str()))
             .cloned()
             .collect();
-        if !extra.is_empty() && self.mode == Mode::Compile {
-            self.issue(
-                &Location::root(),
-                format!(
-                    "the program supplies application components the definition does not declare: {}",
-                    extra.join(", ")
-                ),
-            );
+        if self.mode == Mode::Compile {
+            for name in extra {
+                self.issue(
+                    &Location::root(),
+                    format!(
+                        "the program supplies a constructor for application component `{name}` \
+                         [R3]; the definition declares no application component `{name}`: \
+                         declare it, or remove the constructor"
+                    ),
+                );
+            }
         }
     }
 
@@ -1072,16 +1076,17 @@ impl<'d, 'c> Compiler<'d, 'c> {
         let location = &member.location;
         if let Some(store) = &entry.storage {
             if !self.stores.contains_key(store) {
-                self.issue(&location.key("storage"), undeclared_store(store));
+                self.issue(
+                    &location.key("storage"),
+                    undeclared_store(&format!("`{}`", member.name), store),
+                );
             }
         }
         if let Some(identity) = &entry.identity {
             if identity != super::NO_IDENTITY && !self.identity_providers.contains_key(identity) {
                 self.issue(
                     &location.key("identity"),
-                    format!(
-                        "identity provider `{identity}` is not declared under identityProviders [R3]"
-                    ),
+                    undeclared_identity(&format!("`{}`", member.name), identity),
                 );
             }
         }
@@ -1700,8 +1705,30 @@ fn lit<T: Clone>(setting: &Option<super::Setting<T>>) -> Option<T> {
     setting.as_ref().and_then(super::Setting::value).cloned()
 }
 
-fn undeclared_store(store: &str) -> String {
-    format!("store `{store}` is not declared under storage; `memory` always exists [R3]")
+fn undeclared_store(who: &str, store: &str) -> String {
+    format!(
+        "{who} requires store `{store}` [R3]; this definition declares no store `{store}` under \
+         `storage`: declare it there, or name a declared store or `memory`, which always exists"
+    )
+}
+
+/// R3 for a component name (5.5): who names it, what the definition
+/// declares, and the remedies. `who` is quoted, or a phrase such as "this
+/// setting".
+fn undeclared_component(who: &str, name: &str) -> String {
+    format!(
+        "{who} requires component `{name}` [R3]; this definition declares no component \
+         `{name}`: declare it, or name a component this definition declares"
+    )
+}
+
+/// R3 for an identity provider (5.5).
+fn undeclared_identity(who: &str, identity: &str) -> String {
+    format!(
+        "{who} requires identity provider `{identity}` [R3]; this definition declares no \
+         identity provider `{identity}` under `identityProviders`: declare it there, or name a \
+         declared identity provider"
+    )
 }
 
 fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::FailureMode {

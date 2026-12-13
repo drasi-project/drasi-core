@@ -116,6 +116,14 @@ struct ItemLogSource {
 
 #[async_trait]
 impl Component for ItemLogSource {
+    /// It numbers each item by its position in the log, the same in every
+    /// process, so a reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::output(
+            drasi_lib::graph::Capability::RestartableOutput,
+            PortId::try_new("out").expect("port"),
+        ))
+    }
     /// It can read its log again from any position, so the bind-time
     /// catch-up check accepts its durable subscribers. Without an ordering
     /// rule the graph never pins it back.
@@ -231,11 +239,20 @@ impl ItemLogSourceFactory {
 impl ComponentFactory for ItemLogSourceFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
         Ok(drasi_lib::graph::InstanceDeclaration::new(
             drasi_lib::graph::ComponentDescription::undeclared().with_rereads(),
+        )
+        .providing_on_outputs(
+            &context.specification.descriptor,
+            drasi_lib::graph::Capability::RestartableOutput,
         ))
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        drasi_lib::graph::KindCapabilities::new().with_provides(
+            drasi_lib::graph::Claim::any_output(drasi_lib::graph::Capability::RestartableOutput),
+        )
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0

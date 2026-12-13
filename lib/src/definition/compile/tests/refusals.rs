@@ -105,13 +105,10 @@ reactions:
     .unwrap_err();
     for (location, expected) in [
         ("instance.id", "the definition is for instance `elsewhere`"),
-        (
-            "defaults.storage.reactions",
-            "store `nowhere` is not declared",
-        ),
+        ("defaults.storage.reactions", "declares no store `nowhere`"),
         (
             "defaults.identity",
-            "identity provider `nobody` is not declared",
+            "declares no identity provider `nobody`",
         ),
         ("sources.orders.inputs", "has no input port"),
         ("sources.orders.streams.late", "is not a data output port"),
@@ -121,17 +118,14 @@ reactions:
             "does not admit writes from outside the graph",
         ),
         ("sources.orders.completion", "declares its own"),
-        (
-            "transformers.late.storage",
-            "store `missing` is not declared",
-        ),
+        ("transformers.late.storage", "declares no store `missing`"),
         (
             "transformers.late.identity",
-            "identity provider `someone` is not declared",
+            "declares no identity provider `someone`",
         ),
         (
             "transformers.late.controlInputs[0]",
-            "`ghost` names no component",
+            "declares no component `ghost`",
         ),
         (
             "transformers.tail.inputs[0].pipe.storage",
@@ -191,10 +185,10 @@ fn application_components_take_no_version_and_need_a_constructor() {
         &["other"],
     )
     .unwrap_err();
+    assert!(refused_at(&error, "sources.feed.kind").contains("supplies no constructor for `feed`"));
     assert!(
-        refused_at(&error, "sources.feed.kind").contains("no application component named `feed`")
+        refused_at(&error, "").contains("the definition declares no application component `other`")
     );
-    assert!(refused_at(&error, "").contains("does not declare: other"));
 
     let error = compile_against(
         "version: 1\nreactions:\n  mine: {kind: application}\n",

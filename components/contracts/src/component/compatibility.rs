@@ -146,15 +146,6 @@ fn provided_text(producer: &InstanceClaims, output: &PortId, required: Capabilit
     }
 }
 
-/// Where a connection is matched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MatchPoint {
-    /// Before anything is stored, and when a component is created.
-    Configuration,
-    /// When the graph binds the edge.
-    Binding,
-}
-
 /// Matches what a consumer's input requires of the producer's output and of
 /// the connection between them (M1.a to M1.e, R4), with what the connection
 /// provides by the connection law ([`crate::connection_provides`]).
@@ -167,11 +158,7 @@ pub enum MatchPoint {
 ///   `outputIdentity(durable)` and the connection provides it;
 /// - a transport term (R4): the connection provides it.
 ///
-/// `point` says where it is matched. At binding, `startingState` is left
-/// to the state lane the graph resolves for the edge, and
-/// `restartableOutput` to configuration and creation: the graph's recovery
-/// refuses a persistent consumer's first input from a producer it cannot
-/// read again.
+/// The same rule decides at configuration, at creation and at binding.
 ///
 /// # Errors
 ///
@@ -182,9 +169,7 @@ pub fn match_input(
     connection: &BTreeSet<Capability>,
     consumer: &InstanceClaims,
     input: &PortId,
-    point: MatchPoint,
 ) -> Result<(), Incompatibility> {
-    let binding = point == MatchPoint::Binding;
     let input_site = Site::Input(input.clone());
     let output_site = Site::Output(output.clone());
     let mut required: Vec<Capability> = consumer.required_at(&input_site).collect();
@@ -196,7 +181,6 @@ pub fn match_input(
     };
     for required in required {
         match required {
-            Capability::RestartableOutput | Capability::StartingState if binding => {}
             Capability::RestartableOutput
                 if !producer.provides(required, &output_site)
                     && !connection.contains(&Capability::Persistence) =>

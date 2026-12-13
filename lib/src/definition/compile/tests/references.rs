@@ -168,7 +168,8 @@ transformers:
     let error = compile_yaml(&text.replace("target: orders", "target: missing")).unwrap_err();
     assert_eq!(
         refused_at(&error, "transformers.late.config.target"),
-        "`missing` names no component declared in this definition [R3]"
+        "this setting requires component `missing` [R3]; this definition declares no \
+         component `missing`: declare it, or name a component this definition declares"
     );
     // A namespace is filled once the producer is described, so its refusal
     // comes from a definition without other problems.

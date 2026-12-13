@@ -418,6 +418,48 @@ fn an_unchanged_component_is_not_declared_again() {
     assert!(check_configuration(&current, &context).is_ok());
 }
 
+/// M1.j: a persistent configuration store requires every component to be
+/// reconstructible; an object the program built is not, and is refused at
+/// its entry (a definition cannot write one, so the state is given whole).
+#[test]
+fn persistent_configuration_requires_reconstructible_components() {
+    let mut desired = accepted(
+        "version: 1\nsources:\n  orders: {kind: test/feed}\n",
+        &host(),
+    );
+    let mut object = desired.topology.components[0].clone();
+    object.name = g::ComponentName::try_new("object").unwrap();
+    object.descriptor = g::ComponentDescriptor::try_new(
+        g::ComponentId::generate(),
+        object.descriptor.ports().to_vec(),
+    )
+    .unwrap();
+    object.construction = g::ComponentConstruction::External {
+        binding: g::BindingToken::generate(),
+    };
+    desired.topology.components.push(object);
+    let (factories, providers) = (factories(), providers());
+    let error = check_configuration(
+        &desired,
+        &CheckContext::new(&factories, &providers, &host()),
+    )
+    .unwrap_err();
+    let message = &error
+        .at("sources.object")
+        .expect("refused at its entry")
+        .message;
+    assert!(message.contains("[M1.j]"), "{message}");
+    // A memory configuration store asks for no reconstruction.
+    let memory = HostFacts::new()
+        .with_temporary_directory(Path::new("/drasi/tmp"))
+        .with_child_instances(true);
+    assert!(check_configuration(
+        &desired,
+        &CheckContext::new(&factories, &providers, &memory)
+    )
+    .is_ok());
+}
+
 /// A kept declaration is reused only for the same values: the same check
 /// asks no factory again, and a changed setting is asked again and refused.
 #[test]

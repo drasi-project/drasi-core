@@ -79,7 +79,6 @@ fn each_input_requirement_is_matched_with_the_producer_or_the_connection() {
             &connection(&through),
             &consumer(required),
             &port("in"),
-            MatchPoint::Configuration,
         );
         assert_eq!(
             result.is_ok(),
@@ -90,7 +89,7 @@ fn each_input_requirement_is_matched_with_the_producer_or_the_connection() {
         if let Err(refusal) = result {
             assert_eq!(refusal.rule(), Some(rule), "{refusal}");
             assert!(
-                refusal.to_string().ends_with(&format!("[{rule}]")),
+                refusal.to_string().contains(&format!("[{rule}]")),
                 "{refusal}"
             );
         }
@@ -105,7 +104,6 @@ fn an_exactly_once_input_of_a_volatile_producer_names_the_durable_identity() {
         &connection(&[Capability::ExactlyOnceDelivery]),
         &consumer(Capability::ExactlyOnceDelivery),
         &port("in"),
-        MatchPoint::Configuration,
     )
     .unwrap_err();
     assert_eq!(
@@ -113,30 +111,6 @@ fn an_exactly_once_input_of_a_volatile_producer_names_the_durable_identity() {
         "the input requires `outputIdentity(durable)` of the producer's output, which provides \
          `outputIdentity(volatile)` [M1.b]"
     );
-}
-
-#[test]
-fn binding_leaves_starting_state_and_restart_to_the_earlier_check_points() {
-    for required in [Capability::StartingState, Capability::RestartableOutput] {
-        assert!(match_input(
-            &producer(&[]),
-            &port("out"),
-            &connection(&[]),
-            &consumer(required),
-            &port("in"),
-            MatchPoint::Binding,
-        )
-        .is_ok());
-        assert!(match_input(
-            &producer(&[]),
-            &port("out"),
-            &connection(&[]),
-            &consumer(required),
-            &port("in"),
-            MatchPoint::Configuration,
-        )
-        .is_err());
-    }
 }
 
 #[test]
@@ -148,7 +122,6 @@ fn a_requirement_at_another_input_is_not_asked_of_this_connection() {
         &connection(&[]),
         &other,
         &port("in"),
-        MatchPoint::Configuration
     )
     .is_ok());
     let every = InstanceClaims::new().requiring(Claim::any_input(DURABLE));
@@ -158,7 +131,6 @@ fn a_requirement_at_another_input_is_not_asked_of_this_connection() {
         &connection(&[]),
         &every,
         &port("in"),
-        MatchPoint::Configuration
     )
     .is_err());
 }
@@ -189,20 +161,37 @@ fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_chann
             &crate::connection_provides(&counter, &port("out"), pipe),
             &persistent_reader,
             &port("in"),
-            MatchPoint::Configuration,
         )
     };
     assert!(through(&lossless).is_ok());
     assert_eq!(through(&lossy).unwrap_err().rule(), Some(Rule::M1A));
-    // At binding the graph's own recovery decides.
-    assert!(crate::check_edge(
-        &counter,
-        &port("out"),
-        &lossy,
-        &persistent_reader,
-        &port("in")
-    )
-    .is_ok());
+    // Binding decides the same way.
+    for (pipe, matched) in [(&lossless, true), (&lossy, false)] {
+        assert_eq!(
+            crate::check_edge(
+                &counter,
+                &port("out"),
+                pipe,
+                &persistent_reader,
+                &port("in")
+            )
+            .is_ok(),
+            matched
+        );
+    }
+    let starting_state = consumer(Capability::StartingState);
+    assert_eq!(
+        crate::check_edge(
+            &counter,
+            &port("out"),
+            &lossless,
+            &starting_state,
+            &port("in")
+        )
+        .unwrap_err()
+        .rule(),
+        Some(Rule::M1D)
+    );
 }
 
 #[test]

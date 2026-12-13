@@ -366,7 +366,9 @@ impl ComponentFactory for ApplicationFactory {
         let name = context.component_name().clone();
         let constructor = self.components.get(name.as_str()).ok_or_else(|| {
             ComponentCreationError::retryable(anyhow::anyhow!(
-                "the program supplies no constructor for application component `{name}`"
+                "`{name}` requires an application component of the program [R3]; the program \
+                 supplies no constructor for `{name}`: supply one \
+                 (`DrasiLibBuilder::with_application_component`)"
             ))
         })?;
         let mut streams = BTreeMap::new();

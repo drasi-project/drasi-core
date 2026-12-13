@@ -1042,7 +1042,6 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 &connection,
                 &claims,
                 &edge.to.port,
-                drasi_contracts::MatchPoint::Configuration,
             ) else {
                 continue;
             };
@@ -1225,11 +1224,16 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 input,
                 served,
             ) {
+                let rule = incompatibility.rule().unwrap_or(Rule::R2);
+                let detail = incompatibility.to_string();
+                let detail = detail.trim_end_matches(&format!(" [{rule}]"));
+                let (consumer, provider) = (&consumer.component.name, &provider.component.name);
                 refused.push((
                     location.key("bootstrap").key("provider"),
                     format!(
-                        "`{}` cannot initialize `{}`: {incompatibility}",
-                        provider.component.name, consumer.component.name
+                        "`{consumer}` requires its starting state of `{provider}` [{rule}]; \
+                         `{provider}` does not match it: {detail}: name a bootstrap provider \
+                         that pairs with `{consumer}`, or remove its `bootstrap`"
                     ),
                 ));
             }
@@ -1518,9 +1522,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
             if !resources.contains(resource) {
                 refused.push((
                     at.clone(),
-                    "the secret store this reference names is not declared [R3]; declare it under \
-                     `secretStores`, or remove the reference"
-                        .to_owned(),
+                    format!(
+                        "`{name}` requires the secret store this reference names [R3]; this \
+                         definition declares no such store: declare it under `secretStores`, \
+                         or remove the reference"
+                    ),
                 ));
             }
         }
@@ -1840,10 +1846,13 @@ fn input_message(
             "`exactlyOnceDelivery`".to_owned(),
             "neither it nor the connection's pipe provides `replay`".to_owned(),
         ),
-        Incompatibility::Connection { required } => (
-            format!("`{required}` of the connection"),
-            "its pipe does not provide it".to_owned(),
-        ),
+        Incompatibility::Connection { required } => {
+            return format!(
+                "`{consumer}` requires `{required}` of its connection to `{producer}` [{rule}]; \
+                 the connection's pipe does not provide it: choose a pipe that provides \
+                 `{required}`"
+            );
+        }
         other => (other.to_string(), String::new()),
     };
     let remedy = match rule {

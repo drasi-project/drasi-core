@@ -903,6 +903,50 @@ async fn transaction_graph(
             factory,
         )
         .bind_stream(endpoint("source", "out"), StreamId::try_new("sqlite/out")?);
+    // A volatile source numbers its transactions again in each process: its
+    // persistent queries read it through a persistent lossless channel,
+    // which restarts them (5.5, M1.a).
+    let journal = ResourceId::try_new("journal")?;
+    let channel = if mode == TransactionMode::Volatile {
+        let provider = RocksDbGraphIndexProvider::new(
+            indexes.join("journal"),
+            RocksIndexOptions::new(
+                false,
+                false,
+                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+            ),
+        );
+        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).context("codec bound")?);
+        codec.register_schema(GraphChangeCodec::schema())?;
+        let channel = QosChannel::persistent(
+            QosChannelDefinition {
+                stream: StreamId::try_new("sqlite/out")?,
+                capacity: NonZeroUsize::new(8).context("channel capacity")?,
+                durable: true,
+                retention: RetentionPolicy::Backpressure,
+            },
+            provider
+                .create_indexes(
+                    ComponentBatch::GRAPH_ID,
+                    &ComponentId::try_new("00000000-0000-0000-0000-0000000000e1")?,
+                )
+                .await?,
+            codec,
+            "journal",
+        )
+        .await?;
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: journal.clone(),
+                role: ResourceRole::StateStore,
+                ownership: ResourceOwnership::Graph,
+                binding: "journal".into(),
+            })?
+            .provide_resource(journal.clone(), channel.resource())?;
+        Some(channel)
+    } else {
+        None
+    };
     let mut results = Vec::new();
     let mut handled = Vec::new();
     for (name, owner) in names.iter().zip(&owners) {
@@ -963,7 +1007,17 @@ async fn transaction_graph(
                 endpoint(name, "out"),
                 StreamId::try_new(format!("{name}/out"))?,
             )
-            .connect(live.clone(), Box::new(BoundedPipeConfig { capacity: 8 }))
+            .connect(
+                live.clone(),
+                match &channel {
+                    Some(channel) => Box::new(channel.definition().pipe(
+                        journal.clone(),
+                        *name,
+                        SubscriptionStart::Earliest,
+                    )),
+                    None => Box::new(BoundedPipeConfig { capacity: 8 }),
+                },
+            )
             .relationship_policy(live, RelationshipPolicy::live_only())
             .connect(
                 EdgeDefinition::new(endpoint(name, "out"), endpoint(&reaction, "in")),

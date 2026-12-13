@@ -729,7 +729,10 @@ pub enum Incompatibility {
     #[error("the connected output cannot supply the requested initial state [M1.d]")]
     InitialStateUnavailable,
     /// The output does not support the requested state transfer.
-    #[error("the connected output does not support the requested state transfer [R4]")]
+    #[error(
+        "the input requires a state transfer of the connected output [R4]; the output does not \
+         support the requested one: request a transfer the output offers, or none"
+    )]
     StateTransferUnavailable,
     /// The input requires a capability of the producer's output that it does
     /// not provide.
@@ -753,7 +756,8 @@ pub enum Incompatibility {
     /// The input requires a transport term of the connection that its pipe
     /// does not provide.
     #[error(
-        "the input requires `{required}` of the connection, which its pipe does not provide [R4]"
+        "the input requires `{required}` of the connection [R4]; its pipe does not provide it: \
+         choose a pipe that provides `{required}`"
     )]
     Connection {
         /// The required transport term.
@@ -864,8 +868,7 @@ impl Incompatibility {
 
 /// Checks one edge at binding: what the consumer's input requires of the
 /// producer's output and of the connection between them (the pipe), with the
-/// same rule as configuration and creation ([`crate::match_input`] at
-/// [`crate::MatchPoint::Binding`]).
+/// same rule as configuration and creation ([`crate::match_input`]).
 ///
 /// # Errors
 ///
@@ -878,14 +881,7 @@ pub fn check_edge(
     input: &PortId,
 ) -> std::result::Result<(), Incompatibility> {
     let connection = crate::connection_provides(producer, output, pipe);
-    crate::match_input(
-        producer,
-        output,
-        &connection,
-        consumer,
-        input,
-        crate::MatchPoint::Binding,
-    )
+    crate::match_input(producer, output, &connection, consumer, input)
 }
 
 /// The source whose namespace a provider on one bootstrap edge serves: the

@@ -1,0 +1,25 @@
+# R2: a MySQL source takes its snapshot from the provider that pairs with
+# it, coordinated with its binlog position (5.5).
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+sources:
+  binlog:
+    kind: drasi.mysql/transactions
+    storage: durable
+    bootstrap: {provider: binlog-snapshot}
+    config:
+      host: db.example
+      database: app
+      user: drasi
+      password: ${env:MYSQL_PASSWORD}
+      serverId: 7
+      tables: [items]
+      startFrom: snapshot
+bootstrapProviders:
+  binlog-snapshot: {kind: drasi.mysql/coordinated-bootstrap}
+transformers:
+  all-items:
+    kind: drasi.query/indexed
+    inputs: [binlog]
+    config: {query: "MATCH (n:items) RETURN n.id AS id"}

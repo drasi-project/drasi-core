@@ -5,7 +5,7 @@
 //! with this run's values and this process's facts, at each start and at
 //! each build of a component.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -60,7 +60,7 @@ pub(crate) fn check_start(
 /// not supply, or the program supplies and the configuration does not
 /// declare (R3).
 fn application_objects(desired: &DesiredInstance, host: &HostFacts) -> Vec<DefinitionIssue> {
-    let declared: BTreeSet<String> = desired
+    let declared: BTreeMap<String, String> = desired
         .topology
         .components
         .iter()
@@ -68,40 +68,42 @@ fn application_objects(desired: &DesiredInstance, host: &HostFacts) -> Vec<Defin
             ComponentConstruction::Factory(specification)
                 if crate::application::kinds::is_application(&specification.implementation) =>
             {
-                Some(component.name.to_string())
+                Some((
+                    component.name.to_string(),
+                    format!(
+                        "{}.{}.kind",
+                        crate::definition::RoleSection::of(component.role).key(),
+                        component.name
+                    ),
+                ))
             }
             _ => None,
         })
         .collect();
     let mut problems = Vec::new();
-    let missing: Vec<_> = declared
-        .difference(&host.application_components)
-        .cloned()
-        .collect();
-    if !missing.is_empty() {
-        problems.push(DefinitionIssue::new(
-            "",
-            format!(
-                "the configuration declares application components the program supplies no \
-                 constructor for: {} [R3]",
-                missing.join(", ")
-            ),
-        ));
+    for (name, at) in &declared {
+        if !host.application_components.contains(name) {
+            problems.push(DefinitionIssue::new(
+                at.as_str(),
+                format!(
+                    "`{name}` requires an application component of the program [R3]; the \
+                     program supplies no constructor for `{name}`: supply one \
+                     (`DrasiLibBuilder::with_application_component`), or remove `{name}`"
+                ),
+            ));
+        }
     }
-    let extra: Vec<_> = host
-        .application_components
-        .difference(&declared)
-        .cloned()
-        .collect();
-    if !extra.is_empty() {
-        problems.push(DefinitionIssue::new(
-            "",
-            format!(
-                "the program supplies constructors for application components the configuration \
-                 does not declare: {} [R3]",
-                extra.join(", ")
-            ),
-        ));
+    for name in &host.application_components {
+        if !declared.contains_key(name) {
+            problems.push(DefinitionIssue::new(
+                "",
+                format!(
+                    "the program supplies a constructor for application component `{name}` \
+                     [R3]; the configuration declares no application component `{name}`: \
+                     declare it, or remove the constructor"
+                ),
+            ));
+        }
     }
     for provider in &desired.providers {
         if provider.section == crate::definition::ProviderSection::Storage
@@ -111,8 +113,9 @@ fn application_objects(desired: &DesiredInstance, host: &HostFacts) -> Vec<Defin
             problems.push(DefinitionIssue::new(
                 format!("{}.{}.kind", provider.section.key(), provider.name),
                 format!(
-                    "the program supplies no store `{}` [R3]; an application store is supplied \
-                     with `DrasiLibBuilder::with_index_provider` or by the host's resolver",
+                    "store `{0}` requires a store of the program [R3]; the program supplies no \
+                     store `{0}`: supply one (`DrasiLibBuilder::with_index_provider`, or the \
+                     host's resolver), or remove `{0}`",
                     provider.name
                 ),
             ));

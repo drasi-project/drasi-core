@@ -125,9 +125,14 @@ impl Compiler<'_, '_> {
                     );
                 }
                 if self.members[index].application {
+                    let name = self.members[index].name;
                     self.issue(
                         &at,
-                        "an application component is an object of this program, which cannot run in another process [R3]",
+                        format!(
+                            "`{name}` requires this process [R3]; it is an application \
+                             component, an object of this program, and `isolation` runs it in \
+                             another process: remove `isolation`, or give `{name}` a plugin kind"
+                        ),
                     );
                 }
                 bridges_needed = true;

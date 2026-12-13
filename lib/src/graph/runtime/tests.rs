@@ -999,6 +999,13 @@ fn graph_source_fixture(name: &str, auto_start: bool) -> ControlledSourceFixture
 }
 #[async_trait]
 impl Component for ControlledSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> crate::graph::InstanceClaims {
+        crate::graph::InstanceClaims::new().providing(crate::graph::Claim::any_output(
+            crate::graph::Capability::RestartableOutput,
+        ))
+    }
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -3202,8 +3209,10 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
         Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
     );
     query_config.auto_start = true;
+    // A restartable source: a persistent query refuses an application
+    // source without admission at binding (M1.a).
     let core = builder()
-        .with_graph_source("source")
+        .with_component_fixture(graph_source_fixture("source", true))
         .with_default_index_provider("persistent", Arc::new(DeferredPersistentProvider))
         .build_with_queries([query_config])
         .await

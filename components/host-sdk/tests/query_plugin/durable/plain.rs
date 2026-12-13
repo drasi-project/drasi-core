@@ -13,6 +13,16 @@ struct LiveSource {
 
 #[async_trait]
 impl Component for LiveSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceDeclaration::undeclared()
+            .providing_on_outputs(
+                self.descriptor(),
+                drasi_lib::graph::Capability::RestartableOutput,
+            )
+            .claims()
+    }
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -38,9 +48,19 @@ struct LiveSourceFactory {
 impl ComponentFactory for LiveSourceFactory {
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().providing_on_outputs(
+                &context.specification.descriptor,
+                drasi_lib::graph::Capability::RestartableOutput,
+            ),
+        )
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        drasi_lib::graph::KindCapabilities::new().with_provides(
+            drasi_lib::graph::Claim::any_output(drasi_lib::graph::Capability::RestartableOutput),
+        )
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

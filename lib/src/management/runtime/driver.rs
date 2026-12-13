@@ -1103,7 +1103,14 @@ impl Driver {
                     let snapshot = self.store.load_snapshot(&name).await;
                     let result = match snapshot {
                         Ok(Some(snapshot)) => {
-                            match normalize_for_store(snapshot.desired, self.guarantees) {
+                            // Check point 1 (5.5): the restored state is a
+                            // whole proposed state like any other.
+                            match normalize_for_store(snapshot.desired, self.guarantees).and_then(
+                                |desired| {
+                                    self.check_configuration(&desired)?;
+                                    Ok(desired)
+                                },
+                            ) {
                                 Ok(desired) => {
                                     self.commit_prepared(
                                         expected,

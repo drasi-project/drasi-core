@@ -351,7 +351,9 @@ transformers:
   big:
     kind: drasi.query/indexed
     storage: main
-    inputs: [orders]
+    # The source numbers its changes again in each process: the query
+    # restarts from it through a persistent lossless channel (M1.a).
+    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 reactions:
   watch: {kind: test/definition-results, inputs: [big]}

@@ -38,6 +38,8 @@ const NEEDS_ITS_DATABASE: &[&str] = &[
     "drasi-server/examples/mysql/server.yaml",
     "drasi-server/examples/server-mysql.yaml",
     "drasi-server/examples/server-mssql.yaml",
+    "compatibility/m1b-output-identity.yaml",
+    "compatibility/m1l-identity.yaml",
 ];
 
 /// How many findings abandon the rest of a document: a finding that taints

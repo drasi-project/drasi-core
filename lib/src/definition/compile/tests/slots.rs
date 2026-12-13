@@ -400,7 +400,11 @@ transformers:
     for key in ["kind", "capacity"] {
         assert_eq!(
             refused_at(&error, &format!("transformers.a.inputs[0].pipe.{key}")),
-            "`api` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start` [R5]"
+            format!(
+                "this input sets `{key}` on its pipe from `api` [R5]; `api` has `admission` and \
+                 offers only its journal, whose readers set only `subscriber` and `start`: \
+                 remove `{key}`, or remove `admission` from `api`"
+            )
         );
     }
     assert_eq!(
@@ -412,7 +416,7 @@ transformers:
         "a source with `admission` has exactly one output port; kind `test/wide-source` has 2"
     );
     assert!(refused_at(&error, "sources.lost.admission.storage")
-        .contains("store `nowhere` is not declared"));
+        .contains("declares no store `nowhere`"));
     // A journal on a store without `persistence` is refused when the whole
     // state is matched (M1.h).
     assert_eq!(error.issues.len(), 5, "{error}");

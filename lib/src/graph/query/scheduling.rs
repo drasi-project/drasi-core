@@ -225,6 +225,9 @@ impl Component for QueryScheduledSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        scheduled_claims()
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -314,6 +317,15 @@ impl QueryScheduledSource {
     }
 }
 
+/// A due-work notification carries nothing the query does not keep: the
+/// query finds its due work in its own store, so after a restart it misses
+/// nothing it had not completed (`restartableOutput`, M1.a).
+fn scheduled_claims() -> drasi_contracts::InstanceClaims {
+    drasi_contracts::InstanceClaims::new().providing(drasi_contracts::Claim::any_output(
+        drasi_contracts::Capability::RestartableOutput,
+    ))
+}
+
 pub struct QueryScheduledSourceFactory {
     descriptor: FactoryDescriptor,
 }
@@ -358,7 +370,12 @@ impl ComponentFactory for QueryScheduledSourceFactory {
         &self,
         _request: &crate::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
-        Ok(drasi_contracts::InstanceDeclaration::undeclared())
+        Ok(drasi_contracts::InstanceDeclaration::undeclared().with_claims(scheduled_claims()))
+    }
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        drasi_contracts::KindCapabilities::new().with_provides(drasi_contracts::Claim::any_output(
+            drasi_contracts::Capability::RestartableOutput,
+        ))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

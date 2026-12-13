@@ -1293,6 +1293,13 @@ struct JournalSource {
 
 #[async_trait]
 impl Component for JournalSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::any_output(
+            drasi_lib::graph::Capability::RestartableOutput,
+        ))
+    }
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1349,6 +1356,13 @@ struct ReplayRelay {
 impl Component for ReplayRelay {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    /// It numbers each change with its input's sequence, and its input is
+    /// restartable, so its output is too (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::any_output(
+            drasi_lib::graph::Capability::RestartableOutput,
+        ))
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1853,6 +1867,13 @@ async fn another_branch_cannot_borrow_the_transaction_owners_checkpoint() {
 }
 #[async_trait]
 impl Component for FiniteSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::any_output(
+            drasi_lib::graph::Capability::RestartableOutput,
+        ))
+    }
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2671,6 +2692,13 @@ struct QueuedSource {
 
 #[async_trait]
 impl Component for QueuedSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::any_output(
+            drasi_lib::graph::Capability::RestartableOutput,
+        ))
+    }
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

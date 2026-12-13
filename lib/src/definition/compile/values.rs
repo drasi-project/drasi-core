@@ -142,7 +142,7 @@ pub(super) fn convert(
                 None => {
                     issues.push(DefinitionIssue::new(
                         location.as_str(),
-                        format!("`{name}` names no component declared in this definition [R3]"),
+                        super::undeclared_component("this setting", name),
                     ));
                     ConfigurationValue::Literal(value.clone())
                 }
@@ -432,7 +432,9 @@ fn reference(
                     Some((store, resource)) => (store.as_str(), resource),
                     None => {
                         return Err(format!(
-                            "secret store `{store}` is not declared under secretStores [R3]"
+                            "this reference requires secret store `{store}` [R3]; this \
+                             definition declares no secret store `{store}` under \
+                             `secretStores`: declare it there, or name a declared secret store"
                         ))
                     }
                 },

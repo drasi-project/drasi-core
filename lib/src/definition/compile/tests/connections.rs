@@ -542,7 +542,7 @@ reactions:
     .unwrap_err();
     assert!(refused_at(&error, "reactions.audit.config").contains("takes no `config`"));
     assert!(
-        refused_at(&error, "reactions.audit.kind").contains("supplies no application component")
+        refused_at(&error, "reactions.audit.kind").contains("supplies no constructor for `audit`")
     );
     assert!(refused_at(&error, "").contains("extra"));
 }

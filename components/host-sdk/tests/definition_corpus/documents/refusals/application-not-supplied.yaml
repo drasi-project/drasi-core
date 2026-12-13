@@ -1,7 +1,7 @@
 # An application component the program does not supply, and one it
 # supplies that the definition does not declare.
 # applications: orders, refunds
-# expect: reactions.audit.kind :: supplies no application component
+# expect: reactions.audit.kind :: supplies no constructor for `audit`
 # expect: <document> :: refunds
 version: 1
 sources:

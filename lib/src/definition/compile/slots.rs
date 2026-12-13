@@ -192,7 +192,10 @@ impl Compiler<'_, '_> {
     ) -> Option<Journal> {
         let storage = admission.storage.clone();
         let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
-            self.issue(&location.key("storage"), super::undeclared_store(&storage));
+            self.issue(
+                &location.key("storage"),
+                super::undeclared_store("`admission`", &storage),
+            );
             return None;
         };
         // A journal on a store without `persistence` is refused when the
@@ -797,7 +800,7 @@ impl Compiler<'_, '_> {
                 let Some((name, port)) = self.producer_name(output) else {
                     issues.push((
                         at,
-                        format!("`{output}` names no component declared in this definition [R3]"),
+                        super::undeclared_component(&format!("`{}`", member.name), output),
                     ));
                     continue;
                 };

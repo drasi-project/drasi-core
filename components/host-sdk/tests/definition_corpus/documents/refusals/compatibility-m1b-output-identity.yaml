@@ -1,0 +1,21 @@
+# M1.b: an at-least-once stored-procedure reaction keys each delivery on
+# its producer's output identity; a counter carries none (5.5).
+# expect: reactions.procedures.inputs[0].from :: [M1.b]
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+sources:
+  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+reactions:
+  procedures:
+    kind: drasi.mysql/storedproc
+    inputs: [ticks]
+    storage: durable
+    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 64}
+    config:
+      host: db.example
+      database: app
+      user: drasi
+      password: ${env:MYSQL_PASSWORD}
+      defaultTemplate: {added: {template: "CALL record({{param after.value}})"}}
+      deliveryGuarantee: atLeastOnce

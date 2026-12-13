@@ -439,6 +439,13 @@ fn fixture_source_with_schema(
 
 #[async_trait]
 impl Component for FixtureSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> crate::graph::InstanceClaims {
+        crate::graph::InstanceClaims::new().providing(crate::graph::Claim::any_output(
+            crate::graph::Capability::RestartableOutput,
+        ))
+    }
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -988,6 +995,13 @@ struct ChangingRegistration {
 
 #[async_trait]
 impl Component for ChangingRegistration {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> crate::graph::InstanceClaims {
+        crate::graph::InstanceClaims::new().providing(crate::graph::Claim::any_output(
+            crate::graph::Capability::RestartableOutput,
+        ))
+    }
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }

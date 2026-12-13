@@ -1,0 +1,21 @@
+# M1.c: an exactly-once delivery reaction reads a query that keeps its
+# state in a persistent store: its output has a durable identity and
+# replays, so the connection delivers exactly once (5.5).
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+sources:
+  orders: {kind: application, admission: {storage: durable}}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    storage: durable
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
+reactions:
+  notify:
+    kind: drasi.network/http-delivery
+    inputs: [big]
+    storage: durable
+    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 64}
+    config: {url: "https://hooks.example.com/orders"}

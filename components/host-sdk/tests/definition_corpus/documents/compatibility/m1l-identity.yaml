@@ -1,0 +1,30 @@
+# M1.l: a stored-procedure reaction that logs in with the identity bound to
+# it requires `identity` of its scope; the identity provider it names
+# provides it (5.5).
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+identityProviders:
+  db-login:
+    kind: drasi.test/identity
+    config: {username: drasi}
+sources:
+  orders: {kind: application}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
+reactions:
+  procedures:
+    kind: drasi.mysql/storedproc
+    identity: db-login
+    inputs: [big]
+    storage: durable
+    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 64}
+    config:
+      host: db.example
+      database: app
+      user: ""
+      defaultTemplate: {added: {template: "CALL record({{param after.total}})"}}
+      deliveryGuarantee: atLeastOnce

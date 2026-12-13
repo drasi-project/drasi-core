@@ -1,0 +1,22 @@
+# M1.c (finding 13): an exactly-once delivery reaction requires
+# `exactlyOnceDelivery` of its connection, which needs a durable output
+# identity; a query that keeps its state in memory gives a volatile one
+# (5.5).
+# expect: reactions.notify.inputs[0].from :: [M1.c]
+version: 1
+storage:
+  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+sources:
+  orders: {kind: application, admission: {storage: durable}}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
+reactions:
+  notify:
+    kind: drasi.network/http-delivery
+    inputs: [big]
+    storage: durable
+    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 64}
+    config: {url: "https://hooks.example.com/orders"}

@@ -15,6 +15,16 @@ struct ReleasedSource {
 
 #[async_trait]
 impl Component for ReleasedSource {
+    /// The test numbers its changes the same way in every process, so a
+    /// reader that kept its position restarts from it (M1.a).
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceDeclaration::undeclared()
+            .providing_on_outputs(
+                self.descriptor(),
+                drasi_lib::graph::Capability::RestartableOutput,
+            )
+            .claims()
+    }
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
