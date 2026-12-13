@@ -491,6 +491,7 @@ impl Operations {
                 log::warn!("Readiness notification failed for {id}: {error}");
             }
         }
+        graph.release_failed_subscriber(id);
         graph.switch_subscriber(id, false);
         update(graph, |state| {
             let node = state.components.get_mut(id).expect("component");

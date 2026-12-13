@@ -201,6 +201,25 @@ fn an_edge_without_an_ordering_rule_only_switches() {
 }
 
 #[test]
+fn a_held_subscriber_keeps_its_edges_on_through_its_stop() {
+    let mut switches = Switches::default();
+    let subscriber = id(9);
+    let edge = Arc::new(EdgeDelivery::new());
+    switches.install(1, &subscriber, edge.clone());
+    switches.hold(subscriber.clone());
+    assert!(!switches.switch(&subscriber, false));
+    let input = envelope(1, Some(1));
+    assert!(
+        matches!(edge.admit(None, &input), Admission::Send { .. }),
+        "what the producer sends during a restart waits in the pipe"
+    );
+    assert!(switches.release(&subscriber));
+    assert!(switches.switch(&subscriber, false));
+    assert!(matches!(edge.admit(None, &input), Admission::Skip));
+    assert!(!switches.release(&subscriber));
+}
+
+#[test]
 fn the_first_change_after_a_restart_carries_the_last_skipped_position() {
     let policy = policy();
     let mut switches = Switches::default();

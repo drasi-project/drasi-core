@@ -5885,10 +5885,11 @@ crash, and wall-clock bounds.
 - A query publishes an input's checkpoint slightly before that input's result
   rows are readable, so a reader that waits for the checkpoint can still see
   the previous results.
-- Replacing a component drops input that arrives during the swap, because its
-  input edge is switched off while the old object stops. This is the
-  documented edge design; keeping edges on through a replacement would be a
-  design change (compare [CW-123](#cw-123) for re-reading producers).
+- Replacing a component dropped input that arrived during the swap, because
+  its input edge was switched off while the old object stopped. A
+  reconciliation now keeps the volatile input edges of a component it
+  restarts or replaces on until it starts again (compare [CW-123](#cw-123)
+  for re-reading producers).
 
 **Done when:** the remaining tests pass reliably under `make test`.
 

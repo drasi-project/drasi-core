@@ -154,6 +154,9 @@ impl Operations {
         if operation == Operation::Start {
             graph.peers.reset_ready(&slot.id, slot.generation)?;
         }
+        // Whether the connections stayed on through the last stop, read
+        // before the start switches them on.
+        let inputs_kept = operation == Operation::Start && !graph.subscriber_is_off(&slot.id);
         if operation == Operation::Start {
             let contract = slot.recovery_contract()?;
             graph.start_subscriber(
@@ -169,6 +172,9 @@ impl Operations {
             None
         };
         let mut lease = slot.take()?;
+        if operation == Operation::Start {
+            lease.bootstrap.set_inputs_kept(inputs_kept);
+        }
         let outputs = lease
             .outputs
             .iter()

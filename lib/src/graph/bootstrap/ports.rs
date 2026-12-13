@@ -156,6 +156,9 @@ struct Table {
     /// The output cuts of the state reads this component completed since
     /// they were last taken.
     cuts: Vec<crate::graph::OutputCursor>,
+    /// Whether the component's input connections stayed on through its
+    /// last stop, so they hold everything it has not read.
+    inputs_kept: bool,
 }
 
 /// Cloneable view of one component's currently bound bootstrap edges.
@@ -227,6 +230,18 @@ impl BootstrapPorts {
     /// The cuts recorded since the last call.
     pub(in crate::graph) fn take_cuts(&self) -> Vec<crate::graph::OutputCursor> {
         std::mem::take(&mut self.table().cuts)
+    }
+
+    /// Records, as the component starts, whether its input connections
+    /// stayed on through its last stop.
+    pub(in crate::graph) fn set_inputs_kept(&self, kept: bool) {
+        self.table().inputs_kept = kept;
+    }
+
+    /// Whether the component's input connections stayed on through its
+    /// last stop.
+    pub(in crate::graph) fn inputs_kept(&self) -> bool {
+        self.table().inputs_kept
     }
 
     fn table(&self) -> std::sync::MutexGuard<'_, Table> {

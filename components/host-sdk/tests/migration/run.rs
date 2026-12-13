@@ -188,8 +188,9 @@ impl Run {
         Ok(())
     }
 
-    /// Waits until recorder `name` holds `held`, then marks it there: what it
-    /// received on the way is what the specification leaves open.
+    /// Waits until recorder `name` holds `held` and keeps it, then marks it
+    /// there: what it received on the way (which may pass through `held`) is
+    /// what the specification leaves open.
     pub async fn converge(
         &mut self,
         name: &str,
@@ -201,15 +202,12 @@ impl Run {
             let current = fold(&received);
             if current == held {
                 tokio::time::sleep(QUIET).await;
-                let received = self.received(name)?;
-                anyhow::ensure!(
-                    fold(&received) == held,
-                    "recorder `{name}` left the expected state:\n{}",
-                    lines(&received)
-                );
-                self.marks.insert(name.to_owned(), received.len());
-                self.model.mark(name, held);
-                return Ok(());
+                let after = self.received(name)?;
+                if after.len() == received.len() {
+                    self.marks.insert(name.to_owned(), received.len());
+                    self.model.mark(name, held);
+                    return Ok(());
+                }
             }
             if tokio::time::Instant::now() >= deadline {
                 anyhow::bail!(

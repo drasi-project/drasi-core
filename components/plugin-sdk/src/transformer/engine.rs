@@ -378,9 +378,14 @@ impl<L: TransformerLogic> Engine<L> {
             source_transactions: settings.source_transactions,
             recovery,
             reset_configuration,
+            // A recreation that keeps the state rebuilds nothing: only a
+            // rebuild or a reset is an operation the state records.
             update_operation: request
                 .update_directive
                 .as_ref()
+                .filter(|directive| {
+                    directive.plan.data != drasi_contracts::ComponentUpdateData::Preserve
+                })
                 .map(|directive| directive.operation_id.clone()),
             state: None,
             capacity: settings.capacity,

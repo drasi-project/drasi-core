@@ -61,10 +61,28 @@ pub(in crate::graph::engine::controller) async fn execute(
             .collect(),
         committed: false,
     });
+    // A component restarted or replaced here keeps its volatile inputs on,
+    // so nothing its producers send while it is stopped is lost.
+    let held: BTreeSet<ComponentId> = supplied
+        .restart
+        .iter()
+        .chain(&supplied.replace)
+        .filter(|id| !supplied.remove.contains(*id))
+        .cloned()
+        .collect();
+    graph.hold_subscribers(held.iter().cloned());
     let result = execute_reserved(
         graph, operations, controls, cancel, supplied, bindings, commands,
     )
     .await;
+    graph.release_subscribers(&held, |id| {
+        graph.observed().components.get(id).is_some_and(|node| {
+            matches!(
+                node.lifecycle,
+                ComponentLifecycle::Starting | ComponentLifecycle::Running
+            )
+        })
+    });
     operations.reconciliation = None;
     operations.dependencies_changed();
     let metadata = flush_metadata(graph, operations, controls, cancel, commands).await;

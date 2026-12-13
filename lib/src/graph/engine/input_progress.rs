@@ -186,6 +186,11 @@ impl InputProgress {
                 .map(InputOwner::Graph)
         };
         let saved = snapshot.checkpoints.get(&progress.identity);
+        // A reader that holds no progress of this producer (it took no
+        // starting state from it, or it was added, replaced or reopened
+        // beside a producer that kept emitting) follows it from the first
+        // change its connection delivers; later changes must follow on.
+        let follows = owners.contains_key(&progress.identity);
         match (owners.get(&progress.identity), &owner) {
             (Some(previous), Some(owner)) => {
                 anyhow::ensure!(previous == owner, "handled input producer identity changed");
@@ -203,7 +208,7 @@ impl InputProgress {
             .progress
             .position_handled(&progress, saved)?
             .unwrap_or_else(|| saved.is_some_and(|saved| saved.sequence >= progress.sequence));
-        if !duplicate && owner.is_some() {
+        if !duplicate && owner.is_some() && follows {
             anyhow::ensure!(
                 saved.map_or(Some(1), |saved| saved.sequence.checked_add(1))
                     == Some(progress.sequence),
@@ -511,10 +516,6 @@ mod tests {
         let mut tracker = tracker(&owner);
         tracker.start().expect("start");
         tracker.ready();
-        assert!(
-            prepare(&tracker, 6).is_err(),
-            "without a starting state the first change must be the producer's first"
-        );
         tracker
             .start_at(vec![crate::graph::OutputCursor::try_new(
                 producer.clone(),
@@ -529,6 +530,43 @@ mod tests {
         assert!(
             prepare(&tracker, 8).is_err(),
             "a later gap is still refused"
+        );
+        tracker.stopped().expect("stop");
+    }
+
+    #[test]
+    fn a_reader_without_a_starting_state_follows_from_its_first_change() {
+        let owner = owner();
+        let stream = StreamId::try_new("producer/out").expect("stream");
+        let producer = GraphProducerIdentity::volatile(
+            "scope".into(),
+            "test".into(),
+            crate::test_fixtures::component_id(7),
+            stream.clone(),
+        )
+        .expect("producer");
+        let change = |sequence| {
+            let mut envelope =
+                GraphChangeCodec::encode_changes(&[], stream.clone(), sequence, None)
+                    .expect("envelope");
+            GraphProducerProgress::annotate(&mut envelope, &producer, sequence).expect("progress");
+            envelope
+        };
+        let prepare = |tracker: &InputProgress, sequence| {
+            tracker.prepare(&change(sequence), crate::graph::ProducerBoundary::Origin)
+        };
+        let mut tracker = tracker(&owner);
+        tracker.start().expect("start");
+        tracker.ready();
+        let first = prepare(&tracker, 21).expect("a producer that kept emitting");
+        assert!(!first.duplicate);
+        tracker.confirm([*first]);
+        let next = prepare(&tracker, 22).expect("the next change");
+        tracker.confirm([*next]);
+        assert!(prepare(&tracker, 22).expect("handled").duplicate);
+        assert!(
+            prepare(&tracker, 24).is_err(),
+            "a gap after the first change is refused"
         );
         tracker.stopped().expect("stop");
     }

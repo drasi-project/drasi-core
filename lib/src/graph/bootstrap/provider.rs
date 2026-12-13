@@ -12,8 +12,10 @@ use super::*;
 /// consumer's data inputs are attributed to that input; records from a local
 /// [`BootstrapProviderComponent`] are not. A persistent consumer saves each
 /// producer's completion state and returns it with the next request to that
-/// producer. A completed bootstrap is reused by a persistent consumer and
-/// rebuilt by a volatile one.
+/// producer. A completed bootstrap is reused by a persistent consumer and by
+/// a restarted volatile one that keeps its own input progress and whose
+/// connections stayed on through its stop, and rebuilt by any other volatile
+/// one.
 pub struct PipeBootstrapProvider {
     pub(super) graph_id: Arc<str>,
     pub(super) component: ComponentId,
@@ -367,13 +369,27 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
     ) -> anyhow::Result<BootstrapPreparation> {
         *lock(&self.prepared) = None;
         let persistent = persistent(state);
-        if self.bootstrap_complete() && !persistent {
-            // Rebuild the whole volatile view, including removals that happened
-            // while this consumer was stopped.
-            self.completed.store(false, Ordering::Release);
-            return Ok(BootstrapPreparation::RefreshVolatile);
-        }
         let mut saved = saved_handovers(state).await?;
+        if self.bootstrap_complete() && !persistent {
+            // A consumer with its own input progress completed its bootstrap
+            // in that progress, which lives with its volatile view: a restart
+            // keeps both, and when its connections stayed on through the
+            // stop they hold what it has not read, so it resumes. Any other
+            // volatile view (a fresh read, or one whose connections skipped
+            // changes while it was stopped) is rebuilt whole, including
+            // removals that happened while it was stopped.
+            if self.progress.is_none() || !self.ports.inputs_kept() {
+                self.completed.store(false, Ordering::Release);
+                return Ok(BootstrapPreparation::RefreshVolatile);
+            }
+            *lock(&self.prepared) = Some(Prepared {
+                persistent,
+                saved,
+                replay: Vec::new(),
+                collected: Arc::default(),
+            });
+            return Ok(BootstrapPreparation::Ready);
+        }
         let mut replay = Vec::new();
         if self.bootstrap_complete() {
             let preparation = self

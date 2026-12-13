@@ -282,3 +282,62 @@ async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> a
     }
     Ok(())
 }
+
+struct VolatileView;
+
+#[async_trait]
+impl BootstrapState for VolatileView {
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
+    }
+    async fn read(&self) -> anyhow::Result<Option<Bytes>> {
+        Ok(None)
+    }
+    async fn write(&self, _: Bytes) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_restarted_volatile_view_with_its_own_progress_resumes() -> anyhow::Result<()> {
+    let consumer = crate::test_fixtures::component_id(2);
+    let plane = crate::graph::control::ControlPlane::new(4)?;
+    let (control, _mailbox) =
+        plane.attach(consumer.clone(), crate::graph::ComponentGeneration(1))?;
+    let progress = Arc::new(QuerySourceProgress::new("graph", consumer)?);
+    progress.publish(crate::graph::SourceProgressSnapshot {
+        bootstrap_complete: true,
+        ..Default::default()
+    });
+    let ports = BootstrapPorts::default();
+    let kept = PipeBootstrapProvider::new(
+        "graph",
+        ports.clone(),
+        control.clone(),
+        Some(progress.clone()),
+    )?;
+    assert_eq!(
+        kept.prepare_with_state(&VolatileView).await?,
+        BootstrapPreparation::RefreshVolatile,
+        "connections switched off through the stop skipped changes"
+    );
+    progress.publish(crate::graph::SourceProgressSnapshot {
+        bootstrap_complete: true,
+        ..Default::default()
+    });
+    ports.set_inputs_kept(true);
+    let kept = PipeBootstrapProvider::new("graph", ports, control.clone(), Some(progress))?;
+    assert_eq!(
+        kept.prepare_with_state(&VolatileView).await?,
+        BootstrapPreparation::Ready,
+        "the view, its progress and its connections' contents live on"
+    );
+    let fresh = PipeBootstrapProvider::new("graph", BootstrapPorts::default(), control, None)?;
+    fresh.mark_completed();
+    assert_eq!(
+        fresh.prepare_with_state(&VolatileView).await?,
+        BootstrapPreparation::RefreshVolatile,
+        "a view without progress of its own is read afresh"
+    );
+    Ok(())
+}

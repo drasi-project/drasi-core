@@ -100,8 +100,10 @@ pub async fn apply(
 }
 
 /// Waits until `core` has applied its current revision: no update or
-/// directive is pending, no creation is in flight and every connection
-/// whose endpoints are built is bound.
+/// directive is pending, no creation is in flight, every connection whose
+/// endpoints are built is bound and, on a running instance, every built
+/// component that starts by itself and has not started yet has started,
+/// failed or waits for what it depends on.
 ///
 /// # Errors
 ///
@@ -111,6 +113,7 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     let mut last = String::new();
     let settled = tokio::time::timeout(SETTLE, async {
         loop {
+            let running = core.is_running().await;
             let status = core.reconcile_desired_state().await?;
             let committed = core.desired_configuration()?;
             let observed = core.graph_control()?.observed();
@@ -142,12 +145,28 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
                             matches!(state.binding, BindingState::Declared | BindingState::Binding)
                         })
             });
+            let starting = running
+                && topology.components.iter().any(|node| {
+                    node.lifecycle.auto_start
+                        && observed
+                            .components
+                            .get(node.descriptor.id())
+                            .is_some_and(|state| {
+                                state.realization == RealizationState::Created
+                                    && state.failure.is_none()
+                                    && (state.lifecycle == ComponentLifecycle::Starting
+                                        || state.lifecycle == ComponentLifecycle::Stopped
+                                            && !state.started
+                                            && state.waiting_for.is_empty())
+                            })
+                });
             if status.error.is_none()
                 && status.revision == committed.revision
                 && committed.pending_updates.is_empty()
                 && committed.pending_directives.is_empty()
                 && !creating
                 && !binding
+                && !starting
             {
                 return Ok::<_, anyhow::Error>(());
             }
@@ -166,7 +185,7 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
                 })
                 .collect();
             last = format!(
-                "{status:?}; pending updates {pending:?}; pending directives {:?}; creating {creating}; binding {binding}",
+                "{status:?}; pending updates {pending:?}; pending directives {:?}; creating {creating}; binding {binding}; starting {starting}",
                 committed.pending_directives
             );
             tokio::time::sleep(Duration::from_millis(20)).await;

@@ -23,35 +23,25 @@ pub struct Finding {
 
 pub const FINDINGS: &[Finding] = &[
     Finding {
-        label: "F2: a reader whose saved input progress is behind or absent fails with a logical progress gap (a reader added to, restarted beside, or updated beside a producer that keeps emitting; every input_progress reader after a durable instance reopens)",
+        label: "F3: a transformer on a memory store that is recreated (a Recreate/Preserve update, the `replace` directive) cannot keep its state, which lives in its object: the new object rebuilds it from its inputs under a new producer incarnation, folding the changes made meanwhile into its starting state; a reader that takes changes only fails (handled input producer identity changed). Awaiting a decision (spec 7.2 says recreate keeps state)",
         cases: &[],
-        store: None,
-        marks: &["logical progress has a gap"],
-    },
-    Finding {
-        label: "F3: a reader of a recreated volatile transformer fails: handled input producer identity changed",
-        cases: &[],
-        store: None,
+        store: Some(Store::Memory),
         marks: &["handled input producer identity changed"],
     },
     Finding {
-        label: "F5: changes a running volatile total receives while it is restarted (restart directive) never reach its reader",
+        label: "F3 (as above), before the new incarnation's first change: the changes its rebuild folded into its starting state never reach a reader that takes changes only",
         cases: &[
+            "a_total_is_recreated_with_its_state",
             "the_total_is_restarted_and_replaced",
             "a_views_total_is_restarted_and_replaced",
+            "a_stopped_instance_is_changed",
             "walk",
         ],
         store: Some(Store::Memory),
-        marks: &["restart", "received after its mark"],
+        marks: &["received after its mark"],
     },
     Finding {
-        label: "F11: a total and its recorder added together by a merge to a running memory graph: the recorder (intermittently) receives none of the total's later changes",
-        cases: &["a_merge_adds_a_total"],
-        store: Some(Store::Memory),
-        marks: &["recorder `tallies` received after its mark"],
-    },
-    Finding {
-        label: "F12: a total rebuilt from its input (Recreate/Rebootstrap) publishes nothing to its reader, which keeps the old totals",
+        label: "F12: a total rebuilt from its input (Recreate/Rebootstrap) publishes nothing to a reader that takes changes only, which keeps the old totals. Awaiting a decision: the specification does not say what such a reader receives when its producer's output is rebuilt",
         cases: &[
             "a_total_is_rebuilt_from_its_input",
             "a_waiting_rebuild_is_superseded",
@@ -61,26 +51,16 @@ pub const FINDINGS: &[Finding] = &[
         marks: &["rebootstrap", "holds"],
     },
     Finding {
-        label: "F13: a `replace` directive of a running durable total (steps during it) leaves the total Stopped once the apply settles; its reader receives nothing more",
-        cases: &[
-            "the_total_is_restarted_and_replaced",
-            "a_views_total_is_restarted_and_replaced",
-            "walk",
-        ],
-        store: Some(Store::Durable),
-        marks: &["replace", "created stopped"],
-    },
-    Finding {
-        label: "F15: a `replace` directive of a running memory total that a component reading its current contents reads (a total of it, as a transformer's bootstrap, or a results view) leaves the total Stopped once the apply settles; its readers receive nothing more",
-        cases: &["a_views_total_is_restarted_and_replaced"],
-        store: Some(Store::Memory),
-        marks: &["replace", "created stopped"],
-    },
-    Finding {
-        label: "F16: a total that a component reading its current contents reads (a total of it, as a transformer's bootstrap, or a results view) is not rebuilt from its input (Recreate/Rebootstrap): on a memory store its start fails (failed volatile transformer requires explicit reconstruction and bootstrap), on a durable store its output cannot be replaced (downstream state requires reconciliation)",
+        label: "F16: a total that a component reading its current contents reads (a total of it, as a transformer's bootstrap, or a results view) is not rebuilt from its input (Recreate/Rebootstrap): its output reset is refused while a reader holds a starting state of it (memory: failed volatile transformer requires explicit reconstruction and bootstrap; durable: downstream state requires reconciliation), and nothing makes that reader take a new one",
         cases: &["a_views_total_is_rebuilt"],
         store: None,
-        marks: &["did not settle", "rebootstrap"],
+        marks: &["did not settle"],
+    },
+    Finding {
+        label: "F16 (as above), in a random walk: a total rebuilt beside a reader of its current contents does not settle",
+        cases: &["walk"],
+        store: None,
+        marks: &["rebootstrap", "did not settle"],
     },
 ];
 

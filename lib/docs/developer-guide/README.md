@@ -1979,8 +1979,9 @@ their output cursor while the live pipe is already bound, and the downstream
 query skips the output that cursor covers. A persistent downstream query
 cannot bootstrap from a volatile upstream.
 
-After a restart, a volatile downstream query loads a fresh snapshot of the
-upstream's answer. A persistent downstream query takes no fresh snapshot, and on
+After a stop and a start, a volatile downstream query loads a fresh snapshot
+of the upstream's answer; a restart that a configuration change makes keeps its
+pipe on and its view, so it resumes from the pipe instead. A persistent downstream query takes no fresh snapshot, and on
 this path nothing replays the upstream output it had received but not yet
 committed. An abrupt stop can therefore lose that output. The downstream query
 detects the loss when the next upstream output arrives, fails with
@@ -4135,14 +4136,20 @@ snapshot when it restarts. It sends a *resume* request, with the state it saved,
 to each producer that returned state. The producer restores that handover, such
 as a paired source's live boundary, and completes without records; replay then
 continues after the saved checkpoints. A volatile query instead rebuilds its
-view from a fresh snapshot, including removals made while it was stopped. The
+view from a fresh snapshot, including removals made while it was stopped,
+unless its pipes stayed on through the stop (a restart or replacement that a
+configuration change makes): a restarted volatile query that kept its view
+then resumes from them. The
 table in
 [Establish the handover before consuming rows](#establish-the-handover-before-consuming-rows)
 lists every starting state.
 
 **Catch up.** A stopped or failed subscriber's pipe is switched off at once, so
 it never holds back its producer or the other subscribers, and the producer does
-not keep history for it while other subscribers run. When a persistent query
+not keep history for it while other subscribers run. A subscriber that a
+configuration change restarts or replaces keeps its volatile pipes on while it
+is stopped, so what its producers send meanwhile waits for it; the pipes go off
+if it does not start again. When a persistent query
 returns behind its source, its bootstrap request carries a **catch-up** request:
 the position it saved. A database source with a paired provider answers from
 its own history, on the returning query's bootstrap edge, while the other

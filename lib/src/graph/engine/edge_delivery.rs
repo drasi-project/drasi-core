@@ -5,6 +5,8 @@
 //!
 //! An edge is switched off while its subscriber is stopped or failed, as the
 //! graph announces it, so the producer never waits for that subscriber. A
+//! subscriber that a reconciliation stops only to start it again (a restart
+//! or a replacement) keeps its edges on meanwhile, so nothing is skipped. A
 //! subscriber's own readiness never switches an edge: that remains
 //! backpressure. While an edge is on, it drops changes at or before the last
 //! position it delivered, using the producer's ordering rule, so a re-emitted
@@ -626,6 +628,10 @@ pub(super) fn mark(envelope: &ChangeEnvelope, marker: Bytes) -> anyhow::Result<C
 pub(super) struct Switches {
     edges: BTreeMap<usize, (ComponentId, Arc<EdgeDelivery>)>,
     off: BTreeSet<ComponentId>,
+    /// Subscribers a reconciliation stops only to start them again (a
+    /// restart or a replacement): their edges stay on, so what their
+    /// producers send meanwhile waits in the pipes for them.
+    held: BTreeSet<ComponentId>,
     /// What a removed edge skipped, by subscriber and producer, for the edge
     /// that replaces it.
     retired: BTreeMap<(ComponentId, ComponentId), Skipped>,
@@ -686,6 +692,7 @@ impl Switches {
 
     pub(super) fn forget(&mut self, subscriber: &ComponentId) {
         self.off.remove(subscriber);
+        self.held.remove(subscriber);
         self.retired.retain(|(owner, _), _| owner != subscriber);
     }
 
@@ -717,6 +724,26 @@ impl Switches {
 
     pub(super) fn is_off(&self, subscriber: &ComponentId) -> bool {
         self.off.contains(subscriber)
+    }
+
+    /// Keep `subscriber`'s edges on through its stops until released.
+    pub(super) fn hold(&mut self, subscriber: ComponentId) {
+        self.held.insert(subscriber);
+    }
+
+    /// End the hold of `subscriber`; whether it was held.
+    pub(super) fn release(&mut self, subscriber: &ComponentId) -> bool {
+        self.held.remove(subscriber)
+    }
+
+    /// Switch on a starting subscriber's edges, or off a stopped one's
+    /// unless it is held; whether they were switched.
+    pub(super) fn switch(&mut self, subscriber: &ComponentId, on: bool) -> bool {
+        if !on && self.held.contains(subscriber) {
+            return false;
+        }
+        self.set(subscriber, on);
+        true
     }
 
     pub(super) fn set(&mut self, subscriber: &ComponentId, on: bool) {
@@ -764,9 +791,12 @@ impl super::Graph {
 
     /// Switch a subscriber's incoming volatile edges. Only the graph's start,
     /// stop and failure announcements call this. A switched-off subscriber
-    /// stops holding its producers' port views.
+    /// stops holding its producers' port views. A stop of a held subscriber
+    /// leaves its edges on.
     pub(super) fn switch_subscriber(&self, subscriber: &ComponentId, on: bool) {
-        self.edge_switches().set(subscriber, on);
+        if !self.edge_switches().switch(subscriber, on) {
+            return;
+        }
         if !on {
             for port in self.port_views().values() {
                 port.release_reread(subscriber);
@@ -775,6 +805,41 @@ impl super::Graph {
         if let Err(error) = self.refresh_port_views() {
             log::error!("port views were not refreshed after switching {subscriber}: {error}");
         }
+    }
+
+    /// Keep the edges of `subscribers` on while a reconciliation stops them
+    /// to start them again.
+    pub(super) fn hold_subscribers(&self, subscribers: impl IntoIterator<Item = ComponentId>) {
+        let mut switches = self.edge_switches();
+        for subscriber in subscribers {
+            switches.hold(subscriber);
+        }
+    }
+
+    /// End the hold of `subscribers`; each that is not running or starting
+    /// again (a failed or deferred start) is switched off as its stop was.
+    pub(super) fn release_subscribers(
+        &self,
+        subscribers: &BTreeSet<ComponentId>,
+        running: impl Fn(&ComponentId) -> bool,
+    ) {
+        let released: Vec<_> = {
+            let mut switches = self.edge_switches();
+            subscribers
+                .iter()
+                .filter(|subscriber| switches.release(subscriber))
+                .filter(|subscriber| !running(subscriber))
+                .cloned()
+                .collect()
+        };
+        for subscriber in released {
+            self.switch_subscriber(&subscriber, false);
+        }
+    }
+
+    /// End the hold of a failed subscriber.
+    pub(super) fn release_failed_subscriber(&self, subscriber: &ComponentId) {
+        self.edge_switches().release(subscriber);
     }
 
     /// Prepare a starting component's edges for its current instance, which
