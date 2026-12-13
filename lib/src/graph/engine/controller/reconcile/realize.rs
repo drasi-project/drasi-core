@@ -297,130 +297,177 @@ pub(super) async fn realize(
     commands: &mut CommandReceiver,
     defer_creation: bool,
 ) -> GraphResult<()> {
-    for index in graph.order.clone() {
-        let id = graph.nodes[index].descriptor.id();
-        if !plan.create.contains(id) && !plan.replace.contains(id) && !plan.update.contains(id) {
-            continue;
+    // Create and Connect (7.7), in data-dependency order: each component
+    // after its producers, and each consumer's planned input connections as
+    // soon as it and its producers exist, upstream connections first.
+    let position: BTreeMap<usize, usize> = graph
+        .order
+        .iter()
+        .enumerate()
+        .map(|(position, index)| (*index, position))
+        .collect();
+    let mut inputs: BTreeMap<usize, Vec<(usize, EdgeSnapshot)>> = BTreeMap::new();
+    for (index, edge) in &graph.edges {
+        if plan.rebind.contains(&edge.definition) {
+            inputs
+                .entry(graph.ids[&edge.definition.to.component])
+                .or_default()
+                .push((*index, edge.clone()));
         }
-        if defer_creation && plan.create.contains(id) && graph.components[index].damage().is_none()
-        {
-            operations.pending_creation.insert(index, Operation::Create);
-            report
-                .creation
-                .insert(id.clone(), CreationOutcome::NotAttempted);
-            continue;
-        }
-        let operation = if plan.update.contains(id) {
-            Operation::Reconfigure
-        } else {
-            Operation::Create
-        };
-        let id = id.clone();
-        let outcome = realize_component(
-            graph, operations, controls, cancel, index, operation, commands,
-        )
-        .await?;
-        report.creation.insert(id, outcome);
     }
-    for (index, edge) in graph.edges.clone() {
-        if !plan.rebind.contains(&edge.definition) {
-            continue;
-        }
-        if edge
-            .resources
-            .keys()
-            .any(|id| !graph.resource_handles.contains_key(id))
-        {
-            continue;
-        }
-        let from = graph.ids[&edge.definition.from.component];
-        let to = graph.ids[&edge.definition.to.component];
-        if defer_creation
-            && (plan.create.contains(&edge.definition.from.component)
-                || plan.create.contains(&edge.definition.to.component))
-        {
-            continue;
-        }
-        if [from, to].iter().any(|index| {
-            graph.observed().components[graph.nodes[*index].descriptor.id()]
-                .failure
-                .as_ref()
-                .is_some_and(|failure| failure.phase == FailurePhase::Creation)
-        }) {
-            continue;
-        }
-        if [from, to].iter().any(|index| {
-            retained_creations.contains(graph.nodes[*index].descriptor.id())
-                && operations
-                    .active
-                    .get(index)
-                    .is_some_and(|active| active.operation == Operation::Create)
-        }) {
-            // The existing dependency-binding pass owns this declared edge.
-            continue;
-        }
-        if matches!(
-            graph.components[from].take()?.component,
-            NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
-        ) || matches!(
-            graph.components[to].take()?.component,
-            NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
-        ) {
-            continue;
-        }
-        if let Err(error) = super::super::check_edge_compatibility(graph, &edge) {
-            if !matches!(error, GraphError::Incompatible { .. }) {
-                return Err(error);
-            }
-            let failed = failure(error, FailurePhase::Binding);
-            super::super::record_incompatible_edge(graph, &edge.definition, &failed);
-            report.failures.push(failed);
-            continue;
-        }
-        update(graph, |state| {
-            state
-                .relationships
-                .get_mut(&edge.definition)
-                .expect("relationship")
-                .binding = BindingState::Binding
+    for edges in inputs.values_mut() {
+        edges.sort_by_key(|(index, edge)| {
+            (
+                position[&graph.ids[&edge.definition.from.component]],
+                *index,
+            )
         });
-        let constructed = construct_pipe(graph, index, &edge)?;
-        let result = drive_reconciliation(
-            graph,
-            operations,
-            controls,
-            cancel,
-            commands,
-            graph.cleanup_timeout,
-            constructed,
-        )
-        .await
-        .and_then(|provided| install_pipe(graph, controls, index, &edge, provided));
-        match result {
-            Ok(()) => update(graph, |state| {
-                let observed = state
+    }
+    let mut deferred = BTreeSet::new();
+    for consumer in graph.order.clone() {
+        let id = graph.nodes[consumer].descriptor.id().clone();
+        if plan.create.contains(&id) || plan.replace.contains(&id) || plan.update.contains(&id) {
+            // A consumer waits for a producer whose creation is deferred, so
+            // that it is checked against the producer it reads.
+            let producer_deferred = graph
+                .snapshot
+                .edges
+                .iter()
+                .map(|edge| {
+                    (
+                        &edge.definition.from.component,
+                        &edge.definition.to.component,
+                    )
+                })
+                .chain(
+                    graph
+                        .snapshot
+                        .subscriptions
+                        .iter()
+                        .map(|(from, to)| (from, to)),
+                )
+                .any(|(from, to)| to == &id && deferred.contains(from));
+            if defer_creation
+                && graph.components[consumer].damage().is_none()
+                && (plan.create.contains(&id) || plan.replace.contains(&id) && producer_deferred)
+            {
+                operations
+                    .pending_creation
+                    .insert(consumer, Operation::Create);
+                report
+                    .creation
+                    .insert(id.clone(), CreationOutcome::NotAttempted);
+                deferred.insert(id);
+            } else {
+                let operation = if plan.update.contains(&id) {
+                    Operation::Reconfigure
+                } else {
+                    Operation::Create
+                };
+                let outcome = realize_component(
+                    graph, operations, controls, cancel, consumer, operation, commands,
+                )
+                .await?;
+                report.creation.insert(id, outcome);
+            }
+        }
+        for (index, edge) in inputs.remove(&consumer).unwrap_or_default() {
+            if edge
+                .resources
+                .keys()
+                .any(|id| !graph.resource_handles.contains_key(id))
+            {
+                continue;
+            }
+            let from = graph.ids[&edge.definition.from.component];
+            let to = graph.ids[&edge.definition.to.component];
+            if [&edge.definition.from.component, &edge.definition.to.component]
+                .into_iter()
+                .any(|id| deferred.contains(id) || defer_creation && plan.create.contains(id))
+            {
+                continue;
+            }
+            if [from, to].iter().any(|index| {
+                graph.observed().components[graph.nodes[*index].descriptor.id()]
+                    .failure
+                    .as_ref()
+                    .is_some_and(|failure| failure.phase == FailurePhase::Creation)
+            }) {
+                continue;
+            }
+            if [from, to].iter().any(|index| {
+                retained_creations.contains(graph.nodes[*index].descriptor.id())
+                    && operations
+                        .active
+                        .get(index)
+                        .is_some_and(|active| active.operation == Operation::Create)
+            }) {
+                // The existing dependency-binding pass owns this declared edge.
+                continue;
+            }
+            if matches!(
+                graph.components[from].take()?.component,
+                NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
+            ) || matches!(
+                graph.components[to].take()?.component,
+                NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
+            ) {
+                continue;
+            }
+            if let Err(error) = super::super::check_edge_compatibility(graph, &edge) {
+                if !matches!(error, GraphError::Incompatible { .. }) {
+                    return Err(error);
+                }
+                let failed = failure(error, FailurePhase::Binding);
+                super::super::record_incompatible_edge(graph, &edge.definition, &failed);
+                report.failures.push(failed);
+                continue;
+            }
+            update(graph, |state| {
+                state
                     .relationships
                     .get_mut(&edge.definition)
-                    .expect("relationship");
-                observed.binding = BindingState::Bound;
-                observed.availability = DataAvailability::Idle;
-                observed.failure = None;
-            }),
-            Err(error) => {
-                if let Some(control) = controls.0.get(&index) {
-                    control.cancel();
-                }
-                let failure = failure(error, FailurePhase::Binding);
-                update(graph, |state| {
+                    .expect("relationship")
+                    .binding = BindingState::Binding
+            });
+            let constructed = construct_pipe(graph, index, &edge)?;
+            let result = drive_reconciliation(
+                graph,
+                operations,
+                controls,
+                cancel,
+                commands,
+                graph.cleanup_timeout,
+                constructed,
+            )
+            .await
+            .and_then(|provided| install_pipe(graph, controls, index, &edge, provided));
+            match result {
+                Ok(()) => update(graph, |state| {
                     let observed = state
                         .relationships
                         .get_mut(&edge.definition)
                         .expect("relationship");
-                    observed.binding = BindingState::Failed;
-                    observed.availability = DataAvailability::Unavailable;
-                    observed.failure = Some(failure.clone());
-                });
-                report.failures.push(failure);
+                    observed.binding = BindingState::Bound;
+                    observed.availability = DataAvailability::Idle;
+                    observed.failure = None;
+                }),
+                Err(error) => {
+                    if let Some(control) = controls.0.get(&index) {
+                        control.cancel();
+                    }
+                    let failure = failure(error, FailurePhase::Binding);
+                    update(graph, |state| {
+                        let observed = state
+                            .relationships
+                            .get_mut(&edge.definition)
+                            .expect("relationship");
+                        observed.binding = BindingState::Failed;
+                        observed.availability = DataAvailability::Unavailable;
+                        observed.failure = Some(failure.clone());
+                    });
+                    report.failures.push(failure);
+                }
             }
         }
     }

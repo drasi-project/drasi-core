@@ -38,9 +38,9 @@
 
 use super::{CommittedPlan, ComponentOperation, Step};
 use crate::graph::{
-    BindingState, ComponentId, DesiredRelationship, DesiredTopology, DisposeReason, EdgeDefinition,
-    ObservedGraph, RealizationState, ResourceId, ResourceOwnership, ResourceRealization,
-    StateIntent,
+    ActivationCoupling, BindingState, ComponentId, DesiredRelationship, DesiredTopology,
+    DisposeReason, EdgeDefinition, ObservedGraph, RealizationState, ResourceId, ResourceOwnership,
+    ResourceRealization, StateIntent,
 };
 use crate::management::intents::{commit_mutations, directive_mutations, MutationIntent};
 use crate::management::DesiredInstance;
@@ -463,20 +463,8 @@ pub struct Violation {
     pub detail: String,
 }
 
-/// The ordering rules of 7.7 the controller does not keep today: it creates
-/// the components and binds the connections of a reconciliation in the
-/// order of their indices (component IDs, then the declared order of the
-/// relationships), not producers first, and it retires the components it
-/// removes in topological order (producers first), before the commit
-/// unbinds their connections. Tests count these and fail on any other.
-pub const ENGINE_DEVIATIONS: [Rule; 4] = [
-    Rule::ProducersBeforeConsumers,
-    Rule::UpstreamBindsFirst,
-    Rule::ConsumersRemovedFirst,
-    Rule::UnbindBeforeRemoval,
-];
-
-/// The ordering rules of 7.7.
+/// The ordering rules of 7.7. The controller keeps every one: a test fails
+/// on any violation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rule {
     /// A component is created, updated or started only once every
@@ -488,7 +476,8 @@ pub enum Rule {
     /// A resource is constructed after the resources it depends on and
     /// released before them.
     ResourceDependencies,
-    /// A new producer is created before its new consumer.
+    /// Of a producer and its consumer that one commit creates (new or
+    /// replaced), the producer is created first.
     ProducersBeforeConsumers,
     /// A connection a commit plans to bind is bound after each of its
     /// endpoints that is then created.
@@ -496,9 +485,12 @@ pub enum Rule {
     /// Of two connections in a chain that the transition binds, the
     /// upstream one is bound first.
     UpstreamBindsFirst,
-    /// A removed consumer is retired before its removed producer.
+    /// Of a consumer and its producer that one commit removes or replaces,
+    /// the consumer is stopped and disposed first.
     ConsumersRemovedFirst,
-    /// A removed connection is unbound before either endpoint is retired.
+    /// A connection of a component that a commit removes or replaces, and
+    /// that the commit unbinds or binds again, is unbound before that
+    /// component is stopped and disposed.
     UnbindBeforeRemoval,
     /// A replaced component is retired before its commit, and created again
     /// after it.
@@ -508,6 +500,14 @@ pub enum Rule {
     RestartAndUpdateOrder,
     /// The directives run after the commit, in their accepted order.
     DirectivesAfterCommit,
+    /// Nothing starts while a connection in its part of the graph (the
+    /// components connected to it), whose endpoints are built, is still to
+    /// be bound.
+    StartAfterBinds,
+    /// A reader starts before its producer, unless its connection requires
+    /// the producer to be running first (`requiresRunning`), or it waits for
+    /// another producer it requires running.
+    ReadersStartFirst,
 }
 
 fn position(steps: &[Step], from: usize, wanted: impl Fn(&Step) -> bool) -> Option<usize> {
@@ -659,20 +659,18 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
     }
 
     // Producers before consumers, and binds after their endpoints.
-    let declared_before = |id: &ComponentId| {
-        before
-            .components
-            .iter()
-            .any(|node| node.descriptor.id() == id)
+    let built_by = |id: &ComponentId, plan: &CommittedPlan| {
+        plan.create.contains(id) || plan.replace.contains(id)
     };
     for relationship in &after.relationships {
         let edge = &relationship.definition;
         let (producer, consumer) = (&edge.from.component, &edge.to.component);
-        if !declared_before(producer) && !declared_before(consumer) {
-            if let (Some(p), Some(c)) = (
-                creates(steps, producer).first(),
-                creates(steps, consumer).first(),
-            ) {
+        for (at, plan) in &commits {
+            if !built_by(producer, plan) || !built_by(consumer, plan) {
+                continue;
+            }
+            let first = |id: &ComponentId| creates(steps, id).into_iter().find(|c| c > at);
+            if let (Some(p), Some(c)) = (first(producer), first(consumer)) {
                 if c < p {
                     violate(
                         Rule::ProducersBeforeConsumers,
@@ -731,36 +729,199 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         }
     }
 
-    // Removal in reverse.
-    for relationship in &before.relationships {
-        let edge = &relationship.definition;
-        let (producer, consumer) = (&edge.from.component, &edge.to.component);
-        let (p, c) = (
-            retirements(steps, producer, DisposeReason::Removal),
-            retirements(steps, consumer, DisposeReason::Removal),
-        );
-        if let (Some(p), Some(c)) = (p.first(), c.first()) {
-            if p < c {
+    // Remove: in each commit, the connections of the components it removes
+    // or replaces are unbound first, then those components are retired
+    // readers before producers.
+    for (position_in, (at, plan)) in commits.iter().enumerate() {
+        let previous = position_in
+            .checked_sub(1)
+            .map_or(0, |previous| commits[previous].0);
+        let retired = |id: &ComponentId| {
+            positions(steps, |step| {
+                matches!(step, Step::Launched { component, operation:
+                    ComponentOperation::Dispose(Some((reason, _))) | ComponentOperation::Stop(Some((reason, _))) }
+                    if component == id
+                        && matches!(reason, DisposeReason::Removal | DisposeReason::Replacement))
+            })
+            .into_iter()
+            .find(|retired| *retired >= previous && retired < at)
+        };
+        for relationship in &before.relationships {
+            let edge = &relationship.definition;
+            let (producer, consumer) = (&edge.from.component, &edge.to.component);
+            if let (Some(p), Some(c)) = (retired(producer), retired(consumer)) {
+                if p < c {
+                    violate(
+                        Rule::ConsumersRemovedFirst,
+                        format!(
+                            "producer {producer} retired at {p} before consumer {consumer} at {c}"
+                        ),
+                    );
+                }
+            }
+            if !plan.unbind.contains(edge) && !plan.rebind.contains(edge) {
+                continue;
+            }
+            let unbound = position(steps, previous, |step| step == &Step::Unbound(edge.clone()))
+                .filter(|unbound| unbound < at);
+            let was_bound = position_in == 0
+                && transition
+                    .observed
+                    .relationships
+                    .get(edge)
+                    .is_some_and(|state| state.binding == BindingState::Bound);
+            for endpoint in [producer, consumer] {
+                let Some(retired) = retired(endpoint) else {
+                    continue;
+                };
+                let late = match unbound {
+                    Some(unbound) => unbound > retired,
+                    None => was_bound,
+                };
+                if late {
+                    violate(
+                        Rule::UnbindBeforeRemoval,
+                        format!(
+                            "{endpoint} retired at {retired} before {edge:?} is unbound at {unbound:?}"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    // Start: nothing starts while one of its connections is still to be
+    // bound, and readers start before their producers.
+    let starts = |id: &ComponentId| {
+        positions(
+            steps,
+            |step| matches!(step, Step::Launched { component, operation: ComponentOperation::Start } if component == id),
+        )
+    };
+    let halts = |id: &ComponentId| {
+        positions(steps, |step| {
+            matches!(step, Step::Launched { component, operation:
+                ComponentOperation::Stop(_) | ComponentOperation::Dispose(_) } if component == id)
+        })
+    };
+    let running_at = |id: &ComponentId, at: usize| {
+        let started = starts(id).into_iter().rfind(|start| *start < at);
+        let halted = halts(id).into_iter().rfind(|halt| *halt < at);
+        match (started, halted) {
+            (Some(started), Some(halted)) => started > halted,
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (None, None) => running(transition.observed, id),
+        }
+    };
+    let bound_at = |edge: &EdgeDefinition, at: usize| {
+        let last = steps[..at]
+            .iter()
+            .rev()
+            .find(|step| matches!(step, Step::Bound(e) | Step::Unbound(e) if e == edge));
+        match last {
+            Some(step) => matches!(step, Step::Bound(_)),
+            None => transition
+                .observed
+                .relationships
+                .get(edge)
+                .is_some_and(|state| state.binding == BindingState::Bound),
+        }
+    };
+    let retired_between = |id: &ComponentId, from: usize, to: usize| {
+        [DisposeReason::Removal, DisposeReason::Replacement]
+            .into_iter()
+            .flat_map(|reason| retirements(steps, id, reason))
+            .chain(creates(steps, id))
+            .any(|at| at > from && at < to)
+    };
+    // The components connected to `id`, through connections and
+    // subscriptions, in the topology after the transition.
+    let part = |id: &ComponentId| {
+        let links: Vec<(&ComponentId, &ComponentId)> = after
+            .relationships
+            .iter()
+            .map(|edge| {
+                (
+                    &edge.definition.from.component,
+                    &edge.definition.to.component,
+                )
+            })
+            .chain(after.subscriptions.iter().map(|(from, to)| (from, to)))
+            .collect();
+        let mut part = BTreeSet::from([id.clone()]);
+        loop {
+            let size = part.len();
+            for (from, to) in &links {
+                if part.contains(*from) || part.contains(*to) {
+                    part.insert((*from).clone());
+                    part.insert((*to).clone());
+                }
+            }
+            if part.len() == size {
+                return part;
+            }
+        }
+    };
+    for (b, edge) in &bound {
+        let built_from = |id: &ComponentId, s: usize| {
+            (creates(steps, id).iter().any(|created| *created < s)
+                || built(transition.observed, id))
+                && !retired_between(id, s, *b)
+        };
+        for starting in part(&edge.from.component) {
+            for s in starts(&starting).into_iter().filter(|s| s < b) {
+                if bound_at(edge, s)
+                    || halts(&starting).iter().any(|halt| *halt > s && halt < b)
+                    || !built_from(&edge.from.component, s)
+                    || !built_from(&edge.to.component, s)
+                {
+                    continue;
+                }
                 violate(
-                    Rule::ConsumersRemovedFirst,
-                    format!("producer {producer} retired at {p} before consumer {consumer} at {c}"),
+                    Rule::StartAfterBinds,
+                    format!("{starting} started at {s} before {edge:?} is bound at {b}"),
                 );
             }
         }
-        if self::relationship(after, edge).is_none() {
-            let unbound = position(steps, 0, |step| step == &Step::Unbound(edge.clone()));
-            for endpoint in [producer, consumer] {
-                if let Some(retired) = retirements(steps, endpoint, DisposeReason::Removal).first()
-                {
-                    if unbound.is_none_or(|unbound| unbound > *retired) {
-                        violate(
-                            Rule::UnbindBeforeRemoval,
-                            format!(
-                                "{endpoint} retired at {retired} before {edge:?} is unbound at {unbound:?}"
-                            ),
-                        );
-                    }
-                }
+    }
+    for relationship in &after.relationships {
+        if relationship.policy.activation == ActivationCoupling::RequiresRunning {
+            continue;
+        }
+        let edge = &relationship.definition;
+        let (producer, reader) = (&edge.from.component, &edge.to.component);
+        for p in starts(producer) {
+            if running_at(reader, p) {
+                continue;
+            }
+            let Some(r) = starts(reader).into_iter().find(|r| *r > p) else {
+                continue;
+            };
+            if creates(steps, reader)
+                .iter()
+                .any(|created| *created > p && *created < r)
+            {
+                continue;
+            }
+            // The reader waited for another producer it requires running,
+            // started while the reader was not running.
+            let down = halts(reader)
+                .into_iter()
+                .rfind(|halt| *halt < p)
+                .unwrap_or(0);
+            let waited = after.relationships.iter().any(|other| {
+                other.definition.to.component == *reader
+                    && other.policy.activation == ActivationCoupling::RequiresRunning
+                    && starts(&other.definition.from.component)
+                        .iter()
+                        .any(|q| *q >= down && *q < r)
+            });
+            if !waited {
+                violate(
+                    Rule::ReadersStartFirst,
+                    format!("producer {producer} started at {p} before its reader {reader} at {r}"),
+                );
             }
         }
     }

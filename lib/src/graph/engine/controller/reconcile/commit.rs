@@ -16,6 +16,113 @@
 
 use super::*;
 
+/// The connections of the components a reconciliation removes or replaces,
+/// unbound before those components are stopped and disposed (7.7). The
+/// commit releases their pipe ends.
+#[derive(Default)]
+pub(in crate::graph::engine::controller) struct Unbound {
+    edges: Vec<EdgeDefinition>,
+    controls: Vec<Arc<dyn crate::graph::PipeControl>>,
+    outputs: Vec<Outgoing>,
+    inputs: Vec<Incoming>,
+}
+
+/// Unbinds the bound connections to and from the components `plan` removes
+/// or replaces that it unbinds or binds again (a replaced consumer's inputs
+/// handed to its new object stay), before those components are stopped:
+/// neither end sends or receives on them any more. Every lease is taken before the
+/// first change, so an error changes nothing.
+pub(super) fn unbind_retiring(
+    graph: &mut Graph,
+    controls: &mut PipeGuard,
+    plan: &ReconciliationPreview,
+) -> GraphResult<Unbound> {
+    let retiring = |id: &ComponentId| plan.remove.contains(id) || plan.replace.contains(id);
+    let edges: Vec<(usize, EdgeDefinition)> = graph
+        .edges
+        .iter()
+        .filter(|(index, edge)| {
+            controls.0.contains_key(index)
+                && (plan.unbind.contains(&edge.definition)
+                    || plan.rebind.contains(&edge.definition))
+                && (retiring(&edge.definition.from.component)
+                    || retiring(&edge.definition.to.component))
+        })
+        .map(|(index, edge)| (*index, edge.definition.clone()))
+        .collect();
+    let mut unbound = Unbound::default();
+    if edges.is_empty() {
+        return Ok(unbound);
+    }
+    let mut leases = BTreeMap::new();
+    for (_, edge) in &edges {
+        for endpoint in [&edge.from.component, &edge.to.component] {
+            let index = *graph
+                .ids
+                .get(endpoint)
+                .ok_or_else(|| GraphError::internal("edge endpoint is missing"))?;
+            if let std::collections::btree_map::Entry::Vacant(entry) = leases.entry(index) {
+                entry.insert(graph.components[index].take()?);
+            }
+        }
+    }
+    for (index, edge) in edges {
+        let from = graph.ids[&edge.from.component];
+        let to = graph.ids[&edge.to.component];
+        if let Some(control) = controls.0.remove(&index) {
+            unbound.controls.push(control);
+        }
+        graph.remove_edge_delivery(index, &edge.from.component);
+        graph.forget_port_journal(index);
+        for endpoint in [from, to] {
+            if let Some(lease) = leases.get(&endpoint) {
+                lease.bootstrap.remove_edge(index);
+            }
+        }
+        if let Some(lease) = leases.get_mut(&from) {
+            let (retired, kept) = std::mem::take(&mut lease.outputs)
+                .into_iter()
+                .partition(|output| output.edge == index);
+            lease.outputs = kept;
+            unbound.outputs.extend::<Vec<_>>(retired);
+        }
+        if let Some(lease) = leases.get_mut(&to) {
+            let (retired, kept) = std::mem::take(&mut lease.inputs)
+                .into_iter()
+                .partition(|input| input.edge == index);
+            lease.inputs = kept;
+            unbound.inputs.extend::<Vec<_>>(retired);
+        }
+        #[cfg(feature = "test-support")]
+        crate::test_support::reconciliation::note(&graph.execution_scope, || {
+            crate::test_support::reconciliation::Step::Unbound(edge.clone())
+        });
+        unbound.edges.push(edge);
+    }
+    Ok(unbound)
+}
+
+/// Returns the connections [`unbind_retiring`] unbound to the declared
+/// state when the reconciliation does not commit, so the dependency pass
+/// binds again those whose endpoints remain usable.
+pub(super) fn restore_unbound(graph: &Graph, unbound: Unbound) {
+    for control in &unbound.controls {
+        control.cancel();
+    }
+    if unbound.edges.is_empty() {
+        return;
+    }
+    update(graph, |state| {
+        for edge in &unbound.edges {
+            if let Some(observed) = state.relationships.get_mut(edge) {
+                observed.binding = BindingState::Declared;
+                observed.availability = DataAvailability::Unavailable;
+                observed.transition_time = Utc::now();
+            }
+        }
+    });
+}
+
 pub(super) fn commit_desired(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -178,11 +285,14 @@ pub(super) fn commit_desired(
         .zip(graph.next_resource_generation..next_resource)
         .collect();
     // Every fallible ownership/counter check precedes the first mutation.
-    let mut cancelled_controls = Vec::new();
+    let Unbound {
+        controls: mut cancelled_controls,
+        outputs: mut retired_outputs,
+        inputs: mut retired_inputs,
+        ..
+    } = std::mem::take(&mut prepared.unbound);
     let mut retired_instances = Vec::new();
     let mut retired_providers = Vec::new();
-    let mut retired_outputs = Vec::new();
-    let mut retired_inputs = Vec::new();
     let mut retired_handlers = Vec::new();
     // Removing an edge unsubscribes it: its durable read position is
     // retired and the history held for it released. A rebind, a replacement

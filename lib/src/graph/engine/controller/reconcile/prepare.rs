@@ -25,6 +25,7 @@ pub(in crate::graph::engine::controller) struct Prepared {
     pub(super) resources: BTreeMap<ResourceId, ResourceHandle>,
     pub(super) resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
     pub(super) factories: BTreeMap<ImplementationIdentity, Arc<dyn ComponentFactory>>,
+    pub(super) unbound: Unbound,
 }
 
 pub(super) struct PreparationSnapshot {
@@ -514,5 +515,6 @@ pub(super) fn prepare(
         resources,
         resource_constructors: bindings.resource_constructors,
         factories,
+        unbound: Unbound::default(),
     })
 }

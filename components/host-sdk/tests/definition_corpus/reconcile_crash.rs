@@ -444,14 +444,7 @@ reactions:
         })
         .count();
     anyhow::ensure!(removals == 3, "{:?}", checked.correspondence.executed);
-    anyhow::ensure!(
-        checked.violations.iter().all(|violation| {
-            drasi_lib::test_support::reconciliation::checks::ENGINE_DEVIATIONS
-                .contains(&violation.rule)
-        }),
-        "{:#?}",
-        checked.violations
-    );
+    anyhow::ensure!(checked.violations.is_empty(), "{:#?}", checked.violations);
     harness::apply(
         &core,
         &recording,

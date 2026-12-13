@@ -6,9 +6,9 @@
 //! mode and every directive, each applied to a running and to a stopped
 //! instance and back again, and merges. For each apply the controller's
 //! recorded steps must correspond to the change's mutations
-//! ([`drasi_lib::management::intents`]), keep the ordering rules of 7.7
-//! apart from the reported deviations ([`ENGINE_DEVIATIONS`]), and leave the
-//! instance converged on the new configuration; the change's mutations are
+//! ([`drasi_lib::management::intents`]), keep every ordering rule of 7.7
+//! ([`ordering`]), and leave the instance converged on the new
+//! configuration; the change's mutations are
 //! also checked against the catalogue's own expectation, named by component.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,9 +22,7 @@ use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::*;
 use drasi_lib::management::intents::{expected_mutations, MutationIntent};
 use drasi_lib::management::{ApplyMode, ApplyOptions, DesiredInstance};
-use drasi_lib::test_support::reconciliation::checks::{
-    committed, ordering, Rule, Transition, ENGINE_DEVIATIONS,
-};
+use drasi_lib::test_support::reconciliation::checks::{committed, ordering, Transition};
 use drasi_lib::test_support::reconciliation::{
     harness, record, ComponentOperation, Recording, Step,
 };
@@ -640,13 +638,12 @@ fn resolve(yaml: &str, core: &DrasiLib) -> anyhow::Result<GraphDefinition> {
 struct Tally {
     applies: usize,
     internal: BTreeMap<String, usize>,
-    deviations: BTreeMap<Rule, usize>,
     idle_directives: usize,
 }
 
 /// Applies `definition` and checks it: the change's mutations are
-/// `expect`, the steps correspond and keep the rules apart from the
-/// reported deviations, and the instance converged.
+/// `expect`, the steps correspond and keep the ordering rules, and the
+/// instance converged.
 async fn step(
     instance: &Instance,
     definition: &GraphDefinition,
@@ -677,20 +674,13 @@ async fn step(
         asked == wanted,
         "the change asks for {asked:?}, the catalogue for {wanted:?}"
     );
-    let broken: Vec<_> = checked
-        .violations
-        .iter()
-        .filter(|violation| !ENGINE_DEVIATIONS.contains(&violation.rule))
-        .collect();
     anyhow::ensure!(
-        broken.is_empty(),
-        "ordering rules broken: {broken:#?}\nsteps: {:#?}",
+        checked.violations.is_empty(),
+        "ordering rules broken: {:#?}\nsteps: {:#?}",
+        checked.violations,
         checked.steps
     );
     tally.applies += 1;
-    for violation in &checked.violations {
-        *tally.deviations.entry(violation.rule).or_default() += 1;
-    }
     for (intent, reason) in &checked.correspondence.internal {
         *tally
             .internal
@@ -884,20 +874,22 @@ async fn the_catalogue_on_a_stopped_instance() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The minimal reproduction of [`ENGINE_DEVIATIONS`], reported to the
-/// lead: adding a query reading a source and a second query reading the
-/// first creates them in ID order (the second first) and binds the
-/// downstream connection first, and removing them retires the producer
-/// first, before the commit unbinds their connections.
+/// Chains added to and removed from a running instance, with IDs that sort
+/// each consumer before its producer, so neither ID nor storage order can
+/// produce the order of 7.7: removing a query reading a running source and
+/// a second query reading the first, and a source with two such queries,
+/// unbinds their connections first, then disposes readers before their
+/// producers; adding them again creates each producer first, binds the
+/// upstream connections first and starts nothing until every connection is
+/// bound.
 #[tokio::test]
-async fn the_controller_breaks_these_ordering_rules_of_7_7() -> anyhow::Result<()> {
-    // Fixed IDs, each consumer's below its producer's, make the order
-    // deterministic.
+async fn a_chain_is_built_and_removed_in_data_order() -> anyhow::Result<()> {
     const CHAIN: &str = r#"
 version: 1
 instance: {allowExternalComponentIds: true}
 sources:
   orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}
+  returns: {kind: application, id: 60000000-0000-4000-8000-000000000000}
 transformers:
   late:
     id: 20000000-0000-4000-8000-000000000000
@@ -909,11 +901,22 @@ transformers:
     kind: drasi.query/indexed
     inputs: [late]
     config: {query: "MATCH (o) RETURN o.id AS id"}
+  refunds:
+    id: 50000000-0000-4000-8000-000000000000
+    kind: drasi.query/indexed
+    inputs: [returns]
+    config: {query: "MATCH (r:Return) RETURN r.id AS id"}
+  refunded:
+    id: 40000000-0000-4000-8000-000000000000
+    kind: drasi.query/indexed
+    inputs: [refunds]
+    config: {query: "MATCH (r) RETURN r.id AS id"}
 "#;
     const EMPTY: &str = "version: 1\ninstance: {allowExternalComponentIds: true}\nsources:\n  orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}\n";
-    let instance = instance("deviations", EMPTY, true).await?;
-    let mut seen = BTreeSet::new();
-    for yaml in [CHAIN, EMPTY] {
+    // Seeded with the chains, so the program supplies `returns`.
+    let instance = instance("data-order", CHAIN, true).await?;
+    let mut recorded = Vec::new();
+    for yaml in [EMPTY, CHAIN] {
         let before = instance.core.desired_configuration()?;
         let observed = instance.core.graph_control()?.observed();
         instance.recording.take();
@@ -934,27 +937,103 @@ transformers:
             steps: &steps,
         };
         assert!(!committed(&steps).is_empty());
-        let launches: Vec<String> = steps
-            .iter()
-            .filter_map(|step| match step {
-                Step::Launched {
-                    component,
-                    operation: ComponentOperation::Create | ComponentOperation::Dispose(_),
-                } => Some(named(
-                    component.to_string(),
-                    &[&before.desired, &after.desired],
-                )),
-                _ => None,
-            })
-            .collect();
-        eprintln!("{launches:?}");
-        seen.extend(
-            ordering(&transition)
-                .into_iter()
-                .map(|violation| violation.rule),
+        let violations = ordering(&transition);
+        assert!(violations.is_empty(), "{violations:#?}\n{steps:#?}");
+        let states = [&before.desired, &after.desired];
+        let edge = |edge: &EdgeDefinition| {
+            named(
+                format!("{}->{}", edge.from.component, edge.to.component),
+                &states,
+            )
+        };
+        recorded.push(
+            steps
+                .iter()
+                .filter_map(|step| match step {
+                    Step::Launched {
+                        component,
+                        operation,
+                    } => {
+                        let operation = match operation {
+                            ComponentOperation::Create => "create",
+                            ComponentOperation::Start => "start",
+                            ComponentOperation::Dispose(_) => "dispose",
+                            _ => return None,
+                        };
+                        Some(format!(
+                            "{operation} {}",
+                            named(component.to_string(), &states)
+                        ))
+                    }
+                    Step::Bound(bound) => Some(format!("bind {}", edge(bound))),
+                    Step::Unbound(unbound) => Some(format!("unbind {}", edge(unbound))),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
         );
     }
     instance.core.shutdown().await?;
-    assert_eq!(seen, BTreeSet::from(ENGINE_DEVIATIONS));
+    let [removed, added] = <[Vec<String>; 2]>::try_from(recorded).expect("two applies");
+    let at = |steps: &[String], wanted: &str| {
+        steps
+            .iter()
+            .position(|step| step == wanted)
+            .unwrap_or_else(|| panic!("{wanted} missing from {steps:?}"))
+    };
+    // Created producers first, each consumer bound as soon as it and its
+    // producer exist, and started only once both connections are bound.
+    for (source, first, second) in [("orders", "late", "later"), ("returns", "refunds", "refunded")]
+    {
+        assert!(
+            at(&added, &format!("create {first}")) < at(&added, &format!("create {second}")),
+            "{added:?}"
+        );
+        assert!(
+            at(&added, &format!("bind {source}->{first}"))
+                < at(&added, &format!("bind {first}->{second}")),
+            "{added:?}"
+        );
+        assert!(
+            at(&added, &format!("create {second}"))
+                < at(&added, &format!("bind {first}->{second}")),
+            "{added:?}"
+        );
+    }
+    assert!(at(&added, "start returns") > 0, "{added:?}");
+    let last_bind = added
+        .iter()
+        .rposition(|step| step.starts_with("bind"))
+        .expect("binds");
+    assert!(
+        added
+            .iter()
+            .enumerate()
+            .all(|(index, step)| !step.starts_with("start") || index > last_bind),
+        "{added:?}"
+    );
+    // Unbound first, then disposed readers before their producers.
+    assert!(
+        at(&removed, "dispose later") < at(&removed, "dispose late"),
+        "{removed:?}"
+    );
+    assert!(
+        at(&removed, "dispose refunded") < at(&removed, "dispose refunds"),
+        "{removed:?}"
+    );
+    assert!(
+        at(&removed, "dispose refunds") < at(&removed, "dispose returns"),
+        "{removed:?}"
+    );
+    let first_dispose = removed
+        .iter()
+        .position(|step| step.starts_with("dispose"))
+        .expect("disposals");
+    assert!(
+        removed
+            .iter()
+            .enumerate()
+            .all(|(index, step)| !step.starts_with("unbind") || index < first_dispose),
+        "{removed:?}"
+    );
     Ok(())
 }

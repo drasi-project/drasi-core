@@ -170,6 +170,94 @@ pub(super) fn creation_dependencies(
         .collect()
 }
 
+/// The components that may not start yet because a connection in their
+/// part of the graph is still to be made (7.7, Start): every component
+/// connected, through connections and subscriptions, to one being created
+/// or to a connection whose endpoints are built but that is not bound yet.
+/// A component waiting for a dependency of its own, and a connection that
+/// cannot bind yet (an endpoint not built or failed, a pipe resource
+/// missing), do not hold the others.
+pub(super) fn connecting(graph: &Graph, operations: &Operations) -> BTreeSet<ComponentId> {
+    let observed = graph.observed();
+    let usable = |id: &ComponentId| {
+        observed
+            .components
+            .get(id)
+            .is_some_and(|node| node.failure.is_none())
+    };
+    let mut busy: BTreeSet<&ComponentId> = operations
+        .pending_creation
+        .keys()
+        .chain(
+            operations
+                .active
+                .iter()
+                .filter(|(_, active)| active.operation == Operation::Create)
+                .map(|(index, _)| index),
+        )
+        .map(|index| graph.nodes[*index].descriptor.id())
+        .filter(|id| {
+            usable(id)
+                && observed.components[*id].realization != RealizationState::Blocked
+                && observed.components[*id].realization != RealizationState::CreationFailed
+        })
+        .collect();
+    for edge in graph.snapshot.edges.iter() {
+        let definition = &edge.definition;
+        let built = |id: &ComponentId| {
+            usable(id) && observed.components[id].realization == RealizationState::Created
+        };
+        if observed.relationships.get(definition).is_some_and(|state| {
+            matches!(
+                state.binding,
+                BindingState::Declared | BindingState::Binding
+            ) && state.failure.is_none()
+        }) && built(&definition.from.component)
+            && built(&definition.to.component)
+            && edge
+                .resources
+                .keys()
+                .all(|id| graph.resource_handles.contains_key(id))
+        {
+            busy.insert(&definition.to.component);
+        }
+    }
+    if busy.is_empty() {
+        return BTreeSet::new();
+    }
+    let links: Vec<(&ComponentId, &ComponentId)> = graph
+        .snapshot
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                &edge.definition.from.component,
+                &edge.definition.to.component,
+            )
+        })
+        .chain(
+            graph
+                .snapshot
+                .subscriptions
+                .iter()
+                .map(|(from, to)| (from, to)),
+        )
+        .collect();
+    let mut held: BTreeSet<ComponentId> = busy.into_iter().cloned().collect();
+    loop {
+        let before = held.len();
+        for (from, to) in &links {
+            if held.contains(*from) || held.contains(*to) {
+                held.insert((*from).clone());
+                held.insert((*to).clone());
+            }
+        }
+        if held.len() == before {
+            return held;
+        }
+    }
+}
+
 pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph::DependencyWait> {
     use crate::graph::DependencyWait;
     let observed = graph.observed();

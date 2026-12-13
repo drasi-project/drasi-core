@@ -1162,9 +1162,14 @@ async fn start_members_joins_committed_construction_and_binding() {
             .unwrap();
         state.initializing.notified().await;
         let mut observations = control.subscribe_observed();
+        // The reaction is created after its source (7.7): it waits for it.
         observations
             .wait_for(|observed| {
-                observed.components[&id(2)].realization == RealizationState::Blocked
+                let reaction = &observed.components[&id(2)];
+                reaction.realization == RealizationState::Pending
+                    && reaction
+                        .waiting_for
+                        .contains(&crate::graph::DependencyWait::Component { id: id(1) })
             })
             .await
             .unwrap();

@@ -192,8 +192,15 @@ pub(super) fn handle_command<'a>(
             .as_ref()
             .is_some_and(|reservation| !reservation.permits(graph, &command))
         {
-            if matches!(command, Command::ReconcileComponents { .. } | Command::StopForShutdown { .. })
-                && graph.pending_exclusive_commands.len() < COMMAND_CAPACITY
+            // Management's own requests wait for the reconciliation, such as
+            // an internal binding pass, instead of failing against it.
+            if matches!(
+                command,
+                Command::ReconcileComponents { .. }
+                    | Command::StopForShutdown { .. }
+                    | Command::CompletedUpdates { .. }
+                    | Command::ConfirmUpdates { .. }
+            ) && graph.pending_exclusive_commands.len() < COMMAND_CAPACITY
             {
                 graph.pending_exclusive_commands.push_back(command);
             } else if let Command::StartMembers { members, reply } = command {

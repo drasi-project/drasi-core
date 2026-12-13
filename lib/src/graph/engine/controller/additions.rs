@@ -94,6 +94,24 @@ impl Operations {
             } else {
                 BTreeMap::new()
             };
+        // Producers are created before their consumers (7.7): in data order,
+        // a consumer stays pending, waiting for them, while producers it reads
+        // are being created, so it is built against them. A producer waiting
+        // for a dependency of its own does not hold it.
+        let mut creating: BTreeSet<ComponentId> = self
+            .active
+            .iter()
+            .filter(|(_, active)| active.operation == Operation::Create)
+            .map(|(index, _)| graph.nodes[*index].descriptor.id().clone())
+            .collect();
+        let position: BTreeMap<usize, usize> = graph
+            .order
+            .iter()
+            .enumerate()
+            .map(|(position, index)| (*index, position))
+            .collect();
+        let mut pending: Vec<(usize, Operation)> = pending.into_iter().collect();
+        pending.sort_by_key(|(index, _)| (position.get(index).copied(), *index));
         for (index, operation) in pending {
             let id = graph.nodes[index].descriptor.id();
             if graph.ids.get(id) != Some(&index)
@@ -109,11 +127,56 @@ impl Operations {
                     .is_some_and(|reservation| reservation.components.contains(id))
             {
                 self.pending_creation.insert(index, operation);
+                creating.insert(id.clone());
                 continue;
             }
             let waiting = creation_dependencies(graph, index);
             if !waiting.is_empty() {
                 self.defer_creation(graph, index, operation, waiting);
+                continue;
+            }
+            let producers: BTreeSet<&ComponentId> = graph
+                .snapshot
+                .edges
+                .iter()
+                .map(|edge| {
+                    (
+                        &edge.definition.from.component,
+                        &edge.definition.to.component,
+                    )
+                })
+                .chain(
+                    graph
+                        .snapshot
+                        .subscriptions
+                        .iter()
+                        .map(|(from, to)| (from, to)),
+                )
+                .filter(|(from, to)| *to == id && *from != id && creating.contains(*from))
+                .map(|(from, _)| from)
+                .collect();
+            if !producers.is_empty() {
+                let waiting: Vec<_> = producers
+                    .into_iter()
+                    .map(|producer| crate::graph::DependencyWait::Component {
+                        id: producer.clone(),
+                    })
+                    .collect();
+                creating.insert(id.clone());
+                self.pending_creation.insert(index, operation);
+                let current = &graph.observed().components[id];
+                if current.realization != RealizationState::Pending
+                    || current.waiting_for != waiting
+                {
+                    update(graph, |state| {
+                        // INVARIANT: declared component
+                        #[allow(clippy::expect_used)]
+                        let node = state.components.get_mut(id).expect("declared component");
+                        node.realization = RealizationState::Pending;
+                        node.waiting_for = waiting;
+                        node.transition_time = Utc::now();
+                    });
+                }
                 continue;
             }
             if let Err(error) = self
@@ -128,6 +191,8 @@ impl Operations {
                     node.realization = RealizationState::CreationFailed;
                     node.failure = Some(failure);
                 });
+            } else {
+                creating.insert(id.clone());
             }
         }
         let newly_ready: Vec<_> = graph
@@ -173,12 +238,14 @@ impl Operations {
                 );
             }
         }
+        let connecting = connecting(graph, self);
         let eligible = |index: &usize| {
             let id = graph.nodes[*index].descriptor.id();
             let observed = graph.observed();
             graph.ids.get(id) == Some(index)
                 && observed.components[id].realization == RealizationState::Created
                 && observed.components[id].failure.is_none()
+                && !connecting.contains(id)
                 && !graph.deferred_activation.contains(id)
                 && !self.conflicts(&BTreeSet::from([*index]), true)
                 && binding_dependencies(graph, id).is_empty()
@@ -190,7 +257,7 @@ impl Operations {
                 })
                 && self.readiness_satisfied(graph, id)
         };
-        let guarded: Vec<_> = self
+        let mut guarded: Vec<_> = self
             .pending_auto_start
             .iter()
             .filter(|(index, intent)| {
@@ -202,6 +269,10 @@ impl Operations {
             .map(|(index, intent)| (*index, intent.clone()))
             .collect();
         let guarded_indices: BTreeSet<_> = guarded.iter().map(|(index, _)| *index).collect();
+        // Readers start before their producers (7.7).
+        guarded.sort_by_key(|(index, _)| {
+            std::cmp::Reverse(graph.order.iter().position(|ordered| ordered == index))
+        });
         let force = self.pending_auto_start.iter().any(|(index, intent)| {
             intent.cancellation.is_none() && intent.force && eligible(index)
         });

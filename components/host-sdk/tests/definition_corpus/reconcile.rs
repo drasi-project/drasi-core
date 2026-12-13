@@ -8,8 +8,8 @@
 //! whole graph and as a merge; a seeded pseudo-random walk then applies a
 //! chain of such edits. Every apply is checked: the controller's recorded
 //! steps correspond to the change's mutations, keep the ordering rules of
-//! 7.7 apart from the reported deviations, and leave the instance
-//! converged on the new configuration (`harness::apply`).
+//! 7.7, and leave the instance converged on the new configuration
+//! (`harness::apply`).
 //!
 //! The instances are not started: their sources reach outside systems. A
 //! removal erases what the removed components hold. Documents with an application component other than a source,
@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use drasi_contracts::configuration_change::Directive;
 use drasi_lib::definition::{GraphDefinition, RoleSection, APPLICATION_KIND};
 use drasi_lib::management::{ApplyMode, ApplyOptions};
-use drasi_lib::test_support::reconciliation::checks::{Rule, ENGINE_DEVIATIONS};
 use drasi_lib::test_support::reconciliation::{harness, record, Recording};
 use drasi_lib::DrasiLib;
 use serde_json::Value;
@@ -76,7 +75,6 @@ struct Tally {
     refused: BTreeMap<String, usize>,
     retired: usize,
     variants: BTreeMap<&'static str, usize>,
-    deviations: BTreeMap<Rule, usize>,
     internal: BTreeMap<String, usize>,
     findings: BTreeMap<&'static str, Vec<String>>,
     abandoned: Vec<String>,
@@ -224,19 +222,12 @@ async fn apply(
     if directives.contains(&Directive::Retire) {
         tally.retired += 1;
     }
-    let broken: Vec<_> = checked
-        .violations
-        .iter()
-        .filter(|violation| !ENGINE_DEVIATIONS.contains(&violation.rule))
-        .collect();
     anyhow::ensure!(
-        broken.is_empty(),
-        "ordering rules broken: {broken:#?}\nsteps: {:#?}",
+        checked.violations.is_empty(),
+        "ordering rules broken: {:#?}\nsteps: {:#?}",
+        checked.violations,
         checked.steps
     );
-    for violation in &checked.violations {
-        *tally.deviations.entry(violation.rule).or_default() += 1;
-    }
     for (intent, reason) in &checked.correspondence.internal {
         let kind = format!("{intent:?}");
         let kind = kind.split('(').next().unwrap_or_default();

@@ -313,7 +313,20 @@ pub(super) async fn execute_reserved(
         .iter()
         .flat_map(|resource| resource_users(&plan.desired, resource))
         .collect();
-    for index in graph.order.clone() {
+    // Remove (7.7): the connections of the components retired here are
+    // unbound first, then those components are stopped and disposed readers
+    // before their producers.
+    match unbind_retiring(graph, controls, &plan) {
+        Ok(unbound) => prepared.unbound = unbound,
+        Err(error) => {
+            report.failures.push(failure(error, FailurePhase::Removal));
+            report.summary = OperationSummary::CompletedWithFailures;
+            let resumed = resume(graph, operations, &plan.pause);
+            record_committed(&mut report, FailurePhase::Activation, resumed)?;
+            return Ok(report);
+        }
+    }
+    for index in graph.order.clone().into_iter().rev() {
         let id = graph.nodes[index].descriptor.id().clone();
         if stop.contains(&id) {
             if let Err(error) = stop_instance(
@@ -430,6 +443,7 @@ pub(super) async fn execute_reserved(
         }
     }
     if !report.failures.is_empty() {
+        restore_unbound(graph, std::mem::take(&mut prepared.unbound));
         for (&index, edge) in &graph.edges {
             if edge.resources.keys().any(|id| cleanup_touched.contains(id)) {
                 if let Some(control) = controls.0.get(&index) {
@@ -461,6 +475,7 @@ pub(super) async fn execute_reserved(
         match commit_desired(graph, operations, controls, &plan, &mut prepared) {
             Ok(failures) => failures,
             Err(error) => {
+                restore_unbound(graph, std::mem::take(&mut prepared.unbound));
                 report.failures.push(failure(error, FailurePhase::Binding));
                 report.summary = OperationSummary::CompletedWithFailures;
                 let resumed = resume(
@@ -584,7 +599,7 @@ pub(super) async fn execute_reserved(
     // settle; leaving them paused would silently stall every downstream reader.
     let resumed = resume(graph, operations, &plan.pause);
     record_committed(&mut report, FailurePhase::Activation, resumed)?;
-    let start: BTreeSet<_> = plan
+    let mut start: BTreeSet<_> = plan
         .create
         .iter()
         .chain(&plan.replace)
@@ -598,7 +613,19 @@ pub(super) async fn execute_reserved(
             .iter()
             .filter_map(|id| graph.ids.get(id).copied())
             .collect();
-        if settled {
+        if defer_creation {
+            // Nothing starts while a connection near it is still to be made
+            // by the creations deferred here (7.7, Start).
+            let held = connecting(graph, operations);
+            let later: BTreeSet<_> = start
+                .iter()
+                .copied()
+                .filter(|index| held.contains(graph.nodes[*index].descriptor.id()))
+                .collect();
+            start.retain(|index| !later.contains(index));
+            defer_startup(graph, operations, later, &continuing);
+        }
+        if settled && !start.is_empty() {
             let (reply, receiver) = oneshot::channel();
             operations.begin_selected_start(graph, start, Some(reply), continuing, None);
             let startup = drive_reconciliation(
@@ -615,7 +642,7 @@ pub(super) async fn execute_reserved(
             {
                 report.startup = Some(startup);
             }
-        } else {
+        } else if !settled {
             // A conflicting lifecycle group is still active. Preserve its
             // report and start these members when their own domain is free.
             defer_startup(graph, operations, start, &continuing);
