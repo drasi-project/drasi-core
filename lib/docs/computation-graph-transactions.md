@@ -1,7 +1,7 @@
 # Transaction model
 
-[Design](computation-graph-design.md) |
-[Usage](computation-graph-usage.md) |
+[Maintainer's guide](computation-graph-maintainers-guide.md) |
+[Developer guide](developer-guide/README.md) |
 [Middleware](computation-graph-middleware.md)
 
 `TransactionModel` owns a linear sequence of transactional steps.

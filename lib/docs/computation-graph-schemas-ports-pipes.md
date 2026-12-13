@@ -1,7 +1,7 @@
 # Understanding schemas, ports, and pipes
 
-[Design](computation-graph-design.md) |
-[Configuration](computation-graph-configuration.md) |
+[Maintainer's guide](computation-graph-maintainers-guide.md) |
+[Settings reference](developer-guide/README.md#appendix-d-settings-reference) |
 [QoS and durable handoffs](computation-graph-qos.md) |
 [Transactions](computation-graph-transactions.md)
 
@@ -687,12 +687,12 @@ through `drasi_lib::graph`; plugins import the lightweight package directly.
 
 | Subject | Source |
 |---|---|
-| Schema/record/change validation; envelopes | [data.rs](../../components/contracts/src/data.rs), [envelope.rs](../../components/contracts/src/envelope.rs) |
-| Ports, requirements, capability checks | [ports.rs](../../components/contracts/src/ports.rs) |
+| Schema/record/change validation; envelopes | [data.rs](../../components/contracts/src/data.rs), [envelope.rs](../../components/contracts/src/wire/envelope.rs) |
+| Ports, requirements, capability checks | [ports.rs](../../components/contracts/src/graph/ports.rs) |
 | Send/receive, receipts, acknowledgement contracts | [pipe.rs](../src/graph/pipe.rs) |
-| Providers/control; bounded and broadcast | [bounded_pipe.rs](../src/graph/bounded_pipe.rs), [broadcast_pipe.rs](../src/graph/broadcast_pipe.rs) |
-| Ranked inputs and ordinary pipeline assembly | [ranked_pipe.rs](../src/graph/ranked_pipe.rs), [pipeline.rs](../src/graph/pipeline.rs) |
-| Single-consumer history and storage | [retained_pipe.rs](../src/graph/retained_pipe.rs), [retained_store.rs](../src/graph/retained_store.rs) |
-| Shared subscriber history | [qos_pipe.rs](../src/graph/qos_pipe.rs) |
-| Storage/plugin encoding; standard data schemas | [codec.rs](../../components/contracts/src/codec.rs), [binary_codec.rs](../../components/contracts/src/binary_codec.rs), [graph_codec.rs](../../components/contracts/src/graph_codec.rs), [query_codec.rs](../../components/contracts/src/query_codec.rs) |
+| Providers/control; bounded and broadcast | [bounded.rs](../src/graph/pipe/bounded.rs), [broadcast.rs](../src/graph/pipe/broadcast.rs) |
+| Ranked inputs and ordinary pipeline assembly | [ranked.rs](../src/graph/pipe/ranked.rs), [pipeline.rs](../src/graph/query/pipeline.rs) |
+| Single-subscriber history and storage | [retained.rs](../src/graph/pipe/retained.rs), [retained_store.rs](../src/graph/pipe/retained_store.rs) |
+| Shared subscriber history | [qos.rs](../src/graph/pipe/qos.rs) |
+| Storage/plugin encoding; standard data schemas | [codec.rs](../../components/contracts/src/wire/codec.rs), [binary_codec.rs](../../components/contracts/src/wire/binary_codec.rs), [graph_codec.rs](../../components/contracts/src/wire/graph_codec.rs), [query_codec.rs](../../components/contracts/src/wire/query_codec.rs) |
 | Graph checks, routing, and binding lifecycle | [graph.rs](../src/graph/engine.rs), [controller.rs](../src/graph/engine/controller.rs), [topology.rs](../src/graph/engine/topology.rs) |

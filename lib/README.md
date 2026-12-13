@@ -83,18 +83,17 @@ Start with the guide for your task:
 | Guide | What it covers |
 |---|---|
 | [drasi-lib developer book](docs/developer-guide/README.md) | A linear path from an application through queries, composition, recovery, deployment and operations |
-| [Maintainer's guide](docs/computation-graph-maintainers-guide.md) | Runtime ownership, execution and recovery design, ComponentGraph contrasts, and code navigation for engineers changing Drasi |
-| [Design](docs/computation-graph-design.md) | How components, execution, ordering, storage and cleanup fit together |
-| [Continuous Query plugin design](docs/computation-graph-query-plugin-design.md) | Shared implementation, explicit factory integration, remaining parity gaps and no-loss query/bootstrap/recovery gates |
+| [Maintainer's guide](docs/computation-graph-maintainers-guide.md) | Runtime ownership, execution and recovery design, API types, state machines and limits, ComponentGraph contrasts, and code navigation for engineers changing Drasi |
 | [Schemas, ports, and pipes](docs/computation-graph-schemas-ports-pipes.md) | A layered explanation of data contracts, connections, pipe choices, guarantees, and limitations |
-| [Usage](docs/computation-graph-usage.md) | A runnable example, readiness, results and shutdown |
-| [Configuration](docs/computation-graph-configuration.md) | Exact settings, defaults, queue limits, source order and recovery choices |
+| [Internal data design](docs/computation-graph-data-design.md) | Records, standard schemas, transport, query transformations, persistence and replay, with record-by-record examples |
+| [Pipe QoS and durable handoffs](docs/computation-graph-qos.md) | Shared blocking or lossy multicast, durable journals with per-subscriber progress, and admission receipts |
+| [Settings reference](docs/developer-guide/README.md#appendix-d-settings-reference) | Instance and query settings, defaults, queue limits, input order and recovery policies |
 | [Middleware model](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
 | [Continuous View](../components/continuous-models/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful continuous model runtime |
 | [Source-time merging](docs/computation-graph-time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
 | [Plugin SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
 | [Transaction model](docs/computation-graph-transactions.md) | Run a linear continuous model sequence with one commit and isolated per-step state |
-| [Implementation reference](docs/computation-graph-reference.md) | API types, state transitions, custom components, connections and code locations |
+| [Capability comparison](docs/componentgraph-vs-computationgraph.md) | The problems and scenarios ComputationGraph addresses compared with the ComponentGraph-based design |
 | [Runtime architecture review](docs/runtime-architecture.md) | Ownership diagrams, complete type inventory, cardinality matrix, namespace LOC heatmap and repeatable drift review |
 | [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin source and reaction work, with priorities, scope and completion criteria |
 | [Testing](#testing) | Test commands, supported feature configurations and container-backed tests |
@@ -107,7 +106,7 @@ cargo run --locked -p drasi-examples --example graph_runtime
 ```
 
 Use `DrasiLib::builder()` directly: no engine-selection call is needed or
-supported. The [usage guide](docs/computation-graph-usage.md#use-the-library-in-an-application)
+supported. The developer guide's [first chapter](docs/developer-guide/README.md#1-run-your-first-application)
 shows the dependency setup.
 
 The main behaviour to understand before using it:
@@ -1448,7 +1447,7 @@ This excerpt uses in-memory indexes. Register the index providers that queries
 name in their `storageBackend` with `with_index_provider`; configuration does
 not construct providers. The three sources must use the names referenced in
 the YAML above. The query factory is supplied explicitly; there is no engine
-selector. See the [ComputationGraph configuration reference](docs/computation-graph-configuration.md).
+selector. See the [settings reference](docs/developer-guide/README.md#appendix-d-settings-reference).
 
 ### `DrasiLibConfig` Fields
 

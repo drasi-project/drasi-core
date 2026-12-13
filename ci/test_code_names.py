@@ -147,7 +147,7 @@ class CodeNameTests(unittest.TestCase):
             violations("lib-integration-tests/tests/computation_qos.rs", ""),
             [(0, "lib-integration-tests/tests/computation_qos.rs")],
         )
-        self.assertEqual(violations("lib/docs/computation-graph-usage.md", ""), [])
+        self.assertEqual(violations("lib/docs/computation-graph-maintainers-guide.md", ""), [])
 
     def test_consumer_in_rust_identifiers_is_found(self):
         text = "let consumer = edge.consumer; struct ConsumerKey; fn consumers() {}"

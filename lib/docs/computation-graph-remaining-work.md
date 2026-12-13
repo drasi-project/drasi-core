@@ -600,7 +600,7 @@ must require the producer first or offer explicit two-step wiring.
 
 **Evidence:** `drasi-core/lib/src/graph/engine/topology.rs:91-119`
 (`DesiredRelationship` keyed by `EdgeDefinition`; `boundary_relationships`),
-[configuration guide](computation-graph-configuration.md#configuration-ownership-and-definition-batches).
+[maintainers guide](computation-graph-maintainers-guide.md#a-graph-definition-is-compiled-into-the-desired-state).
 
 **Done when:** Public-API tests cover subscriber-before-producer in separate
 requests, missing and wrong ports, duplicate names, rename and name reuse,
@@ -6520,15 +6520,6 @@ developer guide is current: its starter and compiled examples pass
 - Known stale statements after review 3 (the Wave N, O and P reports in the
   coordinator's `docs/review-3/` list every line; line numbers are as of
   those reports):
-  - `lib/docs/computation-graph-configuration.md:330-420`: the Rust example
-    uses `from_input_by_name` (now `with_input_by_name`) and
-    `with_bootstrap_timeout_secs` (now `with_bootstrap_timeout_ms`) and calls
-    `build()?`, which no longer returns a `Result`; the builder-to-key table
-    (:331-333), the YAML example (:380-395) and the prose use snake_case keys
-    (`auto_start`, `priority_queue_capacity`, `dispatch_buffer_capacity`,
-    `dispatch_mode`) and `bootstrapTimeoutSecs`, which the camelCase query
-    configuration refuses (`autoStart`, `priorityQueueCapacity`,
-    `dispatchBufferCapacity`, `dispatchMode`, `bootstrapTimeoutMs`).
   - `lib/docs/computation-graph-qos.md:265-267` describes a runner retry
     policy ("at most 32 attempts per operation per call and at most 60
     seconds between attempts"). The delivery runner has no retry policy now:
@@ -6540,13 +6531,8 @@ developer guide is current: its starter and compiled examples pass
   - `lib/docs/computation-graph-middleware.md` and
     `computation-graph-transactions.md`: snake_case middleware keys and the
     `parse_json` kind.
-  - `from_input_*` in the maintainers guide (:347, :360) and
-    `computation-graph-usage.md` (:90, :182, :215-222).
-  - `UsesComponent` (removed) in `computation-graph-reference.md:793`; old
-    test targets (`computation_query_recovery`, `computation_time_merge`) in
-    the reference, maintainers, time-merge and query plugin design documents;
-    `position_policy_v1` in the maintainers guide; about 58 links to removed
-    `computation/v1/*` files in `computation-graph-bootstrap-design.md`;
+  - The old test target `computation_time_merge` in
+    `computation-graph-time-merge.md`, and
     `drasi_computation_plugin_providers_v1` in
     `components/plugin-architecture.md:147`.
   - Maintainers guide links to `mod.rs` files that are now `<module>.rs`
@@ -7614,7 +7600,7 @@ reproduction before any change.
    a unit test.
 2. **`Unbind` ignores `RemovalPolicy::Reject`.** The reference documentation says
    Reject refuses "a change that breaks required dependencies"
-   (`drasi-core/lib/docs/computation-graph-reference.md:432`;
+   (the maintainers guide's "Changing a running graph" reference;
    `drasi-core/lib/docs/developer-guide/README.md:5732`), and component removal
    honours it (`drasi-core/lib/src/graph/engine/controller/reconcile/preview.rs:371`).
    `DesiredMutation::Unbind` with `Reject` removes the relationship

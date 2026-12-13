@@ -81,7 +81,8 @@ how to combine them.
 
 [Appendix A: Vocabulary](#appendix-a-vocabulary) |
 [Appendix B: API and example navigation](#appendix-b-api-and-example-navigation) |
-[Appendix C: Query-language essentials](#appendix-c-query-language-essentials)
+[Appendix C: Query-language essentials](#appendix-c-query-language-essentials) |
+[Appendix D: Settings reference](#appendix-d-settings-reference)
 
 ## Part I - Build a working application
 
@@ -8639,3 +8640,93 @@ intermediate state is itself a useful application boundary. Queries still have n
 For input selection, the query builder and the snapshot/live starting
 boundary, use [Chain maintained outputs](#chain-maintained-outputs). Query syntax
 alone does not decide how a new subscriber obtains existing producer state.
+
+
+## Appendix D: Settings reference
+
+These tables list the instance and query settings with their defaults. The
+chapters explain when to change them; rustdoc has the full signatures.
+
+### Instance settings
+
+Set these on `DrasiLib::builder()`, or in a `DrasiLibConfig` that your program
+applies to the builder. Configuration keys are camelCase, durations are
+milliseconds and unknown keys are refused.
+
+| Builder method | `DrasiLibConfig` key | Default | Meaning |
+|---|---|---|---|
+| `with_id` | `id` | `drasi-lib` | The instance identity. Keep it stable when the instance resumes saved state |
+| `with_allow_external_component_ids` | `allowExternalComponentIds` | `false` | Accept caller-chosen UUIDs and already constructed component objects. Fixed after `build` |
+| `with_predictable_component_ids` | — | `false` | Derive a new component's UUID from the instance ID and the component's name, kind, configuration and connections instead of choosing a random one |
+| `with_query_factory` | — | None | The query implementation; adding a query without one fails. An instance without queries needs none |
+| `with_configuration_store` | — | A private in-memory store | Where accepted configuration is kept, and whether it survives a restart ([managed configuration](../managed-configuration.md)) |
+| `with_priority_queue_capacity` | `priorityQueueCapacity` | 10,000 | The default capacity of each query's input queue |
+| `with_activation_timeout_ms` | `activationTimeoutMs` | 300000 | One component's input binding, start and output binding |
+| `with_startup_timeout_ms` | `startupTimeoutMs` | 600000 | The whole `start()`, including reconciling managed configuration |
+| `with_shutdown_timeout_ms` | `shutdownTimeoutMs` | 60000 | The whole `stop()` or `shutdown()` |
+| `with_construction_timeout_ms` | `constructionTimeoutMs` | 5000 | Resolving a component's configuration and constructing and initializing it, or applying an accepted update |
+| `with_resource_construction_timeout_ms` | `resourceConstructionTimeoutMs` | 30000 | Constructing one resource |
+| `with_cleanup_timeout_ms` | `cleanupTimeoutMs` | 5000 | One owner's cleanup, separately from the whole shutdown |
+| `with_feedback_shutdown` | `feedbackShutdown` | `false` | Drain finite feedback inside the graph before a whole-graph stop |
+| `with_index_provider` | — | None | Register an index provider under a name that queries select |
+| `with_default_index_provider` | — | In-memory indexes | Register an index provider and make it the default for queries |
+
+A timeout of zero fails `build`. Each lifecycle timeout is one deadline for the
+whole operation, from waiting for the lifecycle lock to the last phase. It
+bounds asynchronous work that yields; it cannot interrupt code that never
+returns to the runtime. When it expires, the error names the operation, the
+phase and the budget, and unfinished work stays owned so that you can retry the
+cleanup. An accepted start can still finish after its caller has given up.
+
+The queue capacities bound the queues DrasiLib creates. Plugins can have queues
+of their own, so these settings are not a limit on the process's memory: check
+a reaction plugin's own queue settings as well.
+
+The RocksDB index provider stores an instance and query whose combined
+identifiers are too long for a directory name in a fixed-length hashed
+directory, so you never need to shorten names to fit the file system.
+
+### Query settings
+
+`Query::cypher(name)` or `Query::gql(name)` starts a query configuration, and
+`build()` returns the `QueryConfig` that `add_continuous_model` declares. The
+same fields appear in YAML, with camelCase keys; unknown keys are refused.
+
+| Builder method | `QueryConfig` key | Default | Meaning |
+|---|---|---|---|
+| `Query::cypher` / `Query::gql` | `name`, `queryLanguage` | `cypher` | The query's name and language. GQL is the graph query language, not GraphQL |
+| `with_id` | `id` | Assigned by DrasiLib | A caller-chosen UUID; needs `allowExternalComponentIds` |
+| `query` | `query` | Required | The query text |
+| `with_input_by_name`, `with_input_by_id` | `inputs` | None | An upstream component's primary output. The order of the inputs is their rank when event times are equal |
+| `with_input_port_by_name`, `with_input_port_by_id` | `inputs[].port` | The primary output | A named output port of the upstream component |
+| `with_input_pipeline_by_name`, `with_input_pipeline_by_id` | `inputs[].pipeline` | None | The query middleware applied to this input, in order |
+| `with_input` | `inputs[]` | — | A complete input: component, port, `nodes` and `relations` labels, pipeline and `enableBootstrap` |
+| `with_middleware` | `middleware` | None | A middleware definition that input pipelines name |
+| `with_joins` | `joins` | None | Synthetic relationships derived from equal property values |
+| `with_result_label` | `result.label` | `Result` | The label of published result nodes |
+| `auto_start` | `autoStart` | `true` | Start with the instance, once the query is created and its dependencies are ready |
+| `enable_bootstrap` | `enableBootstrap` | `true` | Load initial data before live changes; an input's own `enableBootstrap` overrides it for that input |
+| `with_bootstrap_provider` | `bootstrapProvider` | None | Load initial data only from this local bootstrap provider, never from the inputs |
+| `with_priority_queue_capacity` | `priorityQueueCapacity` | The instance default | The capacity of the input queue, shared by all inputs and the query's scheduled work |
+| `with_storage_backend` | `storageBackend` | The instance default, otherwise in-memory | A named index provider or inline storage |
+| `with_recovery_policy` | `recoveryPolicy` | `strict` | What a persistent query does when its saved progress cannot be honored |
+| `with_outbox_capacity` | `outboxCapacity` | 1,000 | Recent result changes kept for replay; at least 1 |
+
+In configuration, an input written as a plain string names a component, even
+when the string looks like a UUID; `{"id": "UUID"}` refers to one by UUID.
+
+| `recoveryPolicy` | When saved progress cannot be honored |
+|---|---|
+| `strict` | Startup fails and the saved state is kept |
+| `autoReset` | The query clears its state and bootstraps again, where its inputs support it |
+
+A reaction has no recovery policy of its own: a reaction with a snapshot input
+receives its inputs' current contents at every start, including after a query
+reset.
+
+Within one input, changes keep the order the producer admitted them in. Across
+inputs, the query takes the earliest available change by event time, then by
+input rank, then by sequence. It does not wait for a quiet input, and it never
+moves a change ahead of one it has already processed. Reordering the inputs
+changes the query's configuration, so saved state for the old order is not
+reused.

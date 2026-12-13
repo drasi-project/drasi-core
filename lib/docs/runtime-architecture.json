@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:2504490ed0128bc0",
+  "source_fingerprint": "fnv1a64:1ed3dc7d9645e35d",
   "source_files": [
     "components/contracts/src/bootstrap.rs",
     "components/contracts/src/bootstrap/session.rs",
@@ -113345,7 +113345,7 @@
     },
     {
       "name": "drasi_lib::graph::engine",
-      "code_lines": 581,
+      "code_lines": 582,
       "types": 1,
       "files": [
         "lib/src/graph/engine.rs"
@@ -113409,7 +113409,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::compatibility",
-      "code_lines": 488,
+      "code_lines": 490,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/compatibility.rs"
@@ -114185,7 +114185,7 @@
     },
     {
       "name": "drasi_lib::graph::query::api",
-      "code_lines": 378,
+      "code_lines": 380,
       "types": 3,
       "files": [
         "lib/src/graph/query/api.rs"
@@ -114705,7 +114705,7 @@
     },
     {
       "name": "drasi_lib::metrics",
-      "code_lines": 4,
+      "code_lines": 5,
       "types": 0,
       "files": [
         "lib/src/metrics.rs"
@@ -114905,7 +114905,7 @@
     },
     {
       "name": "drasi_lib::test_support::reconciliation::checks",
-      "code_lines": 872,
+      "code_lines": 874,
       "types": 5,
       "files": [
         "lib/src/test_support/reconciliation/checks.rs"

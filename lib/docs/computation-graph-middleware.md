@@ -1,8 +1,8 @@
 # Middleware model
 
-[Usage](computation-graph-usage.md) |
-[Configuration](computation-graph-configuration.md) |
-[Implementation reference](computation-graph-reference.md)
+[Maintainer's guide](computation-graph-maintainers-guide.md) |
+[Schemas, ports, and pipes](computation-graph-schemas-ports-pipes.md) |
+[Transactions](computation-graph-transactions.md)
 
 `MiddlewareModel` runs the same middleware used by Continuous Queries,
 without requiring a query. Its input and output are graph-node and relationship
@@ -25,14 +25,14 @@ all the other steps rather than in a separate middleware transaction.
 
 ## Configure a sequence
 
-Enable the middleware features you use. ComputationGraph itself is always
-available. For example:
+The middleware implementations are in the `drasi-middleware` crate, one
+Cargo feature per kind. Enable the ones you use. For example:
 
 ```toml
-drasi-lib = { path = "../drasi-core/lib", features = [
-  "middleware-decoder",
-  "middleware-parse-json",
-  "middleware-promote"
+drasi-middleware = { path = "../drasi-core/middleware", features = [
+  "decoder",
+  "parse_json",
+  "promote"
 ] }
 ```
 
@@ -43,12 +43,21 @@ Configuration follows the query middleware format:
 - Every connected producer uses this sequence. Use separate continuous models if
   different producers need different sequences.
 
-With an existing `drasi` instance:
+Register their factories in a `MiddlewareTypeRegistry`, then build the
+model:
 
 ```rust,ignore
+use std::sync::Arc;
+use drasi_core::middleware::MiddlewareTypeRegistry;
 use drasi_lib::graph::{
     ComponentId, MiddlewareModel, MiddlewareModelDefinition, StreamId,
 };
+
+let mut registry = MiddlewareTypeRegistry::new();
+registry.register(Arc::new(drasi_middleware::decoder::DecoderFactory::new()));
+registry.register(Arc::new(drasi_middleware::parse_json::ParseJsonFactory::new()));
+registry.register(Arc::new(drasi_middleware::promote::PromoteMiddlewareFactory::new()));
+let registry = Arc::new(registry);
 
 let definition = MiddlewareModelDefinition {
     id: ComponentId::generate(),
@@ -86,8 +95,7 @@ let definition = MiddlewareModelDefinition {
     pipeline: vec!["decode".into(), "parse".into(), "extract".into()],
 };
 
-let model =
-    MiddlewareModel::new(definition, drasi.middleware_registry())?;
+let model = MiddlewareModel::new(definition, registry.clone())?;
 ```
 
 This constructor keeps state in memory. Use the durable constructor below when
@@ -98,9 +106,8 @@ For a node with `encoded: "eyJ2YWx1ZSI6NDJ9"`, this adds decoded JSON text,
 a parsed object and a top-level `value: 42`. Reversing the sequence does not
 produce the same result: parsing needs the decoder's output first.
 
-The registry contains the middleware enabled in the build. Applications can also
-supply a `MiddlewareTypeRegistry` with custom `SourceMiddlewareFactory`
-implementations. Unknown kinds, duplicate definitions, missing pipeline names
+The registry contains the middleware kinds you register, including custom
+`SourceMiddlewareFactory` implementations. Unknown kinds, duplicate definitions, missing pipeline names
 and invalid middleware configurations return errors.
 
 ## Connect components
@@ -113,36 +120,35 @@ The following example uses memory-only middleware and connections. Durable
 middleware has stronger connection requirements, described below.
 
 This graph fragment assumes `producer_a`, `producer_b` and `subscriber` are already
-constructed boxed graph components with matching ports and graph-change formats:
+constructed boxed graph components with matching ports and graph-change formats,
+whose component IDs are `a`, `b` and `c`; the model's ID is `definition.id`:
 
 ```rust,ignore
 use drasi_lib::graph::*;
 
-let endpoint = |component: &str, port: &str| -> anyhow::Result<Endpoint> {
-    Ok(Endpoint::new(
-        ComponentId::try_new(component)?,
-        PortId::try_new(port)?,
-    ))
+let port = |component: &ComponentId, port: &str| -> anyhow::Result<Endpoint> {
+    Ok(Endpoint::new(component.clone(), PortId::try_new(port)?))
 };
+let normalize = definition.id.clone();
 
 let mut graph = Graph::builder("normalization")
-    .source(producer_a)
-    .source(producer_b)
-    .continuous_model(Box::new(model))
-    .reaction(subscriber)
-    .bind_stream(endpoint("a", "out")?, StreamId::try_new("a/out")?)
-    .bind_stream(endpoint("b", "out")?, StreamId::try_new("b/out")?)
-    .bind_stream(endpoint("normalize", "out")?, StreamId::try_new("normalize/out")?)
+    .source(ComponentName::try_new("producer-a")?, producer_a)
+    .source(ComponentName::try_new("producer-b")?, producer_b)
+    .continuous_model(ComponentName::try_new("normalize")?, Box::new(model))
+    .reaction(ComponentName::try_new("subscriber")?, subscriber)
+    .bind_stream(port(&a, "out")?, StreamId::try_new("a/out")?)
+    .bind_stream(port(&b, "out")?, StreamId::try_new("b/out")?)
+    .bind_stream(port(&normalize, "out")?, StreamId::try_new("normalize/out")?)
     .connect(
-        EdgeDefinition::new(endpoint("a", "out")?, endpoint("normalize", "in")?),
+        EdgeDefinition::new(port(&a, "out")?, port(&normalize, "in")?),
         Box::new(BoundedPipeConfig { capacity: 128 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint("b", "out")?, endpoint("normalize", "in")?),
+        EdgeDefinition::new(port(&b, "out")?, port(&normalize, "in")?),
         Box::new(BoundedPipeConfig { capacity: 128 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint("normalize", "out")?, endpoint("subscriber", "in")?),
+        EdgeDefinition::new(port(&normalize, "out")?, port(&c, "in")?),
         Box::new(BoundedPipeConfig { capacity: 128 }),
     )
     .build()?;
@@ -153,27 +159,25 @@ graph.dispose().await?;
 
 The finite-source version of this arrangement is covered by the
 [continuous model tests](../tests/transactions/middleware.rs).
-For a running instance, the component can also be supplied to
-`add_continuous_model_with_handle`, with its ports connected through graph control.
-
-The standard DrasiLib source/query/reaction wrapper nodes are services without
-data ports. Connect the appropriate graph source adapter or a component exposing
-real data ports, not an invented port on one of those wrappers.
-This is not a new Server YAML source/reaction kind.
+In a `DrasiLib` instance, declare it in a graph definition as a continuous
+model of kind `drasi.lib/middleware`, with its producers as inputs; see
+[declarative construction](#declarative-construction-and-checks).
 
 ## Which middleware fits
 
 All seven existing kinds operate on this graph-change format:
 
-| Kind | Cargo feature | Behaviour |
+| Kind | `drasi-middleware` feature | Behaviour |
 |---|---|---|
-| `decoder` | `middleware-decoder` | Decode an encoded property value |
-| `parse_json` | `middleware-parse-json` | Parse a string property into a structured value |
-| `promote` | `middleware-promote` | Copy selected nested properties to named top-level properties |
-| `relabel` | `middleware-relabel` | Change node/relationship labels, including delete metadata |
-| `map` | `middleware-map` | Filter or reshape changes; can produce several nodes/relationships and rewrite identities |
-| `jq` | `middleware-jq` | Filter or reshape changes using jq; can produce several graph changes |
-| `unwind` | `middleware-unwind` | Expand arrays into child nodes and optional relationships; remove old children on updates/deletes |
+| `decoder` | `decoder` | Decode an encoded property value |
+| `parse_json` | `parse_json` | Parse a string property into a structured value |
+| `promote` | `promote` | Copy selected nested properties to named top-level properties |
+| `relabel` | `relabel` | Change node/relationship labels, including delete metadata |
+| `map` | `map` | Filter or reshape changes; can produce several nodes/relationships and rewrite identities |
+| `jq` | `jq` | Filter or reshape changes using jq; can produce several graph changes |
+| `unwind` | `unwind` | Expand arrays into child nodes and optional relationships; remove old children on updates/deletes |
+
+The query plugin exposes the same kinds as its `middleware-*` features.
 
 `map` and `jq` are not limited to editing one property. Their output remains
 ordered graph changes. `unwind` is not stateless: it reads previous parent
@@ -212,7 +216,7 @@ use drasi_lib::graph::DurableMiddlewareOptions;
 
 let model = MiddlewareModel::new_durable(
     definition,
-    drasi.middleware_registry(),
+    registry,
     provider, // Arc<dyn IndexProvider> backed by persistent storage
     DurableMiddlewareOptions {
         graph_id: "normalization".into(),
@@ -316,10 +320,9 @@ expands a very large array can still allocate a large result batch.
 ## Declarative construction and checks
 
 `MiddlewareModelFactory` is in `FactoryRegistry::standard()`.
-`definition.specification(registry_resource_id)` creates its specification.
-Supply a `ResourceRole::Middleware` resource containing
-`MiddlewareRegistryResource(Arc<MiddlewareTypeRegistry>)`. This is also compatible
-with the existing `QueryMiddlewareResource` name.
+`definition.specification(registry)` creates its specification, where
+`registry` is the ID of a `ResourceRole::Middleware` resource containing
+`QueryMiddlewareResource(Arc<MiddlewareTypeRegistry>)`.
 
 Its settings are `middleware` (array), `pipeline` (array) and, when durable,
 `outboxCapacity`; `stream`, `graphId` and `volatile` are derived settings that
@@ -328,7 +331,7 @@ a graph definition fills in (4.5 of the graph definition specification). The
 resource declaration and graph.
 
 For durable mode, use
-`definition.durable_specification(registry_id, indexes_id, options)`.
+`definition.durable_specification(registry, indexes, options)`.
 It sets `volatile: false`, `graphId` and `outboxCapacity`, and adds an `indexes`
 dependency containing a `QueryIndexProviderResource`. An optional
 `source_progress` dependency can contain the middleware's

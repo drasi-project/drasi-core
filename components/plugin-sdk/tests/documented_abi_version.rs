@@ -57,7 +57,7 @@ fn documents() -> Vec<PathBuf> {
         "components/plugin-architecture.md",
         "components/plugin-sdk/README.md",
         "components/host-sdk/README.md",
-        "lib/docs/computation-graph-reference.md",
+        "lib/docs/computation-graph-maintainers-guide.md",
     ]
     .iter()
     .map(|file| root.join(file))

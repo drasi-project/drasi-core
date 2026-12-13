@@ -26,8 +26,7 @@ Cloning DrasiLib or a control handle does not create a graph.
   (download/open locally; GitHub's file viewer does not execute HTML).
 - [Complete cardinality matrix, CSV](runtime-dependencies.csv).
 - [Machine-readable type/field/relationship baseline](runtime-architecture.json).
-- [Existing design](computation-graph-design.md),
-  [reference](computation-graph-reference.md), and
+- The [maintainers guide](computation-graph-maintainers-guide.md) and
   [managed configuration](managed-configuration.md).
 
 The HTML, JSON and CSV reports are repository artifacts, not part of the published
@@ -88,14 +87,14 @@ Stopping processing is not equivalent to disposing graph ownership.
 
 Source anchors:
 [DrasiLib](../src/lib_core.rs),
-[instance owner and leases](../src/computation/instance.rs),
-[Runtime initialization](../src/computation/runtime/mod.rs),
-[configuration owner](../src/computation/runtime/configuration.rs),
-[query assembly](../src/computation/runtime/query_assembly.rs),
+[instance owner and leases](../src/graph/instance.rs),
+[Runtime initialization](../src/graph/runtime.rs),
+[configuration owner](../src/graph/runtime/configuration.rs),
+[query assembly](../src/graph/runtime/query_assembly.rs),
 [query plugin component](../../components/continuous-models/query/src/indexed.rs),
-[Host query construction](../../components/host-sdk/src/computation/query.rs),
-[query configuration shell](../src/computation/v1/query.rs),
-[query API adapter](../src/computation/runtime/graph_query.rs),
+[Host query construction](../../components/host-sdk/src/plugins/factory/query.rs),
+[query configuration shell](../src/graph/query.rs),
+[query API adapter](../src/graph/runtime/graph_query.rs),
 [compatibility view](../src/component_graph/graph.rs).
 
 ## 2. ComputationGraph internals
@@ -172,12 +171,12 @@ task registries own component work and cleanup. Query API handles do not own
 another driver or scheduling algorithm.
 
 Source anchors:
-[graph fields and GraphRun](../src/computation/v1/graph.rs),
-[controller slots, leases and Operations](../src/computation/v1/graph/controller.rs),
-[resource contracts](../src/computation/v1/graph/specification.rs),
-[registry](../src/computation/v1/graph/registry.rs),
-[inspection](../src/computation/v1/inspection.rs),
-[QoS transports](../src/computation/v1/qos_pipe.rs).
+[graph fields and GraphRun](../src/graph/engine.rs),
+[controller slots, leases and Operations](../src/graph/engine/controller.rs),
+[resource contracts](../src/graph/engine/specification.rs),
+[registry](../src/graph/engine/registry.rs),
+[inspection](../src/graph/inspection.rs),
+[QoS transports](../src/graph/pipe/qos.rs).
 
 ### Query execution detail
 
@@ -298,12 +297,12 @@ instance”; the construction/lease paths and runtime assertions must establish 
 
 | Expectation | What should trigger review | Existing evidence / proposed stronger check |
 |---|---|---|
-| One root per DrasiLib | another root-owning field, collection of application graphs, new root construction path | `InstanceGraph::initialize` rejects repeat initialization; [instance tests](../tests/computation_instance.rs). Add a runtime instance-identity assertion spanning all additions. |
-| Queries do not create private runtimes | a query adapter gains an evaluator, private graph or driver | [Query assembly](../src/computation/runtime/query_assembly.rs), [query component](../src/computation/v1/query.rs) and [runtime lifecycle tests](../src/computation/runtime/lifecycle_tests.rs). Assert one inventory scope and preserve sibling generations, resources and output during replacement. |
+| One root per DrasiLib | another root-owning field, collection of application graphs, new root construction path | `InstanceGraph::initialize` rejects repeat initialization; [instance tests](../src/graph/instance.rs). Add a runtime instance-identity assertion spanning all additions. |
+| Queries do not create private runtimes | a query adapter gains an evaluator, private graph or driver | [Query assembly](../src/graph/runtime/query_assembly.rs), [query component](../src/graph/query.rs) and [runtime lifecycle tests](../src/graph/runtime/tests/lifecycle.rs). Assert one inventory scope and preserve sibling generations, resources and output during replacement. |
 | No shadow registry | manager/view gains owned membership/topology or mutation state | [ComponentGraphView](../src/component_graph/graph.rs). Inspect new incoming/outgoing edges to Runtime and graph snapshots. |
-| One query algorithm | graph implements matching/projection/aggregation separately | [QueryEvaluator](../../core/src/query/evaluator.rs); [query adapter](../../core/src/computation/query_adapter.rs). Require adapter changes to preserve evaluator reuse. |
+| One query algorithm | graph implements matching/projection/aggregation separately | [QueryEvaluator](../../core/src/query/evaluator.rs); [query adapter](../../core/src/graph/query_adapter.rs). Require adapter changes to preserve evaluator reuse. |
 | Cleanup retains ownership | erased task/resource owner or removal of awaited cleanup | Instance/graph leases, rejected additions, resource cleanup maps. Add failure/cancellation-path evidence alongside each new owner. |
-| Observation does not pin retired owners | weak registry/view edge becomes strong | [registry](../src/computation/v1/graph/registry.rs) and [inspection](../src/computation/v1/inspection.rs). Diff relationship modes, not only endpoint names. |
+| Observation does not pin retired owners | weak registry/view edge becomes strong | [registry](../src/graph/engine/registry.rs) and [inspection](../src/graph/inspection.rs). Diff relationship modes, not only endpoint names. |
 | Public names are not extra implementations | re-export counted as a second type or obsolete façade becomes runtime owner | Definition-site inventory and existing compatibility-path tests. |
 | Configuration is not reconstructibility | new opaque provider/component passed off as persistable recipe | [managed configuration](managed-configuration.md). Review factory/resource recipes separately from runtime fields. |
 
@@ -338,7 +337,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **569 source files**; **1864 named types**. Source fingerprint: `fnv1a64:2504490ed0128bc0`.
+Generated from **569 source files**; **1864 named types**. Source fingerprint: `fnv1a64:1ed3dc7d9645e35d`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -2581,7 +2580,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::control` | 795 | 14 |
 | `drasi_lib::graph::delivery` | 653 | 11 |
 | `drasi_lib::graph::delivery::retirement` | 105 | 4 |
-| `drasi_lib::graph::engine` | 581 | 1 |
+| `drasi_lib::graph::engine` | 582 | 1 |
 | `drasi_lib::graph::engine::addition` | 1127 | 4 |
 | `drasi_lib::graph::engine::builder` | 833 | 1 |
 | `drasi_lib::graph::engine::configuration` | 99 | 2 |
@@ -2589,7 +2588,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::engine::controller` | 81 | 0 |
 | `drasi_lib::graph::engine::controller::additions` | 415 | 0 |
 | `drasi_lib::graph::engine::controller::command` | 357 | 4 |
-| `drasi_lib::graph::engine::controller::compatibility` | 488 | 0 |
+| `drasi_lib::graph::engine::controller::compatibility` | 490 | 0 |
 | `drasi_lib::graph::engine::controller::completion` | 519 | 0 |
 | `drasi_lib::graph::engine::controller::connections` | 208 | 0 |
 | `drasi_lib::graph::engine::controller::dependencies` | 494 | 0 |
@@ -2686,7 +2685,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::pipe::retained_store` | 932 | 9 |
 | `drasi_lib::graph::pipe::shared_storage` | 102 | 1 |
 | `drasi_lib::graph::query` | 614 | 2 |
-| `drasi_lib::graph::query::api` | 378 | 3 |
+| `drasi_lib::graph::query::api` | 380 | 3 |
 | `drasi_lib::graph::query::bootstrap` | 114 | 3 |
 | `drasi_lib::graph::query::configuration` | 107 | 2 |
 | `drasi_lib::graph::query::construction` | 173 | 4 |
@@ -2751,7 +2750,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::management::temporary` | 167 | 2 |
 | `drasi_lib::management::transitions` | 629 | 3 |
 | `drasi_lib::management::updates` | 91 | 5 |
-| `drasi_lib::metrics` | 4 | 0 |
+| `drasi_lib::metrics` | 5 | 0 |
 | `drasi_lib::metrics::query_metrics` | 117 | 4 |
 | `drasi_lib::observability` | 36 | 0 |
 | `drasi_lib::observability::bootstrap` | 113 | 4 |
@@ -2776,7 +2775,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::test_support` | 314 | 8 |
 | `drasi_lib::test_support::lifecycle_contexts` | 67 | 0 |
 | `drasi_lib::test_support::reconciliation` | 162 | 6 |
-| `drasi_lib::test_support::reconciliation::checks` | 872 | 5 |
+| `drasi_lib::test_support::reconciliation::checks` | 874 | 5 |
 | `drasi_lib::test_support::reconciliation::harness` | 349 | 2 |
 | `drasi_lib::test_support::results` | 476 | 6 |
 | `drasi_lib::workers` | 9 | 0 |

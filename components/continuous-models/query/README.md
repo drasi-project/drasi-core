@@ -585,5 +585,7 @@ progress and its storage/publication lifecycle cases.
 Use Cargo's normal package, target and substring filters for focused work.
 Existing built-in query regression groups do not prove plugin parity.
 
-The [library/plugin completion plan](../../../lib/docs/computation-graph-query-plugin-design.md)
-records the concrete gaps, implementation order and required preservation gates.
+The maintainers guide's [query execution section](../../../lib/docs/computation-graph-maintainers-guide.md#query-execution-bootstrap-and-scheduled-work)
+explains how the plugin wraps the evaluator, and the
+[remaining-work list](../../../lib/docs/computation-graph-remaining-work.md)
+records its open gaps.

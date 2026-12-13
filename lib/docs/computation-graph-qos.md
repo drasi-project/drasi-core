@@ -1,6 +1,6 @@
 # Pipe QoS and durable handoffs
 
-[Design](computation-graph-design.md) |
+[Maintainer's guide](computation-graph-maintainers-guide.md) |
 [Transactions](computation-graph-transactions.md) |
 [Managed configuration](managed-configuration.md)
 

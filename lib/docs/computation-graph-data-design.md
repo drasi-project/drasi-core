@@ -323,7 +323,7 @@ with an earlier one. Acceptance succeeded; handling has not happened yet.
 
 The reaction's completion contract makes the distinction explicit:
 
-| `SinkCompletion` | What a successful reaction call establishes |
+| `ReactionCompletion` | What a successful reaction call establishes |
 |---|---|
 | `Accepted` | The reaction accepted or queued the data at its own boundary |
 | `Handled` | Processing finished at the reaction's declared handling boundary |
@@ -1590,7 +1590,7 @@ Sources: [graph codec][graph-codec], [element image][element-image],
 
 ### 12.1 Processing owners and stored data
 
-The selected query component uses `ComputationQuery` and the existing
+The selected query component uses `QueryExecution` and the existing
 `QueryEvaluator`. The plugin and explicit linked
 `ContinuousQueryModel` reference share query configuration, execution and
 publication logic in `drasi-query-common`. The component manages input/output
@@ -1648,7 +1648,7 @@ Arrows describe data dependencies, not one transaction per arrow.
 
 ### 12.2 Atomic query publication
 
-`ComputationIndexes` supplies the evaluator's `IndexSet` and checkpoint, outbox
+`IndexBundle` supplies the evaluator's `IndexSet` and checkpoint, outbox
 and live-result resources where supported. `TransactionDomain` identifies their
 actual common transaction participation; session control owns begin/commit/
 rollback for that domain. `AtomicResultTransaction` is available only when the
@@ -1854,7 +1854,7 @@ A subscriber must not identify a snapshot simply by seeing many additions, or a
 skip by seeing an empty batch. The markers and recovery decision establish the
 meaning.
 
-Snapshot consumption is optional and **per input port**. An `EnvelopeSink`
+Snapshot consumption is optional and **per input port**. An `EnvelopeReaction`
 returns a `SnapshotReader` (whose required method is `replace_snapshot`) from
 `snapshot_reader(port)` for each input that can really replace its state, and
 returns `None` for the others; a snapshot sent to a port without one is rejected,
@@ -1897,8 +1897,8 @@ durability remain its own choice. Query-specific state requirements described
 above still apply.
 
 Sources: [query output state][query-state], [catalog/outlet][catalog],
-[ordinary result exchange][query-exchange], [live reader][native-query],
-[consumer recovery][consumer-recovery].
+[ordinary result exchange][query-exchange], [live reader][graph-query],
+[subscriber recovery][subscriber-recovery].
 
 <a id="9-initial-data-and-the-live-data-boundary"></a>
 
@@ -1927,7 +1927,7 @@ not a globally atomic snapshot.
 
 ### 14.2 Watermarks, preparation and completion
 
-`ComputationBootstrapSnapshot` contains:
+`BootstrapSnapshot` contains:
 
 - An asynchronous stream of `Result<ChangeEnvelope>`.
 - `BootstrapWatermark` values: stream and sequence, plus either a source-driver
@@ -1987,7 +1987,7 @@ boundaries in [section 17](#17-reading-progress-correctly).
 
 Sources: [bootstrap data contracts][bootstrap-data],
 [query bootstrap interface][query-bootstrap], [bootstrap processing][query-recovery],
-[generic output bootstrap](../src/computation/v1/output_bootstrap.rs).
+[generic output bootstrap](../src/graph/bootstrap/output.rs).
 
 <a id="12-recovery-and-duplicate-handling"></a>
 
@@ -2232,7 +2232,7 @@ processing guarantee.
 ### 16.2 Shared storage and linear transformations
 
 `SharedStorageGroup` binds one processor and its QoS journals to one actual
-`ComputationTransactionGroup`. The producer reserves outgoing capacity before
+`TransactionGroup`. The producer reserves outgoing capacity before
 processing, then stages processor state and participating journal appends in
 that shared transaction. Committed journal state becomes visible after the
 common commit. This closes the gap between processing commit and persistent
@@ -2469,75 +2469,75 @@ or plugin-authoring structure.
 | Standard payload codecs | [graph_codec.rs][graph-codec], [element_image.rs][element-image], [element_patch.rs][element-patch], [result_node.rs][result-node], [query_codec.rs][query-codec], [source_transaction.rs][source-transactions] |
 | Shared lossless values and their codecs | [data_value.rs][data-value], including the ordinary JSON boundary |
 | Outer envelope serialization | [codec.rs][json-codec], [binary_codec.rs][binary-codec] |
-| Port contracts and forwarding | [ports.rs][ports], [component.rs][component-dataflow], [graph.rs][graph-routing] |
-| Pipe delivery and acknowledgement | [pipe.rs][pipes], [retained_pipe.rs][retained-pipe], [qos_pipe.rs][qos] |
+| Port contracts and forwarding | [ports.rs][ports], [component.rs][component-dataflow], [engine.rs][graph-routing] |
+| Pipe delivery and acknowledgement | [pipe.rs][pipes], [retained.rs][retained-pipe], [qos.rs][qos] |
 | Graph-driven retained admission | [SourceAdmission][admission], [session and receipt types][admission-data] |
-| Input ordering and preprocessing | [ranked_pipe.rs][ranked], [middleware.rs][middleware], [time_merge.rs][time-merge] |
+| Input ordering and preprocessing | [ranked.rs][ranked], [middleware.rs][middleware], [time_merge.rs][time-merge] |
 | Query processing and result transitions | [Indexed adapter][query], [query_adapter.rs][query-adapter], [evaluator.rs][evaluator], [transaction_projection.rs][transaction-results] |
 | Query working state | [element_index.rs][element-index], [result_index.rs][result-index], [indexes.rs][indexes] |
-| Initial data and scheduled data | [bootstrap.rs][bootstrap-data], [query_recovery.rs][query-recovery], [query_scheduling.rs][scheduling] |
-| Current rows, output history and read access | [query_state.rs][query-state], [query_catalog.rs][catalog], [native_query.rs][native-query] |
-| Logical producer and input identities | [producer_identity.rs][producer-progress], [producer_progress.rs][input-progress], [query_identity.rs][query-identity], [output_identity.rs][output-identity] |
+| Initial data and scheduled data | [bootstrap.rs][bootstrap-data], [recovery.rs][query-recovery], [scheduling.rs][scheduling] |
+| Current rows, output history and read access | [query_state.rs][query-state], [catalogue.rs][catalog], [graph_query.rs][graph-query] |
+| Logical producer and input identities | [producer_identity.rs][producer-progress], [producer_progress.rs][input-progress], [query/identity.rs][query-identity], [output/identity.rs][output-identity] |
 | Input/subscriber progress | [source_progress.rs][source-progress], [input_position.rs][position-policy] |
-| Query handoff, consumer recovery and operation completion | [query_delivery.rs][query-delivery], [consumer_recovery.rs][consumer-recovery], [delivery.rs][delivery-runner] |
+| Query handoff, subscriber recovery and operation completion | [query_output.rs][query-delivery], [query/recovery.rs][subscriber-recovery], [delivery.rs][delivery-runner] |
 | Durable source admission and replay | [admission journal ingress][source-admission] |
 | Shared transaction state | [transaction.rs][transactions], [shared_storage.rs][shared-storage], [continuous_models/transaction.rs][transaction-model] |
 
 [elements]: ../../core-types/src/models/element.rs
 [element-values]: ../../core-types/src/models/element_value.rs
 [source-changes]: ../../core-types/src/models/source_change.rs
-[exchange]: ../../components/contracts/src/exchange.rs
+[exchange]: ../../components/contracts/src/graph/exchange.rs
 [records]: ../../components/contracts/src/data.rs
-[envelopes]: ../../components/contracts/src/envelope.rs
-[graph-codec]: ../../components/contracts/src/graph_codec.rs
-[query-codec]: ../../components/contracts/src/query_codec.rs
-[element-image]: ../../components/contracts/src/element_image.rs
-[element-patch]: ../../components/contracts/src/element_patch.rs
-[result-node]: ../../components/contracts/src/graph_codec/result_node.rs
+[envelopes]: ../../components/contracts/src/wire/envelope.rs
+[graph-codec]: ../../components/contracts/src/wire/graph_codec.rs
+[query-codec]: ../../components/contracts/src/wire/query_codec.rs
+[element-image]: ../../components/contracts/src/data/element_image.rs
+[element-patch]: ../../components/contracts/src/data/element_patch.rs
+[result-node]: ../../components/contracts/src/wire/graph_codec/result_node.rs
 [data-value]: ../../core-types/src/data_value.rs
-[source-transactions]: ../../components/contracts/src/source_transaction.rs
-[json-codec]: ../../components/contracts/src/codec.rs
-[binary-codec]: ../../components/contracts/src/binary_codec.rs
-[ports]: ../../components/contracts/src/ports.rs
-[component-dataflow]: ../src/computation/v1/component.rs
-[graph-routing]: ../src/computation/v1/graph.rs
-[pipes]: ../src/computation/v1/pipe.rs
-[bounded]: ../src/computation/v1/bounded_pipe.rs
-[broadcast]: ../src/computation/v1/broadcast_pipe.rs
-[ranked]: ../src/computation/v1/ranked_pipe.rs
-[retained-store]: ../src/computation/v1/retained_store.rs
-[retained-pipe]: ../src/computation/v1/retained_pipe.rs
-[qos]: ../src/computation/v1/qos_pipe.rs
-[admission]: ../src/computation/v1/qos_pipe/ingress.rs
-[admission-data]: ../../components/contracts/src/admission_messages.rs
-[time-merge]: ../src/computation/v1/time_merge.rs
-[middleware]: ../src/computation/v1/middleware.rs
+[source-transactions]: ../../components/contracts/src/source/transaction.rs
+[json-codec]: ../../components/contracts/src/wire/codec.rs
+[binary-codec]: ../../components/contracts/src/wire/binary_codec.rs
+[ports]: ../../components/contracts/src/graph/ports.rs
+[component-dataflow]: ../src/graph/component.rs
+[graph-routing]: ../src/graph/engine.rs
+[pipes]: ../src/graph/pipe.rs
+[bounded]: ../src/graph/pipe/bounded.rs
+[broadcast]: ../src/graph/pipe/broadcast.rs
+[ranked]: ../src/graph/pipe/ranked.rs
+[retained-store]: ../src/graph/pipe/retained_store.rs
+[retained-pipe]: ../src/graph/pipe/retained.rs
+[qos]: ../src/graph/pipe/qos.rs
+[admission]: ../src/graph/pipe/qos/ingress.rs
+[admission-data]: ../../components/contracts/src/graph/admission.rs
+[time-merge]: ../src/graph/continuous_models/time_merge.rs
+[middleware]: ../src/graph/continuous_models/middleware.rs
 [query]: ../../components/continuous-models/query/src/indexed.rs
-[query-adapter]: ../../core/src/computation/query_adapter.rs
+[query-adapter]: ../../core/src/graph/query_adapter.rs
 [evaluator]: ../../core/src/query/evaluator.rs
 [transaction-results]: ../../core/src/query/transaction_projection.rs
 [element-index]: ../../core-types/src/interface/element_index.rs
 [result-index]: ../../core-types/src/interface/result_index.rs
-[scheduling]: ../src/computation/v1/query_scheduling.rs
+[scheduling]: ../src/graph/query/scheduling.rs
 [bootstrap-data]: ../../components/contracts/src/bootstrap.rs
-[query-bootstrap]: ../src/computation/v1/query_bootstrap.rs
-[query-recovery]: ../src/computation/v1/query_recovery.rs
+[query-bootstrap]: ../src/graph/query/bootstrap.rs
+[query-recovery]: ../../components/query-common/src/recovery.rs
 [query-state]: ../../components/query-common/src/query_state.rs
-[catalog]: ../src/computation/v1/query_catalog.rs
-[query-exchange]: ../src/queries/output_state.rs
-[native-query]: ../src/computation/runtime/graph_query.rs
-[consumer-recovery]: ../src/computation/v1/consumer_recovery.rs
-[indexes]: ../../core/src/computation/indexes.rs
-[transactions]: ../../core/src/computation/transaction.rs
-[shared-storage]: ../src/computation/v1/shared_storage.rs
+[catalog]: ../src/graph/output/catalogue.rs
+[query-exchange]: ../src/query_results.rs
+[graph-query]: ../src/graph/runtime/graph_query.rs
+[subscriber-recovery]: ../../components/contracts/src/query/recovery.rs
+[indexes]: ../../core/src/graph/indexes.rs
+[transactions]: ../../core/src/graph/transaction.rs
+[shared-storage]: ../src/graph/pipe/shared_storage.rs
 [transaction-model]: ../src/graph/continuous_models/transaction.rs
 [durability]: ../../core-types/src/interface/durability.rs
-[producer-progress]: ../../components/contracts/src/producer_identity.rs
-[input-progress]: ../src/computation/v1/producer_progress.rs
-[query-identity]: ../../components/contracts/src/query_identity.rs
-[source-progress]: ../src/computation/v1/source_progress.rs
-[position-policy]: ../../components/contracts/src/input_position.rs
-[source-admission]: ../src/computation/v1/qos_pipe/ingress.rs
-[query-delivery]: ../src/computation/v1/query_delivery.rs
-[output-identity]: ../../components/contracts/src/output_identity.rs
-[delivery-runner]: ../src/computation/v1/delivery.rs
+[producer-progress]: ../../components/contracts/src/graph/producer_identity.rs
+[input-progress]: ../src/graph/recovery/producer_progress.rs
+[query-identity]: ../../components/contracts/src/query/identity.rs
+[source-progress]: ../src/graph/recovery/source_progress.rs
+[position-policy]: ../../components/contracts/src/graph/input_position.rs
+[source-admission]: ../src/graph/pipe/qos/ingress.rs
+[query-delivery]: ../../components/query-common/src/query_output.rs
+[output-identity]: ../../components/contracts/src/output/identity.rs
+[delivery-runner]: ../src/graph/delivery.rs

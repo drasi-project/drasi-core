@@ -41,7 +41,9 @@ the shared data boundary and one change followed end to end. Each later section
 is a reference for one subsystem: descriptions, lifecycle, reaction failures,
 bootstrap, reads, recovery, cleanup, graph definitions and configuration
 changes, plugin hosting,
-observability and diagnosis. [Making and validating a change](#making-and-validating-a-change)
+observability and diagnosis. [Reference: types, states and limits](#reference-types-states-and-limits)
+collects the exact names, state machines and limits.
+[Making and validating a change](#making-and-validating-a-change)
 explains how to test and measure a change, and an appendix maps the
 ComponentGraph-based design onto this one.
 
@@ -57,8 +59,6 @@ Related documents:
   solution rather than changing Drasi;
 - the [data design](computation-graph-data-design.md), for record-by-record
   examples;
-- the [implementation reference](computation-graph-reference.md), for
-  signatures and state tables;
 - the [runtime architecture review](runtime-architecture.md), for a generated
   type inventory and dependency matrix;
 - the [capability comparison](componentgraph-vs-computationgraph.md), for the
@@ -85,8 +85,9 @@ Related documents:
 15. [Plugin hosting without a second executor](#plugin-hosting-without-a-second-executor)
 16. [Observability](#observability)
 17. [Inspection and diagnosing a running system](#inspection-and-diagnosing-a-running-system)
-18. [Making and validating a change](#making-and-validating-a-change)
-19. [Appendix: map from the ComponentGraph-based design](#appendix-map-from-the-componentgraph-based-design)
+18. [Reference: types, states and limits](#reference-types-states-and-limits)
+19. [Making and validating a change](#making-and-validating-a-change)
+20. [Appendix: map from the ComponentGraph-based design](#appendix-map-from-the-componentgraph-based-design)
 
 Code links point into this checkout. Named symbols identify entry points without
 relying on line numbers, which move with edits.
@@ -133,6 +134,7 @@ tests that need those crates live in
 | [`incarnations.rs`](../src/graph/incarnations.rs) | The incarnation the graph assigns to each output numbering |
 | [`producer_progress.rs`](../src/graph/recovery/producer_progress.rs), [`source_progress.rs`](../src/graph/recovery/source_progress.rs), [`delivery.rs`](../src/graph/delivery.rs) | Progress owners, their readers and completion ledgers |
 | [`middleware.rs`](../src/graph/continuous_models/middleware.rs), [`transaction.rs`](../src/graph/continuous_models/transaction.rs), [`time_merge.rs`](../src/graph/continuous_models/time_merge.rs) | The built-in continuous models: stateful processing outside queries |
+| [`inspection.rs`](../src/graph/inspection.rs), [`entities.rs`](../src/graph/inspection/entities.rs), [`inventory.rs`](../src/graph/inspection/inventory.rs) | `GraphInspector`, publication history, `TopologySource` and the inventory's entities and links |
 | [`component_graph/`](../src/component_graph.rs) | The read-only `ComponentGraphView`, event history and status waits |
 | [`application/`](../src/application.rs) | The built-in application source, reaction and bootstrap provider |
 | [`observability/`](../src/observability.rs) | Logs, traces, metrics and lifecycle-event history |
@@ -1176,7 +1178,10 @@ Declared facts are compared as well (see
 **Case: late dependency versus invalid configuration.** A query declared before
 its named producer exposes the missing producer as a `DependencyWait`, such as
 `DependencyWait::ComponentName`. When that producer arrives, the graph resumes
-construction and resolves its primary port. A malformed identifier, an
+construction and resolves its primary port. `ObservedComponent::waiting_for`
+lists every missing prerequisite and `waiting_reason()` explains them in one
+sentence; explicitly stopped components and those with auto-start disabled stay
+stopped when the prerequisites arrive. A malformed identifier, an
 incompatible schema or an ambiguous multi-output producer is instead a
 validation failure; waiting longer or constructing again cannot fix the
 definition. Do not convert such failures into dependency waits.
@@ -1493,6 +1498,28 @@ DrasiLib's own unit tests use, and hosts never select it. `TransactionModel`
 is only the linear transaction container, not a second query host or
 execution mode.
 
+| Concern | Owner |
+|---|---|
+| Parsing, matching, aggregation, temporal functions and evaluation | The Core evaluator |
+| Query definition and fingerprint, execution settings, result projection and history, read and recovery helpers | `drasi-query-common` |
+| Evaluator lifetime and query-specific processing | The query plugin's component |
+| Provider lifetime, transaction gate, commit, rollback and cleanup | The Host or Core resource that owns the provider |
+| Component tasks, routing, input and output binding, lifecycle | The graph |
+| Committed deadline observation and physical clock controls | The query scheduling resource and its source |
+| Subscriptions, reaction delivery and discovery | The graph's output catalogue and API facades |
+| Loading, handles, bounded requests and serialization | The Host SDK and the plugin SDK and ABI |
+
+Activation creates one evaluator through the Core `QueryBuilder`; bootstrap,
+live input and due work all reuse it. Each processing operation binds the
+Host's processing context for its own duration, and completion, failure or
+cancellation revokes it, so a reader captured by one operation cannot act in a
+later one. A persistent query releases its evaluator when it stops and rebuilds
+it against recovered storage at the next activation; a volatile query keeps its
+evaluator and indexes across a pause. Middleware registries stay inside the
+plugin library that uses them: a Rust registry in the host process cannot cross
+a library boundary. The query plugin depends on the plugin SDK and
+`drasi-query-common`, never on `drasi-lib`.
+
 The bridge to the engine is
 [`core/src/graph/query_adapter.rs`](../../core/src/graph/query_adapter.rs).
 `QueryExecution::try_build` binds the evaluator to the supplied resource
@@ -1744,6 +1771,72 @@ sessions, relays, late subscribers and restarts. The developer guide shows how a
 application chooses these paths in
 [Choose where a query's initial data comes from](developer-guide/README.md#choose-where-a-querys-initial-data-comes-from)
 and [Connect a bootstrap provider](developer-guide/README.md#connect-a-bootstrap-provider).
+
+### Reading an output's current state
+
+Any output port can be asked for its current state. `OutputHandle::current_state`
+([`output/catalogue.rs`](../src/graph/output/catalogue.rs)) reads the output
+once: it returns a point-in-time view, completes and releases its session. It
+neither subscribes nor moves an existing subscriber's progress, and it works
+whether or not the component bootstrapped at startup.
+`current_state_and_follow` captures the baseline and protects the live suffix
+after it in one provider operation, before any record is scanned or spooled;
+the caller takes the follow lease only after the baseline has reached its end.
+If the baseline includes change 40, the subscriber still receives 41 and 42,
+even when the producer committed them while the scan was running.
+
+What the read returns depends on the output, not on the caller:
+
+| Output | Current state |
+|---|---|
+| A query's or stateful continuous model's materialized output | A consistent read of its committed output at its own cursor |
+| A stateless continuous model on a single input | Its upstream view passed through the same transformation as live changes, so the rows are the transformed ones; the model stores no copy |
+| A source with a bootstrap provider | The provider's point-in-time read of the external store |
+| An output with no snapshot provider | `Absent`. An empty view is a successful read with no records; a missing provider is not an empty view |
+
+The view travels as ordinary `ChangeEnvelope`s in the port's schema, each a
+batch of full `Added` operations, bounded by item count and encoded bytes. There
+is no separate bootstrap record schema. Completion and the cut are session
+metadata, not records. An input's `policy.stateTransfer` chooses the transport:
+`stream` (the default) or `{temporaryFile: {maxFileBytes}}`. With a temporary
+file, the sending end writes the whole captured view through the port's codec
+and hands over a reference only once the file is sealed; the receiving end
+validates it and reads it back in bounded batches. Neither component sees a
+path, and the file is not a recovery checkpoint. A truncated, corrupt, stale or
+over-limit file fails the read; it never installs a partial view.
+
+A slow loading subscriber does not stall the producer or its other
+subscribers: its session has its own retention budget, and exceeding it fails
+that subscriber's start, naming the edge and the budget, while the others
+continue. A subscriber that needs one consistent cut across its state-bearing
+inputs declares it with `ComponentDescription::with_shared_input_cut`; binding
+then refuses two independent snapshot inputs before either scan starts. Inputs
+without that declaration get a cut per input, not a global snapshot.
+
+Every stateful continuous model, a query included, runs on the plugin SDK's
+[`continuous_model`](../../components/plugin-sdk/src/continuous_model.rs)
+runtime: storage, configuration identity, producer epoch, committed input
+progress, bootstrap, restart replay, rebuild and the materialized output with
+its readers are shared, and an implementation supplies only how a batch
+updates its state and which output changes it produces. With `autoReset`, when
+retained history is insufficient on its single graph input and a dependent
+follows its output, the model can rebuild from a new view of the **same
+producer epoch**: it stages at most 1,024 batches or 16 MiB privately
+([`rebuild.rs`](../../components/plugin-sdk/src/continuous_model/rebuild.rs)),
+then installs the rebuilt state, the new cut and one keyed difference against
+its old output in a single output transaction before anything is published. If
+the scan, binding or transaction fails, the old state stays intact; Strict
+reports the gap. A changed producer epoch, several inputs, a non-atomic store,
+input middleware or source-transaction processing does not get this path.
+
+| Behavior | Evidence |
+|---|---|
+| First start, a late first input, stream and file reads | [Graph bootstrap tests](../tests/recovery/graph_bootstrap.rs), [materialized middleware chain](../../components/host-sdk/tests/query_plugin/materialized_middleware.rs), [state transfer](../src/graph/runtime/tests/output_catalogue/state_transfer.rs) |
+| A shared input cut is refused or granted at binding | [Bootstrap binding tests](../tests/recovery/bootstrap_binding.rs) |
+| Restart replay, history gaps and rebuild for a running dependent | [Durable chain](../../components/host-sdk/tests/query_plugin/durable/bootstrap/coordinated/chain.rs) and its [rebuild crash cases](../../components/host-sdk/tests/query_plugin/durable/bootstrap/coordinated/chain/rebuild_crash.rs) |
+| Subscribers join and leave a running producer | [QoS late subscribers](../tests/pipes/qos_late_subscribers.rs), [port-view catch-up](../src/graph/engine/port_progress/tests/catch_up.rs), and the PostgreSQL, [MySQL](../../components/host-sdk/tests/mysql_components/subscribers.rs), [SQLite](../../components/host-sdk/tests/sqlite_components/components/coordinated/subscribers.rs) and [SQL Server](../../components/host-sdk/tests/mssql_components/subscribers.rs) subscriber cases |
+| One-shot reads of a provider-backed source | [SQLite components](../../components/host-sdk/tests/sqlite_components/components.rs) and the [PostgreSQL/HTTP test](../../components/host-sdk/tests/postgres_http_bootstrap.rs) |
+| Paired external stores across process exits | [Paired crash cases](../../components/host-sdk/tests/paired_crash.rs) |
 
 <a id="paired-bootstrap-borrows-the-sources-actual-engine"></a>
 
@@ -2749,6 +2842,14 @@ resolve to its entries, then to the current components, stores and providers,
 and what it does not mention keeps its stored records. Refusals are
 `DrasiError::InvalidConfig` carrying a `DefinitionError` with one issue per
 problem, each at its location.
+
+The compiled `DesiredTopology` holds declarations only. A connection whose
+endpoints are both declared is in `relationships`; one that names a component
+not yet declared is kept in `boundary_relationships`, and a required one binds
+when its missing endpoint is declared, without changing either UUID. Both lists
+are owned desired configuration, not inspection context. Business
+configuration stays opaque: a UUID-looking string inside a plugin's settings is
+never rewritten or treated as a reference.
 
 ### Reconciliation changes an owned topology
 
@@ -3781,6 +3882,7 @@ together:
 | Symptom | First useful investigation |
 |---|---|
 | Node exists but never starts | Creation failure, a missing binding or resource, or unmet readiness in the controller; not just the instance's running flag |
+| A persistent query refuses to start | Whether every source can replay from the saved progress, whether the provider supports atomic query output (`supports_atomic_query_output`), and the recovery policy |
 | Subscriber is `Blocked` with a binding failure | An incompatible edge or dependency: compare the two [descriptions](#component-descriptions-and-connection-checks) named in the error |
 | Reaction is `Running` but `Degraded` | A delivery being [retried in place](#reaction-delivery-failures); the failure holds the last error. Check `skipped_inputs` for a reaction that skips permanent failures. |
 | A reaction connected to a query receives nothing | The edge's binding state and the output generation, then the reaction's input progress; results leave the graph only through reactions |
@@ -3829,6 +3931,365 @@ operation; cancelling a stop waiter must not abandon a prune. A journal head
 describes committed storage, not an allocated but uncommitted sequence. A
 positive head with no requested history is a gap, never a successful empty
 replay.
+
+## Reference: types, states and limits
+
+This section collects the exact names, state machines and limits that the
+explanations above refer to. The graph APIs are under `drasi_lib::graph` and
+need no feature opt-in; rustdoc has the signatures.
+
+### Main types
+
+| Type | Responsibility |
+|---|---|
+| `Graph` | Owns component instances, connections, resources and the controller |
+| `GraphRun` | The future that drives a standalone graph; its caller keeps polling it and awaits cleanup |
+| `GraphControl` | Sends commands to the controller; it never mutates component objects directly |
+| `GraphSnapshot` | Component and resource declarations, connection policies and reported inventory |
+| `ObservedGraph` | Current creation, execution, health and failure observations |
+| `GraphInspector` | Coherent snapshots and the latest 256 controller publications |
+| `ResourceHandle` | A supplied resource object and, where it has one, its cleanup owner |
+| `ComponentBatch` | Component declarations and supplied bindings added to an instance's graph |
+| `GraphInventory` | The instance graph's coherent inventory, including queries, their helpers and shared providers |
+| `QueryApi` | The optional read capability of a query: configuration, output and metrics |
+| `InstanceGraph` (internal) | Owns the `DrasiLib` instance's graph task and its cleanup |
+| `GraphQuery` (internal) | The generation-fenced API adapter for a query the instance graph owns; it has no evaluator or driver |
+
+`DrasiLib::graph()` returns the serializable `GraphSnapshot`;
+`component_graph()` returns the weak, read-only `ComponentGraphView`, which has
+no mutation methods and stores no runtime instances. The graph's tasks run on the
+host's Tokio runtime, current-thread or multi-thread; there is no worker-count
+setting and no thread per component. Independent graph nodes can run on
+different workers, while calls to one component stay serialized. The inner steps
+of a `TransactionModel` are not independent execution units.
+
+### Identities
+
+| Identity | What it distinguishes |
+|---|---|
+| `ComponentId` | An immutable UUID; also the component's graph-node key |
+| `ComponentName` | Editable, case-sensitive metadata, unique across all component kinds |
+| `GraphRevision` | One version of the graph's declarations and reported inventory |
+| `ComponentGeneration` | One constructed instance of a component |
+| `OperationEpoch` | One operation on that instance |
+| `GraphScope` | A registered graph plus the owner path to a nested graph |
+
+A handle, command, observation or control message checks the identity it was
+issued for, so a replacement never inherits an old handle. Internal lookups use
+weak references; an expired reference is an error, never a reason to find
+another object with the same name. Inventory across several instances also needs
+each instance ID.
+
+Names belong to `DesiredComponent` and `NodeSnapshot`, not to the immutable
+`ComponentDescriptor` or the factory specification, and builders take the
+`ComponentName` before the component. `GraphSnapshot::component_by_name` and
+`GraphControl::component_handle_by_name` look names up; the returned handle is
+bound to the UUID and generation. `GraphControl::rename_component`,
+`ComponentHandle::rename` and `DesiredMutation::RenameComponent` change metadata
+only: no plugin callback, replacement, new generation or rebinding.
+`GraphError::DuplicateComponentId` and `DuplicateComponentName` carry the
+existing component's safe metadata (UUID, name, semantic kind, implementation
+and lifecycle), never its configuration or failure cause. Pending, failed and
+stopped declarations keep their names until their removal completes.
+
+### Execution roles and ports
+
+| Execution role | Ports | Processing method |
+|---|---|---|
+| Source | One or more data outputs; optional bootstrap input and output | `EnvelopeSource::next` |
+| Continuous model | One or more data inputs and outputs; optional bootstrap input and output | `ContinuousModel::transform` |
+| Reaction | One or more data inputs; optional bootstrap input | `EnvelopeReaction::handle`, or `handle_batch` when it batches |
+| Service | None | `Service::run` |
+| Bootstrap provider | One or more bootstrap outputs | Serves the sessions requested over the control plane |
+
+A query is a continuous model with an optional `bootstrap` input and
+`snapshot` output. Every role implements the six `Component` lifecycle hooks. A
+descriptor names the component and its ports; each port has a direction, a kind
+(`Data` or `Bootstrap`), a schema and connection requirements. Every data port
+must eventually be connected; bootstrap ports may stay unconnected.
+
+A data connection names `(component, port)` at both ends, its pipe and its
+`RelationshipPolicy`. A strict graph build rejects cycles, duplicate identities,
+unconnected mandatory ports, missing output streams and schema or capability
+mismatches; incremental additions may wait for connections that must satisfy
+the same rules. One producer output cannot feed two input ports of the same
+subscriber, because separate queues would not keep that stream's order. An
+absent producer or provider is an unresolved reference in `GraphSnapshot`, never
+an invented component.
+
+### States
+
+Creation, execution and health are separate observations with their own enums.
+
+**Graph controller, `GraphState`.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Ready: graph built
+    Ready --> Starting: start or run
+    Completed --> Starting: start another run
+    Starting --> Running: controller available
+    Starting --> Stopping: failure or cancellation
+    Running --> Stopping: completion, cancellation or fatal failure
+    Stopping --> Completed: normal completion and cleanup
+    Stopping --> Cancelled: cancellation and cleanup
+    Stopping --> Failed: fatal failure and cleanup
+    Stopping --> CleanupRequired: cleanup incomplete
+    Starting --> CleanupRequired: run future dropped
+    Running --> CleanupRequired: run future dropped
+    CleanupRequired --> Cancelled: awaited cleanup succeeds
+```
+
+`Running` means the controller is active, not that every component runs.
+`Graph::run` keeps a controller available without starting components;
+`Graph::start` also requests activation. Only `Ready` and `Completed` accept a
+new run.
+
+**Component creation, `RealizationState`.**
+
+| Value | Meaning |
+|---|---|
+| `Pending` | Declaration accepted; creation not finished |
+| `Creating` | Validation and construction in progress |
+| `Created` | The instance exists and its required creation and wiring conditions hold |
+| `Blocked` | A required construction dependency or connection is unavailable |
+| `CreationFailed` | Validation, construction or initialization failed |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: add declaration
+    Pending --> Creating: attempt creation
+    Pending --> Created: accept supplied instance
+    Pending --> Blocked: dependency unavailable
+    Pending --> CreationFailed: validation fails
+    Creating --> Created: success
+    Creating --> Blocked: incomplete wiring
+    Creating --> CreationFailed: failure or cancelled creation
+    Blocked --> Created: required wiring completes
+    Blocked --> Pending: prepare reconstruction
+    CreationFailed --> Pending: permitted retry or replacement
+    Created --> Pending: replace with a new instance
+```
+
+Only a retryable failure may be retried; a terminal one needs a changed
+specification or removal.
+
+**Component execution, `ComponentLifecycle`.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Stopped
+    Stopped --> Starting: requested start
+    Starting --> Running: start hook or readiness confirmation
+    Starting --> Failed: startup fails
+    Running --> Quiescing: request pause
+    Quiescing --> Quiesced: reach a processing boundary
+    Quiesced --> Running: resume without start hook
+    Starting --> Stopping: stop or cancellation
+    Running --> Stopping: stop, replacement or removal
+    Quiescing --> Stopping: stop supersedes pause
+    Quiesced --> Stopping: stop requested
+    Failed --> Stopping: cleanup
+    Running --> Failed: processing fails
+    Quiescing --> Failed: processing fails
+    Stopping --> Stopped: stop hook succeeds
+    Stopping --> Failed: stop fails
+```
+
+`Quiescing` is pausing and `Quiesced` paused. A component is normally ready
+when its start hook succeeds; one that needs later confirmation declares it and
+calls `ComponentControl::ready`. Source exhaustion sets `exhausted` and closes
+the output without calling the stop hook. `started` records readiness of the
+latest activation, not continuing health.
+
+`ComponentHealth` is `Unknown`, `Healthy`, `Degraded` or `Unavailable`. A
+failure keeps its `FailurePhase` (`Validation`, `Creation`, `Binding`,
+`Activation`, `Processing`, `Stop`, `Removal` or `Control`), disposition,
+original cause and time. A failed control handler degrades health without
+stopping data processing.
+
+**Component status, `ComponentStatus`.** The DrasiLib status reported in
+events and per-component status calls (`Added`, `Starting`, `Running`,
+`Stopping`, `Stopped`, `Removed`, `Reconfiguring`, `Error`) is derived from the
+observations above ([`runtime/events.rs`](../src/graph/runtime/events.rs)):
+
+| Observation | Status |
+|---|---|
+| A recorded failure, or `Failed` execution, except a processing failure retried in place while running or paused | `Error` |
+| `Starting` / `Stopping` | `Starting` / `Stopping` |
+| No lifecycle request yet, or creation unfinished | `Added` (`Stopped` for a replacement) |
+| A creation failure acknowledged by an explicit stop | `Stopped` |
+| Exhausted, or stopped after lifecycle activity | `Stopped` |
+| `Quiescing` or `Quiesced` | `Reconfiguring` |
+| Otherwise, including a delivery retried in place (health `Degraded`) | `Running` |
+
+`Added` does not prove successful creation. A removed component is not kept as
+a node: its lookup fails after removal.
+
+**Resources and connections.** `ResourceRealization` is `Pending`, `Created`,
+`CleanupRequired` or `Released`; `Created` means an object is bound, not that
+its credentials or connection are healthy, and a resource's operational
+failures usually surface on the component that uses it. `BindingState` is
+`Declared`, `Binding`, `Bound`, `Draining` or `Failed`; unbinding can return a
+retained connection to `Declared`. A connection's `DataAvailability` is
+separate: `Unknown`, `Idle`, `Available`, `Unavailable` or `Exhausted`.
+
+`GraphControl::start_requested` is revision-scoped and rejects overlapping
+lifecycle or reconciliation work. To start a fixed set of created components
+without racing an initial-binding reservation, use `GraphControl::start_members`
+with each handle's generation: it queues behind conflicting work, reports each
+member's outcome, and a replacement cannot inherit the request.
+
+### Connections and delivery
+
+| Pipe configuration | Guarantees and limits |
+|---|---|
+| `BoundedPipeConfig` | FIFO per stream, with backpressure |
+| `BroadcastPipeConfig` | Bounded history with an explicit lag policy; no backpressure |
+| `RetainedPipeConfig` with `MemoryEnvelopeStore` | Retained history inside the process |
+| `RetainedPipeConfig` with `IndexedEnvelopeStore` | Durable acceptance and replay through a complete persistent index bundle |
+| `RankedInputPipeConfig` | Keeps each producer's admitted order and selects among available heads by event time, input rank and sequence |
+| `QosPipeConfig` | A subscriber endpoint of a shared `QosChannel` journal (see the [QoS guide](computation-graph-qos.md)) |
+
+`EnvelopeCodec` validates records against registered schemas on decode and
+keeps event metadata and annotations. Acceptance means the enqueue succeeded:
+`ReactionCompletion::Handled` promises a later boundary than `Accepted`, and
+the graph refuses acknowledgement-required delivery to an acceptance-only
+reaction. `send_batch` reports the accepted entries and the failed or
+unattempted remainder; a `SendFailure` whose `acceptance()` is `Unknown` may
+have been written, so it is not proof that a retry is safe. Fan-out is not
+atomic: a later branch can fail after earlier branches accepted, and a slow
+branch backpressures its producer.
+
+### Control messages
+
+`ComponentControl` reaches only the current connected upstream and downstream
+neighbours: data connections, host subscriptions and explicit control-only links
+make them neighbours, and rewiring invalidates old senders and queued messages.
+Control mailboxes are separate from data queues and are not durable. Each
+component's mailbox holds 64 messages; a payload is at most 16 KiB
+(`MAX_CONTROL_PAYLOAD_BYTES`) with JSON depth at most 64
+(`MAX_CONTROL_JSON_DEPTH`). Sending does not wait for capacity, and a fan-out
+reserves capacity for every recipient or fails. Graph-generated readiness and
+availability notices use coalescing slots instead, keeping the latest state per
+peer, direction and category even when the command queue is full.
+
+A `ControlHandler` runs separately from mutable data calls, but blocking an
+executor thread still delays other work. `require_downstream_ready` gates a
+producer's startup on its subscribers; it is separate from a connection policy
+that requires a running upstream, and opposing requirements deadlock.
+
+### Changing a running graph
+
+`GraphControl::preview(revision, mutations)` plans a change and
+`reconcile(preview, bindings)` applies it after rechecking the revision and the
+affected instances; a changed impact returns `GraphError::StalePreview`.
+Supported mutations are add, replace, update, remove, connect, disconnect,
+resource replacement, subscription changes, restart and retry. Conflicting
+mutations are rejected rather than queued.
+
+| `RemovalPolicy` | Behavior |
+|---|---|
+| `Reject` | Refuse a change that breaks a required dependency |
+| `Cascade` | Include the dependent components |
+| `Orphan` | Keep an explicitly allowed unresolved relationship |
+| `Drain` | Wait for a supported completed-handling boundary |
+
+A reaction-only replacement can keep its unconsumed input queue without
+restarting upstream components. A pipe proves it is idle through
+`PipeControl::is_idle`; queue metrics are not that proof. The desired-topology
+commit preflights counters, slot leases and peer attachments before mutation and
+publishes one coherent desired and observed revision, so a failure before that
+point cannot partly replace the topology (stop and cleanup already done stay
+done). After it, errors are carried in a `ReconciliationReport` whose
+`committed` flag stays true; `ensure_committed` returns the whole rejected
+report as a typed error and does not claim that accepted components are ready.
+
+`GraphControl::force_cancel_components(revision, selection)` is explicit,
+scoped escalation, not a graceful stop. The selection must cover the complete
+resource domain, including aliases, dependent users and propagation boundaries;
+an unprovable selection is refused before any effect.
+`ForceCancellationReport.interrupted` keeps the damaged generations apart from
+`cleanup`, and the same generation cannot restart. `GraphControl::cancel`, or
+dropping a run, forces cancellation and can require storage reconstruction.
+
+A rejected addition returns its supplied objects through
+`GraphError::AdditionRejected`; take them back with `take()`, or let graph
+disposal clean up the owned resources it transferred. Do not reduce that error
+to a string. `Graph::shutdown` finishes component cleanup and `Graph::dispose`
+also releases owned resource bindings; failed or cancelled cleanup keeps its
+owner for a retry.
+
+### Lifecycle budgets
+
+Each budget is one absolute deadline covering lock admission and every later
+phase; it is not restarted at each await. It bounds cooperative asynchronous
+work only, not non-yielding code or a native fault.
+
+| Budget | `GraphBuilder` | `DrasiLibBuilder` | `DrasiLibConfig` key | Default |
+|---|---|---|---|---|
+| Whole startup, including managed reconciliation | `startup_timeout` | `with_startup_timeout_ms` | `startupTimeoutMs` | 600000 ms |
+| Whole stop or shutdown | `shutdown_timeout` | `with_shutdown_timeout_ms` | `shutdownTimeoutMs` | 60000 ms |
+| Configuration resolution, construction and initialization, or an accepted update | `construction_timeout` | `with_construction_timeout_ms` | `constructionTimeoutMs` | 5000 ms |
+| One resource's construction | `resource_construction_timeout` | `with_resource_construction_timeout_ms` | `resourceConstructionTimeoutMs` | 30000 ms |
+| One component's input binding, start and output binding | `activation_timeout` | `with_activation_timeout_ms` | `activationTimeoutMs` | 300000 ms |
+| One owner's cleanup | `cleanup_timeout` | `with_cleanup_timeout_ms` | `cleanupTimeoutMs` | 5000 ms |
+
+Graph builders take a `Duration`; DrasiLib takes positive milliseconds, and
+zero fails `build`. An expired budget returns a typed
+`GraphError::LifecycleTimeout` (`LifecycleTimeoutError`) naming the owner,
+operation, expired phase, budget and whether the request was accepted. Acceptance
+is not completion: an accepted start can finish after its caller times out, and
+a timed-out or cancelled stop blocks restart until cleanup is retried. A
+permanent shutdown stays permanent even if its first cleanup times out.
+`wait_created` and `wait_started` are observations bounded by their caller.
+
+`DrasiLib::start` runs through an instance-owned coordinator, so its caller
+waits for a result instead of holding the only future that can release the
+startup gate. `stop` and `shutdown` advance the stop epoch, interrupt that wait
+and join the coordinator before cleanup; a superseded start returns
+`PartialStartError` with `StartupSupersededError` and cannot later mark the
+instance running. Managed realization releases the instance gate before
+construction and activation waits and keeps its pending graph request, so a stop
+can interrupt the wait without losing the accepted definition. Configuration
+acceptance and resource retirement stay serialized.
+
+### Configuration snapshots
+
+`DrasiLib::snapshot_configuration()` returns a summary per kind.
+`snapshot_graph_configuration()` returns the complete versioned configuration:
+the instance settings and every component's declaration and resource recipe in
+the graph. Each component has its submitted values before construction, the
+values captured from it at construction and reconfiguration, or an explicit
+reason they are unavailable; a factory definition stays present when creation
+fails. Collection retries when the graph changes underneath it and reports an
+explicit error when it keeps changing. `DesiredTopology::resource_configurations`
+keeps each resource's typed `ResourceEntry` recipe, which a host's
+`ManagementResourceResolver` resolves. These exports can contain secret-bearing
+configuration and must be protected like configuration files; they contain no
+query rows, queued events or checkpoints.
+
+### Inspection entities
+
+| `GraphEntityKind` | Meaning |
+|---|---|
+| `Component` | Declaration, displayed kind, execution role and observations |
+| `Resource` | A declared or supplied provider object and its cleanup state |
+| `Plugin` | One exact plugin ID and version and the components that reference it |
+| `PluginFamily` | One plugin ID with its represented versions and component references |
+| `Pipe` | Port endpoints, provider description, policy, capabilities and binding observation; represented as a graph provider or a host subscription |
+
+Links (`GraphEntityLinkKind`) are `UsesResource`, `DependsOnPlugin`,
+`VersionOfPlugin`, `DependsOnData`, `ControlConnection`, `PipeInput`,
+`PipeOutput`, `SubscriptionInput` and `SubscriptionOutput`. A
+`ControlConnection` is notification adjacency, not a data dependency, and none of
+these links replaces a `RelationshipPolicy`. `TopologySource` exposes them as
+queryable graph nodes and relationships; it converges on the latest state rather
+than replaying every intermediate publication. Supplied providers appear even
+when unused; `ResourceHandle::with_shared_identity` deduplicates a shared
+instance, and index aliases of one instance bind under the lexically first
+name. Graph-as-data output omits configuration values, resolved secrets and
+failure messages.
 
 ## Making and validating a change
 
@@ -3993,6 +4454,19 @@ built plugins and discovered container tests. An ignored process-crash worker
 does not count as coverage without its passing parent crash driver. Keep
 assertions about ordering, exact output and retained obligations; "the graph did
 not panic" is not a sufficient oracle.
+
+The reaction and middleware process-exit scenarios run from the repository
+root:
+
+```bash
+make build-test-plugins
+cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher \
+  --test network_loopback reaction_crash -- --test-threads=1
+cargo test --locked -p lib-integration-tests --test middleware_durability
+```
+
+The middleware target exits the process before delivery, during partial
+fan-out, and before and after delivery confirmation.
 
 The query and merger parent drivers run a normal `DrasiLib` in a separate
 process, check that its live RocksDB cannot be opened by another owner, kill it

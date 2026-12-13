@@ -18,8 +18,8 @@ receiver, callback or handle again when reconstructing a graph.
 
 `ApplicationSource::channel` provides bounded, volatile input directly to
 ComputationGraph. It reuses `ApplicationSourceHandle` and its graph-value builders,
-but the graph polls input itself: there is no `SourceBase`, dispatcher, forwarding
-task or second graph.
+and the graph polls that input itself, with no forwarding task or second
+graph.
 
 ```rust
 use std::num::NonZeroUsize;
@@ -325,4 +325,5 @@ cargo test --locked -p lib-integration-tests --test application_reaction --test 
 cargo run --locked -p drasi-lib --example graph_runtime
 ```
 
-See [ComputationGraph usage](computation-graph-usage.md).
+The developer guide's [application view chapter](developer-guide/README.md#4-maintain-an-application-view)
+builds an application around these components.

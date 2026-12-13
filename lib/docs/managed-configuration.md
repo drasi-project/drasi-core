@@ -471,8 +471,8 @@ cleanup responsibility for graph-owned instances, including failed cleanup.
 
 Factories must obey the existing cancellation-safe construction contract.
 Graph-owned resource resolution defaults to 30 seconds and uses the instance's
-`resource_construction_timeout_secs` setting (`resourceConstructionTimeoutSecs`
-in Server). It must also be cancellation safe.
+`resource_construction_timeout_ms` setting (`resourceConstructionTimeoutMs` in
+`DrasiLibConfig`). It must also be cancellation safe.
 Unavailable resources remain identified in the management report and graph
 observations. Call `shutdown().await` to finish graph cleanup and release the
 instance's exclusive configuration-store session; it is not equivalent to
@@ -586,7 +586,8 @@ receipts, processing state, or external effects.
 
 ### Encryption-key rotation
 
-`store.rotate_key(replacement_key).await` atomically re-encrypts all live values,
+`store.rotate_key(key).await`, with the replacement 32-byte `key`, atomically
+re-encrypts all live values,
 including journal entries and receipt-policy metadata, in one immediate-durability transaction.
 Close every configuration session first, normally through each instance's
 `shutdown().await`. Rotation refuses live sessions and blocks new opens until
