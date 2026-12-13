@@ -118,11 +118,12 @@ request uses `retry::InputOutcome`: under `skip` it still delivers the input's
 other changes and then reports the input as permanently failed.
 
 A consumer whose progress the host's `DeliveryRunner` owns (the
-stored-procedure sinks, `http-delivery`) settles a skip itself, because the
-graph cannot advance that progress: under `skip` it records the undeliverable
-operation with its destination progress in one atomic step (the
-stored-procedure sinks write a dead-letter row in the same transaction that
-advances the destination cursor; `http-delivery` has only the runner's ledger)
+stored-procedure reactions, `http-delivery`, `grpc-delivery`) settles a skip
+itself, because the graph cannot advance that progress: under `skip` it
+records the undeliverable operation with its destination progress in one
+atomic step (the stored-procedure reactions write a dead-letter row in the same
+transaction that advances the destination cursor; `http-delivery` and
+`grpc-delivery` have only the runner's ledger)
 and returns `DeliveryFailure::skipped`. The runner then records the operation
 as completed, delivers the input's other operations, and reports the input as
 permanently failed (`DeliveryError::Skipped`), so the graph acknowledges it
@@ -149,7 +150,10 @@ returned classified, and the graph's backoff takes over.
 `x-drasi-delivery-id`, built by `config::delivery_id`. It is made from the
 producer's logical sequence and change ordinal, so retries, in-place retries
 and replays carry the same identity and a receiver can deduplicate. It
-contains no transport or configuration identity. A template that fails to
+contains no transport or configuration identity. A delivery reaction sends
+the identity the host `DeliveryRunner` gives it instead: the batch identity
+(`http-delivery`) or the operation's `DeliveryItem::id` (`grpc-delivery`),
+which also stays the same across a producer's output generations. A template that fails to
 render never falls back silently to another body.
 
 **Templates.** A sink that renders templates uses

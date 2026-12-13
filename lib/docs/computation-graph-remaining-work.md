@@ -133,7 +133,7 @@ the new keys:
   `disable`, `prefer` or `require`, and `require` verifies the server
   certificate. MySQL's `disabled`, `if_available`, `require_verify_ca` and
   `require_verify_full` are refused; MySQL adds `tlsVerify` (`full`, `chain`,
-  `none`) to weaken verification explicitly. The stored-procedure sinks take
+  `none`) to weaken verification explicitly. The stored-procedure reactions take
   only `require` and `disable`.
 - **`key_columns`** is refused; tables use `keyColumns`. Server's
   `tests/config_parsing_failure_test.rs:276` and `tests/init_output_test.rs:88`
@@ -2323,14 +2323,14 @@ fixed.
   Loaded runs accept the ABI's acknowledgment of a repeated, already
   completed transition, and verify the component still works.
 - About 13 plugins run a kit: the HTTP, gRPC, OTel, SQLite, SQL Server and
-  mock sources and the HTTP, gRPC, SSE, log and MySQL stored-procedure sinks
+  mock sources and the HTTP, gRPC, SSE, log and MySQL stored-procedure reactions
   linked, and `tests/plugin_conformance.rs` runs the HTTP source and the
   capture sink loaded on both Tokio flavours.
 - `testing::providers` has smaller kits for secret stores
   (`secret_store_conformance`) and identity providers
   (`identity_conformance`), driven through the exported ABI tables. The file
   secret store and the identity test fixture use them.
-- The stored-procedure sinks share a delivery protocol table
+- The stored-procedure reactions share a delivery protocol table
   (`storedproc-common`'s `run_protocol_table`) that each database runs in its
   live suite.
 
@@ -2362,7 +2362,7 @@ fixed.
 6. **Adoption.** Every in-repo plugin runs its kit, linked and loaded, on
    both Tokio flavours. Not yet: the PostgreSQL, MySQL, counter and bridge
    sources; the bridge, profiler and PostgreSQL and SQL Server
-   stored-procedure sinks (beyond the protocol table); the capture sink
+   stored-procedure reactions (beyond the protocol table); the capture sink
    linked; and every bootstrap provider, transformer, index provider and
    configuration store.
 7. **Publish** the kits and the loaded driver as a supported vendor surface,
@@ -2426,7 +2426,7 @@ In place:
   source's webhook `cors` and `mappings`, [HT-08](#ht-08), and the database
   sources' TLS objects).
 - Add a redacting `Debug` helper for configuration types.
-- Replace the stored-procedure sinks' hand-written shape check of
+- Replace the stored-procedure reactions' hand-written shape check of
   `routes`/`defaultTemplate`, needed because `reaction-common`'s `TemplateSpec`
   flattens its extension.
 - Split `ioTimeoutMs` into a connect timeout and a read (command) timeout,
@@ -2502,7 +2502,7 @@ the guide lists the supported live changes.
 
 Sink delivery already has one model: a sink classifies a failed delivery with
 `DeliveryFailure` (transient, permanent or skipped), and the graph retries a
-transient failure in place with bounded backoff. The stored-procedure sinks
+transient failure in place with bounded backoff. The stored-procedure reactions
 make one attempt per call and rely on it.
 
 **Done** (`568af54b`, part of [CW-127](#cw-127)): one backoff policy,
@@ -2633,9 +2633,9 @@ ready because the sink dropped its `ControlSender`.
 `.../sources/postgres/src/lib.rs:220`, `.../sources/mysql/src/lib.rs:278`,
 `.../sources/mssql/src/lib.rs:164`, `.../sources/http/src/lib.rs:109`,
 `.../sources/grpc/src/lib.rs:112`, `.../sources/otel/src/lib.rs:113`,
-`.../sources/counter/src/lib.rs:76`, and the stored-procedure sinks
+`.../sources/counter/src/lib.rs:76`, and the stored-procedure reactions
 `.../reactions/storedproc-mysql/src/lib.rs:99`, `storedproc-postgres/src/lib.rs:139`
-and `storedproc-mssql/src/lib.rs:102`. The stored-procedure sinks report Ready
+and `storedproc-mssql/src/lib.rs:102`. The stored-procedure reactions report Ready
 while their database is down, failing deliveries transiently instead. No
 connector under the `drasi-core/components/` plugin folders calls
 `plugin_metrics`.
@@ -4220,7 +4220,7 @@ undecided whether it should publish through the SDK metric facility instead.
 
 ### Shared stored-procedure sink support
 
-The three stored-procedure sinks (`drasi.postgres/storedproc`,
+The three stored-procedure reactions (`drasi.postgres/storedproc`,
 `drasi.mysql/storedproc`, `drasi.mssql/storedproc`) are production-ready
 External consumers. Each procedure call commits in one destination transaction
 with its row in a per-sink progress table (format 4, identical across the
@@ -4262,7 +4262,7 @@ below is end-to-end coverage and refresh semantics.
 Before that change the Host SDK never passed activation credentials to a consumer. The factory
 proxy accepted an `identity` dependency only when the component was not a
 consumer, and every consumer creation request was sent with
-`activation_credentials_bound: false`. All three stored-procedure sinks
+`activation_credentials_bound: false`. All three stored-procedure reactions
 declare `HostServices::activation_credentials`, map username/password and token
 credentials, and keep the last activation's credentials in memory so erase can
 run after Stop (SQL Server maps a token to Tiberius `AuthMethod::aad_token`).
@@ -4339,7 +4339,7 @@ that it delivers exactly once only.
 **Effort:** Medium.
 
 `drasi_plugin_sdk::testing::ReactionConformance` drives plain
-`PluginReaction`s only. The stored-procedure sinks, and the HTTP delivery consumer,
+`PluginReaction`s only. The stored-procedure reactions, and the HTTP delivery consumer,
 reuse only its `assess_matrix`; their lifecycle, erase and retry behaviour is
 proven by hand-written unit and live tests instead.
 
@@ -4355,7 +4355,7 @@ supplying only a destination fixture.
 `drasi-core/components/reactions/storedproc-postgres/src/tests.rs`;
 `drasi-core/components/reactions/storedproc-mysql/src/tests.rs`.
 
-**Done when:** the kit runs for all three stored-procedure sinks and the HTTP
+**Done when:** the kit runs for all three stored-procedure reactions and the HTTP
 delivery consumer in CI.
 
 <a id="sp-13"></a>
@@ -4482,7 +4482,7 @@ is not null. The author must also choose between `Handled`, `DeliveryReactionMod
 and `PluginTransactionalDeliveryReaction`, which give different guarantees. The SDK
 explains each part separately, but no example shows them together. Authors
 copy legacy templates or assume every delete has `before.id`. The
-stored-procedure sinks now implement the External profile with a destination
+stored-procedure reactions now implement the External profile with a destination
 cursor, but they are large production crates, not a teaching example.
 
 **What remains:**
@@ -5393,7 +5393,7 @@ Done in the cleanup pass's Wave H: `PostgresTableKey` is replaced by
 `drasi_contracts::TableKey` (`bdcec997`); DrasiLib's cancellation races share
 one helper, and the Host SDK proxy's race stays separate on purpose, because
 there a reply that has already completed wins over cancellation (`76456c7e`);
-the stored-procedure sinks' live suites use `shared_tests::databases`
+the stored-procedure reactions' live suites use `shared_tests::databases`
 (`22baaac1`); nine redacting `Debug` implementations are `SecretString`
 fields, which print `<redacted>` (`1d406da9`).
 

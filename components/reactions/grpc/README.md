@@ -7,6 +7,13 @@ transformer or a query) and calls the receiver's
 `drasi.v1.ChangeService/ProcessChanges` with ordered, typed changes. The
 protocol is defined in `drasi-grpc-common`.
 
+It also provides `drasi.network/grpc-delivery`, the same reaction with the
+host's delivery tracking: each change is one request, and the host records
+each acknowledged one, so a durable graph sends a result again only if it was
+in flight when the process failed. It needs a `delivery` field and takes the
+same settings except host batching (see
+[CONFIGURATION.md](CONFIGURATION.md#grpc-delivery-reaction)).
+
 ```sh
 cargo build -p drasi-reaction-grpc --features dynamic-plugin
 ```

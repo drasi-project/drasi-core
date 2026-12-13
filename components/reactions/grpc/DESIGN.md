@@ -151,9 +151,35 @@ different range ids; a receiver that needs exact deduplication across such chang
 track per-change `(component, port, sequence, ordinal)` from the items
 themselves (`Change.sequence` plus position).
 
-The receiver protocol has no acknowledgement field carrying the identity
-back, so a host `DeliveryRunner` delivery-reaction mode (`DeliveryBatchIdentity`) is not
-offered; see Known limitations.
+`drasi.network/grpc-delivery` sends a different identity; see the next
+section.
+
+## Delivery reaction (`drasi.network/grpc-delivery`)
+
+The same projection, transport and classification, with the host's delivery
+tracking (`HostServices::delivery_reaction`, `External`). The host
+`DeliveryRunner` records each input's identity in its ledger on the
+component's store before any effect and calls the reaction once per
+operation; the reaction sends that operation's change as one
+`ProcessChanges` request. The operation completes only on `success=true`
+with `items_processed == 1`, and the runner then records it, so:
+
+- **Duplicate window:** only the operation in flight when the process, the
+  connection or the call failed (the receiver processed it but the
+  acknowledgement was lost, or the process died before the runner recorded
+  it). A replay after a restart repeats no operation the runner recorded.
+- **Loss window:** none under `stall`. Under `skip`, an operation that can
+  never be delivered is settled as skipped (`DeliveryFailure::skipped`): the
+  ledger records it as completed and the graph counts it.
+
+`x-drasi-delivery-id` is the operation's `DeliveryItem::id`
+(`drasi-delivery-v1-<sha256>`), derived from the consumer, the producing
+stream and producer, the producer's sequence and the change's ordinal. It is
+the same for every retry and replay of the operation and differs across a
+durable query's output generations, so a receiver that keeps the IDs it has
+processed closes the remaining window. The inputs are declared `exactlyOnce`: a producer without a durable
+output identity is refused when the edge is bound. There is no host
+batching; a delivery reaction cannot also declare Host-owned batching.
 
 ## Classification
 
@@ -266,12 +292,10 @@ metrics yet (X-11).
 
 ## Known limitations
 
-- **No delivery-reaction mode.** The `ChangeService` acknowledgement does not echo a
-  delivery identity, so the host `DeliveryRunner` profile with
-  `DeliveryBatchIdentity` is not offered. It needs a protocol change
-  in `drasi-grpc-common` (an identity field in `ProcessResultsResponse`).
-  Until then the profile is `Handled` with receiver-side deduplication by
-  `x-drasi-delivery-id`.
+- The `ChangeService` acknowledgement does not echo a delivery identity.
+  `drasi.network/grpc-delivery` therefore confirms each operation by its own
+  one-change request's exact acknowledgement, not by a batch identity the
+  receiver returns, and sends one request per change.
 - An in-flight attempt is not interrupted by Pause; Pause waits for it, bounded
   by `timeoutMs`. Stop with `Abort` interrupts it immediately.
 - gRPC `RetryInfo` status details are not decoded; only the metadata hints

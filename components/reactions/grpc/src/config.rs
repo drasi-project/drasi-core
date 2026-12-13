@@ -1,11 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration for `drasi.network/grpc-reaction`.
+//! Configuration for `drasi.network/grpc-reaction` and
+//! `drasi.network/grpc-delivery`.
 //!
 //! Every field, its default, range, secrecy and update boundary is listed in
-//! `CONFIGURATION.md`. [`GrpcReactionConfig::definition`] publishes the same
-//! defaults the constructor applies.
+//! `CONFIGURATION.md`. [`GrpcReactionConfig::definition`] and
+//! [`GrpcDeliveryConfig::definition`] publish the same defaults the
+//! constructors apply.
 
 pub mod routing;
 
@@ -33,6 +35,14 @@ pub const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 /// Largest HTTP/2 keepalive interval or timeout, in milliseconds.
 pub const MAX_KEEPALIVE_MS: u64 = 3_600_000;
+/// The host-batching settings, which `drasi.network/grpc-delivery` does not
+/// take: its host delivery runner hands it one operation at a time.
+pub const BATCHING_FIELDS: [&str; 4] = [
+    "maxBatchSize",
+    "batchFlushTimeoutMs",
+    "adaptive",
+    "maxBatchBytes",
+];
 
 fn endpoint() -> String {
     "grpc://localhost:50052".into()
@@ -178,9 +188,13 @@ pub struct Destination {
 impl GrpcReactionConfig {
     /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
-        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+        drasi_plugin_sdk::config::Schema::new(Self::fields())
+    }
+
+    fn fields() -> impl Iterator<Item = drasi_plugin_sdk::config::Field> {
+        use drasi_plugin_sdk::{config::Field, config::ValueType::*};
         use serde_json::json;
-        Schema::new([
+        [
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()),
             Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint."),
@@ -206,7 +220,7 @@ impl GrpcReactionConfig {
             "The default roots are the bundled Mozilla roots. Requires an https:// or grpcs:// \
              endpoint.",
             true,
-        )))
+        ))
     }
 
     /// Returns the exposed configuration. With an `adaptive` object the fixed
@@ -415,6 +429,56 @@ impl GrpcReactionConfig {
             }
         }
         Ok(names)
+    }
+}
+
+/// Settings of `drasi.network/grpc-delivery`: every setting of
+/// [`GrpcReactionConfig`] except the host-batching ones
+/// ([`BATCHING_FIELDS`]). Each request carries one change.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GrpcDeliveryConfig(GrpcReactionConfig);
+
+impl GrpcDeliveryConfig {
+    /// Returns the published configuration schema.
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        drasi_plugin_sdk::config::Schema::new(
+            GrpcReactionConfig::fields().filter(|field| !BATCHING_FIELDS.contains(&field.name())),
+        )
+    }
+
+    /// Parses and validates a configuration object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a host-batching setting, an unknown key, a wrong
+    /// type or a value that [`GrpcReactionConfig::validate`] refuses.
+    pub fn parse(value: Value) -> Result<Self> {
+        if let Some(field) = BATCHING_FIELDS
+            .iter()
+            .find(|field| value.get(**field).is_some())
+        {
+            anyhow::bail!(
+                "unknown field `{field}`: drasi.network/grpc-delivery sends one change per request"
+            );
+        }
+        Ok(Self(GrpcReactionConfig::parse(value)?))
+    }
+
+    /// Returns the exposed configuration, without host-batching settings.
+    pub fn to_value(&self) -> Result<Value> {
+        let mut value = self.0.to_value()?;
+        if let Some(object) = value.as_object_mut() {
+            for field in BATCHING_FIELDS {
+                object.remove(field);
+            }
+        }
+        Ok(value)
+    }
+
+    /// Returns the settings shared with the gRPC reaction, with the
+    /// host-batching settings at their defaults (no batching).
+    pub fn settings(&self) -> &GrpcReactionConfig {
+        &self.0
     }
 }
 

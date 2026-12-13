@@ -189,6 +189,34 @@ The strongest boundary of the changed fields applies. An invalid proposed
 configuration (including a template route that names no bound alias) is
 rejected at assessment.
 
+## gRPC delivery reaction
+
+`drasi.network/grpc-delivery` (implementation `1`, configuration version `1`)
+takes every field above except the host-batching ones (`maxBatchSize`,
+`batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`), which it refuses: the
+host `DeliveryRunner` hands it one operation at a time and each request
+carries one change. Its update boundaries are those above. The component
+also needs the definition's `delivery` field, the runner's ledger on the
+component's store:
+
+```yaml
+reactions:
+  items-out:
+    kind: drasi.network/grpc-delivery
+    inputs: [items]
+    delivery: {failureScope: processRestart, maxStreams: 4, receiptsPerStream: 64}
+    config:
+      endpoint: grpc://127.0.0.1:50064
+      metadata: {x-query-sequence: items}
+```
+
+`failureScope` must be one the component's store survives (`processRestart`
+needs a durable store such as `drasi.rocksdb/indexes`). Each request's
+`x-drasi-delivery-id` is the operation's delivery ID (see
+[DESIGN.md](DESIGN.md#delivery-reaction-drasinetworkgrpc-delivery)). Under
+`onPermanentFailure: skip` an operation the receiver can never accept is
+recorded as completed in the ledger and counted as skipped.
+
 ## Removal and Erase
 
 The reaction owns no destination-side state. Removal with `StateIntent::Erase` is

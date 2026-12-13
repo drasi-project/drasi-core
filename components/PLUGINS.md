@@ -45,7 +45,7 @@ checks every plugin library independently, including its build dependencies.
 | Transformer | [drasi-transformer-geometry](transformers/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
 | Reaction | [drasi-reaction-capture](reactions/capture) | `drasi.standard/capture` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-http](reactions/http) | `drasi.network/http-reaction`, `drasi.network/http-delivery` | Dynamic or Rust SDK |
-| Reaction | [drasi-reaction-grpc](reactions/grpc) | `drasi.network/grpc-reaction` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-grpc](reactions/grpc) | `drasi.network/grpc-reaction`, `drasi.network/grpc-delivery` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-sse](reactions/sse) | `drasi.network/sse-reaction` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-log](reactions/log) | `drasi.standard/log` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-profiler](reactions/profiler) | `drasi.standard/profiler` | Dynamic or Rust SDK |

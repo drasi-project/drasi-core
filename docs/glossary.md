@@ -36,7 +36,8 @@ role is `ComponentRole::Reaction`; its plugins are `drasi-reaction-*` crates in
 completes for it: it declares `HostServices::delivery_reaction`
 (`DeliveryReactionMode::External` or `Transactional`), and the Host's
 `DeliveryRunner` hands it one operation at a time and keeps its delivery
-progress. Example: `drasi.network/http-delivery`.
+progress. Examples: `drasi.network/http-delivery`,
+`drasi.network/grpc-delivery`.
 Every other reaction acknowledges its own inputs.
 
 **Subscriber.** A component that receives another component's output

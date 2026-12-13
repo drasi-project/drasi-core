@@ -24,7 +24,7 @@ use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::graph::*;
 use drasi_network_common::proto::{reaction, source};
 use drasi_plugin_sdk::testing::network::free_port;
-use drasi_reaction_grpc::NETWORK_GRPC_REACTION;
+use drasi_reaction_grpc::{NETWORK_GRPC_DELIVERY, NETWORK_GRPC_REACTION};
 use drasi_reaction_http::{NETWORK_HTTP_DELIVERY, NETWORK_HTTP_REACTION};
 use drasi_source_grpc::NETWORK_GRPC_SOURCE;
 use drasi_source_http::NETWORK_HTTP_SOURCE;
@@ -120,10 +120,11 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
         path.display()
     );
     let plugin = plugins::load(path)?;
-    // The HTTP reaction package also exports its consumer factory,
-    // drasi.network/http-delivery, after the ordinary reaction.
+    // The HTTP and gRPC reaction packages also export their delivery
+    // reaction factories after the ordinary reaction.
     let expected: &[&str] = match kind {
         NETWORK_HTTP_REACTION => &[NETWORK_HTTP_REACTION, NETWORK_HTTP_DELIVERY],
+        NETWORK_GRPC_REACTION => &[NETWORK_GRPC_REACTION, NETWORK_GRPC_DELIVERY],
         _ => &[kind],
     };
     let exported: Vec<String> = plugin

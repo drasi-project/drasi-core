@@ -140,6 +140,7 @@ element is a no-op.
 | `drasi.network/http-reaction` | One request per ordered change (or one `{"batch":[…]}` request per output) | `Handled` after every request returns a configured success status (`202` is not success by default) or is deliberately skipped |
 | `drasi.network/http-delivery` | One batch-confirming request per delivery batch | Delivery reaction (`External`): completes only on an exact `200` echoing the batch identity |
 | `drasi.network/grpc-reaction` | One `ChangeService.ProcessChanges` item per ordered change, batched per output and rendered metadata | `Handled` after an exact acknowledgement |
+| `drasi.network/grpc-delivery` | One `ChangeService.ProcessChanges` request per operation, carrying the operation's delivery ID | Delivery reaction (`External`): each operation completes on an exact acknowledgement; only the one in flight at a failure can repeat |
 | `drasi.network/sse-reaction` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
 | `drasi.standard/log` | One line per change (template, `json` or `compact` format), optionally under a header line | `Handled` after the records are emitted (`log`) or written and flushed (`stdout`/`stderr`) |
 | `drasi.postgres/storedproc`, `drasi.mysql/storedproc`, `drasi.mssql/storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |

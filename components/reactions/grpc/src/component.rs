@@ -45,7 +45,7 @@ use tonic::{
 
 /// Settings read per delivery. Rebuilt as a whole at an in-place update, so a
 /// delivery never sees a mix of old and new settings.
-struct Live {
+pub(crate) struct Live {
     /// Payload format of a change without a templated body. A templated body
     /// replaces the canonical payload, so such a change is built as
     /// [`OutputFormat::Proto`].
@@ -65,7 +65,7 @@ struct Live {
 }
 
 impl Live {
-    fn new(config: &GrpcReactionConfig) -> Result<Self> {
+    pub(crate) fn new(config: &GrpcReactionConfig) -> Result<Self> {
         let adaptive = config
             .adaptive
             .as_ref()
@@ -109,6 +109,53 @@ impl Live {
         })
     }
 
+    /// Projects one change: rendered templates, the protobuf item and its
+    /// request metadata (configured, then rendered, then the identity
+    /// metadata naming the real producing output).
+    pub(crate) fn build(
+        &self,
+        notification: &ChangeNotification,
+    ) -> Result<(ChangeBatchKey, reaction::Change)> {
+        let rendered = match &self.renderer {
+            Some(renderer) => renderer.render(notification)?,
+            None => Default::default(),
+        };
+        let format = if rendered.body.is_some() {
+            OutputFormat::Proto
+        } else {
+            self.output_format
+        };
+        let mut change = build_proto_change(format, notification)?;
+        if let Some(body) = &rendered.body {
+            change.payload = Some(convert_json_to_proto_struct(body));
+        }
+        let mut metadata = self.metadata.clone();
+        for (name, value) in rendered.metadata {
+            metadata.insert(name.to_ascii_lowercase(), value);
+        }
+        metadata.insert(
+            COMPONENT_HEADER.into(),
+            notification.output().component.as_str().to_owned(),
+        );
+        metadata.insert(
+            PORT_HEADER.into(),
+            notification.output().port.as_str().to_owned(),
+        );
+        for (name, value) in &metadata {
+            ascii_metadata(name, value).with_context(|| {
+                format!("request metadata {name} is not valid ASCII gRPC metadata")
+            })?;
+        }
+        Ok((
+            ChangeBatchKey::new(notification, metadata.into_iter().collect()),
+            change,
+        ))
+    }
+
+    pub(crate) fn max_request_bytes(&self) -> usize {
+        self.max_request_bytes
+    }
+
     /// The most changes one request carries. Adaptive requests split at
     /// `adaptive.maxBatchSize`, never at the throughput tier, so a graph
     /// retry of the same inputs sends the same requests with the same
@@ -122,9 +169,116 @@ impl Live {
 }
 
 /// The receiver connection while the reaction is started.
-struct Connection {
+pub(crate) struct Connection {
     endpoint: Endpoint,
     client: ChangeClient,
+}
+
+impl Connection {
+    /// Builds the channel. By default the receiver is not contacted: the
+    /// first delivery connects. With `requireConnectedAtStart`, makes one
+    /// connection attempt bounded by `connectTimeoutMs`, the Start deadline
+    /// and its cancellation; a failed attempt is a retryable Start failure.
+    pub(crate) async fn open(
+        config: &GrpcReactionConfig,
+        ctx: &StartContext,
+    ) -> LifecycleResult<Self> {
+        let endpoint = transport::endpoint(config)?;
+        let channel = if config.require_connected_at_start {
+            let attempt = ctx
+                .scope()
+                .run(async { Ok::<_, LifecycleError>(endpoint.connect().await) })
+                .await?;
+            attempt.map_err(|error| {
+                LifecycleError::retryable(
+                    anyhow::Error::from(error).context("gRPC receiver connection failed"),
+                )
+            })?
+        } else {
+            endpoint.connect_lazy()
+        };
+        Ok(Self {
+            client: transport::client(channel, config),
+            endpoint,
+        })
+    }
+
+    /// Sends one request once, identified by `id`. It completes only when
+    /// the receiver acknowledges every change; any other answer is
+    /// classified for the graph, which owns retries. A failure that needs a
+    /// fresh connection rebuilds the client, so the graph's next attempt
+    /// does not reuse a half-closed or draining one.
+    pub(crate) async fn send(
+        &mut self,
+        live: &Live,
+        config: &GrpcReactionConfig,
+        key: &ChangeBatchKey,
+        changes: Vec<reaction::Change>,
+        id: String,
+    ) -> Result<()> {
+        let mut metadata = key.metadata_map();
+        metadata.insert(DELIVERY_ID_HEADER.into(), id);
+        let mut headers = live.secret.clone();
+        for (name, value) in &metadata {
+            let key: MetadataKey<Ascii> = name.parse()?;
+            headers.insert(key, value.parse()?);
+        }
+        let expected = u32::try_from(changes.len())?;
+        let message = reaction::ProcessChangesRequest {
+            changes: Some(reaction::ChangeBatch {
+                output: Some(key.output_identity()),
+                timestamp: latest_change_timestamp(&changes),
+                changes,
+            }),
+            metadata,
+        };
+        let mut request = Request::from_parts(headers, tonic::Extensions::default(), message);
+        request.set_timeout(live.timeout);
+        let status = match self.client.process_changes(request).await {
+            Ok(response) => {
+                let response = response.into_inner();
+                // The receiver protocol makes both answers final for this request.
+                if !response.success {
+                    return Err(DeliveryFailure::permanent(anyhow::anyhow!(
+                        "gRPC receiver rejected the delivery (success=false; not retried): {}",
+                        sanitize(&response.error)
+                    ))
+                    .into());
+                }
+                if response.items_processed != expected {
+                    return Err(DeliveryFailure::permanent(anyhow::anyhow!(
+                        "gRPC receiver acknowledged {} of {expected} changes; the request is incomplete (not retried)",
+                        response.items_processed
+                    ))
+                    .into());
+                }
+                return Ok(());
+            }
+            Err(status) => status,
+        };
+        let error = anyhow::anyhow!(
+            "gRPC ProcessChanges failed with {:?}: {}",
+            status.code(),
+            sanitize(status.message())
+        );
+        let failure = match transport::classify(&status) {
+            Failure::Permanent => {
+                return Err(anyhow::Error::from(DeliveryFailure::permanent(error))
+                    .context("permanent gRPC failure; not retried"))
+            }
+            Failure::Transient { reconnect, delay } => {
+                if reconnect {
+                    self.client = transport::client(self.endpoint.connect_lazy(), config);
+                }
+                // The graph retries the input in place, no sooner than asked.
+                match delay {
+                    Some(delay) => DeliveryFailure::transient_after(error, delay),
+                    None => DeliveryFailure::transient(error),
+                }
+            }
+        };
+        Err(anyhow::Error::from(failure).context("gRPC delivery failed"))
+    }
 }
 
 /// One change ready to send.
@@ -202,68 +356,6 @@ impl GrpcReaction {
         self.connection.is_some()
     }
 
-    /// Connects during Start with one attempt, bounded by `connectTimeoutMs`,
-    /// the Start deadline and its cancellation. A failed attempt is a
-    /// retryable Start failure.
-    async fn connect_at_start(
-        &self,
-        endpoint: &Endpoint,
-        ctx: &StartContext,
-    ) -> LifecycleResult<tonic::transport::Channel> {
-        let attempt = ctx
-            .scope()
-            .run(async { Ok::<_, LifecycleError>(endpoint.connect().await) })
-            .await?;
-        attempt.map_err(|error| {
-            LifecycleError::retryable(
-                anyhow::Error::from(error).context("gRPC receiver connection failed"),
-            )
-        })
-    }
-
-    /// Projects one change: rendered templates, the protobuf item and its
-    /// request metadata (configured, then rendered, then the identity
-    /// metadata naming the real producing output).
-    fn build(
-        &self,
-        notification: &ChangeNotification,
-    ) -> Result<(ChangeBatchKey, reaction::Change)> {
-        let rendered = match &self.live.renderer {
-            Some(renderer) => renderer.render(notification)?,
-            None => Default::default(),
-        };
-        let format = if rendered.body.is_some() {
-            OutputFormat::Proto
-        } else {
-            self.live.output_format
-        };
-        let mut change = build_proto_change(format, notification)?;
-        if let Some(body) = &rendered.body {
-            change.payload = Some(convert_json_to_proto_struct(body));
-        }
-        let mut metadata = self.live.metadata.clone();
-        for (name, value) in rendered.metadata {
-            metadata.insert(name.to_ascii_lowercase(), value);
-        }
-        metadata.insert(
-            COMPONENT_HEADER.into(),
-            notification.output().component.as_str().to_owned(),
-        );
-        metadata.insert(
-            PORT_HEADER.into(),
-            notification.output().port.as_str().to_owned(),
-        );
-        for (name, value) in &metadata {
-            ascii_metadata(name, value).with_context(|| {
-                format!("request metadata {name} is not valid ASCII gRPC metadata")
-            })?;
-        }
-        Ok((
-            ChangeBatchKey::new(notification, metadata.into_iter().collect()),
-            change,
-        ))
-    }
-
     async fn process(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
         ensure!(self.running(), "gRPC reaction is not started");
         let notifications = inputs
@@ -279,6 +371,7 @@ impl GrpcReaction {
         for notification in notifications {
             // The same change projects the same way every time.
             let built = self
+                .live
                 .build(&notification)
                 .and_then(|(key, change)| {
                     let bytes = change_wire_size(&change);
@@ -347,84 +440,15 @@ impl GrpcReaction {
     async fn flush(&mut self, outcome: &mut InputOutcome, batch: Batch) -> Result<()> {
         let label = batch.key.endpoint();
         let sequence = batch.last().sequence();
-        let result = self.deliver(batch).await;
-        outcome.record(result, &label, sequence)
-    }
-
-    /// Sends one request once. It completes only when the receiver
-    /// acknowledges every change; any other answer is classified for the
-    /// graph, which owns retries. A failure that needs a fresh connection
-    /// rebuilds the client, so the graph's next attempt does not reuse a
-    /// half-closed or draining one.
-    async fn deliver(&mut self, batch: Batch) -> Result<()> {
         let id = delivery_id(&batch.first, batch.last());
-        let mut metadata = batch.key.metadata_map();
-        metadata.insert(DELIVERY_ID_HEADER.into(), id);
-        let mut headers = self.live.secret.clone();
-        for (name, value) in &metadata {
-            let key: MetadataKey<Ascii> = name.parse()?;
-            headers.insert(key, value.parse()?);
-        }
-        let expected = u32::try_from(batch.changes.len())?;
-        let message = reaction::ProcessChangesRequest {
-            changes: Some(reaction::ChangeBatch {
-                output: Some(batch.key.output_identity()),
-                timestamp: latest_change_timestamp(&batch.changes),
-                changes: batch.changes,
-            }),
-            metadata,
-        };
         let connection = self
             .connection
             .as_mut()
             .context("gRPC reaction is not started")?;
-        let mut request = Request::from_parts(headers, tonic::Extensions::default(), message);
-        request.set_timeout(self.live.timeout);
-        let status = match connection.client.process_changes(request).await {
-            Ok(response) => {
-                let response = response.into_inner();
-                // The receiver protocol makes both answers final for this request.
-                if !response.success {
-                    return Err(DeliveryFailure::permanent(anyhow::anyhow!(
-                        "gRPC receiver rejected the delivery (success=false; not retried): {}",
-                        sanitize(&response.error)
-                    ))
-                    .into());
-                }
-                if response.items_processed != expected {
-                    return Err(DeliveryFailure::permanent(anyhow::anyhow!(
-                        "gRPC receiver acknowledged {} of {expected} changes; the request is incomplete (not retried)",
-                        response.items_processed
-                    ))
-                    .into());
-                }
-                return Ok(());
-            }
-            Err(status) => status,
-        };
-        let error = anyhow::anyhow!(
-            "gRPC ProcessChanges failed with {:?}: {}",
-            status.code(),
-            sanitize(status.message())
-        );
-        let failure = match transport::classify(&status) {
-            Failure::Permanent => {
-                return Err(anyhow::Error::from(DeliveryFailure::permanent(error))
-                    .context("permanent gRPC failure; not retried"))
-            }
-            Failure::Transient { reconnect, delay } => {
-                if reconnect {
-                    connection.client =
-                        transport::client(connection.endpoint.connect_lazy(), &self.config);
-                }
-                // The graph retries the input in place, no sooner than asked.
-                match delay {
-                    Some(delay) => DeliveryFailure::transient_after(error, delay),
-                    None => DeliveryFailure::transient(error),
-                }
-            }
-        };
-        Err(anyhow::Error::from(failure).context("gRPC delivery failed"))
+        let result = connection
+            .send(&self.live, &self.config, &batch.key, batch.changes, id)
+            .await;
+        outcome.record(result, &label, sequence)
     }
 }
 
@@ -552,16 +576,7 @@ impl PluginComponent for GrpcReaction {
         if self.running() {
             return Err(anyhow::anyhow!("gRPC reaction is already started").into());
         }
-        let endpoint = transport::endpoint(&self.config)?;
-        let channel = if self.config.require_connected_at_start {
-            self.connect_at_start(&endpoint, ctx).await?
-        } else {
-            endpoint.connect_lazy()
-        };
-        self.connection = Some(Connection {
-            client: transport::client(channel, &self.config),
-            endpoint,
-        });
+        self.connection = Some(Connection::open(&self.config, ctx).await?);
         self.paused = false;
         Ok(())
     }

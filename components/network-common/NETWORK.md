@@ -3,8 +3,9 @@
 The six [independent network component crates](../PLUGINS.md) provide
 ComputationGraph HTTP/gRPC transport, HTTP bootstrap and browser SSE delivery. Each library
 registers its own factories and uses its package name as its plugin identity. The
-HTTP reaction library registers two: the ordinary reaction and the opt-in
-`drasi.network/http-delivery` delivery reaction.
+HTTP and gRPC reaction libraries register two each: the ordinary reaction and
+the opt-in delivery reaction, `drasi.network/http-delivery` and
+`drasi.network/grpc-delivery`.
 Plugin ABI is **0.1.0**, independently of the workspace package version.
 Wire version is **1**, using binary computation envelopes
 and bulk MessagePack buffers. Rebuild libraries built for another plugin ABI
@@ -18,6 +19,7 @@ Each implementation has version `"1"` and configuration version `1`.
 | `drasi.network/http-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/grpc-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/sse-reaction` | `EnvelopeReaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
 

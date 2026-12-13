@@ -3187,7 +3187,7 @@ library and its factories, and each plugin's `README.md`, `DESIGN.md` and
 | Sources | HTTP, gRPC, OpenTelemetry, PostgreSQL, MySQL, SQL Server, SQLite, bridge, counter |
 | Bootstrap providers | HTTP, PostgreSQL, MySQL, SQL Server, SQLite |
 | Transformers | Query, middleware, view, arithmetic, policy, optimization, geometry |
-| Sinks | HTTP, gRPC, SSE, log, capture, profiler, bridge, and stored-procedure sinks for PostgreSQL, MySQL and SQL Server |
+| Sinks | HTTP, gRPC, SSE, log, capture, profiler, bridge, and stored-procedure reactions for PostgreSQL, MySQL and SQL Server |
 
 A few boundaries matter to `drasi-lib` maintainers:
 

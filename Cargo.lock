@@ -1657,6 +1657,7 @@ dependencies = [
  "p384",
  "pem",
  "prost",
+ "prost-types",
  "reqwest",
  "rusqlite",
  "rustls",
