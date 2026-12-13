@@ -693,7 +693,7 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
     assert_eq!(config["target"]["x-drasi-ref"], "component");
     assert_eq!(config["namespace"]["x-drasi-ref"], "namespace");
     assert_eq!(
-        config["readers"]["items"]["properties"]["component"]["x-drasi-ref"],
+        config["readers"]["else"]["items"]["else"]["properties"]["component"]["x-drasi-ref"],
         "component"
     );
     assert_eq!(config["token"]["writeOnly"], true);
@@ -708,4 +708,87 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
     branch("StoreEntry", "test/indexes");
     branch("SecretStoreEntry", "test/secret-store");
     branch("IdentityProviderEntry", "test/identity");
+}
+
+/// A definition validates against the composed schema with a reference at
+/// every position that takes one, and does not with a reference where
+/// none is taken or with a literal at a secret setting (3.10).
+#[test]
+fn a_definition_schema_takes_a_reference_wherever_a_setting_does_and_nowhere_else() {
+    let host = Host::new();
+    let schema = jsonschema::JSONSchema::options()
+        .with_draft(jsonschema::Draft::Draft7)
+        .compile(&crate::definition::definition_schema(
+            &host.factories,
+            &host.providers,
+        ))
+        .unwrap();
+    let valid: Value = yaml_serde::from_str(
+        r#"
+version: 1
+parameters: {P: {default: 1}}
+instance: {startupTimeoutMs: "${param:P}", telemetry: {traceDirectives: "info,${param:P}"}}
+defaults: {pipeCapacity: "${env:CAP:-32}"}
+secretStores:
+  vault: {kind: test/secret-store, config: {path: "${env:VAULT_PATH:-/run}", key: "${env:VAULT_KEY}"}}
+storage:
+  disk: {kind: test/indexes, config: {path: "${definition:dir}/data-${param:P}"}}
+sources:
+  s:
+    kind: test/source
+    config: {host: "db-${param:P}", port: "${env:PORT}", password: "${secret:vault/PW}"}
+transformers:
+  t:
+    kind: test/transformer
+    inputs: [s]
+    config:
+      query: "MATCH (n) WHERE n.v > ${param:P} RETURN n"
+      token: "${env-json:TOKEN}"
+      target: s
+      namespace: s.out
+      readers: ["${env-json:READER}", {component: s}]
+"#,
+    )
+    .unwrap();
+    let problems = |document: &Value| -> Vec<String> {
+        schema
+            .validate(document)
+            .err()
+            .map(|errors| {
+                errors
+                    .map(|error| error.instance_path.to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(problems(&valid), Vec::<String>::new());
+    for (pointer, value) in [
+        ("/transformers/t/config/target", json!("${env:TARGET}")),
+        (
+            "/transformers/t/config/readers/1/component",
+            json!("${param:P}"),
+        ),
+        ("/sources/s/config/password", json!("hunter2")),
+        ("/sources/s/config/password", json!("${param:P}")),
+        ("/sources/s/config/password", json!("${env:PW:-hunter2}")),
+        ("/sources/s/config/port", json!("1${param:P}")),
+        ("/sources/s/config/host", json!("db-${env:HOST}")),
+        ("/secretStores/vault/config/key", json!("${env:KEY}-suffix")),
+        ("/instance/startupTimeoutMs", json!("${secret:TIMEOUT}")),
+        ("/instance/startupTimeoutMs", json!("1${param:P}")),
+        (
+            "/instance/telemetry/traceDirectives",
+            json!("info,${env:LEVEL}"),
+        ),
+        ("/defaults/pipeCapacity", json!("${env-json:CAP}")),
+        ("/sources/s/kind", json!("${env:KIND}")),
+        ("/transformers/t/inputs/0", json!("${param:P}")),
+    ] {
+        let mut document = valid.clone();
+        *document.pointer_mut(pointer).unwrap() = value.clone();
+        assert!(
+            !problems(&document).is_empty(),
+            "{value} is accepted at {pointer}"
+        );
+    }
 }

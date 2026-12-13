@@ -136,7 +136,7 @@ impl SseReactionConfig {
             Field::new("maxPaths", Integer, false, "Maximum number of configured and dynamically rendered event paths, including the base path. Idle dynamic paths are pruned when the bound is reached; exceeding it otherwise fails before broadcasting the input.").default(max_paths()).minimum(1).maximum(MAX_PATHS as u64),
             Field::new("maxSubscribers", Integer, false, "Maximum simultaneously connected event-stream subscribers across all paths; further subscriptions get 503.").default(max_subscribers()).minimum(1).maximum(MAX_SUBSCRIBERS as u64),
             Field::new("allowQueryToken", Boolean, false, "Also accept the bearer token as the access_token query parameter, for browser EventSource clients that cannot set headers. Query strings may be logged by proxies.").default(true),
-            Field::new("corsAllowedOrigins", Array, false, "Origins (scheme://host[:port]) allowed to read cross-origin; [\"*\"] allows any origin. Empty sends no CORS headers.").default(serde_json::json!([])),
+            Field::array("corsAllowedOrigins", false, "Origins (scheme://host[:port]) allowed to read cross-origin; [\"*\"] allows any origin. Empty sends no CORS headers.", Field::item(String, "An origin, scheme://host[:port], or * alone.")).default(serde_json::json!([])).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::try_new(serde_json::json!({"maxItems": MAX_CORS_ORIGINS}))),
             Field::on_permanent_failure(),
         ]
         .into_iter()

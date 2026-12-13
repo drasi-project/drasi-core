@@ -117,7 +117,15 @@ gives the stored state back apart from the IDs DrasiLib assigns.
 `DrasiLib::normalize_definition` returns a definition's normal form, its
 omitted versions filled from the instance's registered factories, and
 `DrasiLib::definition_schema` the definition schema with one `config` branch
-for each registered kind. `definition::export`, `definition::normalize` and
+for each registered kind. A branch's `config` schema is the one the kind's
+plugin publishes (`ComponentFactory::configuration_json_schema`, a provider's
+`ProviderDescriptor::json_schema`) without its derived settings. Each value
+position that takes a reference (3.10 of the specification) is written
+`if <reference> then <reference text> else <value schema>`, with the
+position's description and default beside it; a secret setting takes only a
+secret or environment reference, and a position that names a component, or
+text outside `config` that is not such a setting, refuses one.
+`definition::export`, `definition::normalize` and
 `definition::definition_schema` are the same over a `DesiredInstance` and a
 `CompileContext`.
 

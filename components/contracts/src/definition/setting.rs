@@ -16,6 +16,16 @@ pub const REFERENCE_WORDS: [&str; 6] = [
     "definition:",
 ];
 
+/// A JSON Schema `pattern` that matches text holding a reference: one of
+/// [`REFERENCE_WORDS`] after an unescaped `${`.
+pub const REFERENCE_PATTERN: &str =
+    r"(^|[^$])\$\{(env-json|env|secret-json|secret|param|definition):";
+
+/// A JSON Schema `pattern` that matches text holding a reference that cannot
+/// be part of a longer string: any but a parameter (or `${definition:dir}`,
+/// which is filled when the file is read).
+pub const WHOLE_ONLY_REFERENCE_PATTERN: &str = r"(^|[^$])\$\{(env-json|env|secret-json|secret):";
+
 /// A setting outside a `config` block: a literal value, or a reference that
 /// DrasiLib resolves each time the instance starts.
 ///

@@ -497,6 +497,7 @@ pub(crate) fn providers() -> ProviderRegistry {
         implementation: ImplementationIdentity::try_new(name, "1").unwrap(),
         configuration_version: 1,
         configuration,
+        json_schema: None,
         volatile,
     };
     ProviderRegistry::with(vec![

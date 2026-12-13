@@ -26,8 +26,13 @@ pub struct ProviderDescriptor {
     pub implementation: g::ImplementationIdentity,
     /// The version of the provider's configuration format.
     pub configuration_version: u32,
-    /// The provider's published configuration schema.
+    /// The provider's configuration schema, which DrasiLib validates a
+    /// declared provider's `config` against.
     pub configuration: g::ConfigurationSchema,
+    /// The JSON Schema the provider publishes for its configuration, with
+    /// each setting's description, default and further details, which a
+    /// graph definition's schema composes; `None` uses `configuration`'s.
+    pub json_schema: Option<Value>,
     /// Whether a store from this provider loses its data when the process
     /// ends.
     pub volatile: bool,

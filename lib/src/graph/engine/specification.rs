@@ -899,6 +899,14 @@ impl ConstructedComponent {
 #[async_trait]
 pub trait ComponentFactory: Send + Sync {
     fn descriptor(&self) -> &FactoryDescriptor;
+    /// The JSON Schema this factory publishes for its configuration, with
+    /// each setting's description, default and further details, which a
+    /// graph definition's schema composes
+    /// ([`crate::definition::definition_schema`]). The default is the
+    /// descriptor's configuration schema.
+    fn configuration_json_schema(&self) -> serde_json::Value {
+        self.descriptor().configuration.json_schema()
+    }
     fn query_authoring(&self) -> Option<&dyn crate::graph::QueryAuthoring> {
         None
     }

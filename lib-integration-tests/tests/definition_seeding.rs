@@ -616,6 +616,7 @@ fn late_provider() -> anyhow::Result<ProviderDescriptor> {
             fields: BTreeMap::new(),
             allow_additional: false,
         },
+        json_schema: None,
         volatile: true,
     })
 }

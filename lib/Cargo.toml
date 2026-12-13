@@ -112,6 +112,8 @@ drasi-host-sdk = { workspace = true }
 drasi-transformer-query = { path = "../components/transformers/query" }
 
 ordered-float = "3.7"
+# Definitions are validated against the composed definition schema.
+jsonschema = { version = "0.18", default-features = false }
 rstest = "0.18"
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }

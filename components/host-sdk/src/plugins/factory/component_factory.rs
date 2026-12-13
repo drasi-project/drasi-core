@@ -23,6 +23,10 @@ impl ComponentFactory for PluginComponentFactory {
             None => &self.descriptor,
         }
     }
+    /// The plugin's published schema, with its details.
+    fn configuration_json_schema(&self) -> serde_json::Value {
+        PluginComponentFactory::configuration_schema(self)
+    }
     fn query_authoring(&self) -> Option<&dyn drasi_lib::graph::QueryAuthoring> {
         self.query_authoring
             .get()

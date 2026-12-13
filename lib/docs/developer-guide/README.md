@@ -3340,7 +3340,7 @@ A host sets up telemetry in six steps:
    `TelemetrySettings::new(profile).with_metrics(false)`; for metrics alone,
    `with_tracing(false)`.
 5. **Verify.** Submit a change that produces a query result. Its trace contains
-   `source.publish`, `query.process`, and `sink.handle`, and metrics such as `drasi.component.calls` are
+   `source.publish`, `query.process`, and `reaction.handle`, and metrics such as `drasi.component.calls` are
    labelled with `instance_id` and `component_id`. An input that arrives with
    W3C trace context, which the example's HTTP source accepts, continues the
    sender's trace. Metrics are never sampled, so they keep counting when

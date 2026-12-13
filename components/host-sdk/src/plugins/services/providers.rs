@@ -595,6 +595,10 @@ impl ProviderRegistry {
                 configuration: crate::plugins::runtime_configuration_schema(
                     &metadata.configuration,
                 ),
+                json_schema: Some(crate::plugins::config::json_schema(
+                    &metadata.configuration,
+                    Some(&metadata.details),
+                )),
                 volatile: metadata.volatile,
             })?;
         }

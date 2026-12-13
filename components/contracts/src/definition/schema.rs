@@ -24,9 +24,6 @@ fn either(description: &str, scalar_type: &str, scalar: Value, otherwise: Value)
     Schema::from(schema)
 }
 
-/// Text that holds a reference word not escaped as `$${`.
-const REFERENCE_PATTERN: &str = r"(^|[^$])\$\{(env-json|env|secret-json|secret|param|definition):";
-
 impl<T: JsonSchema> JsonSchema for Setting<T> {
     fn inline_schema() -> bool {
         true
