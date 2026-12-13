@@ -132,6 +132,54 @@
       ],
       "type": "object"
     },
+    "AuthoredField": {
+      "description": "A structural field of a component's entry that the author wrote and\nwhose stored home holds only its effective value (3.13, rule 5). The\nfields kept in the record's bindings are stored as written and need no\nmark.",
+      "oneOf": [
+        {
+          "const": "autoStart",
+          "description": "`autoStart`.",
+          "type": "string"
+        },
+        {
+          "const": "inputMerge",
+          "description": "`inputMerge`.",
+          "type": "string"
+        },
+        {
+          "const": "waitForReaders",
+          "description": "`waitForReaders`.",
+          "type": "string"
+        },
+        {
+          "const": "bootstrap",
+          "description": "`bootstrap: inputs`.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The stream of one output port under `streams`.",
+          "properties": {
+            "stream": {
+              "additionalProperties": false,
+              "properties": {
+                "port": {
+                  "description": "The port.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "port"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "stream"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ChangeDirective": {
       "description": "A directive as a change records it, naming components by ID.",
       "oneOf": [
@@ -329,6 +377,14 @@
           "additionalProperties": false,
           "description": "One component, declared or generated.",
           "properties": {
+            "authoredFields": {
+              "description": "The structural fields its author wrote whose stored value does not\nsay so: an export writes each even when it equals its effective\ndefault (3.13).",
+              "items": {
+                "$ref": "#/definitions/AuthoredField"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
             "authoredIds": {
               "description": "The IDs its author wrote: its own and its steps' (6.3).",
               "items": {
@@ -574,6 +630,14 @@
           "additionalProperties": false,
           "description": "One connection from a producer's output port to a consumer's input\nport.",
           "properties": {
+            "authored": {
+              "description": "The fields of the consumer's input the author wrote whose stored\nvalue does not say so: an export writes each even when it equals its\neffective default (3.13, rule 5).",
+              "items": {
+                "$ref": "#/definitions/InputField"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
             "consumer": {
               "description": "The consumer's ID.",
               "type": "string"
@@ -992,6 +1056,101 @@
       ],
       "type": "object"
     },
+    "ConnectionSetting": {
+      "description": "A setting of a connection's pipe or policy, which a reference may fill.",
+      "oneOf": [
+        {
+          "const": "Capacity",
+          "description": "The pipe's capacity.",
+          "type": "string"
+        },
+        {
+          "const": "MaxBytes",
+          "description": "A bounded pipe's size limit.",
+          "type": "string"
+        },
+        {
+          "const": "LagPolicy",
+          "description": "A broadcast pipe's lag policy.",
+          "type": "string"
+        },
+        {
+          "const": "Retention",
+          "description": "A retained or `qos` pipe's retention.",
+          "type": "string"
+        },
+        {
+          "const": "GapPolicy",
+          "description": "A retained or `qos` pipe's gap policy.",
+          "type": "string"
+        },
+        {
+          "const": "Subscriber",
+          "description": "A `qos` pipe's subscriber name.",
+          "type": "string"
+        },
+        {
+          "const": "Start",
+          "description": "A `qos` pipe's subscription start.",
+          "type": "string"
+        },
+        {
+          "const": "MaxFileBytes",
+          "description": "`policy.stateTransfer.temporaryFile.maxFileBytes`.",
+          "type": "string"
+        },
+        {
+          "const": "BootstrapWindowEnvelopes",
+          "description": "`policy.bootstrapWindow.maxEnvelopes`.",
+          "type": "string"
+        },
+        {
+          "const": "BootstrapWindowBytes",
+          "description": "`policy.bootstrapWindow.maxBytes`.",
+          "type": "string"
+        },
+        {
+          "const": "RequiredForCreation",
+          "description": "`policy.requiredForCreation`.",
+          "type": "string"
+        },
+        {
+          "const": "RequiredForBinding",
+          "description": "`policy.requiredForBinding`.",
+          "type": "string"
+        },
+        {
+          "const": "DynamicallyReplaceable",
+          "description": "`policy.dynamicallyReplaceable`.",
+          "type": "string"
+        },
+        {
+          "const": "RebindOnConsumerReplace",
+          "description": "`policy.rebindOnConsumerReplace`.",
+          "type": "string"
+        },
+        {
+          "const": "Activation",
+          "description": "`policy.activation`.",
+          "type": "string"
+        },
+        {
+          "const": "PropagateFailure",
+          "description": "`policy.propagateFailure`.",
+          "type": "string"
+        },
+        {
+          "const": "FenceProducerOnFailure",
+          "description": "`policy.fenceProducerOnFailure`.",
+          "type": "string"
+        },
+        {
+          "const": "OrphanPermitted",
+          "description": "`policy.orphanPermitted`.",
+          "type": "string"
+        }
+      ]
+    },
     "Defaults": {
       "additionalProperties": false,
       "description": "Graph-wide defaults. They are stored, so components added later get them.",
@@ -1241,6 +1400,44 @@
         "version"
       ],
       "type": "object"
+    },
+    "InputField": {
+      "description": "A field of an input whose stored home, the connection, keeps only its\neffective value (3.13, rule 5).",
+      "oneOf": [
+        {
+          "const": "label",
+          "description": "`as`.",
+          "type": "string"
+        },
+        {
+          "const": "pipeKind",
+          "description": "`pipe.kind`.",
+          "type": "string"
+        },
+        {
+          "const": "stateTransfer",
+          "description": "`policy.stateTransfer`.",
+          "type": "string"
+        },
+        {
+          "const": "maxEntryBytes",
+          "description": "A `qos` pipe's `maxEntryBytes`, a setting of its channel.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A setting of its `pipe` or `policy`.",
+          "properties": {
+            "setting": {
+              "$ref": "#/definitions/ConnectionSetting"
+            }
+          },
+          "required": [
+            "setting"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "InputMerge": {
       "description": "How a component with several inputs takes their events.",

@@ -411,6 +411,11 @@ pub struct ComponentRecord {
     /// or without a state lane.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_initial_state: BTreeSet<ConnectionKey>,
+    /// The structural fields its author wrote whose stored value does not
+    /// say so: an export writes each even when it equals its effective
+    /// default (3.13).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored_fields: BTreeSet<AuthoredField>,
     /// The fingerprints its declaration returned when it was configured,
     /// with their version: a change is planned from them (7.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -435,6 +440,90 @@ struct StoredFingerprints {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+/// A structural field of a component's entry that the author wrote and
+/// whose stored home holds only its effective value (3.13, rule 5). The
+/// fields kept in the record's bindings are stored as written and need no
+/// mark.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum AuthoredField {
+    /// `autoStart`.
+    AutoStart,
+    /// `inputMerge`.
+    InputMerge,
+    /// `waitForReaders`.
+    WaitForReaders,
+    /// `bootstrap: inputs`.
+    Bootstrap,
+    /// The stream of one output port under `streams`.
+    Stream {
+        /// The port.
+        #[cfg_attr(feature = "schema", schemars(with = "String"))]
+        port: PortId,
+    },
+}
+
+/// A field of an input whose stored home, the connection, keeps only its
+/// effective value (3.13, rule 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum InputField {
+    /// `as`.
+    Label,
+    /// `pipe.kind`.
+    PipeKind,
+    /// `policy.stateTransfer`.
+    StateTransfer,
+    /// A `qos` pipe's `maxEntryBytes`, a setting of its channel.
+    MaxEntryBytes,
+    /// A setting of its `pipe` or `policy`.
+    Setting(ConnectionSetting),
+}
+
+/// A setting of a connection's pipe or policy, which a reference may fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ConnectionSetting {
+    /// The pipe's capacity.
+    Capacity,
+    /// A bounded pipe's size limit.
+    MaxBytes,
+    /// A broadcast pipe's lag policy.
+    LagPolicy,
+    /// A retained or `qos` pipe's retention.
+    Retention,
+    /// A retained or `qos` pipe's gap policy.
+    GapPolicy,
+    /// A `qos` pipe's subscriber name.
+    Subscriber,
+    /// A `qos` pipe's subscription start.
+    Start,
+    /// `policy.stateTransfer.temporaryFile.maxFileBytes`.
+    MaxFileBytes,
+    /// `policy.bootstrapWindow.maxEnvelopes`.
+    BootstrapWindowEnvelopes,
+    /// `policy.bootstrapWindow.maxBytes`.
+    BootstrapWindowBytes,
+    /// `policy.requiredForCreation`.
+    RequiredForCreation,
+    /// `policy.requiredForBinding`.
+    RequiredForBinding,
+    /// `policy.dynamicallyReplaceable`.
+    DynamicallyReplaceable,
+    /// `policy.rebindOnConsumerReplace`.
+    RebindOnConsumerReplace,
+    /// `policy.activation`.
+    Activation,
+    /// `policy.propagateFailure`.
+    PropagateFailure,
+    /// `policy.fenceProducerOnFailure`.
+    FenceProducerOnFailure,
+    /// `policy.orphanPermitted`.
+    OrphanPermitted,
 }
 
 /// The stores, identity and settings an author named for a component, in
@@ -562,6 +651,11 @@ pub struct ConnectionRecord {
     /// policy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ReferenceSite>,
+    /// The fields of the consumer's input the author wrote whose stored
+    /// value does not say so: an export writes each even when it equals its
+    /// effective default (3.13, rule 5).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored: BTreeSet<InputField>,
 }
 
 impl ConnectionRecord {

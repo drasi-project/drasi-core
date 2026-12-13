@@ -152,6 +152,29 @@ pub fn state_rebuild(factory: &dyn ComponentFactory, starting_state: bool) -> Co
     }
 }
 
+/// What the object an update replaces does with the state it owns when it
+/// is disposed (7.3): a reset of a factory that cannot rebuild state erases
+/// it (`StateIntent::Erase` with `DisposeReason::Replacement`), so the new
+/// object starts from none of it, while the graph keeps the component's
+/// input positions, output numbering and source progress; every other
+/// replacement, a rebootstrap and a reset the factory carries out itself
+/// included, keeps it.
+pub(crate) fn replaced_state(
+    plan: Option<&crate::graph::ComponentUpdatePlan>,
+    factory: &dyn ComponentFactory,
+) -> crate::graph::StateIntent {
+    match plan {
+        Some(plan)
+            if plan.mode == ComponentUpdateMode::Recreate
+                && plan.data == ComponentUpdateData::Reset
+                && !factory.supports_state_reconstruction() =>
+        {
+            crate::graph::StateIntent::Erase
+        }
+        _ => crate::graph::StateIntent::Preserve,
+    }
+}
+
 /// Whether `component` takes a starting state in `topology`, as its build
 /// finds it: from a bound bootstrap provider (its `bootstrap` dependency),
 /// a seed on a bootstrap input, or an input that asks its producer for one

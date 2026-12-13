@@ -371,9 +371,14 @@ pub(super) async fn execute_reserved(
                         },
                     })
                 } else if plan.replace.contains(&id) {
-                    Some(super::super::Retirement::preserve(
-                        crate::graph::DisposeReason::Replacement,
-                    ))
+                    // A reset of a kind that cannot rebuild its state
+                    // erases what the component owns; the graph keeps its
+                    // input positions, output numbering and source
+                    // progress (7.3).
+                    Some(super::super::Retirement {
+                        reason: crate::graph::DisposeReason::Replacement,
+                        intent: replaced_state(graph, &plan, &id),
+                    })
                 } else {
                     None
                 },
@@ -687,6 +692,23 @@ pub(super) async fn execute_reserved(
         report.summary = OperationSummary::CompletedWithFailures;
     }
     Ok(report)
+}
+
+/// What the object `plan` replaces for `id` does with the state it owns
+/// ([`crate::graph::engine::replaced_state`]).
+fn replaced_state(
+    graph: &Graph,
+    plan: &ReconciliationPreview,
+    id: &ComponentId,
+) -> crate::graph::StateIntent {
+    let update = plan.updates.get(id);
+    match update.and_then(|update| graph.factories.get(&update.proposed.implementation)) {
+        Some(factory) => crate::graph::engine::replaced_state(
+            update.map(|update| &update.plan),
+            factory.as_ref(),
+        ),
+        None => crate::graph::StateIntent::Preserve,
+    }
 }
 
 /// Records a post-commit step's failure on the committed report.

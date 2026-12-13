@@ -1036,6 +1036,9 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
         .expect("component creation identity fixture");
     let mut desired = core.desired_configuration()?.desired;
     desired.topology.components.clear();
+    // The record keeps the `autoStart` the definition wrote; it goes with
+    // the component.
+    desired.configuration.components.clear();
     let removed = core
         .apply_desired_state(receipt.revision, "remove", desired)
         .await?;

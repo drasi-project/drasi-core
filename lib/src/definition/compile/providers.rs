@@ -543,8 +543,8 @@ impl Compiler<'_, '_> {
             description: provider
                 .description
                 .and_then(|text| values::literal_text(text).ok()),
-            // `false` is the default, so it is not kept (3.13 rule 5).
-            temporary: provider.temporary.filter(|temporary| *temporary),
+            // Kept as written, `false` included (3.13 rule 5).
+            temporary: provider.temporary,
             context: provider.context.cloned().unwrap_or_default(),
             config,
             owner: self

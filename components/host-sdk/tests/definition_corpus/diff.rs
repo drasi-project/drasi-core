@@ -664,10 +664,12 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                                 .all(|(path, ..)| path == "/autoStart")
                     },
                 )?;
+                // Writing `autoStart` also records that the author wrote it
+                // (3.13 rule 5).
                 for operation in operations {
                     if changed(operation)
                         .iter()
-                        .any(|(path, ..)| path != "/autoStart")
+                        .any(|(path, ..)| path != "/autoStart" && path != "/authoredFields")
                     {
                         return Err(format!("{} changes more than autoStart", operation.key()));
                     }
@@ -705,7 +707,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                 target: format!("{name}.waitForReaders"),
                 definition: edited,
                 check: Box::new(move |_, _, operations| {
-                    only_update(operations, &key, &["/waitForReaders"])
+                    only_update(operations, &key, &["/waitForReaders", "/authoredFields"])
                 }),
             });
         }
@@ -857,13 +859,22 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             propagate_failure: Some(Setting::Value(!propagates)),
             ..first.policy.clone().unwrap_or_default()
         });
+        // Each also records the input fields the author wrote (3.13 rule 5).
         for (operator, input, prefixes) in [
-            ("change a pipe capacity", capacity, vec!["/pipe"]),
-            ("change a pipe kind", kind_change, vec!["/pipe"]),
+            (
+                "change a pipe capacity",
+                capacity,
+                vec!["/pipe", "/authored"],
+            ),
+            (
+                "change a pipe kind",
+                kind_change,
+                vec!["/pipe", "/authored"],
+            ),
             (
                 "change a policy key",
                 policy,
-                vec!["/policy/propagate_failure"],
+                vec!["/policy/propagate_failure", "/authored"],
             ),
         ] {
             if first.pipe.as_ref().and_then(|pipe| pipe.kind) != Some(PipeKind::Bounded)
@@ -897,7 +908,10 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                                 // there.
                                 (all_under(operation, &prefixes)
                                     || (operator == "change a pipe capacity"
-                                        && all_under(operation, &["/pipe", "/references"])))
+                                        && all_under(
+                                            operation,
+                                            &["/pipe", "/references", "/authored"],
+                                        )))
                                     && (edge(operation) || operator == "change a pipe capacity")
                             } else {
                                 operator == "change a pipe capacity"

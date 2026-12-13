@@ -138,9 +138,10 @@ pub struct Capabilities {
     /// The component owns state outside the Host (for example rows or
     /// objects in an external system) that its Dispose permanently erases
     /// with `StateIntent::Erase`. Never implies permission to erase
-    /// borrowed/shared state. The Host requests `Erase` on every deletion
-    /// whether or not this is declared; a component that owns nothing
-    /// completes it as a no-op.
+    /// borrowed/shared state. The Host requests `Erase` on every deletion,
+    /// and on the replacement of a reset (a state change of a kind that
+    /// cannot rebuild its state), whether or not this is declared; a
+    /// component that owns nothing completes it as a no-op.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erases_owned_state: bool,
     /// The factory lists and erases the owned state of components that no

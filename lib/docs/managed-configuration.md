@@ -102,7 +102,9 @@ back as a graph definition in normal form (specification 3.13). It reads only
 the stored desired state, never the running graph: each component by its role
 section and name with its `kind`, `version` and `config` (derived settings left
 out, component IDs written as names, references in their `${...}` spelling),
-its inputs in rank order, each setting that differs from its default, the
+its inputs in rank order, each setting the author wrote (even one equal to its
+default, so that a later change of `defaults` does not move it) or that differs
+from its default, the
 declared stores and providers, `defaults`, `instance` and `parameters`. It
 writes no generated component, resource entry, port or default stream, never a
 secret (the stored state holds only references) and never the value an

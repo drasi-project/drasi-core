@@ -81,7 +81,12 @@ impl Host {
     /// The export of what `text` seeds, checked against its normal form
     /// (law 1) and against the state it compiles back to (law 3).
     fn round(&self, text: &str) -> GraphDefinition {
-        let definition = GraphDefinition::from_yaml(text).unwrap();
+        self.round_definition(&GraphDefinition::from_yaml(text).unwrap())
+    }
+
+    /// [`Self::round`] of a definition.
+    fn round_definition(&self, definition: &GraphDefinition) -> GraphDefinition {
+        let definition = definition.clone();
         let stored = self.seed(&definition);
         let exported = self.export(&stored, false);
         assert_eq!(exported, self.normalize(&definition), "law 1");
@@ -246,57 +251,263 @@ sources:
     );
 }
 
+/// The component `late`'s ID in the rule 5 tests, so that it can write its
+/// default stream.
+const LATE: &str = "00000000-0000-4000-8000-0000000000a1";
+
+/// Each structural field an author can write equal to its effective
+/// default, as `(section, name, field, value)`: the definition writes each,
+/// and a definition that writes none inherits them all.
+fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)> {
+    vec![
+        ("instance", "", "feedbackShutdown", json!(false)),
+        ("instance", "", "shutdownTimeoutMs", json!(60000)),
+        (
+            "instance",
+            "",
+            "telemetry",
+            json!({"profile": "off", "linkLimits": {"maxLinks": 128}}),
+        ),
+        ("defaults", "", "storage", json!("memory")),
+        ("defaults", "", "autoStart", json!(true)),
+        ("defaults", "", "pipeCapacity", json!(32)),
+        ("defaults", "", "snapshots", json!({"maxReaders": 16})),
+        ("storage", "main", "temporary", json!(false)),
+        ("sources", "orders", "autoStart", json!(true)),
+        ("sources", "orders", "waitForReaders", json!(false)),
+        ("transformers", "late", "storage", json!("memory")),
+        ("transformers", "late", "publication", json!("atomic")),
+        ("transformers", "late", "inputMerge", json!("arrival")),
+        ("transformers", "late", "identity", json!("none")),
+        (
+            "transformers",
+            "late",
+            "snapshots",
+            json!({"outputs": ["orders"], "timeoutMs": 300000}),
+        ),
+        ("transformers", "late", "bootstrap", json!("inputs")),
+        (
+            "transformers",
+            "late",
+            "streams",
+            json!({"out": format!("{LATE}/out")}),
+        ),
+        (
+            "transformers",
+            "late",
+            "inputs",
+            json!([{
+                "from": "orders",
+                "pipe": {"kind": "bounded", "capacity": 32},
+                "policy": {
+                    "requiredForBinding": true,
+                    "activation": "independent",
+                    "stateTransfer": "stream",
+                    "bootstrapWindow": {"maxEnvelopes": 1024}
+                }
+            }]),
+        ),
+        (
+            "reactions",
+            "notify",
+            "inputs",
+            json!([{"from": "late", "as": "late"}]),
+        ),
+        (
+            "transformers",
+            "watch",
+            "inputs",
+            json!([{
+                "from": "late",
+                "pipe": {
+                    "kind": "qos",
+                    "storage": "main",
+                    "capacity": 10,
+                    "maxEntryBytes": drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES.get(),
+                    "recovery": {"kind": "replay", "receiptCapacity": 8}
+                }
+            }]),
+        ),
+    ]
+}
+
+/// A definition of `orders`, `late` and the store `main` that writes each
+/// of `fields`.
+fn written(fields: &[(&str, &str, &str, Value)]) -> GraphDefinition {
+    let mut document = json!({
+        "version": 1,
+        "instance": {"allowExternalComponentIds": true},
+        "storage": {"main": {"kind": "test/indexes", "config": {"path": "./data"}}},
+        "sources": {"orders": {"kind": "test/source"}},
+        "transformers": {
+            "late": {"kind": "test/stateful", "id": LATE, "inputs": ["orders"]},
+            "watch": {"kind": "test/stateful", "inputs": ["late"]},
+        },
+        "reactions": {"notify": {"kind": "test/reaction", "inputs": ["late"]}},
+    });
+    for (section, name, field, value) in fields {
+        let entry = if name.is_empty() {
+            document[*section] = document.get(*section).cloned().unwrap_or(json!({}));
+            &mut document[*section]
+        } else {
+            &mut document[*section][*name]
+        };
+        entry[*field] = value.clone();
+    }
+    serde_json::from_value(document).unwrap()
+}
+
+/// `field` of the exported `definition`, as `(section, name, field)` says.
+fn exported_field(definition: &GraphDefinition, section: &str, name: &str, field: &str) -> Value {
+    let document = value(definition);
+    let entry = if name.is_empty() {
+        &document[section]
+    } else {
+        &document[section][name]
+    };
+    entry.get(field).cloned().unwrap_or(Value::Null)
+}
+
 #[test]
-fn rule_5_a_field_equal_to_its_effective_default_is_omitted() {
+fn rule_5_a_structural_field_the_author_wrote_is_written_back_even_when_it_is_the_default() {
     let host = Host::new();
-    let explicit = r#"
-version: 1
-instance:
-  allowExternalComponentIds: false
-  shutdownTimeoutMs: 60000
-  telemetry: {profile: "off", linkLimits: {maxLinks: 128}}
-defaults: {storage: memory, autoStart: true, pipeCapacity: 32, snapshots: {maxReaders: 16}}
-storage:
-  main: {kind: test/indexes, temporary: false, config: {path: ./data}}
-sources:
-  orders: {kind: test/source, autoStart: true, waitForReaders: false}
-transformers:
-  late:
-    kind: test/stateful
-    storage: memory
-    publication: atomic
-    inputMerge: arrival
-    identity: none
-    snapshots: {timeoutMs: 300000}
-    inputs:
-    - from: orders
-      port: out
-      pipe: {kind: bounded, capacity: 32}
-      policy: {requiredForBinding: true, activation: independent, bootstrapWindow: {maxEnvelopes: 1024}}
-"#;
-    let bare = r#"
+    for case in authored_defaults() {
+        let (section, name, field, value) = &case;
+        let exported = host.round_definition(&written(std::slice::from_ref(&case)));
+        assert_eq!(
+            exported_field(&exported, section, name, field),
+            *value,
+            "{section}.{name}.{field} is written back as written"
+        );
+        // Written equal to its default, it says the same as an inherited
+        // value: the stored state differs only in what it records.
+        let inherited = host.round_definition(&written(&[]));
+        let bare = match *field {
+            "inputs" => written(&[])
+                .components()
+                .find(|(_, each, _)| each.as_str() == *name)
+                .map(|(_, _, entry)| serde_json::to_value(&entry.inputs).unwrap())
+                .unwrap(),
+            _ => Value::Null,
+        };
+        assert_eq!(
+            exported_field(&inherited, section, name, field),
+            bare,
+            "{section}.{name}.{field} is omitted where the author did not write it"
+        );
+    }
+    // All of them together come back as written, in one document, and in
+    // the export a write-back makes (Drasi Server's `persistConfig`).
+    let all = written(&authored_defaults());
+    let exported = host.round_definition(&all);
+    let written_back = export(
+        &host.seed(&all),
+        &host.context(),
+        ExportOptions::authored_ids(),
+    )
+    .unwrap();
+    for (section, name, field, value) in authored_defaults() {
+        assert_eq!(exported_field(&exported, section, name, field), value);
+        assert_eq!(
+            exported_field(&written_back, section, name, field),
+            value,
+            "the write-back keeps {section}.{name}.{field}"
+        );
+    }
+}
+
+#[test]
+fn rule_5_an_authored_store_and_capacity_equal_to_the_default_stay_when_defaults_change() {
+    let host = Host::new();
+    let exported = host.round(
+        r#"
 version: 1
 storage:
   main: {kind: test/indexes, config: {path: ./data}}
 sources:
   orders: {kind: test/source}
 transformers:
-  late: {kind: test/stateful, inputs: [orders]}
-"#;
-    assert_eq!(host.round(explicit), host.round(bare));
-    let stored = |text| host.seed(&GraphDefinition::from_yaml(text).unwrap());
-    let (explicit, bare) = (stored(explicit), stored(bare));
-    assert_eq!(explicit.instance, bare.instance);
-    assert_eq!(explicit.defaults, bare.defaults);
-    assert_eq!(explicit.providers, bare.providers);
-    assert_eq!(
-        explicit
-            .configuration
-            .components
-            .values()
-            .collect::<Vec<_>>(),
-        bare.configuration.components.values().collect::<Vec<_>>()
+  late: {kind: test/stateful, storage: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
+  other: {kind: test/stateful, inputs: [orders]}
+"#,
     );
+    assert_eq!(
+        value(&exported)["transformers"]["late"]["storage"],
+        json!("memory")
+    );
+    assert_eq!(
+        value(&exported)["transformers"]["other"].get("storage"),
+        None
+    );
+    // The author adds `defaults.storage` to the exported document: the
+    // component that named `memory` stays on it, the one that inherited
+    // the default moves.
+    let mut edited = exported.clone();
+    edited.defaults =
+        Some(serde_json::from_value(json!({"storage": "main", "pipeCapacity": 64})).unwrap());
+    let stored = host.seed(&edited);
+    let slot_store = |name: &str| {
+        let component = stored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == name)
+            .unwrap();
+        let id = component.descriptor.id().clone();
+        let ComponentConstruction::Factory(specification) = &component.construction else {
+            panic!("a factory component");
+        };
+        let processing = &specification.dependencies["processing"][0];
+        stored.topology.resource_dependencies[processing]
+            .keys()
+            .map(|resource| resource.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+            + &format!(" ({id})")
+    };
+    assert!(
+        slot_store("late").starts_with("storage/memory"),
+        "{}",
+        slot_store("late")
+    );
+    assert!(
+        slot_store("other").starts_with("storage/main"),
+        "{}",
+        slot_store("other")
+    );
+    let capacity = |name: &str| {
+        let consumer = stored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == name)
+            .unwrap()
+            .descriptor
+            .id()
+            .clone();
+        let relationship = stored
+            .topology
+            .relationships
+            .iter()
+            .find(|relationship| relationship.definition.to.component == consumer)
+            .unwrap();
+        match &relationship.pipe {
+            DesiredPipe::Bounded { capacity } => *capacity,
+            other => panic!("a bounded pipe: {other:?}"),
+        }
+    };
+    assert_eq!(capacity("late"), 32, "the capacity the author wrote stays");
+    assert_eq!(
+        capacity("other"),
+        64,
+        "the inherited capacity follows the default"
+    );
+    let again = host.export(&stored, false);
+    assert_eq!(
+        value(&again)["transformers"]["late"]["storage"],
+        json!("memory")
+    );
+    assert_eq!(value(&again)["transformers"]["other"].get("storage"), None);
 }
 
 #[test]
@@ -333,7 +544,7 @@ reactions:
     kind: test/reaction
     inputs:
     - {from: wide, port: out}
-    - {from: wide, port: audit, as: wide.audit}
+    - {from: wide, port: audit}
     - {from: feed, as: totals}
     - a.b
 "#,
@@ -396,7 +607,11 @@ transformers:
     inputs: [a, {from: b, initialState: false}]
 "#,
     );
-    assert_eq!(value(&some)["transformers"]["t"].get("bootstrap"), None);
+    // Written, `bootstrap: inputs` stays (rule 5).
+    assert_eq!(
+        value(&some)["transformers"]["t"]["bootstrap"],
+        json!("inputs")
+    );
     assert_eq!(
         inputs(&some, "t"),
         [json!("a"), json!({"from": "b", "initialState": false})]

@@ -637,3 +637,40 @@ async fn transactional_state_survives_process_exit_at_commit() -> anyhow::Result
     }
     Ok(())
 }
+
+/// A reset erases the consumer's business state and keeps its progress, so
+/// a replayed input stays a duplicate; a deletion erases both (7.3).
+#[tokio::test(flavor = "current_thread")]
+async fn a_reset_erases_business_state_and_keeps_delivery_progress() -> anyhow::Result<()> {
+    let path = tempfile::tempdir()?;
+    let mut delivery = state_runner(path.path()).await?;
+    let identity = producer("out");
+    let batch = input(&identity, 1, 2);
+    delivery
+        .deliver_transactional(&batch, &Stateful::default())
+        .await?;
+    assert_eq!(
+        delivery.read_state("count").await?,
+        Some(ElementValue::Integer(2))
+    );
+    delivery.erase_business_state().await?;
+    assert_eq!(delivery.read_state("count").await?, None);
+    assert_eq!(delivery.progress().await?[0].handled_sequence, 1);
+    let replayed = Stateful::default();
+    delivery.deliver_transactional(&batch, &replayed).await?;
+    assert!(
+        replayed.attempts.lock().expect("attempts").is_empty(),
+        "the kept progress makes the replayed input a duplicate"
+    );
+    delivery
+        .deliver_transactional(&input(&identity, 2, 1), &Stateful::default())
+        .await?;
+    assert_eq!(
+        delivery.read_state("count").await?,
+        Some(ElementValue::Integer(1)),
+        "the consumer counts from none"
+    );
+    delivery.erase().await?;
+    assert!(delivery.progress().await?.is_empty());
+    delivery.shutdown().await
+}

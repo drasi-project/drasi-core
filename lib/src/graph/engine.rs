@@ -75,11 +75,11 @@ pub use topology::{
     BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe, DesiredRelationship,
     DesiredTopology, FactoryRegistry, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
 };
-pub(crate) use update_plan::comparable_inputs;
 pub use update_plan::{
     change_class, plan_for_change, specification_fallback, specification_fingerprints,
     state_rebuild, takes_starting_state, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
 };
+pub(crate) use update_plan::{comparable_inputs, replaced_state};
 
 use super::{
     validate_connection, validate_identifier, validate_reaction_completion, validate_schema,

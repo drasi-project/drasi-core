@@ -1174,10 +1174,16 @@ impl Operations {
                     {
                         return Err(topology("unconstructed declaration has unfinished component lifecycle work"));
                     }
+                    // The admission journal holds the component's output,
+                    // which a removal erases and a reset keeps (7.3).
+                    let erase_journal = retirement.is_some_and(|retirement| {
+                        retirement.intent == crate::graph::StateIntent::Erase
+                            && retirement.reason == crate::graph::DisposeReason::Removal
+                    });
                     // An object already disposed (after its initialization
                     // failed) cannot be asked again; the graph still erases
                     // what it keeps for the component.
-                    if erase && lease.disposed && lease.component.is_constructed() {
+                    if erase_journal && lease.disposed && lease.component.is_constructed() {
                         super::super::erase_owned_admission(&lease.component, &resources).await
                             .map_err(|source| component_error(&node, "erase admission journal", source.into()))?;
                     }
@@ -1207,7 +1213,9 @@ impl Operations {
                         // The component may read admission-backed state while
                         // erasing; its graph-owned journal goes after, and a
                         // failed erase retries the (idempotent) disposal.
-                        if retirement.intent == crate::graph::StateIntent::Erase {
+                        if retirement.intent == crate::graph::StateIntent::Erase
+                            && retirement.reason == crate::graph::DisposeReason::Removal
+                        {
                             super::super::erase_owned_admission(&lease.component, &resources).await
                                 .map_err(|source| component_error(&node, "erase admission journal", source.into()))?;
                         }

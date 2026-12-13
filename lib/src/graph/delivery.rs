@@ -691,6 +691,24 @@ impl DeliveryRunner {
         Ok(())
     }
 
+    /// Erases this consumer's transactional business state and keeps its
+    /// progress ledger, for a reset that builds the consumer as a new one
+    /// while it reads on from where it was (7.3). Idempotent.
+    pub async fn erase_business_state(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.transaction.recovery_required(),
+            "delivery progress requires cleanup and reconstruction"
+        );
+        let elements = self.transaction.resources().indexes().element_index.clone();
+        self.transaction
+            .run(async {
+                elements.clear().await?;
+                Ok(())
+            })
+            .await?;
+        Ok(())
+    }
+
     pub async fn shutdown(&mut self) -> anyhow::Result<()> {
         self.transaction.shutdown().await?;
         Ok(())

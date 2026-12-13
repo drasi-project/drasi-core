@@ -9,7 +9,8 @@
 //! component by its role section and name with its `kind`, `version` and
 //! `config` (less derived settings, IDs named, references in their `${...}`
 //! spelling), its inputs from the connections in rank order, and each
-//! structural field only where it differs from its effective default. It
+//! structural field the author wrote, as the configuration record keeps it,
+//! or that differs from its effective default. It
 //! writes no derived setting, generated component, resource entry, port or
 //! stream that is the default, and no ID unless asked for exact identity or
 //! for the IDs the author wrote.
@@ -29,14 +30,15 @@ use super::{
     GraphDefinition, Guarantee, IdentityProviderEntry, InputEntry, InputMerge, InputSettings,
     InstanceSettings, LagPolicy, PipeEntry, PipeKind, PluginConfig, PolicyEntry, ProviderSection,
     QosRecovery, QosRecoveryKind, RecoveryEntry, Retention, RoleSection, SecretStoreEntry, Setting,
-    StartAfter, StateTransfer, StepEntry, StoreEntry, SubscriptionStart, SubscriptionStartName,
-    TemporaryFileLimits, TemporaryFileTransfer, APPLICATION_KIND, MEMORY_STORE, REFERENCE_WORDS,
+    StartAfter, StateTransfer, StateTransferName, StepEntry, StoreEntry, SubscriptionStart,
+    SubscriptionStartName, TemporaryFileLimits, TemporaryFileTransfer, APPLICATION_KIND,
+    MEMORY_STORE, REFERENCE_WORDS,
 };
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references::escape;
 use crate::management::{
-    ConnectionSetting, DesiredInstance, DesiredProvider, IdentityBinding, ReferenceAddress,
-    ReferenceSite, ResourceOrigin, ResourceSetting,
+    AuthoredField, ConnectionSetting, DesiredInstance, DesiredProvider, IdentityBinding,
+    InputField, ReferenceAddress, ReferenceSite, ResourceOrigin, ResourceSetting,
 };
 
 #[cfg(test)]
@@ -481,7 +483,7 @@ impl<'a> Exporter<'a> {
                         kind: provider.kind.clone(),
                         version,
                         description,
-                        temporary: provider.temporary.filter(|temporary| *temporary),
+                        temporary: provider.temporary,
                         config,
                     },
                 );
@@ -602,6 +604,9 @@ impl<'a> Exporter<'a> {
             streams.as_ref(),
         );
         let record = self.desired.configuration.components.get(id);
+        let authored = |field: AuthoredField| {
+            record.is_some_and(|record| record.authored_fields.contains(&field))
+        };
         let bindings = record
             .map(|record| record.bindings.clone())
             .unwrap_or_default();
@@ -664,16 +669,24 @@ impl<'a> Exporter<'a> {
                 .iter()
                 .find(|requirement| &requirement.consumer == id)
                 .map(recovery),
-            auto_start: (component.lifecycle.auto_start != auto_start)
-                .then_some(component.lifecycle.auto_start),
+            auto_start: (component.lifecycle.auto_start != auto_start
+                || authored(AuthoredField::AutoStart))
+            .then_some(component.lifecycle.auto_start),
             input_merge: match component.input_merge {
                 g::InputMergePolicy::EventTimeAcrossStreams => Some(InputMerge::EventTime),
-                g::InputMergePolicy::Arrival => None,
+                g::InputMergePolicy::Arrival => {
+                    authored(AuthoredField::InputMerge).then_some(InputMerge::Arrival)
+                }
             },
             streams: component
                 .streams
                 .iter()
-                .filter(|(port, stream)| stream.as_str() != format!("{id}/{port}"))
+                .filter(|(port, stream)| {
+                    stream.as_str() != format!("{id}/{port}")
+                        || authored(AuthoredField::Stream {
+                            port: (*port).clone(),
+                        })
+                })
                 .map(|(port, stream)| (port.to_string(), stream.to_string()))
                 .collect(),
             completion: if application {
@@ -684,7 +697,11 @@ impl<'a> Exporter<'a> {
             } else {
                 None
             },
-            wait_for_readers: topology.readiness_required.contains(id).then_some(true),
+            wait_for_readers: if topology.readiness_required.contains(id) {
+                Some(true)
+            } else {
+                authored(AuthoredField::WaitForReaders).then_some(false)
+            },
             isolation: record.and_then(|record| record.isolation.clone()),
         })
     }
@@ -768,7 +785,9 @@ impl<'a> Exporter<'a> {
                         .then(|| label.clone())
                     })
                 })
-                .filter(|label| *label != default_label);
+                .filter(|label| {
+                    *label != default_label || self.authored_input(edge, InputField::Label)
+                });
             let requested = relationship.policy.initial_state != Some(false);
             let config = input
                 .item
@@ -817,9 +836,10 @@ impl<'a> Exporter<'a> {
                         capacity: Some(capacity),
                     }),
             })),
-            None => {
-                (!inputs.is_empty() && !asks).then_some(BootstrapEntry::Mode(BootstrapMode::None))
-            }
+            None if !inputs.is_empty() && !asks => Some(BootstrapEntry::Mode(BootstrapMode::None)),
+            None => record
+                .is_some_and(|record| record.authored_fields.contains(&AuthoredField::Bootstrap))
+                .then_some(BootstrapEntry::Mode(BootstrapMode::Inputs)),
         };
         (inputs, bootstrap)
     }
@@ -937,7 +957,7 @@ impl<'a> Exporter<'a> {
 
     /// A connection setting as written: its reference, unless it came from
     /// one of the `defaults` settings at `defaults`; otherwise its value
-    /// when it differs from `default`.
+    /// when the author wrote it or it differs from `default` (3.13, rule 5).
     fn setting<T: PartialEq>(
         &self,
         edge: &g::EdgeDefinition,
@@ -951,9 +971,26 @@ impl<'a> Exporter<'a> {
                 None
             }
             Some(site) => Some(Setting::Reference(site.expression.clone())),
-            None if default == Some(&value) => None,
+            None if default == Some(&value)
+                && !self.authored_input(edge, InputField::Setting(which)) =>
+            {
+                None
+            }
             None => Some(Setting::Value(value)),
         }
+    }
+
+    /// Whether the author wrote `field` of the input `edge` (3.13, rule 5).
+    fn authored_input(&self, edge: &g::EdgeDefinition, field: InputField) -> bool {
+        self.desired
+            .configuration
+            .components
+            .get(&edge.to.component)
+            .is_some_and(|record| {
+                record
+                    .authored_inputs
+                    .contains(&crate::management::authored_input(edge, field))
+            })
     }
 
     /// The literal `defaults.pipeCapacity`, or 32 when it is not written;
@@ -1086,6 +1123,12 @@ impl<'a> Exporter<'a> {
             g::DesiredPipe::Qos(qos) => self.qos(&mut pipe, qos, edge, field),
             g::DesiredPipe::External { .. } => {}
         }
+        if pipe.kind.is_none() && self.authored_input(edge, InputField::PipeKind) {
+            pipe.kind = Some(match &relationship.pipe {
+                g::DesiredPipe::Qos(_) => PipeKind::Qos,
+                _ => PipeKind::Bounded,
+            });
+        }
         (pipe != PipeEntry::default()).then_some(pipe)
     }
 
@@ -1174,10 +1217,12 @@ impl<'a> Exporter<'a> {
         pipe.max_entry_bytes = written(ResourceSetting::MaxEntryBytes, &field.key("maxEntryBytes"))
             .map(Setting::Reference)
             .or_else(|| {
-                channel
+                let bytes = channel
                     .and_then(|channel| channel.max_entry_bytes)
-                    .filter(|bytes| *bytes != drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES)
-                    .map(|bytes| Setting::Value(bytes.get() as u64))
+                    .unwrap_or(drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES);
+                (bytes != drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES
+                    || self.authored_input(edge, InputField::MaxEntryBytes))
+                .then_some(Setting::Value(bytes.get() as u64))
             });
         if let Some(StoredQosRecovery::Replay { receipt_capacity }) = recovery {
             let at = field.key("recovery");
@@ -1201,7 +1246,8 @@ impl<'a> Exporter<'a> {
         }
     }
 
-    /// The input's `policy`: each setting that differs from its default.
+    /// The input's `policy`: each setting the author wrote or that differs
+    /// from its default.
     fn policy(
         &self,
         relationship: &g::DesiredRelationship,
@@ -1252,7 +1298,9 @@ impl<'a> Exporter<'a> {
         };
         let entry = PolicyEntry {
             state_transfer: match policy.state_transfer {
-                g::StateTransfer::Stream => None,
+                g::StateTransfer::Stream => self
+                    .authored_input(edge, InputField::StateTransfer)
+                    .then_some(StateTransfer::Named(StateTransferName::Stream)),
                 g::StateTransfer::TemporaryFile { max_file_bytes } => {
                     Some(StateTransfer::TemporaryFile(TemporaryFileTransfer {
                         temporary_file: TemporaryFileLimits {

@@ -37,6 +37,13 @@ impl DataFile {
         Ok(serde_json::from_slice(&std::fs::read(&self.path)?)?)
     }
 
+    /// Erases the counter's state: it starts from none.
+    fn erase(&self) -> anyhow::Result<()> {
+        let _lock = self.writes.lock().expect("managed update fixture");
+        std::fs::write(&self.path, "0")?;
+        Ok(())
+    }
+
     fn add(&self, value: i64) -> anyhow::Result<i64> {
         use std::io::Write;
         let _lock = self.writes.lock().expect("managed update fixture");
@@ -74,6 +81,8 @@ struct Factory {
     /// opinion.
     live: Option<UpdateBoundary>,
     events: Mutex<Vec<Event>>,
+    /// The reason and intent of each disposal.
+    disposals: Mutex<Vec<(DisposeReason, StateIntent)>>,
     input: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<i64>>>,
     output: mpsc::UnboundedSender<i64>,
     data: Arc<DataFile>,
@@ -111,6 +120,7 @@ impl Factory {
                 change,
                 live,
                 events: Mutex::new(Vec::new()),
+                disposals: Mutex::new(Vec::new()),
                 input: Arc::new(tokio::sync::Mutex::new(receiver)),
                 output,
                 data,
@@ -303,8 +313,18 @@ impl Component for Counter {
         self.record("stop");
         Ok(())
     }
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
+    /// The counter's total is state it owns, kept by component ID: an
+    /// erasing disposal erases it.
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         self.record("dispose");
+        self.factory
+            .disposals
+            .lock()
+            .expect("managed update fixture")
+            .push((context.reason(), context.intent()));
+        if context.erases_owned_state() {
+            self.factory.data.erase()?;
+        }
         Ok(())
     }
     async fn pause(&mut self, _context: &drasi_lib::graph::PauseContext) -> anyhow::Result<()> {
@@ -594,6 +614,11 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
                                 "start"
                             ]
                         );
+                        // A recreation that preserves keeps the state.
+                        assert_eq!(
+                            *factory.disposals.lock().expect("managed update fixture"),
+                            [(DisposeReason::Replacement, StateIntent::Preserve)]
+                        );
                     }
                 }
                 core.shutdown().await?;
@@ -606,8 +631,9 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
 
 /// A change of the state fingerprint erases the state of a component whose
 /// factory does not rebuild state, and builds it as a new one is (P12): the
-/// live object cannot lower it, and the new object gets no reconstruction
-/// directive.
+/// live object cannot lower it, the new object gets no reconstruction
+/// directive, and the replaced object erases the state it owns, so the
+/// component starts from none of it (7.3).
 #[tokio::test]
 async fn a_state_change_resets_the_component_whatever_its_live_object_says() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
@@ -655,8 +681,16 @@ async fn a_state_change_resets_the_component_whatever_its_live_object_says() -> 
         events.iter().all(|event| event.operation.is_none()),
         "a reset builds the component as a new one is: {events:?}"
     );
+    assert_eq!(
+        *factory.disposals.lock().expect("managed update fixture"),
+        [(DisposeReason::Replacement, StateIntent::Erase)]
+    );
     input.send(3)?;
-    assert_eq!(received(&mut output).await?, 10);
+    assert_eq!(
+        received(&mut output).await?,
+        6,
+        "the total before the reset is gone"
+    );
     core.shutdown().await?;
     Ok(())
 }
@@ -797,5 +831,50 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         assert!(load(&file.0)?.current().pending_updates.is_empty());
         restored.shutdown().await?;
     }
+    Ok(())
+}
+
+/// A reset applied by a process that has not started the component yet
+/// (a reopened instance, before its start) erases the component's own state
+/// too: after the start it counts from none of it.
+#[tokio::test]
+async fn a_reset_in_a_reopened_instance_before_its_start_erases_the_state() -> anyhow::Result<()> {
+    let file = OwnedFile::new()?;
+    let store = Arc::new(FileStore::new(file.0.clone()));
+    let data = DataFile::new(file.0.with_extension("counter"))?;
+    let (factory, input, mut output) = Factory::new(FingerprintChange::State, None, data.clone());
+    let core = instance(factory.clone(), Some(store.clone())).await?;
+    add_counter(&core, &factory).await?;
+    input.send(4)?;
+    assert_eq!(received(&mut output).await?, 4);
+    core.shutdown().await?;
+    drop(core);
+
+    let (reopened, reopened_input, mut reopened_output) =
+        Factory::new(FingerprintChange::State, None, data.clone());
+    let core = instance(reopened.clone(), Some(store)).await?;
+    let receipt = change_factor(&core, "reset", 2).await?;
+    assert_eq!(
+        receipt.updates()?[0].plan,
+        ComponentUpdatePlan {
+            mode: ComponentUpdateMode::Recreate,
+            data: ComponentUpdateData::Reset,
+        }
+    );
+    core.start().await?;
+    completed(&core).await?;
+    core.component_by_name(
+        &drasi_core_types::ComponentName::try_new("counter").expect("fixture component name"),
+    )?
+    .wait_started()
+    .await?;
+    reopened_input.send(3)?;
+    assert_eq!(
+        received(&mut reopened_output).await?,
+        6,
+        "the total before the reset is gone: {:?}",
+        reopened.disposals.lock().expect("managed update fixture")
+    );
+    core.shutdown().await?;
     Ok(())
 }

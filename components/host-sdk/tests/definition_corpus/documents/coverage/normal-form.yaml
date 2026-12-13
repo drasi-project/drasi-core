@@ -1,9 +1,9 @@
 # Normal form (3.13): fields written in a spelling an export does not write,
-# so that the laws (6.4) check each compiles as its normal form does: explicit
-# defaults, a secret that names the definition's only secret store, an input
-# map that says only its producer, a label equal to its default, and
-# `bootstrap: inputs` with every input declining starting state (which is
-# `bootstrap: none`).
+# so that the laws (6.4) check each compiles as its normal form does: a secret
+# that names the definition's only secret store, an input map that says only
+# its producer, and `bootstrap: inputs` with every input declining starting
+# state (which is `bootstrap: none`). Its explicit defaults, and a label equal
+# to its default, are written back as written (rule 5).
 
 version: 1
 instance:

@@ -398,10 +398,17 @@ impl Component for PluginDeliveryReactionProxy {
         self.disposing = true;
         self.cleanup_required = true;
         // Deleting the reaction erases its delivery progress and business
-        // state, which the Host keeps for it; a retried disposal erases again.
+        // state, which the Host keeps for it; a reset erases only the
+        // business state, and the delivery progress, its positions in its
+        // inputs, continues (7.3). A retried disposal erases again.
         if context.erases_owned_state() {
             self.reopen().await?;
-            self.runner.as_mut().context("opened")?.erase().await?;
+            let runner = self.runner.as_mut().context("opened")?;
+            if context.reason() == DisposeReason::Removal {
+                runner.erase().await?;
+            } else {
+                runner.erase_business_state().await?;
+            }
         }
         self.close_delivery().await?;
         self.component.dispose(context).await?;

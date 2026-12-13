@@ -53,8 +53,8 @@ use drasi_contracts::configuration_change::SnapshotsBinding;
 use drasi_contracts::resources::OutputSnapshotSelector;
 
 use crate::management::{
-    ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance, DesiredProvider,
-    IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin,
+    AuthoredField, ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance,
+    DesiredProvider, IdentityBinding, InputField, ReferenceAddress, ReferenceSite, ResourceOrigin,
 };
 
 mod generated;
@@ -221,8 +221,8 @@ pub fn compile(
 }
 
 /// The normal form of `definition` (3.13): the definition as written, with
-/// every `version` the host resolves filled in, every structural field equal
-/// to its effective default omitted, inputs in their shortest form,
+/// every `version` the host resolves filled in, every structural field the
+/// author wrote kept as written, inputs in their shortest form,
 /// `bootstrap` and `initialState` as rule 8 says, no `id` and no
 /// `instance.id`, and secret references in their shortest spelling.
 /// References, parameters included, stay as written.
@@ -718,6 +718,10 @@ pub(super) struct Compiler<'d, 'c> {
     context: &'c CompileContext<'c>,
     /// Each setting's reference as written, by the field it was written in.
     expressions: BTreeMap<String, String>,
+    /// Every field the definition writes, outside `config` blocks.
+    written: BTreeSet<String>,
+    /// The input fields the author wrote, by connection (3.13, rule 5).
+    authored_inputs: BTreeSet<(g::EdgeDefinition, InputField)>,
     issues: Vec<DefinitionIssue>,
     uses_configuration: Cell<bool>,
     secret_stores: BTreeMap<String, g::ResourceId>,
@@ -794,6 +798,14 @@ impl<'d, 'c> Compiler<'d, 'c> {
             authored,
             context,
             expressions: BTreeMap::new(),
+            written: {
+                let mut written = BTreeSet::new();
+                if let Ok(document) = serde_json::to_value(authored) {
+                    fields(&document, &Location::root(), &mut written);
+                }
+                written
+            },
+            authored_inputs: BTreeSet::new(),
             issues: Vec::new(),
             uses_configuration: Cell::new(false),
             secret_stores: BTreeMap::new(),
@@ -1766,6 +1778,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 inputs: member.order.clone(),
                 authored_ids,
                 authored_initial_state: member.authored_initial_state.clone(),
+                authored_fields: authored_fields(entry),
+                authored_inputs: BTreeSet::new(),
                 fingerprints: fingerprints.get(index).cloned().flatten(),
             };
             if !record.is_empty() {
@@ -1795,6 +1809,21 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         .collect(),
                 });
             }
+        }
+        for (edge, field) in std::mem::take(&mut self.authored_inputs) {
+            if !self
+                .relationships
+                .iter()
+                .any(|relationship| relationship.definition == edge)
+            {
+                continue;
+            }
+            self.configuration
+                .components
+                .entry(edge.to.component.clone())
+                .or_default()
+                .authored_inputs
+                .insert(crate::management::authored_input(&edge, field));
         }
         topology.components.append(&mut self.generated);
         topology.relationships = std::mem::take(&mut self.relationships);
@@ -1881,12 +1910,62 @@ fn undeclared_identity(who: &str, identity: &str) -> String {
     )
 }
 
+/// The structural fields `entry` writes whose home in the topology keeps
+/// only the effective value (3.13, rule 5).
+fn authored_fields(entry: &ComponentEntry) -> BTreeSet<AuthoredField> {
+    let mut fields = BTreeSet::new();
+    for (written, field) in [
+        (entry.auto_start.is_some(), AuthoredField::AutoStart),
+        (entry.input_merge.is_some(), AuthoredField::InputMerge),
+        (
+            entry.wait_for_readers.is_some(),
+            AuthoredField::WaitForReaders,
+        ),
+        (
+            entry.bootstrap == Some(super::BootstrapEntry::Mode(super::BootstrapMode::Inputs)),
+            AuthoredField::Bootstrap,
+        ),
+    ] {
+        if written {
+            fields.insert(field);
+        }
+    }
+    fields.extend(
+        entry
+            .streams
+            .keys()
+            .filter_map(|port| g::PortId::try_new(port.as_str()).ok())
+            .map(|port| AuthoredField::Stream { port }),
+    );
+    fields
+}
+
 fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::FailureMode {
     references::failure_mode(scope)
 }
 
 /// Collects every string and key outside a `config` block that holds a
 /// reference, with the field it is written in.
+/// Every field `value` writes at `location`, outside `config` blocks.
+fn fields(value: &Value, location: &Location, written: &mut BTreeSet<String>) {
+    written.insert(location.to_string());
+    match value {
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                fields(item, &location.index(index), written);
+            }
+        }
+        Value::Object(members) => {
+            for (key, member) in members {
+                if key != "config" {
+                    fields(member, &location.key(key), written);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn shaped(value: &Value, location: &Location, found: &mut Vec<(Location, String)>) {
     match value {
         Value::String(text) if super::holds_reference(text) => {

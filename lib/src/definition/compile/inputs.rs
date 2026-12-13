@@ -18,7 +18,9 @@ use super::super::{
 use super::{lit, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references;
-use crate::management::{ConnectionSetting, ReferenceAddress, ResourceOrigin, ResourceSetting};
+use crate::management::{
+    ConnectionSetting, InputField, ReferenceAddress, ResourceOrigin, ResourceSetting,
+};
 
 /// The default capacity of a pipe that names none (3.9).
 pub(crate) const DEFAULT_PIPE_CAPACITY: u64 = 32;
@@ -65,9 +67,6 @@ pub(super) struct InputFacts {
     /// state lane: the producer must give starting state by its declaration
     /// (M1.d).
     pub(super) starting_state_written: bool,
-    /// Whether the producer is a source with `admission`, whose journal the
-    /// input reads.
-    pub(super) journal: bool,
 }
 
 /// A producer port read through `qos` pipes in one store.
@@ -113,7 +112,16 @@ impl Compiler<'_, '_> {
         edge: &g::EdgeDefinition,
         fields: impl IntoIterator<Item = (Location, ConnectionSetting)>,
     ) {
+        let defaults = Location::root().key("defaults");
         for (field, setting) in fields {
+            // A value the input takes from `defaults` is not the input's own.
+            if self.written.contains(field.as_str())
+                && !self.expressions.contains_key(field.as_str())
+                && !field.as_str().starts_with(defaults.as_str())
+            {
+                self.authored_inputs
+                    .insert((edge.clone(), InputField::Setting(setting)));
+            }
             self.site(
                 &field,
                 ReferenceAddress::Connection {
@@ -719,6 +727,27 @@ impl Compiler<'_, '_> {
                 from.clone(),
                 g::Endpoint::new(consumer_id.clone(), to_port.clone()),
             );
+            for (written, authored) in [
+                (settings.label.is_some(), InputField::Label),
+                (
+                    settings
+                        .pipe
+                        .as_ref()
+                        .is_some_and(|pipe| pipe.kind.is_some()),
+                    InputField::PipeKind,
+                ),
+                (
+                    settings
+                        .policy
+                        .as_ref()
+                        .is_some_and(|policy| policy.state_transfer.is_some()),
+                    InputField::StateTransfer,
+                ),
+            ] {
+                if written {
+                    self.authored_inputs.insert((edge.clone(), authored));
+                }
+            }
             let policy = self.policy(
                 settings.policy.as_ref(),
                 initial_state,
@@ -755,7 +784,6 @@ impl Compiler<'_, '_> {
                 requires_running,
                 activation_written,
                 starting_state_written: settings.initial_state == Some(true) && !lane,
-                journal: self.members[producer].journal.is_some(),
             });
             resolved.push(Input {
                 producer,
@@ -1373,6 +1401,15 @@ impl Compiler<'_, '_> {
                 (location.key("start"), ConnectionSetting::Start),
             ],
         );
+        // The channel keeps `maxEntryBytes` only when it differs from its
+        // default; the connection records that its author wrote it.
+        let max_entry = location.key("maxEntryBytes");
+        if self.written.contains(max_entry.as_str())
+            && !self.expressions.contains_key(max_entry.as_str())
+        {
+            self.authored_inputs
+                .insert((edge.clone(), InputField::MaxEntryBytes));
+        }
         let definition = g::QosChannelDefinition {
             stream,
             capacity,

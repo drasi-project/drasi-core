@@ -260,3 +260,48 @@ fn a_state_change_rebootstraps_only_a_reconstructing_factory_with_a_starting_sta
         );
     }
 }
+
+/// Only a reset of a factory that cannot rebuild its state erases what the
+/// replaced object owns; a rebootstrap, a preserving recreation and a reset
+/// the factory carries out itself keep it (7.3).
+#[test]
+fn only_a_reset_of_a_kind_that_cannot_rebuild_erases_the_replaced_objects_state() {
+    use crate::graph::{ComponentUpdatePlan, StateIntent};
+    let plan = |mode, data| Some(ComponentUpdatePlan { mode, data });
+    let recreate = ComponentUpdateMode::Recreate;
+    for (plan, reconstructs, expected) in [
+        (
+            plan(recreate, ComponentUpdateData::Reset),
+            false,
+            StateIntent::Erase,
+        ),
+        (
+            plan(recreate, ComponentUpdateData::Reset),
+            true,
+            StateIntent::Preserve,
+        ),
+        (
+            plan(recreate, ComponentUpdateData::Rebootstrap),
+            true,
+            StateIntent::Preserve,
+        ),
+        (
+            plan(recreate, ComponentUpdateData::Preserve),
+            false,
+            StateIntent::Preserve,
+        ),
+        (
+            plan(ComponentUpdateMode::Restart, ComponentUpdateData::Preserve),
+            false,
+            StateIntent::Preserve,
+        ),
+        // A `replace` directive without an update.
+        (None, false, StateIntent::Preserve),
+    ] {
+        assert_eq!(
+            replaced_state(plan.as_ref(), &Probe::new(reconstructs, false)),
+            expected,
+            "{plan:?}, reconstructs: {reconstructs}"
+        );
+    }
+}

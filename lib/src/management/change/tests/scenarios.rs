@@ -111,7 +111,6 @@ fn a_definition_in_an_equivalent_form_is_an_empty_change() {
     let base = seed(BASE);
     let longhand = r#"
 version: 1
-defaults: {autoStart: true}
 reactions:
   alerts:
     kind: test/plain-reaction
@@ -120,15 +119,57 @@ reactions:
 transformers:
   late:
     kind: test/transformer
-    inputs: [{from: orders, port: out, pipe: {kind: bounded, capacity: 32}}]
+    inputs: [{from: orders, port: out}]
+sources:
+  stock: {kind: test/feed, config: {}}
+  orders: {kind: test/feed, controlInputs: []}
+"#;
+    assert_change(&base, &apply(&base, longhand), vec![]);
+}
+
+#[test]
+fn a_structural_field_written_equal_to_its_default_changes_only_the_record() {
+    // 3.13 rule 5: the author's fields are kept, so writing one equal to
+    // its default is recorded, and the stored component does not change.
+    let base = seed(BASE);
+    let written = r#"
+version: 1
+defaults: {autoStart: true}
+reactions:
+  alerts: {kind: test/plain-reaction, inputs: [late]}
+transformers:
+  late:
+    kind: test/transformer
+    inputs: [{from: orders, pipe: {kind: bounded, capacity: 32}}]
     inputMerge: arrival
     autoStart: true
     bootstrap: inputs
 sources:
-  stock: {kind: test/feed, waitForReaders: false, config: {}}
-  orders: {kind: test/feed, controlInputs: []}
+  stock: {kind: test/feed, waitForReaders: false}
+  orders: {kind: test/feed}
 "#;
-    assert_change(&base, &apply(&base, longhand), vec![]);
+    assert_change(
+        &base,
+        &apply(&base, written),
+        vec![
+            updated(RecordKey::Graph).field("/defaults", Value::Null, json!({"autoStart": true})),
+            updated(component(&base, "late")).field(
+                "/authoredFields",
+                Value::Null,
+                json!(["autoStart", "inputMerge", "bootstrap"]),
+            ),
+            updated(component(&base, "stock")).field(
+                "/authoredFields",
+                Value::Null,
+                json!(["waitForReaders"]),
+            ),
+            updated(connection(&base, "orders", "out", "late", "in")).field(
+                "/authored",
+                Value::Null,
+                json!(["pipeKind", {"setting": "Capacity"}]),
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -350,7 +391,9 @@ sources:
     assert_change(
         &base,
         &next,
-        vec![updated(component(&base, "stock")).field("/autoStart", json!(true), json!(false))],
+        vec![updated(component(&base, "stock"))
+            .field("/autoStart", json!(true), json!(false))
+            .field("/authoredFields", Value::Null, json!(["autoStart"]))],
     );
 }
 
@@ -470,17 +513,26 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_readers_update_the_compo
             "stock: {kind: test/feed, streams: {out: stock-stream}}",
             updated(stock.clone())
                 .field("/streams/out", out(&base, "stock"), json!("stock-stream"))
-                .field("/config/stream/Literal", out(&base, "stock"), json!("stock-stream")),
+                .field("/config/stream/Literal", out(&base, "stock"), json!("stock-stream"))
+                .field(
+                    "/authoredFields",
+                    Value::Null,
+                    json!([{"stream": {"port": "out"}}]),
+                ),
         ),
         (
             "stock: {kind: test/feed}",
             "stock: {kind: test/feed, autoStart: false}",
-            updated(stock.clone()).field("/autoStart", json!(true), json!(false)),
+            updated(stock.clone())
+                .field("/autoStart", json!(true), json!(false))
+                .field("/authoredFields", Value::Null, json!(["autoStart"])),
         ),
         (
             "inputs: [orders]}",
             "inputs: [orders], inputMerge: eventTime}",
-            updated(late.clone()).field("/inputMerge", json!("arrival"), json!("eventTime")),
+            updated(late.clone())
+                .field("/inputMerge", json!("arrival"), json!("eventTime"))
+                .field("/authoredFields", Value::Null, json!(["inputMerge"])),
         ),
         (
             "inputs: [orders]}",
@@ -498,7 +550,9 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_readers_update_the_compo
         (
             "stock: {kind: test/feed}",
             "stock: {kind: test/feed, waitForReaders: true}",
-            updated(stock.clone()).field("/waitForReaders", Value::Null, json!(true)),
+            updated(stock.clone())
+                .field("/waitForReaders", Value::Null, json!(true))
+                .field("/authoredFields", Value::Null, json!(["waitForReaders"])),
         ),
         (
             "alerts: {kind: test/plain-reaction, inputs: [late]}",
@@ -1200,7 +1254,9 @@ fn pipe_kind_capacity_and_settings_update_the_connection() {
     assert_change(
         &base,
         &capacity,
-        vec![updated(late.clone()).field("/pipe/Bounded/capacity", json!(32), json!(4))],
+        vec![updated(late.clone())
+            .field("/pipe/Bounded/capacity", json!(32), json!(4))
+            .field("/authored", Value::Null, json!([{"setting": "Capacity"}]))],
     );
     let bytes = apply(&capacity, &with("{capacity: 4, maxBytes: 4096}"));
     assert_change(
@@ -1212,6 +1268,11 @@ fn pipe_kind_capacity_and_settings_update_the_connection() {
                 "/pipe/ByteBounded",
                 Value::Null,
                 json!({"capacity": 4, "max_bytes": 4096}),
+            )
+            .field(
+                "/authored",
+                json!([{"setting": "Capacity"}]),
+                json!([{"setting": "Capacity"}, {"setting": "MaxBytes"}]),
             )],
     );
     let broadcast = apply(
@@ -1231,6 +1292,11 @@ fn pipe_kind_capacity_and_settings_update_the_connection() {
                 "/pipe/Broadcast",
                 Value::Null,
                 json!({"capacity": 4, "lag_policy": "SkipWithNotification"}),
+            )
+            .field(
+                "/authored",
+                json!([{"setting": "Capacity"}, {"setting": "MaxBytes"}]),
+                json!(["pipeKind", {"setting": "Capacity"}, {"setting": "LagPolicy"}]),
             )],
     );
 }
@@ -1273,6 +1339,11 @@ fn qos_and_retained_pipes_bring_their_entries() {
                         "start": "Earliest",
                         "subscriber": id(&base, "totals").to_string()
                     }),
+                )
+                .field(
+                    "/authored",
+                    Value::Null,
+                    json!(["pipeKind", {"setting": "Capacity"}]),
                 ),
         ],
     );
@@ -1300,6 +1371,16 @@ fn qos_and_retained_pipes_bring_their_entries() {
                 "/pipe/Qos/subscriber",
                 json!(id(&base, "totals").to_string()),
                 json!("reader"),
+            )
+            .field(
+                "/authored",
+                json!(["pipeKind", {"setting": "Capacity"}]),
+                json!([
+                    "pipeKind",
+                    {"setting": "Capacity"},
+                    {"setting": "Subscriber"},
+                    {"setting": "Start"}
+                ]),
             )],
     );
     let history = format!("retained/{}/in/{orders}/out", id(&base, "totals"));
@@ -1348,36 +1429,41 @@ fn qos_pipe(desired: &DesiredInstance) -> Value {
 fn policy_keys_update_the_connection() {
     let base = seed(BASE);
     let late = connection(&base, "orders", "out", "late", "in");
-    for (policy, path, before, after) in [
+    for (policy, path, before, after, setting) in [
         (
             "{propagateFailure: true}",
             "/policy/propagate_failure",
             json!(false),
             json!(true),
+            "PropagateFailure",
         ),
         (
             "{activation: requiresRunning}",
             "/policy/activation",
             json!("Independent"),
             json!("RequiresRunning"),
+            "Activation",
         ),
         (
             "{requiredForCreation: true}",
             "/policy/required_for_creation",
             json!(false),
             json!(true),
+            "RequiredForCreation",
         ),
         (
             "{orphanPermitted: true}",
             "/policy/orphan_permitted",
             json!(false),
             json!(true),
+            "OrphanPermitted",
         ),
         (
             "{bootstrapWindow: {maxEnvelopes: 10}}",
             "/policy/bootstrap_window/max_envelopes",
             json!(1024),
             json!(10),
+            "BootstrapWindowEnvelopes",
         ),
     ] {
         let next = apply(
@@ -1391,7 +1477,11 @@ fn policy_keys_update_the_connection() {
         assert_change(
             &base,
             &next,
-            vec![updated(late.clone()).field(path, before, after)],
+            vec![updated(late.clone()).field(path, before, after).field(
+                "/authored",
+                Value::Null,
+                json!([{ "setting": setting }]),
+            )],
         );
     }
 }
@@ -1673,6 +1763,11 @@ fn defaults_update_the_graph_and_every_value_they_fill() {
         vec![
             updated(RecordKey::Graph).field("/defaults", Value::Null, json!({"autoStart": false})),
             updated(component(&base, "orders")).field("/autoStart", json!(true), json!(false)),
+            updated(component(&base, "stock")).field(
+                "/authoredFields",
+                Value::Null,
+                json!(["autoStart"]),
+            ),
             updated(component(&base, "late")).field("/autoStart", json!(true), json!(false)),
             updated(component(&base, "alerts")).field("/autoStart", json!(true), json!(false)),
         ],

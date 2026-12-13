@@ -125,6 +125,10 @@ pub fn commit_mutations(change: &ConfigurationChange) -> Vec<MutationIntent> {
                 }
                 (ChangeRecord::Connection(before), ChangeRecord::Connection(after)) => {
                     match (before.unbound, after.unbound) {
+                        // A change of what the author wrote alone (3.13
+                        // rule 5) binds nothing.
+                        (false, false)
+                            if before.pipe == after.pipe && before.policy == after.policy => {}
                         (_, false) => intents.push(MutationIntent::Bind(edge(after))),
                         (false, true) => intents.push(MutationIntent::Unbind(edge(before))),
                         (true, true) => {}

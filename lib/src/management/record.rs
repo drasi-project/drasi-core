@@ -22,6 +22,7 @@ pub(crate) fn provider_resource(section: ProviderSection, name: &str) -> Option<
     ResourceId::try_new(format!("{prefix}/{name}")).ok()
 }
 use drasi_contracts::configuration_change::SnapshotsBinding;
+pub use drasi_contracts::configuration_change::{AuthoredField, ConnectionSetting, InputField};
 use drasi_contracts::definition::{Admission, Delivery, ProviderSection, Publication};
 
 /// The configuration-only facts of a desired state, keyed by the component
@@ -80,6 +81,9 @@ impl ConfigurationRecord {
             record
                 .authored_initial_state
                 .retain(|edge| connected(topology, edge));
+            record
+                .authored_inputs
+                .retain(|input| connected(topology, &input.edge));
         }
         self.resource_origins.retain(|id, _| resources.contains(id));
         self.references
@@ -117,6 +121,19 @@ impl ConfigurationRecord {
                 edge.to.component
             );
         }
+        if let Some(edge) = self
+            .components
+            .values()
+            .flat_map(|record| &record.authored_inputs)
+            .map(|input| &input.edge)
+            .find(|edge| !connected(topology, edge))
+        {
+            anyhow::bail!(
+                "an input field is recorded as authored of a connection from {} to {} the desired state does not have",
+                edge.from.component,
+                edge.to.component
+            );
+        }
         if let Some(id) = self
             .resource_origins
             .keys()
@@ -135,6 +152,14 @@ impl ConfigurationRecord {
             );
         }
         Ok(())
+    }
+}
+
+/// The key of the authored field `field` of the input `edge`.
+pub(crate) fn authored_input(edge: &EdgeDefinition, field: InputField) -> AuthoredInput {
+    AuthoredInput {
+        edge: edge.clone(),
+        field,
     }
 }
 
@@ -202,6 +227,18 @@ pub struct ComponentRecord {
     /// export writes it back.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_initial_state: BTreeSet<EdgeDefinition>,
+    /// The structural fields the author wrote whose home in the topology
+    /// keeps only the effective value (`autoStart`, `inputMerge`,
+    /// `waitForReaders`, `bootstrap: inputs`, each `streams` entry): an
+    /// export writes each as stored even when it equals its effective
+    /// default (3.13, rule 5).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored_fields: BTreeSet<AuthoredField>,
+    /// The fields of its inputs the author wrote whose connection keeps only
+    /// the effective value (`as`, `pipe` and `policy` settings), by
+    /// connection: an export writes each as stored (3.13, rule 5).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored_inputs: BTreeSet<AuthoredInput>,
     /// The fingerprints, with their version, that the component's
     /// declaration returned when it was configured, for a kind that computes
     /// them: a change is planned from them and from the stored specification
@@ -218,9 +255,11 @@ impl ComponentRecord {
 }
 
 /// The stores, identity and settings an author named for a component, as
-/// written in normal form: `None` is a field the author did not write or
-/// wrote equal to its default. Effective values follow from these and the
-/// instance's defaults. A component they name is named by its ID.
+/// written in normal form: `None` is a field the author did not write. A
+/// field the author wrote is kept even when it equals its effective
+/// default (3.13, rule 5), so a later change of `defaults` does not move it.
+/// Effective values follow from these and the instance's defaults. A
+/// component they name is named by its ID.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentBindings {
@@ -249,6 +288,16 @@ impl ComponentBindings {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// A field of one input that its author wrote (3.13, rule 5).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthoredInput {
+    /// The input's connection.
+    pub edge: EdgeDefinition,
+    /// The field.
+    pub field: InputField,
 }
 
 /// A component's `identity` as written.
@@ -413,47 +462,6 @@ impl ReferenceAddress {
             Self::Provider { .. } => true,
         }
     }
-}
-
-/// A connection setting a reference may fill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum ConnectionSetting {
-    /// The pipe's capacity.
-    Capacity,
-    /// A bounded pipe's size limit.
-    MaxBytes,
-    /// A broadcast pipe's lag policy.
-    LagPolicy,
-    /// A retained or `qos` pipe's retention.
-    Retention,
-    /// A retained or `qos` pipe's gap policy.
-    GapPolicy,
-    /// A `qos` pipe's subscriber name.
-    Subscriber,
-    /// A `qos` pipe's subscription start.
-    Start,
-    /// `policy.stateTransfer.temporaryFile.maxFileBytes`.
-    MaxFileBytes,
-    /// `policy.bootstrapWindow.maxEnvelopes`.
-    BootstrapWindowEnvelopes,
-    /// `policy.bootstrapWindow.maxBytes`.
-    BootstrapWindowBytes,
-    /// `policy.requiredForCreation`.
-    RequiredForCreation,
-    /// `policy.requiredForBinding`.
-    RequiredForBinding,
-    /// `policy.dynamicallyReplaceable`.
-    DynamicallyReplaceable,
-    /// `policy.rebindOnConsumerReplace`.
-    RebindOnConsumerReplace,
-    /// `policy.activation`.
-    Activation,
-    /// `policy.propagateFailure`.
-    PropagateFailure,
-    /// `policy.fenceProducerOnFailure`.
-    FenceProducerOnFailure,
-    /// `policy.orphanPermitted`.
-    OrphanPermitted,
 }
 
 /// A setting of a generated resource entry a reference may fill.

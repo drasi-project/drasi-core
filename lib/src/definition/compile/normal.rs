@@ -4,8 +4,8 @@
 //! The normal form of a definition (3.13), worked out while it compiles:
 //! the definition as written, with the facts only compiling learns (each
 //! resolved `version`, primary ports, which inputs ask for starting state)
-//! used to fill in versions and to omit every structural field equal to its
-//! effective default.
+//! used to fill in versions. A structural field the author wrote is kept,
+//! even when it equals its effective default (rule 5).
 //!
 //! The configuration record and the instance's `defaults`, `instance` and
 //! declared providers are stored in this form, so that a definition and its
@@ -17,19 +17,10 @@ use drasi_contracts::ConfigurationPosition;
 use serde_json::Value;
 
 use super::super::{
-    error::Location, Activation, Admission, BootstrapEntry, BootstrapMode, BootstrapProvider,
-    ComponentEntry, Defaults, GapPolicy, GraphDefinition, IdentityProviderEntry, InputEntry,
-    InputMerge, InputSettings, InstanceSettings, LagPolicy, LinkLimits, PipeEntry, PipeKind,
-    PluginConfig, PolicyEntry, ProviderSection, Publication, RecordNamespace, Retention,
-    RoleStorage, Sampling, SamplingName, SecretStoreEntry, Setting, SnapshotDefaults,
-    SnapshotsEntry, StateTransfer, StateTransferName, StepEntry, StorageDefault, StoreEntry,
-    SubscriptionStart, SubscriptionStartName, TelemetryEntry, TelemetryProfileName,
-    APPLICATION_KIND, MEMORY_STORE, NO_IDENTITY,
-};
-use super::inputs::{InputFacts, DEFAULT_PIPE_CAPACITY};
-use super::slots::{
-    declares, ADMISSION_CAPACITY, ADMISSION_MAX_PRODUCERS, ADMISSION_RECEIPTS,
-    SNAPSHOT_MAX_READERS, SNAPSHOT_TIMEOUT_MS,
+    error::Location, BootstrapEntry, BootstrapMode, BootstrapProvider, ComponentEntry, Defaults,
+    GraphDefinition, IdentityProviderEntry, InputEntry, InputSettings, InstanceSettings, PipeEntry,
+    PluginConfig, PolicyEntry, ProviderSection, RecordNamespace, SecretStoreEntry, StepEntry,
+    StoreEntry, APPLICATION_KIND, MEMORY_STORE,
 };
 use super::{Compiler, Member};
 use crate::graph::{self as g, ConfigurationSchema};
@@ -51,7 +42,7 @@ impl Compiler<'_, '_> {
                     kind: entry.kind.clone(),
                     version: self.provider_version(ProviderSection::Storage, name),
                     description: entry.description.clone(),
-                    temporary: entry.temporary.filter(|temporary| *temporary),
+                    temporary: entry.temporary,
                     config: self.provider_config(
                         ProviderSection::Storage,
                         &entry.kind,
@@ -143,41 +134,7 @@ impl Compiler<'_, '_> {
     }
 
     fn normal_component(&self, member: &Member<'_>, written: &ComponentEntry) -> ComponentEntry {
-        let defaults = self.authored.defaults.as_ref();
         let (inputs, bootstrap) = self.normal_inputs(member, written);
-        let id = member
-            .id
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default();
-        let takes_credentials = member.application
-            || member
-                .factory
-                .as_deref()
-                .is_some_and(|factory| declares(factory, "identity", g::ResourceRole::Identity));
-        let default_identity = defaults
-            .and_then(|defaults| defaults.identity.clone())
-            .filter(|_| takes_credentials);
-        let identity = written
-            .identity
-            .clone()
-            .filter(|identity| match &default_identity {
-                Some(default) => identity != default,
-                None => identity != NO_IDENTITY,
-            });
-        // The store a component that names none uses: none at all for a
-        // source with `admission`, whose state lives in its journal, and for
-        // an application component with nothing to keep (3.5, 3.12).
-        let default_store = (written.admission.is_none()
-            && (!member.application || written.delivery.is_some()))
-        .then(|| self.default_store(member.section));
-        let storage = written
-            .storage
-            .clone()
-            .filter(|storage| Some(storage) != default_store.as_ref());
-        let auto_start = defaults
-            .and_then(|defaults| defaults.auto_start)
-            .unwrap_or(true);
         ComponentEntry {
             kind: written.kind.clone(),
             version: member
@@ -199,34 +156,22 @@ impl Compiler<'_, '_> {
                 names
             },
             bootstrap,
-            storage,
-            publication: written
-                .publication
-                .filter(|publication| *publication != Publication::Atomic),
-            identity,
-            admission: written.admission.as_ref().map(admission),
+            storage: written.storage.clone(),
+            publication: written.publication,
+            identity: written.identity.clone(),
+            admission: written.admission.clone(),
             delivery: written.delivery.clone(),
-            snapshots: written
-                .snapshots
-                .as_ref()
-                .and_then(|snapshots| self.normal_snapshots(member, snapshots)),
+            snapshots: written.snapshots.clone(),
             recovery: written.recovery.clone().map(|mut recovery| {
                 recovery.guarantees.sort();
                 recovery.guarantees.dedup();
                 recovery
             }),
-            auto_start: written.auto_start.filter(|value| *value != auto_start),
-            input_merge: written
-                .input_merge
-                .filter(|merge| *merge != InputMerge::Arrival),
-            streams: written
-                .streams
-                .iter()
-                .filter(|(port, stream)| **stream != format!("{id}/{port}"))
-                .map(|(port, stream)| (port.clone(), stream.clone()))
-                .collect(),
+            auto_start: written.auto_start,
+            input_merge: written.input_merge,
+            streams: written.streams.clone(),
             completion: written.completion,
-            wait_for_readers: written.wait_for_readers.filter(|wait| *wait),
+            wait_for_readers: written.wait_for_readers,
             isolation: written.isolation.clone(),
         }
     }
@@ -242,11 +187,6 @@ impl Compiler<'_, '_> {
             _ => None,
         };
         let asks = member.facts.iter().any(|input| input.requested);
-        let consumer = member
-            .id
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default();
         let inputs = member
             .facts
             .iter()
@@ -263,25 +203,23 @@ impl Compiler<'_, '_> {
                     InputEntry::Map(settings) => settings.clone(),
                 };
                 let port = (!facts.primary_from).then(|| facts.from_port.to_string());
-                let default_label = match &port {
-                    Some(port) => format!("{}.{port}", settings.from),
-                    None => settings.from.clone(),
-                };
                 let normal = InputSettings {
                     port,
                     to_port: (!facts.primary_to).then(|| facts.to_port.to_string()),
-                    label: settings.label.filter(|label| *label != default_label),
+                    label: settings.label,
                     initial_state: if settings.initial_state == Some(true) && provider.is_none() {
                         Some(true)
                     } else {
                         (provider.is_none() && asks && !facts.requested).then_some(false)
                     },
-                    pipe: self.normal_pipe(settings.pipe.as_ref(), facts, &consumer),
+                    pipe: settings.pipe.filter(|pipe| *pipe != PipeEntry::default()),
                     config: settings
                         .config
                         .as_ref()
                         .and_then(|config| self.normal_input_config(member, config)),
-                    policy: normal_policy(settings.policy.as_ref(), facts.requires_running),
+                    policy: settings
+                        .policy
+                        .filter(|policy| *policy != PolicyEntry::default()),
                     from: settings.from,
                 };
                 Some(input_entry(normal, |name| self.by_name.contains_key(name)))
@@ -289,123 +227,23 @@ impl Compiler<'_, '_> {
             .collect();
         let bootstrap = match provider {
             Some(provider) => Some(BootstrapEntry::Provider(self.normal_bootstrap(provider))),
-            None => (!member.facts.is_empty() && !asks)
-                .then_some(BootstrapEntry::Mode(BootstrapMode::None)),
+            None if !member.facts.is_empty() && !asks => {
+                Some(BootstrapEntry::Mode(BootstrapMode::None))
+            }
+            // `inputs` as written, when it is what the inputs ask for.
+            None => written
+                .bootstrap
+                .clone()
+                .filter(|bootstrap| *bootstrap == BootstrapEntry::Mode(BootstrapMode::Inputs)),
         };
         (inputs, bootstrap)
     }
 
-    /// The literal default capacity of a pipe that names none; `None` when
-    /// `defaults.pipeCapacity` is a reference.
-    fn default_capacity(&self) -> Option<u64> {
-        match self
-            .authored
-            .defaults
-            .as_ref()
-            .and_then(|defaults| defaults.pipe_capacity.as_ref())
-        {
-            None => Some(DEFAULT_PIPE_CAPACITY),
-            Some(setting) => setting.value().copied(),
-        }
-    }
-
     fn normal_bootstrap(&self, provider: &BootstrapProvider) -> BootstrapProvider {
-        let default = match self
-            .authored
-            .defaults
-            .as_ref()
-            .and_then(|defaults| defaults.bootstrap_pipe_capacity.as_ref())
-        {
-            None => self.default_capacity(),
-            Some(setting) => setting.value().copied(),
-        };
-        let pipe = provider.pipe.clone().and_then(|mut pipe| {
-            if pipe.capacity.as_ref().and_then(Setting::value) == default.as_ref() {
-                pipe.capacity = None;
-            }
-            pipe.capacity.is_some().then_some(pipe)
-        });
         BootstrapProvider {
             provider: provider.provider.clone(),
-            pipe,
+            pipe: provider.pipe.clone().filter(|pipe| pipe.capacity.is_some()),
         }
-    }
-
-    fn normal_pipe(
-        &self,
-        entry: Option<&PipeEntry>,
-        facts: &InputFacts,
-        consumer: &str,
-    ) -> Option<PipeEntry> {
-        let mut pipe = entry?.clone();
-        let kind = pipe.kind.unwrap_or(PipeKind::Bounded);
-        if pipe.kind == Some(PipeKind::Bounded) {
-            pipe.kind = None;
-        }
-        clear(&mut pipe.subscriber, &consumer.to_owned());
-        clear(
-            &mut pipe.start,
-            &SubscriptionStart::Named(SubscriptionStartName::Earliest),
-        );
-        if !facts.journal {
-            match kind {
-                PipeKind::Bounded | PipeKind::Broadcast => {
-                    if let Some(capacity) = self.default_capacity() {
-                        clear(&mut pipe.capacity, &capacity);
-                    }
-                    clear(&mut pipe.lag_policy, &LagPolicy::Report);
-                }
-                PipeKind::Retained | PipeKind::Qos => {
-                    clear(&mut pipe.retention, &Retention::Backpressure);
-                    clear(&mut pipe.gap_policy, &GapPolicy::Strict);
-                    clear(
-                        &mut pipe.max_entry_bytes,
-                        &(drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES.get() as u64),
-                    );
-                }
-            }
-        }
-        (pipe != PipeEntry::default()).then_some(pipe)
-    }
-
-    fn normal_snapshots(
-        &self,
-        member: &Member<'_>,
-        written: &SnapshotsEntry,
-    ) -> Option<SnapshotsEntry> {
-        let defaults = self
-            .authored
-            .defaults
-            .as_ref()
-            .and_then(|defaults| defaults.snapshots.clone())
-            .unwrap_or_default();
-        let default = |setting: &Option<Setting<u64>>, fallback: u64| match setting {
-            None => Some(fallback),
-            Some(setting) => setting.value().copied(),
-        };
-        let mut snapshots = written.clone();
-        if let Some(readers) = default(&defaults.max_readers, SNAPSHOT_MAX_READERS) {
-            clear(&mut snapshots.max_readers, &readers);
-        }
-        if let Some(timeout) = default(&defaults.timeout_ms, SNAPSHOT_TIMEOUT_MS) {
-            clear(&mut snapshots.timeout_ms, &timeout);
-        }
-        // The default outputs are the component's inputs, each with its port.
-        let inputs = snapshots.outputs.len() == member.facts.len()
-            && snapshots
-                .outputs
-                .iter()
-                .zip(&member.facts)
-                .all(|(output, input)| {
-                    self.producer_name(output).is_some_and(|(name, port)| {
-                        self.by_name.get(name) == Some(&input.producer)
-                            && port == Some(input.from_port.as_str())
-                    })
-                });
-        if inputs {
-            snapshots.outputs.clear();
-        }
-        (snapshots != SnapshotsEntry::default()).then_some(snapshots)
     }
 
     /// The `config` of one input, against the item schema of the
@@ -608,179 +446,17 @@ pub(crate) fn secret_reference(word: &str, store: &str, name: &str, only_store: 
     }
 }
 
-/// Omits a literal setting equal to `default`.
-fn clear<T: PartialEq>(setting: &mut Option<Setting<T>>, default: &T) {
-    if setting.as_ref().and_then(Setting::value) == Some(default) {
-        *setting = None;
-    }
-}
-
-/// A connection's `policy` without the keys equal to their defaults; the
-/// activation default follows from whether the input supplies starting
-/// state (3.4).
-fn normal_policy(entry: Option<&PolicyEntry>, requires_running: bool) -> Option<PolicyEntry> {
-    let mut policy = entry?.clone();
-    let defaults = g::RelationshipPolicy::default();
-    if policy.state_transfer == Some(StateTransfer::Named(StateTransferName::Stream)) {
-        policy.state_transfer = None;
-    }
-    if let Some(window) = &mut policy.bootstrap_window {
-        clear(
-            &mut window.max_envelopes,
-            &(defaults.bootstrap_window.max_envelopes.get() as u64),
-        );
-        clear(
-            &mut window.max_bytes,
-            &(defaults.bootstrap_window.max_bytes.get() as u64),
-        );
-        if window.max_envelopes.is_none() && window.max_bytes.is_none() {
-            policy.bootstrap_window = None;
-        }
-    }
-    clear(
-        &mut policy.required_for_creation,
-        &defaults.required_for_creation,
-    );
-    clear(
-        &mut policy.required_for_binding,
-        &defaults.required_for_binding,
-    );
-    clear(
-        &mut policy.dynamically_replaceable,
-        &defaults.dynamically_replaceable,
-    );
-    clear(
-        &mut policy.rebind_on_consumer_replace,
-        &defaults.rebind_on_consumer_replace,
-    );
-    clear(
-        &mut policy.activation,
-        &if requires_running {
-            Activation::RequiresRunning
-        } else {
-            Activation::Independent
-        },
-    );
-    clear(&mut policy.propagate_failure, &defaults.propagate_failure);
-    clear(
-        &mut policy.fence_producer_on_failure,
-        &defaults.fence_producer_on_failure,
-    );
-    clear(&mut policy.orphan_permitted, &defaults.orphan_permitted);
-    (policy != PolicyEntry::default()).then_some(policy)
-}
-
-/// `admission` without the settings equal to their defaults (3.5).
-fn admission(written: &Admission) -> Admission {
-    let mut admission = written.clone();
-    clear(&mut admission.capacity, &ADMISSION_CAPACITY);
-    clear(&mut admission.max_producers, &ADMISSION_MAX_PRODUCERS);
-    clear(&mut admission.receipts_per_producer, &ADMISSION_RECEIPTS);
-    clear(
-        &mut admission.max_entry_bytes,
-        &(drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES.get() as u64),
-    );
-    admission
-}
-
-/// `instance` without `id` and without the settings equal to their
-/// defaults (3.8); `None` when nothing is left.
+/// `instance` without `id`, which selects the stored configuration
+/// (3.8); `None` when nothing is left. A setting the author wrote stays even
+/// when it equals its default (3.13, rule 5).
 pub(crate) fn instance(written: &InstanceSettings) -> Option<InstanceSettings> {
-    let millis = |duration: std::time::Duration| duration.as_millis() as u64;
     let mut instance = written.clone();
     instance.id = None;
-    instance.allow_external_component_ids =
-        instance.allow_external_component_ids.filter(|allow| *allow);
-    for (setting, default) in [
-        (
-            &mut instance.activation_timeout_ms,
-            g::DEFAULT_ACTIVATION_TIMEOUT,
-        ),
-        (&mut instance.startup_timeout_ms, g::DEFAULT_STARTUP_TIMEOUT),
-        (
-            &mut instance.shutdown_timeout_ms,
-            g::DEFAULT_SHUTDOWN_TIMEOUT,
-        ),
-        (
-            &mut instance.construction_timeout_ms,
-            g::DEFAULT_CONSTRUCTION_TIMEOUT,
-        ),
-        (
-            &mut instance.resource_construction_timeout_ms,
-            g::DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT,
-        ),
-        (&mut instance.cleanup_timeout_ms, g::DEFAULT_CLEANUP_TIMEOUT),
-    ] {
-        clear(setting, &millis(default));
-    }
-    clear(&mut instance.feedback_shutdown, &false);
-    instance.telemetry = instance.telemetry.as_ref().and_then(telemetry);
     (instance != InstanceSettings::default()).then_some(instance)
 }
 
-fn telemetry(written: &TelemetryEntry) -> Option<TelemetryEntry> {
-    let mut telemetry = written.clone();
-    clear(&mut telemetry.profile, &TelemetryProfileName::Off);
-    clear(&mut telemetry.tracing, &true);
-    clear(&mut telemetry.metrics, &true);
-    clear(
-        &mut telemetry.sampling,
-        &Sampling::Named(SamplingName::Always),
-    );
-    clear(&mut telemetry.require_distributed_tracing, &false);
-    clear(&mut telemetry.require_plugin_metrics, &false);
-    clear(&mut telemetry.require_plugin_query_observations, &false);
-    // `{}` turns the timing on, so the entry stays when its limits go.
-    if let Some(latency) = &mut telemetry.handled_branch_latency {
-        let limits = drasi_contracts::telemetry::HandledBranchLimits::default();
-        clear(&mut latency.max_records, &(limits.max_records as u64));
-        clear(&mut latency.max_bytes, &(limits.max_bytes as u64));
-    }
-    if let Some(links) = &mut telemetry.link_limits {
-        let limits = drasi_contracts::telemetry::TraceLinkLimits::default();
-        clear(&mut links.max_links, &(limits.max_links as u64));
-        clear(&mut links.max_bytes, &(limits.max_bytes as u64));
-        if *links == LinkLimits::default() {
-            telemetry.link_limits = None;
-        }
-    }
-    (telemetry != TelemetryEntry::default()).then_some(telemetry)
-}
-
-/// `defaults` without the settings equal to their own defaults (3.9);
-/// `None` when nothing is left.
+/// `defaults` as written; `None` when it writes nothing. A setting the
+/// author wrote stays even when it equals its own default (3.13, rule 5).
 pub(crate) fn defaults(written: &Defaults) -> Option<Defaults> {
-    let mut defaults = written.clone();
-    let capacity = match &written.pipe_capacity {
-        None => Some(DEFAULT_PIPE_CAPACITY),
-        Some(setting) => setting.value().copied(),
-    };
-    defaults.storage = match defaults.storage {
-        Some(StorageDefault::All(store)) if store == MEMORY_STORE => None,
-        Some(StorageDefault::ByRole(roles)) => {
-            let keep = |store: Option<String>| store.filter(|store| store != MEMORY_STORE);
-            let roles = RoleStorage {
-                sources: keep(roles.sources),
-                bootstrap_providers: keep(roles.bootstrap_providers),
-                transformers: keep(roles.transformers),
-                reactions: keep(roles.reactions),
-                services: keep(roles.services),
-            };
-            (roles != RoleStorage::default()).then_some(StorageDefault::ByRole(roles))
-        }
-        other => other,
-    };
-    defaults.auto_start = defaults.auto_start.filter(|start| !*start);
-    clear(&mut defaults.pipe_capacity, &DEFAULT_PIPE_CAPACITY);
-    if let Some(capacity) = capacity {
-        clear(&mut defaults.bootstrap_pipe_capacity, &capacity);
-    }
-    if let Some(snapshots) = &mut defaults.snapshots {
-        clear(&mut snapshots.max_readers, &SNAPSHOT_MAX_READERS);
-        clear(&mut snapshots.timeout_ms, &SNAPSHOT_TIMEOUT_MS);
-        if *snapshots == SnapshotDefaults::default() {
-            defaults.snapshots = None;
-        }
-    }
-    (defaults != Defaults::default()).then_some(defaults)
+    (*written != Defaults::default()).then(|| written.clone())
 }

@@ -51,8 +51,8 @@ use drasi_contracts::definition::InputMerge;
 use serde_json::Value;
 
 use super::{
-    references, ComponentBindings, ComponentRecord, DesiredInstance, DesiredProvider, GeneratedFor,
-    IdentityBinding, ReferenceSite, ResourceOrigin,
+    references, AuthoredInput, ComponentBindings, ComponentRecord, DesiredInstance,
+    DesiredProvider, GeneratedFor, IdentityBinding, ReferenceSite, ResourceOrigin,
 };
 use crate::graph::{
     BindingToken, ComponentConstruction, ComponentName, ComponentSpecification, DesiredComponent,
@@ -371,6 +371,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             .iter()
             .map(connection_key)
             .collect();
+        record.authored_fields = facts.authored_fields.clone();
         record.fingerprints = facts.fingerprints.clone();
     }
 
@@ -396,12 +397,30 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             policy: stored(&relationship.policy)?,
             unbound,
             references: Vec::new(),
+            authored: BTreeSet::new(),
         };
         anyhow::ensure!(
             connections.insert(key, record).is_none(),
             "connection {} is declared more than once",
             relationship.definition.label()
         );
+    }
+
+    for input in configuration
+        .components
+        .values()
+        .flat_map(|facts| &facts.authored_inputs)
+    {
+        connections
+            .get_mut(&connection_key(&input.edge))
+            .with_context(|| {
+                format!(
+                    "an authored input field is recorded of connection {}, which is not declared",
+                    input.edge.label()
+                )
+            })?
+            .authored
+            .insert(input.field);
     }
 
     for site in canonical_sites(&configuration.references) {
@@ -546,6 +565,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         references: Vec::new(),
         authored_ids: BTreeSet::new(),
         authored_initial_state: BTreeSet::new(),
+        authored_fields: BTreeSet::new(),
         fingerprints: None,
     };
     match &component.construction {
@@ -713,6 +733,19 @@ fn compose(
                 for image in &record.references {
                     site(image)?;
                 }
+                if !record.authored.is_empty() {
+                    let edge = edge(&record.key());
+                    desired
+                        .configuration
+                        .components
+                        .entry(edge.to.component.clone())
+                        .or_default()
+                        .authored_inputs
+                        .extend(record.authored.iter().map(|field| AuthoredInput {
+                            edge: edge.clone(),
+                            field: *field,
+                        }));
+                }
             }
         }
     }
@@ -818,6 +851,8 @@ fn compose_component(
         inputs: record.input_order.iter().map(edge).collect(),
         authored_ids: record.authored_ids,
         authored_initial_state: record.authored_initial_state.iter().map(edge).collect(),
+        authored_fields: record.authored_fields,
+        authored_inputs: BTreeSet::new(),
         fingerprints: record.fingerprints,
     };
     if !facts.is_empty() {

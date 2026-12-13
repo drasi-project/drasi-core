@@ -34,7 +34,10 @@ pub enum DisposeReason {
     Shutdown,
     /// Permanent removal of the component.
     Removal,
-    /// A new object replaces this one under an accepted update.
+    /// A new object replaces this one under an accepted update. With
+    /// [`StateIntent::Erase`] it is a reset of a kind that cannot rebuild its
+    /// state: the component's own state goes, and what the graph keeps for
+    /// it (input positions, output numbering, source progress) stays.
     Replacement,
     /// Initialization failed or was interrupted; state is always preserved.
     InitializationFailure,

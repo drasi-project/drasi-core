@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [what a Reset erases](#cw-143), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -917,42 +917,54 @@ strictly increase").
 configuration in the running child and the captured results follow the new
 configuration, and a `replace` of it does the same, with tests.
 
-<a id="cw-143"></a>
+<a id="cw-144"></a>
 
-### Decide what a Reset erases for a kind that cannot rebuild its state (CW-143)
+### Erase a source's progress with the external state a reset erases (CW-144)
 
-**Kind:** Decision. **Area:** Core (`lib`), Host SDK and plugins.
+**Kind:** Bug. **Area:** Core (`lib`) and database sources.
 **Priority:** Medium. **Effort:** Medium.
 
-A state change (a changed state fingerprint) of a component whose kind
-cannot rebuild its state is planned Recreate/Reset (spec 7.3): it is built
-as a new component, but under the same component ID, and everything stored
-under that ID is kept. That is correct for graph-owned data (stream
-positions, the output sequence, source progress), which must continue, and
-for the current plugins, which key their own data by their configuration.
-Nothing enforces that a kind's component-owned state (external state, its
-state store) does not depend on a state field, so a kind that keys it only
-by component ID would read state built from its old configuration after a
-Reset.
+A Reset erases a component's own state and keeps graph-owned data (spec 7.3,
+CW-143). A source's resume position (for example a PostgreSQL slot's LSN) is
+kept as graph-owned data, in the producer's saved port progress
+(`port-progress`). When the plugin erases the external state that position
+indexes (a replication slot, a consumer group, a cursor), the kept position
+points into state that no longer exists.
 
-**Options (needs a user decision):**
+**What remains:** for a kind that erases owned external state
+(`erases_owned_state`), a Reset clears the saved resume positions and keeps
+the reserved output numbers, so the source restarts from its configured
+start position while its output sequence and incarnation continue. The
+confirmed position must ignore readers' saved positions taken before the
+reset. The rule is general, not per plugin.
 
-1. Split the Erase intent so a Reset erases only component-owned state and
-   keeps graph-owned data.
-2. Give a Reset a new component identity, so the old one's data is pruned
-   as an orphan (7.2).
-3. Require such kinds to support state reconstruction, so a state change is
-   always a Rebootstrap.
+**Evidence:** `lib/src/graph/engine/port_progress.rs` (one record holds the
+resume position and the reserved output numbers; the confirmed position is
+taken from readers' saved positions).
 
-**Evidence:** `state_rebuild` in `lib/src/graph/engine/update_plan.rs`; the
-launch path in `lib/src/graph/engine/controller/launch.rs` ("A reset of a
-factory that does not rebuild state builds the component as a new one is",
-and "One built as a new component without such support keeps its output
-sequence and reads on").
+**Done when:** a fixture source that keeps external state restarts from its
+configured start position after a Reset, its readers see the output
+numbering continue without duplicates or gaps, with tests.
 
-**Done when:** the decision is recorded in the specification, and a Reset of
-a kind that keeps component-owned state by component ID starts from none of
-it, with a test.
+<a id="cw-145"></a>
+
+### Erase the own state of a component reset before its construction completes (CW-145)
+
+**Kind:** Bug. **Area:** Core (`lib`).
+**Priority:** Low. **Effort:** Medium.
+
+A Reset erases the old object's own state when DrasiLib disposes it
+(`DisposeReason::Replacement` with `StateIntent::Erase`). A component whose
+construction is still waiting or has failed has no object to dispose, so a
+Reset of it erases nothing, and the new object finds the old state.
+
+**What remains:** erase through the store providers' `erase_owner` and the
+plugin's `OwnedStateInventory::erase`, the path orphan pruning uses. At that
+point the graph engine has neither the instance ID nor a configuration that
+can reach the old state; configuration management must supply them.
+
+**Done when:** a Reset of a component whose construction failed starts the
+new one from none of the old state, with a test.
 
 <a id="cw-119"></a>
 
@@ -7438,3 +7450,4 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="cw-125"></a>CW-125: seed and change a DrasiLib instance from a graph definition | `GraphDefinition` (`drasi-contracts`) is one YAML document for a whole graph. The builder seeds from it (`with_definition`, `with_definition_yaml`, `with_definition_file`, `with_application_component`, `with_parameters`); an existing instance previews, applies or merges one (`preview_definition`, `apply_definition`), exports its normal form (`export_definition`, `normalize_definition`) and serves its schema (`definition_schema`). Every change is diffed into one journalled configuration change (`configuration_changes`). Tests: `lib/tests/management/apply_definition.rs`, `definition_compile.rs`, `lib-integration-tests/tests/definition_seeding.rs` and the Host SDK `definition_corpus`. |
 | <a id="cw-137"></a>CW-137: a plugin reaction with delivery tracking reading a query replay | `drasi.lib/query-replay` and `CheckpointedReaction` are removed: results leave a graph only through reactions, and a reaction, application or plugin, gets its inputs' current contents at every start through a snapshot input, so no reaction records a replay position. |
 | <a id="ct-02"></a>CT-02: let the counter be removed with erase | Every deletion requests Erase whether or not the factory declares `erases_owned_state`, and the counter, which owns no state, completes it as a no-op ([CW-98](#cw-98)). |
+| <a id="cw-143"></a>CW-143: decide what a Reset erases for a kind that cannot rebuild its state | Decided 12 December 2026 (option 1): a Reset erases the component's own state and keeps graph-owned data (spec 7.3). The object it replaces is disposed with `DisposeReason::Replacement` and `StateIntent::Erase` (`graph::engine::replaced_state`): the plugin erases its owned and external state, the Host its component state and processing state, and a delivery reaction only its transactional business state (`DeliveryRunner::erase_business_state`); its input positions and delivery progress, output sequence and incarnation, source progress, admission journal and the state committed with that journal are kept. A reset the factory carries out itself (it supports state reconstruction) and a rebootstrap keep everything. Tests: `lib/tests/management/reset.rs`, `managed_identity/updates.rs`, `update_plan/tests.rs`, `delivery/tests/transactional.rs`. |

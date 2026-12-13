@@ -418,7 +418,8 @@ fn collect_steps(value: &Value, found: &mut BTreeMap<String, String>) {
 }
 
 /// `coverage/normal-form.yaml` is written in spellings an export does not
-/// write; its export is the spelling of 3.13.
+/// write; its export is the spelling of 3.13. The structural fields it
+/// writes equal to their defaults stay as written (rule 5).
 #[test]
 fn the_normal_form_document_exports_in_normal_form() {
     let temporary = temporary_directory();
@@ -430,27 +431,51 @@ fn the_normal_form_document_exports_in_normal_form() {
     let stored = seed(&definition, temporary.path(), None).expect("it seeds");
     let export = exported(&stored, &definition, temporary.path(), false).expect("it exports");
     let value = serde_json::to_value(&export).expect("serializable");
-    assert_eq!(value.get("instance"), None);
-    assert_eq!(value.get("defaults"), None);
-    assert_eq!(value["storage"]["main"].get("temporary"), None);
+    assert_eq!(
+        value["instance"],
+        serde_json::json!({
+            "allowExternalComponentIds": false,
+            "shutdownTimeoutMs": 60000,
+            "telemetry": {"profile": "off", "tracing": true, "linkLimits": {"maxLinks": 128}}
+        })
+    );
+    assert_eq!(
+        value["defaults"],
+        serde_json::json!({
+            "storage": "memory",
+            "autoStart": true,
+            "pipeCapacity": 32,
+            "bootstrapPipeCapacity": 32,
+            "snapshots": {"maxReaders": 16, "timeoutMs": 300000}
+        })
+    );
+    assert_eq!(value["storage"]["main"]["temporary"], false);
     assert_eq!(value["storage"]["main"]["version"], "1");
     assert_eq!(
         value["sources"]["orders"]["config"]["password"],
         "${secret:PG_PASSWORD}"
     );
-    for field in ["autoStart", "waitForReaders"] {
-        assert_eq!(value["sources"]["orders"].get(field), None, "{field}");
-    }
+    assert_eq!(value["sources"]["orders"]["autoStart"], true);
+    assert_eq!(value["sources"]["orders"]["waitForReaders"], false);
     let query = &value["transformers"]["late-orders"];
-    for field in ["storage", "publication", "inputMerge"] {
-        assert_eq!(query.get(field), None, "{field}");
-    }
+    assert_eq!(query["storage"], "memory");
+    assert_eq!(query["publication"], "atomic");
+    assert_eq!(query["inputMerge"], "arrival");
+    // `bootstrap: inputs` with every input declining starting state says
+    // `bootstrap: none`.
     assert_eq!(query["bootstrap"], "none");
-    assert_eq!(query["inputs"], serde_json::json!(["orders"]));
-    assert_eq!(value["reactions"]["log"].get("identity"), None);
+    assert_eq!(
+        query["inputs"],
+        serde_json::json!([{
+            "from": "orders",
+            "pipe": {"kind": "bounded", "capacity": 32},
+            "policy": {"requiredForBinding": true, "orphanPermitted": false}
+        }])
+    );
+    assert_eq!(value["reactions"]["log"]["identity"], "none");
     assert_eq!(
         value["reactions"]["log"]["inputs"],
-        serde_json::json!(["late-orders"])
+        serde_json::json!([{"from": "late-orders", "as": "late-orders"}])
     );
 }
 

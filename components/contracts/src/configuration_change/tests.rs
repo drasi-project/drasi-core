@@ -60,6 +60,10 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
             producer: id(ORDERS),
             output_port: port("out"),
         }]),
+        authored_fields: BTreeSet::from([
+            AuthoredField::AutoStart,
+            AuthoredField::Stream { port: port("out") },
+        ]),
         fingerprints: Some(crate::Fingerprints::of(
             1,
             &serde_json::json!({"query": "late"}),
@@ -83,6 +87,10 @@ fn connection() -> ChangeRecord {
             expression: "${param:CAPACITY}".into(),
             address: json!({"Connection": {}}),
         }],
+        authored: BTreeSet::from([
+            InputField::PipeKind,
+            InputField::Setting(ConnectionSetting::Activation),
+        ]),
     })
 }
 
