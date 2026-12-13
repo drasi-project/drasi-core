@@ -181,7 +181,7 @@ See [provider plugins](host-sdk/README.md#provider-plugins-secret-stores-identit
    unload its code.
 
 See [directory loading](host-sdk/src/loader.rs),
-[library loading](host-sdk/src/computation/loader.rs) and
+[library loading](host-sdk/src/plugins/library.rs) and
 [registry assembly](host-sdk/src/plugin_registry.rs).
 
 ### Entry points
@@ -346,7 +346,7 @@ component and allow cleanup. No boundary can contain `panic=abort`, memory
 corruption or code that never yields.
 
 Use the shared owned-worker helpers in
-[`drasi_contracts::workers`](contracts/src/workers.rs): register before
+[`drasi_contracts::runtime::workers`](contracts/src/runtime/workers.rs): register before
 spawning, keep handles through cancelled waits and timeouts, and await cleanup
 before replacement.
 
@@ -465,5 +465,5 @@ debugging a rebuilt host with an old plugin file does not debug the new plugin.
 Test the Rust implementation directly, then build the shared library and
 exercise its Host proxy, malformed input, cancellation and cleanup. Direct Rust
 tests alone do not prove interface compatibility. See the
-[plugin pipeline tests](host-sdk/tests/plugin_pipeline.rs) and the
+[plugin pipeline tests](host-sdk/tests/plugin_pipeline/main.rs) and the
 [conformance tests](host-sdk/tests/plugin_conformance.rs).

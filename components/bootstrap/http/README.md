@@ -10,66 +10,9 @@ and separately built dynamic loading use the same SDK/Host contract.
 cargo build -p drasi-bootstrap-http --features dynamic-plugin
 ```
 
-## Configuration
+Every field, default and example is in [CONFIGURATION.md](CONFIGURATION.md).
 
-```json
-{
-  "settings": {
-    "endpoints": [{
-      "url": "https://api.example/rooms",
-      "auth": {"type": "bearer", "token": {"kind": "Secret", "name": "room-api-token"}},
-      "pagination": {"type": "offsetLimit", "pageSize": 100},
-      "response": {
-        "itemsPath": "$.items",
-        "mappings": [{
-          "elementType": "node",
-          "template": {
-            "id": "{{item.id}}",
-            "labels": ["Room"],
-            "properties": {"value": "{{item.value}}"}
-          }
-        }]
-      }
-    }],
-    "timeoutMs": 30000,
-    "maxRetries": 3,
-    "retryDelayMs": 1000,
-    "maxPages": 10000
-  },
-  "nodeLabels": ["Room"],
-  "outputCapacity": 64,
-  "maxResponseBytes": 16777216,
-  "maxDurationMs": 300000,
-  "shutdownTimeoutMs": 5000,
-  "maxRedirects": 0,
-  "httpVersion": "http1"
-}
-```
-
-### Credentials, TLS, redirects and HTTP version
-
-- **Credentials** are secret values, not environment variable names:
-  `auth.token` (`bearer`), `auth.value` (`apiKey`), `auth.password` (`basic`)
-  and `auth.clientSecret` (`oauth2ClientCredentials`) are secret positions of
-  the published schema, so under a Host they are secret references the Host
-  resolves; `username`, `clientId` and `tokenUrl` are ordinary fields.
-- **TLS:** `tlsCaPem` (CAs trusted in addition to the bundled Mozilla roots),
-  `tlsClientCertificatePem` and the secret `tlsClientPrivateKeyPem` (mutual
-  TLS), the same settings as the HTTP reaction (`drasi_network_common::client_tls`).
-- **`maxRedirects`** (0 to 10, default 0): redirects followed within the
-  endpoint's origin; with 0 a redirect status fails the request.
-- **`httpVersion`** (`http1`, the default; `http2`, HTTP/2 only; `auto`,
-  HTTP/2 when the server offers it through TLS ALPN).
-- **Retries:** a failed request is retried up to `maxRetries` times with the
-  shared jittered backoff (`drasi_contracts::reconnect`): the delay ceiling
-  starts at `retryDelayMs` and doubles up to 60 s, and a 429 or 503 response's
-  `Retry-After` raises it (capped at 60 s). `timeoutMs` bounds each
-  request, including OAuth2 token requests.
-
-`settings` is required. Other fields have the defaults shown, except absent
-`nodeLabels`/`relationLabels` select all mapped labels. They are an upper
-bound: each query receives only the mapped elements whose labels it declares
-(the query's labels arrive with its bootstrap request).
+## Served source and labels
 
 The served source and stream are not configured. The provider declares a
 quiescent completion in its served source's namespace; the graph relation
@@ -77,15 +20,12 @@ supplies that source: the HTTP or gRPC source whose `bootstrap` input the
 provider node is connected to, or the single source a query reads when the
 provider is that query's local provider. An edge that gives the provider no
 single served source is refused when it binds. See the
-[bootstrap provider standard](../STANDARD.md).
-`settings` (`rest::config::HttpBootstrapSettings`) covers multiple endpoints,
-GET/POST/PUT, headers/body, bearer/API-key/basic/OAuth2 client credentials,
-offset/page/cursor/Link/next-URL pagination, JSON/XML/YAML parsing and
-node/relation response mapping. Every key is camelCase at every level (`tokenUrl`, `clientId`, `clientSecret`,
-`offsetParam`, `pageSizeParam`, `pageSize`, `cursorPath`, `nextUrlPath`, ...)
-and an unknown key at any level is refused when the graph asks for the
-provider's description, before any I/O. The published schema comes from
-the same types (`definition()`), with the defaults shown above.
+[bootstrap provider standard](../STANDARD.md). `nodeLabels` and
+`relationLabels` are an upper bound: each query receives only the mapped
+elements whose labels it declares (the query's labels arrive with its
+bootstrap request).
+
+## Response parsing
 
 Response bodies are parsed by the same content parser as the HTTP source's
 webhook routes (`drasi_http_common::content`), and item templates render with

@@ -12,12 +12,10 @@ plugin library, the SDK's logging bridge forwards them to the host's logger, so
 they appear wherever the host's other logs do (at the level the host enabled
 when it loaded the library).
 
-Configuration fields are `windowSize` (default `1000`), `reportIntervalMs`
-(milliseconds between reports, default `60000`) and `onPermanentFailure` (default `stall`). An input without
-query output metadata can never be profiled and fails permanently;
-`onPermanentFailure: skip` counts and skips it instead of stalling the reaction.
-See `components/reactions/STANDARD.md` for the shared
-delivery-failure model.
+Every field, default and an example are in
+[CONFIGURATION.md](CONFIGURATION.md). An input without query output metadata
+can never be profiled and fails permanently; `onPermanentFailure: skip` counts
+and skips it instead of stalling the reaction.
 
 ```sh
 cargo build -p drasi-reaction-profiler --features dynamic-plugin

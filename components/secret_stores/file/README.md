@@ -5,19 +5,6 @@
 loads statically (`PluginLibrary::from_definition(plugin()?)`) or dynamically
 (build with `--features dynamic-plugin`).
 
-Configuration:
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `path` | string | yes | JSON file whose top-level object maps secret names to string values |
-
-Every store provides `secrets`. The file is read once, when the store opens,
-and kept in memory; changes need a new provider (recreate the resource or host
-instance), and a changed `path` builds the store again (`runtime`). A missing name fails
-`notFound`; an unreadable file fails `unavailable` (retryable) and an invalid
-file fails `invalid`. Errors never contain secret values or file content.
-
-Like every secret store, its own configuration may reference only the
-environment (`env:NAME`, `env-json:NAME`), for example
-`{"path": {"Reference": {"resource": "environment", "key": "env:SECRETS_FILE", "secret": false}}}`
-for a host instance.
+Its one field, `path`, names a JSON file whose top-level object maps secret
+names to string values. Every field, its failures and an example definition
+are in [CONFIGURATION.md](CONFIGURATION.md). Every store provides `secrets`.

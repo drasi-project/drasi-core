@@ -26,23 +26,12 @@ request and connects with the source's current activation credentials
 source erases. The graph refuses the provider on a source that does not
 declare the protocol.
 
-`drasi.mssql/snapshot` takes one flat camelCase object: optional `labels` (an
-upper bound on the tables read) and optional `stopTimeoutMs` (how long `stop`
-waits for snapshot cleanup, default `30000`), beside **the same settings the
-source accepts** (see the source's
-[CONFIGURATION.md](../../sources/mssql/CONFIGURATION.md)) except
-`barrierTable`, which it refuses. `tables` must be explicit. `password` is the
-only secret; the standalone snapshot uses `user` and `password` (no activation
-credentials), and encryption is required by default, as for the source. The
-served source and stream are not configured: the graph relation supplies the
-source whose `bootstrap` input the provider is connected to (or the single
-source a query reads, for a query-local provider).
-
-```json
-{"labels": ["Orders"], "host": "sql.internal", "database": "shop",
- "user": "drasi_cdc", "password": {"secret": "mssql-password"},
- "tables": ["dbo.Orders"]}
-```
+`drasi.mssql/snapshot` takes the source's settings, except `barrierTable`,
+plus `labels` and `stopTimeoutMs`; every field, default and example is in
+[CONFIGURATION.md](CONFIGURATION.md). The served source and stream are not
+configured: the graph relation supplies the source whose `bootstrap` input
+the provider is connected to (or the single source a query reads, for a
+query-local provider).
 
 Each query reads only the selected tables whose label (the table name) it
 declares, within `labels` when configured.

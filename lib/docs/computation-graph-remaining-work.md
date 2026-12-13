@@ -2768,6 +2768,17 @@ specification, outside any repository users see.
 - **Standards:** rename the four `*-GUIDE.md` standards to `STANDARD.md`.
 - **Later:** how-to guides and an operations guide (deployment, sizing,
   backup and restore of stores, security hardening, troubleshooting).
+- **Standards for providers:** secret stores, identity providers and
+  index/state-store providers have no `STANDARD.md`; write them with the
+  Part V chapter that teaches those types.
+- **Telemetry declared but never recorded:** `drasi.reaction.dedup_skips`,
+  `drasi.reaction.gaps_detected` and `drasi.reaction.recovery_triggers` are in
+  the telemetry catalogue (`docs/reference/telemetry.md`) but nothing records
+  them. Record them where the events happen, or remove them from the
+  catalogue.
+- **Optimizer namespace:** `drasi.standard/optimization` declares no record
+  namespace, so a definition cannot take a namespace from its output
+  (`components/continuous-models/optimizer/CONFIGURATION.md`).
 
 **Done when:** the guide's Part II integration chapter and Part V exist with
 working, checked code (`check_book.py --test`); the reference covers every

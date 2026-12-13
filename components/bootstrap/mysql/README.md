@@ -58,10 +58,8 @@ The graph refuses one that cannot reach it when its edge binds
 the server's binlog expiry decides how long it can stay away and still catch
 up.
 
-The `snapshot` factory takes one flat camelCase object: the same shared
-settings as the MySQL source (see the source's
-[CONFIGURATION.md](../../sources/mysql/CONFIGURATION.md)) plus `labels`. Only
-`password` and `tlsClientPrivateKeyPem` are secret; use secret references for them.
+The `snapshot` factory takes the MySQL source's shared settings plus
+`labels`; every field and default is in [CONFIGURATION.md](CONFIGURATION.md).
 The served source (whose element identities and server id it uses) and its
 stream come from the graph relation, not from configuration. It takes no
 `sourceProgress`, requires an explicit `tables` allowlist and `startFrom: end`,

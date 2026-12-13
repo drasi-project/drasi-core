@@ -21,48 +21,11 @@ and requires host-owned processing.
 
 ## Configuration
 
-The required fields are `middleware` and `pipeline`, with the same
-meaning and the same declared kinds (`decoder`, `map`, `parseJson`, `promote`,
-`relabel`) as the [Continuous Middleware](../middleware): both use the one
-pipeline in [`drasi-middleware-common`](../../middleware-common).
-The derived `stream` names this view's output: in a graph definition DrasiLib
-fills it with the `out` port's stream (`<component id>/out` unless the
-definition's `streams` field names one) and refuses a definition that writes
-it; a host building the configuration by hand supplies it, as the example
-below does. Middleware names must be unique, and every
-pipeline step must name a declared middleware. An empty pipeline is an identity
-view.
-
-This example projects the active children of each `Parent` node:
-
-```json
-{
-  "stream": "active-children",
-  "middleware": [
-    {
-      "name": "children",
-      "kind": "map",
-      "config": {
-        "Parent": {
-          "insert": [
-            {
-              "condition": "$[?(@.active == true)]",
-              "selector": "$.children[*]",
-              "id": "$['$selected'].id",
-              "label": "Child",
-              "properties": {
-                "name": "$['$selected'].name",
-                "parent": "$.parentId"
-              }
-            }
-          ]
-        }
-      }
-    }
-  ],
-  "pipeline": ["children"]
-}
-```
+Every field, default and an example definition are in
+[CONFIGURATION.md](CONFIGURATION.md). `middleware` and `pipeline` have the
+same meaning and the same declared kinds as the
+[Continuous Middleware](../middleware): both use the one pipeline in
+[`drasi-middleware-common`](../../middleware-common).
 
 Every step receives a complete current input image as an `Insert`, including
 after a replacement or patch, and must return complete images. Therefore a map
@@ -105,16 +68,9 @@ The view and the stateless Continuous Middleware share one pipeline; the view
 only adds the complete-image restriction above. `jq` (system libjq) and
 `unwind` (stored images) are not declared by this factory.
 
-The view also accepts the runtime's shared options:
-
-| Option | Effect |
-| --- | --- |
-| `bootstrap` | Initialize from the bound bootstrap provider or the connected input's current state |
-| `volatile` | Keep state in memory; every initialization publishes a new output epoch |
-| `publication` | `atomic` (default) or `nonAtomic` |
-| `recovery` | `strict` (default) or `autoReset` |
-| `resetConfiguration` | Reset retained state when the configuration changed |
-| `outboxCapacity` | Committed outputs retained for replay and restart delivery (default 1) |
+The view also accepts the runtime's shared options (`recovery`,
+`resetConfiguration`, `outboxCapacity` and the derived `bootstrap`, `volatile`
+and `publication`).
 
 Retained state is reused only with the same `middleware` and `pipeline`.
 

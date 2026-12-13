@@ -8,12 +8,8 @@ workspace:
 cargo build -p drasi-source-counter --features dynamic-plugin
 ```
 
-The `out` port emits `GraphChangeCodec` envelopes. The output `stream` is derived:
-in a graph definition DrasiLib fills it with the `out` port's stream
-(`<component id>/out` unless the definition's `streams` field names one) and
-refuses a definition that writes it; a host building the configuration by hand
-supplies it. Defaults are `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false`.
-Counts must be nonnegative and the configured integer range must not overflow.
+The `out` port emits `GraphChangeCodec` envelopes. Every field, default and
+an example are in [CONFIGURATION.md](CONFIGURATION.md).
 
 This is a finite **volatile example**, not a persistent or replayable source.
 Reconstruction resets its position. Dedicated `drasi.counter.pause` and

@@ -6,8 +6,8 @@ loaded plugins, run `make build-test-plugins` to prepare matching staged librari
 This plugin runs ordinary Cypher and GQL queries using the existing Drasi Core
 evaluator and shared query implementation. Register its indexed factory to use
 it through `DrasiLib`, computation pipelines and Server query APIs. There is no
-implicit query factory or fallback evaluator. The optional `language` is
-`cypher` (default) or `gql`.
+implicit query factory or fallback evaluator. Every field, default and an
+example definition are in [CONFIGURATION.md](CONFIGURATION.md).
 
 `drasi.query/indexed` requires `query` and a host-provided
 `processing` resource. The query factory adapter supplies the actual selected

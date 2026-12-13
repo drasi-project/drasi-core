@@ -7,13 +7,9 @@
 cargo build -p drasi-continuous-arithmetic --features dynamic-plugin
 ```
 
-Both `in` and `out` use `GraphChangeCodec`. The output `stream` is derived: in a
-graph definition DrasiLib fills it with the `out` port's stream
-(`<component id>/out` unless the definition's `streams` field names one) and
-refuses a definition that writes it; a host building the configuration by hand
-supplies it. Defaults are `field="value"`, `add=0`, `multiply=1`,
-`counterProperty="batch_count"`. Arithmetic is `(value + add) * multiply`, with
-checked integer overflow and explicit type errors.
+Both `in` and `out` use `GraphChangeCodec`. Arithmetic is
+`(value + add) * multiply`, with checked integer overflow and explicit type
+errors. Every field and default is in [CONFIGURATION.md](CONFIGURATION.md).
 
 Standalone execution is volatile. Opted-in transaction participation borrows the
 host's existing transaction capability: the host owns state/output commit,

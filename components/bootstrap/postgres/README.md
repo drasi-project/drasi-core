@@ -4,6 +4,7 @@
 use implementation/configuration version `1` through the bootstrap
 extension of ComputationGraph ABI `0.1.0`. It does
 not register a dummy processing component or start a separate graph or service.
+Its configuration is in [CONFIGURATION.md](CONFIGURATION.md).
 
 | Factory | Use case | Progress and state |
 |---|---|---|
@@ -28,22 +29,11 @@ declares.
 
 ## Standalone snapshots
 
-Select `drasi.postgres/snapshot` with one flat camelCase object, like the
-SQLite and MySQL standalone snapshots: `host` (default `localhost`), `port`
-(5432), `database`, `user`, `password` (empty; the only secret, a secret
-reference), `sslMode` (`require`; `prefer` for a loopback `host`), optional `tlsCaPem`, `tlsClientCertificatePem` and
-secret `tlsClientPrivateKeyPem` (mutual TLS), explicit `tables`,
-optional `tableKeys` (`[{"table": "...", "keyColumns": [...]}]`), and positive
-`maxTables` (256), `maxProtocolBytes` (16 MiB), `ioTimeoutMs` (30000) and
-`maxDurationMs` (300000). The connection, TLS and key options are published
-from the same definition as the source's
-(`drasi_postgres_common::capture::definition`), so they carry the source's
-descriptions, defaults and allowed values; an unknown key at any level
-(including the retired nested `settings` object and snake_case names) is
-refused. Tables may be schema-qualified; selection,
-keys and bounds are validated before connection. The served source and stream
-are not configured: the graph relation supplies the source whose `bootstrap`
-input the provider is connected to (or the single source a query reads, for a
+`drasi.postgres/snapshot` takes the source's connection, TLS and key settings
+plus its own bounds; every field and default is in
+[CONFIGURATION.md](CONFIGURATION.md). The served source and stream are not
+configured: the graph relation supplies the source whose `bootstrap` input
+the provider is connected to (or the single source a query reads, for a
 query-local provider), and the provider declares a quiescent completion in
 that source's namespace.
 

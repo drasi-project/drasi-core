@@ -1,21 +1,11 @@
-# Counter, mock, middleware, view, capture and arithmetic components
+# Counter, middleware, view, capture and arithmetic components
 
-These six [independent component crates](PLUGINS.md) supply real graph components through plugin ABI
-**0.1.0**, independently of the Source/Reaction/Bootstrap ABI **0.19**.
-Earlier layouts are rejected; rebuild the host and the required libraries together.
-The package uses the workspace version; that version is not its ABI version.
-Each plugin identity is its component's package name. Implementation versions
-are `"1"` and configuration versions are `1`.
-
-| Implementation | Role | Configuration |
-|---|---|---|
-| `drasi.standard/counter` | `EnvelopeSource` | `stream` derived; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
-| `drasi.standard/mock` | `EnvelopeSource` | `stream` derived; `dataType={"type":"generic"}` (`counter`, `generic`, `sensorReading` with `sensorCount=5`, `mesh=false`), `intervalMs=5000` |
-| `drasi.standard/middleware` | `ContinuousModel` | Required `middleware`, `pipeline`; `stream` derived; declared stateless kinds `decoder`, `map`, `parseJson`, `promote`, `relabel` (the schema rejects others at binding) |
-| `drasi.standard/stateful-middleware` | `ContinuousModel` | The same pipeline configuration and kinds, plus the stateful continuous model options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
-| `drasi.standard/view` | `ContinuousModel` | Required `middleware`, `pipeline`; `stream` derived; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful continuous model |
-| `drasi.standard/capture` | `EnvelopeReaction` | `path` required; `append=false` |
-| `drasi.standard/arithmetic` | `ContinuousModel`, optional transaction participant | `stream` derived; `field="value"`, `add=0`, `multiply=1`, `counterProperty="batch_count"` |
+The counter source, the middleware, view and arithmetic continuous models and
+the capture reaction are small example components, each in its own crate. Their
+kinds, ports and configuration are in the
+[plugin catalogue](../docs/reference/plugins.md); this page describes how the
+example pipeline and the transactional arithmetic behave, and how the
+separate-library tests run.
 
 Every data port uses `GraphChangeCodec::schema()`. Sources expose `out`, reactions
 expose `in`, and continuous models expose both. A derived `stream` is the stream of
@@ -26,14 +16,6 @@ Configuration getters return the complete normalized configuration, including
 defaults, never transient counters.
 Construction performs validation only; file/timer work begins in host-owned
 lifecycle/data operations.
-
-## Mock source
-
-The [mock source](sources/mock/README.md) generates synthetic `counter`,
-`generic` or `sensorReading` data (optionally with a `CONNECTED_TO` sensor
-mesh) until it is stopped, publishes the data schema of its data type, and
-ships the `drasi.standard/mock-bootstrap` provider in the same library. Like
-the counter it is volatile. Its `intervalMs` applies in place.
 
 ## Volatile example pipeline
 

@@ -1,32 +1,27 @@
-# Drasi documentation
+# Drasi Core documentation
 
-The documentation for Drasi is at https://drasi-docs.azurewebsites.net/, with the source in the [drasi-project/docs repo](https://github.com/drasi-project/docs).
+The documentation for the Drasi platform is at https://drasi-docs.azurewebsites.net/,
+with its source in the [drasi-project/docs repository](https://github.com/drasi-project/docs).
+This folder and the guides beside the code document drasi-core itself.
 
-## Contributing to Drasi-Core
+## Documentation homes
 
-This folder contains the documentation for contributing to Drasi-Core. 
+drasi-core's documentation has three homes, each with one job. Put new
+material in the home that fits it and link to it from the others.
 
-To browse the table of contents, refer to the [contributing docs](./../CONTRIBUTING.md).
+| Home | Job |
+|---|---|
+| [Developer guide](../lib/docs/developer-guide/README.md) | The definitive book for drasi-lib: building, composing, operating and recovering applications, using the plugins that connect a graph to external systems, and writing plugins of every type through testing, packaging and publishing |
+| [Technical reference](reference/README.md) | Lookup material: the graph definition format, settings, capabilities, errors, telemetry names, the plugin interface, the plugin catalogue and the API entry points |
+| [Maintainers guide](../lib/docs/computation-graph-maintainers-guide.md) | The internals: runtime ownership, lifecycle, recovery, plugin services and code navigation, for engineers changing drasi-core |
 
-## Runtime architecture
+The standards beside the plugin code are the checklists a plugin of each type
+must meet: [sources](../components/sources/STANDARD.md),
+[bootstrap providers](../components/bootstrap/STANDARD.md),
+[continuous models](../components/continuous-models/STANDARD.md) and
+[reactions](../components/reactions/STANDARD.md).
 
-The [ComputationGraph maintainer's guide](../lib/docs/computation-graph-maintainers-guide.md)
-explains runtime ownership, lifecycle, opt-in recovery, plugin services and
-the corresponding implementation and qualification entry points.
-
-The [schemas, ports, and pipes guide](reference/schemas-ports-pipes.md)
-explains how data contracts and connections fit together, what each pipe family
-provides, and the boundaries of ordering, acknowledgement, and recovery.
-
-The [ComputationGraph runtime architecture review](../lib/docs/runtime-architecture.md)
-includes DrasiLib and graph ownership diagrams, an alphabetical production-type
-inventory, a runtime cardinality matrix, and a namespace LOC heatmap. It also
-documents how to regenerate and compare the artifacts during architecture review.
-
-The [ComputationGraph remaining-work document](../lib/docs/computation-graph-remaining-work.md)
-is the single active list of known issues, investigations, qualification gaps
-and suggested improvements across Core and its consumers, with priorities,
-scope and completion criteria.
+## Vocabulary
 
 [Glossary](glossary.md): the words for components and their roles (source,
 bootstrap provider, continuous model, query, reaction, delivery reaction,
@@ -34,5 +29,22 @@ subscriber) and for position, progress, checkpoint and cursor.
 
 [Identifier grammar](identifiers.md): the form of factory kinds, protocol
 identifiers, schema IDs and contract IDs, and when a stored identifier may change.
+
+## Planning and review
+
+The [remaining-work document](../lib/docs/computation-graph-remaining-work.md)
+is the single active list of known issues, investigations, qualification gaps
+and suggested improvements across drasi-core and its consumers, with
+priorities, scope and completion criteria.
+
+The [runtime architecture review](../lib/docs/runtime-architecture.md)
+holds DrasiLib and graph ownership diagrams, a production-type inventory, a
+runtime cardinality matrix and a namespace LOC heatmap, and says how to
+regenerate and compare them.
+
+## Contributing
+
+The [contributor guides](contributing/how-to.md) cover prerequisites,
+building, the code layout, writing code, tests, pull requests and reviews.
 
 Release operators: [repairing signatures on existing plugin releases](contributing/plugin-signature-repair.md).

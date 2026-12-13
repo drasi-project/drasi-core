@@ -22,71 +22,12 @@ and requires host-owned processing.
 
 ## Configuration
 
-```json
-{
-  "stream": "00000000-0000-4000-8000-000000000002/out",
-  "sets": [
-    {"name": "journeys", "label": "JourneyFootprint", "key": "journey_id",
-     "geometry": {"type": "lineString", "property": "points"}},
-    {"name": "obstacles", "label": "ObstacleFootprint", "key": "obstacle_id",
-     "geometry": {"type": "polygon", "property": "vertices"}}
-  ],
-  "relations": [{
-    "name": "obstruction", "left": "journeys", "right": "obstacles",
-    "predicate": "withinDistance",
-    "threshold": {"left": ["radius", "clearance"]},
-    "label": "Obstruction",
-    "properties": {"id": "id", "leftKey": "journey_id", "rightKey": "obstacle_id",
-                   "distance": "distance_m", "threshold": "required_m"},
-    "copyLeft": {"cart_id": "cart_id"}
-  }]
-}
-```
+Every field, default, the set and relation syntax and an example definition
+are in [CONFIGURATION.md](CONFIGURATION.md). It also accepts the runtime's
+shared options (`recovery`, `resetConfiguration`, `outboxCapacity` and the
+derived `bootstrap`, `volatile` and `publication`).
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `stream` | derived | The output stream. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it. A host building the configuration by hand outside a definition supplies it, and it must equal the stream the host binds to this component's `out` port; otherwise the graph rejects the emission. It cannot be changed by an update. |
-| `sets` | required | Named roles (at least one). Every set must be used by a relation. |
-| `relations` | required | Relations between two sets (at least one). |
-| `epsilon` | `1e-7` | Non-negative length tolerance. It is used for distance comparisons, ring closure, zero-length edges and degenerate rings. |
-| `ringClosure` | `auto` | `auto` accepts open or closed rings. `required` requires each ring to repeat its first coordinate, as GeoJSON does. |
-| `invalidGeometry` | `fail` | `fail`, `skip` or `report` (see below). |
-| `errorLabel` | `GeometryError` | The label of error records under `report`. |
-| `limits` | `{maxElements: 10000, maxVertices: 4096, maxOutputs: 100000}` | Resource bounds. Each must be between 1 and 10,000,000. |
-
-It also accepts the runtime's shared options:
-
-| Option | Effect |
-| --- | --- |
-| `bootstrap` | Initialize from the bound bootstrap provider or the connected input's current state |
-| `volatile` | Keep state in memory; every initialization publishes a new output epoch |
-| `publication` | `atomic` (default) or `nonAtomic` |
-| `recovery` | `strict` (default) or `autoReset` |
-| `resetConfiguration` | Reset retained state when the configuration changed |
-| `outboxCapacity` | Committed outputs retained for replay and restart delivery (default 1) |
-
-### Sets
-
-`{name, label, where?, key?, geometry}`
-
-- An input element belongs to a set when it carries `label` and every `where`
-  property equals the given JSON value (numbers compare numerically). An
-  element can belong to several sets. Elements in no set are not retained.
-- `key` names a property holding the member's identity: a nonempty string or an
-  integer. Without `key`, the identity is the input element id. Keys must be
-  unique within a set. A duplicate is an invalid record, and it is not retried
-  when the original holder leaves until it changes again.
-- `geometry` says how to read the shape:
-  - `{type: point, property}`: the property holds `[x, y]` or `{x, y}`.
-  - `{type: point, x, y}`: two numeric properties hold the coordinates.
-  - `{type: lineString, property}`: an array of at least two coordinates.
-  - `{type: polygon, property}`: one ring of coordinates, or an array of rings
-    (the exterior first, then the holes).
-  - `{type: geoJson, property}`: a GeoJSON `Point`, `MultiPoint`, `LineString`,
-    `MultiLineString`, `Polygon` or `MultiPolygon`, or a `Feature` holding one.
-    Extra ordinates beyond x and y are ignored.
-
-  Any property may also hold the same value as JSON text.
+### Invalid geometry
 
 A geometry is invalid if any of these hold:
 - a coordinate is non-numeric or non-finite;
@@ -98,43 +39,6 @@ A geometry is invalid if any of these hold:
 - it fails `geo`'s validity checks (for example, a self-intersecting ring or a
   hole outside its exterior);
 - it has more than `maxVertices` vertices.
-
-### Relations
-
-`{name, left, right, predicate, threshold?, label, properties?, copyLeft?, copyRight?}`
-
-| `predicate` | Holds when |
-| --- | --- |
-| `withinDistance` | distance(left, right) ≤ threshold + `epsilon`. Touching counts. |
-| `intersects` | the geometries share any point. |
-| `contains` | left contains right (DE-9IM). |
-| `within` | left is within right (DE-9IM). |
-
-`threshold` is required by `withinDistance`, and only accepted there. It is
-`{constant?, left?: [property…], right?: [property…]}`. The threshold for a
-pair is `constant` plus the sum of the named left-member properties plus the
-sum of the named right-member properties. Each named property must be a
-finite, non-negative number; otherwise the member is invalid. For example,
-`{left: ["radius", "clearance"]}` reproduces "path within radius + clearance
-of the obstacle".
-
-A relation can pair a set with itself. Pairs are ordered, and a member is
-never paired with itself.
-
-Each pair that satisfies the relation becomes one node with the relation's
-`label`:
-- Its element id is the JSON text `["relation", name, leftKey, rightKey]`, so
-  it is stable for as long as the pair satisfies the relation.
-- `properties` names the generated properties. A name of `null` or an omitted
-  name leaves that property out:
-  - `id` (default `"id"`): `"<leftKey>/<rightKey>"`.
-  - `relation`: the relation name.
-  - `leftKey` and `rightKey`: the member keys.
-  - `distance`: the Euclidean distance, as a float.
-  - `threshold`: the evaluated threshold, as a float (`withinDistance` only).
-- `copyLeft` and `copyRight` map output property names to member property
-  names. Missing source properties are omitted.
-- Every output property name must be unique.
 
 ## Semantics
 
@@ -203,7 +107,7 @@ the component's owned resources erases its retained state.
 
 ## Example: move-a-wall obstructions
 
-The configuration above reproduces the move-a-wall demo's geometry component.
+The [example configuration](CONFIGURATION.md#example) reproduces the move-a-wall demo's geometry component.
 Two upstream continuous queries flatten the scene into footprint rows, and the
 continuous model's output feeds the existing `obstructions` query (`MATCH
 (o:Obstruction)`) unchanged.

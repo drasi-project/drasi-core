@@ -7,6 +7,9 @@ including the Ubuntu 26.04 GitHub Actions image. Builds use the default C++
 compiler; no forced include flags or patches to Cargo registry sources are needed.
 The Rust bindings require Rust 1.85 or newer.
 
+The `drasi.rocksdb/indexes` provider's fields, defaults and an example are in
+[CONFIGURATION.md](CONFIGURATION.md).
+
 ## Persistent data and rollback
 
 Before upgrading, stop all users of the database and back up each query's entire

@@ -8,6 +8,9 @@ because they are one family: a test drives them together through one
 in-process control (`control`) and computes what it expects from one script
 (`script`).
 
+Every kind's fields, defaults and an example definition are in
+[CONFIGURATION.md](CONFIGURATION.md).
+
 | Kind | Role | What it does |
 |---|---|---|
 | `drasi.test/sequence` | source | Emits a scripted sequence of row inserts, updates and deletes, one step at a time when a test asks |

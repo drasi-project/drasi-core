@@ -2,9 +2,9 @@
 
 Independent bootstrap library (ComputationGraph ABI 0.1.0),
 implementation/configuration version `1`. It exports no processing component,
-dummy service or Source-plugin callback. Configuration is flat camelCase and
-uses the same field names (`path`, `tables`, `tableKeys`) as the
-[SQLite source](../../sources/sqlite). Every factory declares its
+dummy service or Source-plugin callback. Its configuration is in
+[CONFIGURATION.md](CONFIGURATION.md) and uses the same field names (`path`,
+`tables`, `tableKeys`) as the [SQLite source](../../sources/sqlite). Every factory declares its
 bootstrap output, which the graph checks when the provider's edge binds; see
 the [bootstrap provider standard](../STANDARD.md).
 
@@ -27,25 +27,7 @@ processing-factory list is not an empty bootstrap catalogue.
 
 ## File snapshots
 
-`drasi.sqlite/snapshot` configuration:
-
-```json
-{"path": "data/example.db", "tables": ["sensors"]}
-```
-
-| Field | Type | Default | Notes |
-|---|---|---|---|
-| `path` | string, required | — | existing file, opened read-only |
-| `tables` | array | `[]` (all) | must equal the served source's selection; an upper bound on what a query's labels select |
-| `tableKeys` | array of `{"table", "keyColumns"}` | `[]` | must equal the served source's keys |
-| `maxTables` | integer ≥ 1 | `1024` | |
-| `maxBytes` | integer 1..=2147483647 | `16777216` | bounds schema metadata and each row |
-| `maxDurationMs` | integer 1..=2147483647 | `300000` | whole snapshot, and the busy timeout |
-| `outputCapacity` | integer ≥ 1 | `16` | rows buffered ahead of the query |
-| `shutdownTimeoutMs` | integer ≥ 1 | `10000` | worker stop bound |
-
-Unknown fields, including a nested `settings` object or `source` and `stream`
-fields, are rejected.
+Fields, defaults and examples are in [CONFIGURATION.md](CONFIGURATION.md).
 
 The provider declares a quiescent completion in its served source's namespace
 and its element identities (the selected tables and keys). The served source

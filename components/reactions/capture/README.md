@@ -7,10 +7,8 @@
 cargo build -p drasi-reaction-capture --features dynamic-plugin
 ```
 
-Its `in` port consumes `GraphChangeCodec` envelopes. Configuration requires
-`path`; `append` defaults to `false`; `onPermanentFailure` (`stall` or `skip`,
-default `stall`) is the shared reaction setting of the
-[delivery-failure model](../STANDARD.md#delivery-failures).
+Its `in` port consumes `GraphChangeCodec` envelopes. Every field, default and
+an example are in [CONFIGURATION.md](CONFIGURATION.md).
 Construction performs no file I/O. Start opens the file, truncating it unless
 append was selected; with append, a trailing partial line left by an earlier
 process is removed first.

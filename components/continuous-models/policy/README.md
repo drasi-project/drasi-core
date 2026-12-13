@@ -18,89 +18,11 @@ policies, data and the entrypoint are all configuration.
 
 ## Configuration
 
-The required fields are `modules` and `query`; `stream` is derived. Unknown fields are
-rejected. The policy is compiled when the configuration is validated, including
-the entrypoint. Invalid Rego, an undefined entrypoint rule, or an over-limit
-module or data document therefore rejects the configuration before the
-component exists.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `stream` | derived | Output stream name. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. |
-| `modules` | required | Non-empty list of `{ "name", "source" }` Rego modules. Names must be unique and non-empty; they appear in compile errors. |
-| `data` | `{}` | Static JSON object exposed as `data` alongside the policy packages. |
-| `query` | required | Entrypoint rule path, starting with `data.` (for example `data.gpu.placement.decision`). |
-| `regoVersion` | `"v1"` | `"v1"` or `"v0"` Rego syntax. |
-| `labels` | `[]` | Input labels to evaluate. Empty means every element. Other elements are neither retained nor evaluated. |
-| `input` | `"$properties"` | Template that builds the Rego `input` from the element document (see below). |
-| `outputLabel` | `"PolicyDecision"` | Label of every decision node. |
-| `outputProperties` | `{"decision": "$decision"}` | Map from output property name to a template over the result document. |
-| `copyInputProperties` | `false` | Copy the input element's properties onto the decision before `outputProperties` is applied. |
-| `provenance` | `true` | Add `policy_hash` and `policy_input_fingerprint`. |
-| `onError` | `"emit"` | `"emit"` records an error decision; `"fail"` rejects the whole input batch. |
-| `strictBuiltinErrors` | `false` | Make builtin errors (for example division by zero) evaluation errors instead of undefined. |
-| `timeoutMs` | `100` | Evaluation time limit, 1–60000. |
-| `timeoutCheckInstructions` | `64` | Instructions between time checks, 1–1000000. |
-| `maxInputBytes` | 1 MiB | Maximum canonical JSON size of one `input`, up to 64 MiB. |
-| `maxDecisionBytes` | 1 MiB | Maximum JSON size of one decision value, up to 64 MiB. |
-| `maxRetainedInputs` | 100000 | Maximum retained input elements, up to 10000000. |
-| `maxPolicyBytes` | 1 MiB | Maximum total module source size, up to 16 MiB. |
-| `maxDataBytes` | 16 MiB | Maximum canonical `data` size, up to 256 MiB. |
-
-### Templates
-
-Templates are JSON values. Objects and arrays are walked recursively; strings
-beginning with `$` are selectors and every other value is a literal. Use `$$`
-to start a literal string with `$`. A selector is a root followed by
-dot-separated keys or array indexes, for example `$properties.cluster.region`
-or `$decision.reasons.0`.
-
-- `input` roots are `$id`, `$namespace`, `$kind` (`"node"` or `"relation"`),
-  `$labels`, `$properties`, `$in_node` and `$out_node` (relations only, each
-  `{namespace, id}`). `$` alone selects that whole element document.
-- `outputProperties` roots are `$decision`, `$input`, `$element` (the element
-  document above), `$status` and `$error`.
-
-If a selected value is missing, an object member is omitted, an array element
-becomes `null` and a top-level property is omitted. If the whole `input`
-template is missing, the record is an evaluation error. Date-time properties
-are passed to Rego as strings.
-
-Output property names must be non-empty. They must not use the reserved names
-`policy_status`, `policy_error`, `policy_hash` or `policy_input_fingerprint`.
-
-### Example
-
-This runs gpu-cluster-lab's unchanged `placement.rego` over rows from an
-upstream continuous query that labels each workload/cluster pair
-`PlacementPair`:
-
-```json
-{
-  "stream": "placement-eligibility",
-  "modules": [{ "name": "placement.rego", "source": "package gpu.placement\nimport rego.v1\n..." }],
-  "query": "data.gpu.placement.decision",
-  "labels": ["PlacementPair"],
-  "input": {
-    "workload": {
-      "workload_id": "$properties.workload_id",
-      "data_profile_id": "$properties.data_profile_id",
-      "purpose": "$properties.purpose"
-    },
-    "data_profile": "$properties.data_profile",
-    "policy": "$properties.policy",
-    "cluster": "$properties.cluster"
-  },
-  "outputLabel": "PlacementEligibility",
-  "outputProperties": {
-    "workload_id": "$input.workload.workload_id",
-    "cluster_id": "$input.cluster.cluster_id",
-    "allowed": "$decision.allow",
-    "reasons": "$decision.reasons"
-  },
-  "timeoutMs": 50
-}
-```
+Every field, default, the template syntax and an example definition are in
+[CONFIGURATION.md](CONFIGURATION.md). The required fields are `modules` and
+`query`. The policy is compiled when the configuration is checked, so invalid
+Rego, an undefined entrypoint rule, or an over-limit module or data document
+refuses the configuration before the component exists.
 
 ## Decisions
 

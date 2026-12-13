@@ -19,12 +19,9 @@ also uses. Neither factory needs a query evaluator or query index.
 cargo build -p drasi-continuous-middleware --features dynamic-plugin
 ```
 
-Both require `middleware` and `pipeline`. Their output `stream` is derived: in a
-graph definition DrasiLib fills it with the `out` port's stream
-(`<component id>/out` unless the definition's `streams` field names one) and
-refuses a definition that writes it; a host building the configuration by hand
-supplies it. Both `in` and `out` use
-`GraphChangeCodec`. Each `middleware` entry is `{name, kind, config}`.
+Both require `middleware` and `pipeline`, and both `in` and `out` use
+`GraphChangeCodec`. Every field, default and example is in
+[CONFIGURATION.md](CONFIGURATION.md).
 
 The supported kinds are declared: the factories' configuration schemas
 constrain `kind` to `decoder`, `map`, `parseJson`, `promote` and `relabel`,
@@ -59,16 +56,9 @@ pipeline's output changes: inserts and replacements set a row, patches merge
 into it, and deletes remove it. Because the state is its own, every pipeline
 works, including `map`.
 
-It accepts the runtime's shared options in addition to the pipeline:
-
-| Option | Effect |
-| --- | --- |
-| `bootstrap` | Initialize from the bound bootstrap provider or the connected input's current state |
-| `volatile` | Keep state in memory; every initialization publishes a new output epoch |
-| `publication` | `atomic` (default) or `nonAtomic` |
-| `recovery` | `strict` (default) or `autoReset` |
-| `resetConfiguration` | Reset retained state when the configuration changed |
-| `outboxCapacity` | Committed outputs retained for replay and restart delivery (default 1) |
+It accepts the runtime's shared options (`recovery`, `resetConfiguration`,
+`outboxCapacity` and the derived `bootstrap`, `volatile` and `publication`) in
+addition to the pipeline.
 
 With a persistent processing provider the middleware keeps its rows, output
 history and input progress across restarts. On restart it replays unconfirmed
