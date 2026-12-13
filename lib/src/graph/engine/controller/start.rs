@@ -140,13 +140,27 @@ impl Operations {
         Ok(released)
     }
 
-    // INVARIANT: the observed state has an entry for every node of this graph.
-    #[allow(clippy::expect_used)]
     pub(super) fn advance_start_group(
         &mut self,
         graph: &Graph,
         group: &mut Starting,
     ) -> GraphResult<bool> {
+        // A member waits while a `RequiresRunning` producer of its group is
+        // undecided. A producer decided without a Start (not created, not
+        // requested, blocked) completes no operation that would advance the
+        // group again, so the members behind it are decided now.
+        while self.decide_start_members(graph, group)? {}
+        self.finish_start_group(graph, group)
+    }
+
+    /// One pass over the undecided members of `group`, subscribers first:
+    /// launches the Start of each member that may start now and records the
+    /// outcome of each that will not start. Returns whether it decided a
+    /// member without launching its Start.
+    // INVARIANT: the observed state has an entry for every node of this graph.
+    #[allow(clippy::expect_used)]
+    fn decide_start_members(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<bool> {
+        let mut decided = false;
         for index in graph.order.iter().rev().copied() {
             if !group.pending.contains(&index)
                 || self.suspended_starts.contains(&index)
@@ -303,6 +317,7 @@ impl Operations {
             };
             group.pending.remove(&index);
             if let Some(outcome) = outcome {
+                decided = true;
                 if let StartOutcome::Blocked { dependencies } = &outcome {
                     if current.failure.is_none() {
                         let mut waiting = binding_waits(graph, id);
@@ -336,8 +351,15 @@ impl Operations {
                 group
                     .outcomes
                     .insert(id.clone(), StartOutcome::StartFailed(failure));
+                decided = true;
             }
         }
+        Ok(decided)
+    }
+
+    /// Finishes `group` once every member is decided and no Start of a
+    /// member is running: publishes its report and answers its caller.
+    fn finish_start_group(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<bool> {
         if group.pending.is_empty()
             && !self.active.iter().any(|(index, active)| {
                 group.selected.contains(index) && active.operation == Operation::Start

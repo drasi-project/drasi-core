@@ -1062,3 +1062,206 @@ continuousModels:
     );
     Ok(())
 }
+
+/// The graph the merges below are applied to.
+const ORDERS_AND_LATE: &str = r#"
+version: 1
+sources:
+  orders: {kind: application}
+continuousModels:
+  late:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
+"#;
+
+/// A running instance of [`ORDERS_AND_LATE`] whose reconciliations have a
+/// deadline four times as long as [`within_settle`] waits.
+async fn orders_and_late(id: &str) -> anyhow::Result<DrasiLib> {
+    let builder = definition::builder(ORDERS_AND_LATE)
+        .with_id(id)
+        .with_cleanup_timeout_ms(4 * u64::try_from(harness::SETTLE.as_millis())?);
+    let core = Endpoints::default()
+        .supply(builder, &BTreeSet::from(["orders".to_owned()]))
+        .build()
+        .await?;
+    core.start().await?;
+    harness::settle(&core).await?;
+    Ok(core)
+}
+
+/// Merges `added` into `core` and waits, reading published state only, until
+/// `reached` holds for the named components' states; [`harness::settle`]
+/// would send the controller a command each time it looks, and a command
+/// advances a start group that nothing else does.
+async fn within_settle(
+    core: &DrasiLib,
+    added: &str,
+    names: &[&str],
+    reached: impl Fn(&[&ObservedComponent]) -> bool,
+) -> anyhow::Result<Vec<ComponentId>> {
+    let control = core.graph_control()?;
+    let merged = tokio::time::timeout(harness::SETTLE, async {
+        core.apply_definition(
+            &GraphDefinition::from_yaml(added)?,
+            ApplyOptions {
+                mode: ApplyMode::Merge,
+                ..ApplyOptions::default()
+            },
+        )
+        .await?;
+        let state = core.desired_configuration()?.desired;
+        let ids = names
+            .iter()
+            .map(|name| {
+                state
+                    .topology
+                    .components
+                    .iter()
+                    .find(|node| node.name.as_str() == *name)
+                    .map(|node| node.descriptor.id().clone())
+                    .with_context(|| format!("no component {name}"))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        loop {
+            let observed = control.observed();
+            let states: Vec<_> = ids
+                .iter()
+                .filter_map(|id| observed.components.get(id))
+                .collect();
+            if states.len() == ids.len() && reached(&states) {
+                return Ok::<_, anyhow::Error>(ids);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    match merged {
+        Ok(ids) => ids,
+        Err(_) => {
+            let observed = control.observed();
+            anyhow::bail!(
+                "the merge did not settle in time: {:?}",
+                observed
+                    .components
+                    .values()
+                    .map(|state| (
+                        state.realization,
+                        state.lifecycle,
+                        state.started,
+                        &state.waiting_for
+                    ))
+                    .collect::<Vec<_>>()
+            )
+        }
+    }
+}
+
+/// A merge that adds a query that does not start by itself together with a
+/// query reading it leaves the reader waiting for its producer at once, and
+/// the reader starts when the producer is started. The start at the end of
+/// the reconciliation decided the producer without a Start, which completes
+/// no operation, and decided the reader only when something else woke the
+/// controller: a command, or the reconciliation's deadline.
+async fn a_reader_added_with_a_producer_that_does_not_start_waits_at_once() -> anyhow::Result<()> {
+    const ADDED: &str = r#"
+version: 1
+continuousModels:
+  open:
+    kind: drasi.query/indexed
+    autoStart: false
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}
+  listed:
+    kind: drasi.query/indexed
+    inputs: [open]
+    config: {query: "MATCH (o) RETURN o.id AS id"}
+"#;
+    let core = orders_and_late("waits-at-once").await?;
+    let ids = within_settle(&core, ADDED, &["open", "listed"], |states| {
+        // A reader not yet built waits for its producer too.
+        states[1].realization == RealizationState::Created
+            && matches!(
+                states[1].waiting_for.as_slice(),
+                [DependencyWait::Component { .. }]
+            )
+    })
+    .await?;
+    let observed = core.graph_control()?.observed();
+    assert_eq!(
+        observed.components[&ids[1]].waiting_for,
+        vec![DependencyWait::Component { id: ids[0].clone() }]
+    );
+    for id in &ids {
+        assert_eq!(
+            observed.components[id].lifecycle,
+            ComponentLifecycle::Stopped
+        );
+    }
+    core.start_continuous_model_by_id(&ids[0]).await?;
+    harness::settle(&core).await?;
+    let observed = core.graph_control()?.observed();
+    for id in &ids {
+        assert!(
+            observed.components[id].started
+                && observed.components[id].lifecycle == ComponentLifecycle::Running,
+            "{:?}",
+            observed.components[id]
+        );
+    }
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_reader_of_a_producer_that_does_not_start_current_thread() -> anyhow::Result<()> {
+    a_reader_added_with_a_producer_that_does_not_start_waits_at_once().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reader_of_a_producer_that_does_not_start_multi_thread() -> anyhow::Result<()> {
+    a_reader_added_with_a_producer_that_does_not_start_waits_at_once().await
+}
+
+/// A merge that adds a query together with two queries reading it starts all
+/// three at once. When the second reader is built while the first reader's
+/// connection is bound, that reconciliation ends with a start of the
+/// producer, still blocked on the second reader's connection, and of the
+/// first reader, which waits behind it: the same undecided start group.
+async fn a_producer_added_with_two_readers_starts_at_once() -> anyhow::Result<()> {
+    const ADDED: &str = r#"
+version: 1
+continuousModels:
+  open:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}
+  counted:
+    kind: drasi.query/indexed
+    inputs: [open]
+    config: {query: "MATCH (o) RETURN count(o) AS total"}
+  listed:
+    kind: drasi.query/indexed
+    inputs: [open]
+    config: {query: "MATCH (o) RETURN o.id AS id"}
+"#;
+    let core = orders_and_late("two-readers").await?;
+    within_settle(&core, ADDED, &["open", "counted", "listed"], |states| {
+        states
+            .iter()
+            .all(|state| state.started && state.lifecycle == ComponentLifecycle::Running)
+    })
+    .await?;
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_producer_added_with_two_readers_current_thread() -> anyhow::Result<()> {
+    a_producer_added_with_two_readers_starts_at_once().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_producer_added_with_two_readers_multi_thread() -> anyhow::Result<()> {
+    a_producer_added_with_two_readers_starts_at_once().await
+}
