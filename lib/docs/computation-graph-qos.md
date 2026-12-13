@@ -280,7 +280,7 @@ if it completed before local progress committed. It must atomically deduplicate
 the supplied ID with its effect for a once-only claim; ordinary destinations
 remain at-least-once. Reference HTTP/database adapters are qualified as separate
 Rust services; stronger factory/plugin exposure remains W3 work. The
-[reaction guide](../../components/reactions/REACTION-GUIDE.md#delivery-profile)
+[reaction guide](../../components/reactions/STANDARD.md#delivery-profile)
 records each reaction's delivery profile and failure policy.
 Ordinary reactions do not construct this runner or
 acquire its hashes, progress writes, retries or workers.

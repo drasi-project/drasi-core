@@ -16,7 +16,7 @@ Configuration fields are `windowSize` (default `1000`), `reportIntervalMs`
 (milliseconds between reports, default `60000`) and `onPermanentFailure` (default `stall`). An input without
 query output metadata can never be profiled and fails permanently;
 `onPermanentFailure: skip` counts and skips it instead of stalling the reaction.
-See `components/reactions/REACTION-GUIDE.md` for the shared
+See `components/reactions/STANDARD.md` for the shared
 delivery-failure model.
 
 ```sh

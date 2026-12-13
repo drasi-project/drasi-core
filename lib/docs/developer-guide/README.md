@@ -4129,7 +4129,7 @@ element identities it serves, and the kinds of completion the subscriber accepts
 A mismatch leaves that edge unbound and the subscriber reporting a binding failure
 until either side changes or the edge is removed; the graph change itself is
 accepted and the rest of the graph keeps running. The
-[bootstrap provider standard](../../../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md#binding-checks)
+[bootstrap provider standard](../../../components/bootstrap/STANDARD.md#binding-checks)
 lists the checks.
 
 `BootstrapProviderComponent` turns a `SubscriberBootstrapProvider`, the
@@ -7726,9 +7726,9 @@ component must not install its own logger, tracing subscriber or exporter.
 
 The [plugin SDK guide](../../../components/plugin-sdk/README.md)
 contains export and factory examples, and the
-[source](../../../components/sources/SOURCE-GUIDE.md),
-[reaction](../../../components/reactions/REACTION-GUIDE.md) and
-[continuous model](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md)
+[source](../../../components/sources/STANDARD.md),
+[reaction](../../../components/reactions/STANDARD.md) and
+[continuous model](../../../components/continuous-models/STANDARD.md)
 standards state what a production component must do. Exact ABI layouts and
 signatures belong to those references, not to the application data model.
 
@@ -7765,7 +7765,7 @@ The graph supplies a provider's served source and the requesting query's labels
 from the graph relation, never from configuration. Without a graph edge,
 `PluginBootstrapFactory::create_subscriber_provider` builds an unpaired provider
 that one query can use as an attached provider object. The
-[bootstrap provider standard](../../../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md)
+[bootstrap provider standard](../../../components/bootstrap/STANDARD.md)
 defines each declaration and binding check.
 
 #### Keep background work owned
@@ -8075,10 +8075,10 @@ The kit constructs components without host services, so it exercises a
 factory's standalone path. Test services, the external system, security
 boundaries and every recovery claim separately. There is no kit for
 continuous models; the
-[continuous model standard](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md#tests)
+[continuous model standard](../../../components/continuous-models/STANDARD.md#tests)
 lists what each continuous model's tests cover. The
-[source](../../../components/sources/SOURCE-GUIDE.md#tests)
-and [reaction](../../../components/reactions/REACTION-GUIDE.md#tests)
+[source](../../../components/sources/STANDARD.md#tests)
+and [reaction](../../../components/reactions/STANDARD.md#tests)
 standards show complete suites.
 
 #### Available integrations

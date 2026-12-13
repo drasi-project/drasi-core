@@ -300,7 +300,7 @@ by the three stored-procedure reactions (`drasi_storedproc_common::update`).
 ## Delivery failures in the graph
 
 The reaction follows the graph's
-[delivery-failure model](../REACTION-GUIDE.md#delivery-failures) through
+[delivery-failure model](../STANDARD.md#delivery-failures) through
 the shared protocol: one attempt per `handle`, a transient failure (rolled
 back, session lost, commit outcome unknown, deadlock, lock wait) retried by
 the graph in place, and a permanent one (a procedure, commit, template or

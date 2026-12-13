@@ -309,7 +309,7 @@ match an at-least-once row, nor the reverse (a permanent receipt conflict).
 ## Delivery failures in the graph
 
 The reaction follows the graph's
-[delivery-failure model](../REACTION-GUIDE.md#delivery-failures) through
+[delivery-failure model](../STANDARD.md#delivery-failures) through
 the shared protocol: one attempt per `handle`, a transient failure (rolled
 back, connection lost, commit outcome unknown, deadlock, lock timeout)
 retried by the graph in place, and a permanent one (a procedure, commit,

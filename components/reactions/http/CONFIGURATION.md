@@ -169,7 +169,7 @@ body or URL.
 
 ## Delivery failures
 
-The reaction follows the graph's [delivery-failure model](../REACTION-GUIDE.md#delivery-failures). Each failed change is classified:
+The reaction follows the graph's [delivery-failure model](../STANDARD.md#delivery-failures). Each failed change is classified:
 
 | Failure | Class |
 |---|---|

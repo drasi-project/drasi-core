@@ -16,7 +16,7 @@ evaluator or graph runtime.
 The view is a stateful continuous model. It runs on the same runtime as the
 [Continuous Query](../query) and the
 [stateful middleware](../middleware/README.md#stateful-middleware), described
-in the [continuous model guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models),
+in the [continuous model guide](../STANDARD.md#stateful-continuous-models),
 and requires host-owned processing.
 
 ## Configuration

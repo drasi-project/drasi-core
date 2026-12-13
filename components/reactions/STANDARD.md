@@ -4,7 +4,7 @@ This guide states what a production reaction (`PluginComponent` +
 `PluginReaction`, or a `DeliveryHandler` delivery reaction) must do beyond compiling against
 the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
 and log reactions are the reference implementations. The general rules in the
-[source standard](../sources/SOURCE-GUIDE.md) for management,
+[source standard](../sources/STANDARD.md) for management,
 configuration, errors and documentation apply unchanged. This guide records
 what is different for reactions.
 

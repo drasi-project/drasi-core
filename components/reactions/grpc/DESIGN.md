@@ -200,7 +200,7 @@ Each request is sent once. The graph owns retries: it retries a transient
 failure of the input in place with exponential backoff (doubling to 30 s), no
 sooner than the receiver's requested delay (up to 10 minutes), and stops
 retrying while the reaction is paused or stopping (see the
-[delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
+[delivery-failure model](../STANDARD.md#delivery-failures)).
 Failures are classified by `tonic::Code`, never by message text
 (`transport::classify`):
 

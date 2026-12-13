@@ -13,7 +13,7 @@ not register a dummy processing component or start a separate graph or service.
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
-[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../STANDARD.md).
 The coordinated factories are **paired**: they take no
 configuration, and the PostgreSQL source's coordinator opens their
 providers from the source's own identity, stream, settings (including its

@@ -101,7 +101,7 @@ input was emitted:
 - A template that fails under `renderFailurePolicy: strict` is a permanent
   failure: `onPermanentFailure` decides whether the reaction stalls (default) or
   skips and counts the input (see the
-  [delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
+  [delivery-failure model](../STANDARD.md#delivery-failures)).
 
 Delivery is at-least-once. A crash or failure after some or all lines were
 written, but before the host recorded completion, causes the input to be

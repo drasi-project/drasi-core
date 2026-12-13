@@ -27,7 +27,7 @@ same factory also accepts declared queries (`QueryConfig`) and their graph
 resources, including the result catalog.
 
 A query is a stateful continuous model. The component is the SDK's
-[stateful continuous model runtime](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models)
+[stateful continuous model runtime](../STANDARD.md#stateful-continuous-models)
 running the query's logic: the runtime owns storage, bootstrap, recovery,
 restart replay, rebuild and the materialized output and its readers, exactly
 as for every other stateful continuous model; the query supplies evaluation with

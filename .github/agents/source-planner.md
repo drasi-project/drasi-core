@@ -24,8 +24,8 @@ You are a planning specialist for Drasi source plugins. Your role is to create c
 A source is a plugin built with the plugin SDK: a `PluginComponent` + `PluginSource` and its configuration-only `Factory`, exported with `export_plugin!` and also linked statically through its `plugin()` function. Its initial data comes from a bootstrap provider plugin, usually paired with the source. Read, in order:
 
 - `components/plugin-architecture.md` - the plugin model, host services and lifecycle
-- `components/sources/SOURCE-GUIDE.md` - what every production source must do (lifecycle hooks, declared services, management, configuration, tests, documentation)
-- `components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md` - declaration, pairing, watermarks, labels and namespace of bootstrap providers
+- `components/sources/STANDARD.md` - what every production source must do (lifecycle hooks, declared services, management, configuration, tests, documentation)
+- `components/bootstrap/STANDARD.md` - declaration, pairing, watermarks, labels and namespace of bootstrap providers
 - `components/plugin-sdk/README.md` - the SDK contracts
 - Reference plugins: `components/sources/postgres` (CDC with committed progress and a paired bootstrap provider), `components/sources/mysql`, `components/sources/http` and `components/sources/grpc` (network admission), `components/sources/mock` (a worker-driven source), and their `DESIGN.md` and `CONFIGURATION.md`
 - If the system had a legacy source, its crate under `components/legacy/sources/` shows the behaviour users rely on. Use it for behaviour and tests, not for architecture; it does not build.

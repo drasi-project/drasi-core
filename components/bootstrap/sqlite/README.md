@@ -6,7 +6,7 @@ dummy service or Source-plugin callback. Configuration is flat camelCase and
 uses the same field names (`path`, `tables`, `tableKeys`) as the
 [SQLite source](../../sources/sqlite). Every factory declares its
 bootstrap output, which the graph checks when the provider's edge binds; see
-the [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+the [bootstrap provider standard](../STANDARD.md).
 
 | Factory | Initialization | Progress binding |
 |---|---|---|

@@ -16,7 +16,7 @@ The owned connection layer supports `mysql_native_password` and
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
-[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../STANDARD.md).
 
 The coordinated factory takes **no configuration**. It pairs with the
 MySQL source through its declared coordination protocol: `drasi.mysql/transactions`

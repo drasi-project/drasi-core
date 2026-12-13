@@ -92,7 +92,7 @@ repeat carries the same `x-drasi-delivery-id`):
    graph retries it, and the request is sent again with the same delivery ID.
 2. **Replay of a failed input.** A transient failure fails the whole input,
    and the graph retries it in place with backoff (see the
-   [delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
+   [delivery-failure model](../STANDARD.md#delivery-failures)).
    Changes of that input that were already delivered (earlier single requests,
    or earlier batch chunks) are sent again. Under `skip`, a permanently failed
    batch is redelivered one input at a time to isolate the rejected input.
@@ -175,7 +175,7 @@ Each request is sent once. The graph owns retries: it retries a transient
 failure of the input in place with exponential backoff (doubling to 30 s), no
 sooner than the destination's requested delay (up to 10 minutes), and stops
 retrying while the reaction is paused or stopping (see the
-[delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
+[delivery-failure model](../STANDARD.md#delivery-failures)).
 `Retry-After` (seconds or HTTP date) on 429 and 503 is returned as the
 transient failure's requested delay.
 

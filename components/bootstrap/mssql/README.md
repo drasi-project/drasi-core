@@ -13,7 +13,7 @@ static SDK and the plugin ABI 0.1 dynamic library:
 
 Both declare their bootstrap output, which the graph checks when the
 provider's edge binds; see the
-[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../STANDARD.md).
 
 ## Configuration
 

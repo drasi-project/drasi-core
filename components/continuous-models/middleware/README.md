@@ -53,7 +53,7 @@ current state for a pipeline with a `map` step; use the stateful middleware.
 
 `drasi.standard/stateful-middleware` is a stateful continuous model: it runs on the
 same runtime as the [Continuous Query](../query), described in the
-[continuous model guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models).
+[continuous model guide](../STANDARD.md#stateful-continuous-models).
 Its output is the transformed current state of its input, maintained from the
 pipeline's output changes: inserts and replacements set a row, patches merge
 into it, and deletes remove it. Because the state is its own, every pipeline

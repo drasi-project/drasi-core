@@ -330,7 +330,7 @@ statement to run manually.
 | `payload conflicts with its receipt` | The same batch arrived with different content | Investigate the producer; do not delete the row blindly |
 | `procedure changed the delivery transaction` | The procedure commits or rolls back | Remove transaction control from the procedure; the effect may already be committed |
 | `the rendered command binds N parameters` | Over 2 098 values | Pass a JSON document with `{{param (json …)}}` |
-| Repeated retryable errors (1205, 40613, I/O) | Contention or failover | Each attempt fails transiently and the graph retries the input in place with backoff ([delivery-failure model](../REACTION-GUIDE.md#delivery-failures)) |
+| Repeated retryable errors (1205, 40613, I/O) | Contention or failover | Each attempt fails transiently and the graph retries the input in place with backoff ([delivery-failure model](../STANDARD.md#delivery-failures)) |
 
 Useful query:
 

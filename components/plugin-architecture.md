@@ -123,10 +123,10 @@ processing boundaries, including after rebinding. Snapshot replacement is
 declared per reaction input port and must match the handlers the reaction registers.
 
 Start with the [plugin SDK guide](plugin-sdk/README.md) and the guide for the
-component's type: [sources](sources/SOURCE-GUIDE.md),
-[bootstrap providers](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md),
-[continuous models](continuous-models/CONTINUOUS-MODEL-GUIDE.md) and
-[reactions](reactions/REACTION-GUIDE.md). Network plugins share the
+component's type: [sources](sources/STANDARD.md),
+[bootstrap providers](bootstrap/STANDARD.md),
+[continuous models](continuous-models/STANDARD.md) and
+[reactions](reactions/STANDARD.md). Network plugins share the
 [network contract and limits](network-common/NETWORK.md).
 
 ### Bootstrap providers

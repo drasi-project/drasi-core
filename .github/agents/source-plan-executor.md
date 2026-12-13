@@ -57,7 +57,7 @@ If anything is missing, request clarification.
 
 Implement the plugins **exactly as specified** in the plan:
 
-- Follow `components/sources/SOURCE-GUIDE.md` and `components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md`; they are the standard every source and bootstrap provider must meet
+- Follow `components/sources/STANDARD.md` and `components/bootstrap/STANDARD.md`; they are the standard every source and bootstrap provider must meet
 - Refer to the **PostgreSQL source** (`components/sources/postgres/`) and its paired bootstrap provider for committed progress, coordinated bootstrap and erase of owned state; to the **HTTP and gRPC sources** for durable admission; to the **mock source** for a worker-driven source
 - Package names follow the folders: `drasi-source-<name>`, `drasi-bootstrap-<name>`, `drasi-<name>-common`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts` and `drasi-core-types`, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
 - **Error handling:** return typed, classified failures (`LifecycleError` kinds, `SourceFailure`, `IngressErrorKind`) with their causes; never `unwrap`/`expect` on a path reachable from the plugin interface

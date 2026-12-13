@@ -1893,7 +1893,7 @@ See the [SDK coordination contract](../../components/plugin-sdk/src/bootstrap/co
 [exported lifetime guards](../../components/plugin-sdk/src/export/bootstrap_coordination.rs),
 [Host coordinator](../../components/host-sdk/src/plugins/bootstrap/coordination.rs),
 [Host provider node](../../components/host-sdk/src/plugins/bootstrap/node.rs)
-and the [provider guide](../../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
+and the [provider guide](../../components/bootstrap/STANDARD.md).
 Do not add a second family export-token map that can retire the old provider
 before SDK validation finishes.
 

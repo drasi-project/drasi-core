@@ -23,7 +23,7 @@ You are a planning specialist for Drasi reaction plugins. Your role is to create
 A reaction is a plugin built with the plugin SDK: a reaction (`PluginComponent` + `PluginReaction`) or a delivery reaction (`DeliveryHandler`), with a configuration-only `Factory`, exported with `export_plugin!` and also linked statically through its `plugin()` function. Read, in order:
 
 - `components/plugin-architecture.md` - the plugin model, host services and lifecycle
-- `components/reactions/REACTION-GUIDE.md` - what every production reaction must do (lifecycle, declared services, delivery profile, delivery failures, templates, management, tests, documentation)
+- `components/reactions/STANDARD.md` - what every production reaction must do (lifecycle, declared services, delivery profile, delivery failures, templates, management, tests, documentation)
 - `components/reactions/REACTION-INPUT.md` - what a reaction receives (graph changes and query results)
 - `components/plugin-sdk/README.md` - the SDK contracts, especially "Optional host-owned delivery-reaction completion"
 - Reference plugins in `components/reactions/`: `http` and `grpc` (network reactions with idempotency keys), `sse` (server-style), `log`, and the `storedproc-*` delivery reactions (destination cursors and exactly-once delivery), with their `DESIGN.md` and `CONFIGURATION.md`

@@ -753,7 +753,7 @@ creates; there is no coordinator dependency to declare, and they never read
 the source's configuration. Every session carries the requesting query's
 labels and, for a provider serving a source's namespace, the served source
 and stream from the graph relation (`BootstrapSession`). See the
-[bootstrap provider standard](../bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../bootstrap/STANDARD.md).
 
 A subscriber bootstraps either from its inputs' `snapshot` outputs or from one
 local provider connected directly to its `bootstrap` input. With a local
@@ -1223,7 +1223,7 @@ A reaction classifies a failed delivery by carrying a `DeliveryFailure`
 restores the typed `DeliveryFailure`. The graph retries a transient (or
 unclassified) failure in place with bounded backoff and applies the reaction's
 declared `onPermanentFailure` to a permanent one; see
-`reactions/REACTION-GUIDE.md`. Subscribers use the same
+`reactions/STANDARD.md`. Subscribers use the same
 classification: the `DeliveryRunner` makes one attempt per delivery and never
 retries by itself.
 
@@ -1432,7 +1432,7 @@ continuous model that maintains state, a Continuous Query included. It implement
 lifecycle, durable output, durable bootstrap, recovery, rebuild, continuations,
 scheduling and the output readers over host-owned indexed processing; the
 plugin supplies only a `continuous_model::ContinuousModelLogic`. See the
-[continuous model guide](../continuous-models/CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models).
+[continuous model guide](../continuous-models/STANDARD.md#stateful-continuous-models).
 
 ## Optional host-owned indexed processing
 

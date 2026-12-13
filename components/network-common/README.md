@@ -34,5 +34,5 @@ depends on this crate (never the reverse).
 Applications should depend on the [individual component crates](../PLUGINS.md).
 For the shared admission and delivery contracts, see the
 [network protocol guide](NETWORK.md); for what production components
-must implement, see the [source standard](../sources/SOURCE-GUIDE.md)
-and the [reaction standard](../reactions/REACTION-GUIDE.md).
+must implement, see the [source standard](../sources/STANDARD.md)
+and the [reaction standard](../reactions/STANDARD.md).

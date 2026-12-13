@@ -40,7 +40,7 @@ persistence hook).
 | `tlsCertificatePem` | string | none | PEM certificate chain, ≤ 256 KiB. Requires `tlsPrivateKeyPem`. | Stop |
 | `tlsPrivateKeyPem` | string, **secret** | none | PEM private key matching the certificate. | Stop |
 | `tlsClientCaPem` | string | none | PEM CA bundle. When set, clients must present a certificate it issued (mutual TLS). Requires TLS. | Stop |
-| `onPermanentFailure` | string | `stall` | `stall`, `skip`. The shared reaction setting of the [delivery-failure model](../REACTION-GUIDE.md#delivery-failures); a failed publication is otherwise transient and retried in place by the graph. | Replace |
+| `onPermanentFailure` | string | `stall` | `stall`, `skip`. The shared reaction setting of the [delivery-failure model](../STANDARD.md#delivery-failures); a failed publication is otherwise transient and retried in place by the graph. | Replace |
 
 "Pause (new connections)" means the change is applied in place, but streams
 that are already connected keep their old interval until they reconnect.

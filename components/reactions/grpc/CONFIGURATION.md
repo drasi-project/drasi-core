@@ -226,7 +226,7 @@ data is never touched.
 ## Operations
 
 - **Delivery failures** follow the graph's
-  [delivery-failure model](../REACTION-GUIDE.md#delivery-failures). Transient:
+  [delivery-failure model](../STANDARD.md#delivery-failures). Transient:
   `UNAVAILABLE`, `UNKNOWN`, `INTERNAL`, `DEADLINE_EXCEEDED`, `CANCELLED`,
   `RESOURCE_EXHAUSTED`, `ABORTED` (with `grpc-retry-pushback-ms`/`retry-after`
   as the minimum delay). Permanent: every other code, `success=false`, an

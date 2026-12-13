@@ -17,7 +17,7 @@ plugin SDK, the contracts and [`geo`](https://docs.rs/geo).
 
 Geometry is a stateful continuous model. It runs on the same runtime as the
 [Continuous Query](../query), described in the
-[continuous model guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models),
+[continuous model guide](../STANDARD.md#stateful-continuous-models),
 and requires host-owned processing.
 
 ## Configuration

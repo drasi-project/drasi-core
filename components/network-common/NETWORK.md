@@ -496,7 +496,7 @@ fails, and retries or cancellation can duplicate external effects.
 
 A template that fails to render is a permanent failure of that change; it
 never falls back to the default body. Every reaction follows the graph's
-[delivery-failure model](../reactions/REACTION-GUIDE.md#delivery-failures): a
+[delivery-failure model](../reactions/STANDARD.md#delivery-failures): a
 transient failure fails the input transiently and the graph retries
 it in place with backoff (no manual Retry); a permanent failure follows
 `onPermanentFailure` — `stall` (default) records a terminal failure on the

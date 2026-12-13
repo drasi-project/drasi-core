@@ -1570,7 +1570,7 @@ it is ported.
 - Port each chosen family as a separate, reviewable change: a source, its
   bootstrap provider sharing element identity through a `*-common` crate, a
   `source_schema_reader` where the system has a catalogue, the documents the
-  [source guide](../../components/sources/SOURCE-GUIDE.md) requires, and an
+  [source guide](../../components/sources/STANDARD.md) requires, and an
   example under `examples/lib/` replacing the one in `components/legacy/examples/`.
   Delete the legacy copy once the plugin exists.
 - Compare each port capability by capability with its legacy crate and carry
@@ -3167,7 +3167,7 @@ out the delivery contract themselves.
 **Example:** a vendor's reaction acknowledges before its database commit; on crash
 the change is lost, and nothing in the guide warns against it.
 
-**Evidence:** `drasi-core/components/reactions/REACTION-GUIDE.md`;
+**Evidence:** `drasi-core/components/reactions/STANDARD.md`;
 `drasi-core/components/plugin-sdk/src/component/delivery_reaction.rs:76`.
 
 **Done when:** the guide states the rule and outcomes; new reactions follow it; and
@@ -3190,7 +3190,7 @@ entry.
 **Example:** a 50,000-row result change arrives at a storedproc reaction; it should
 be split into bounded calls, each with a timeout.
 
-**Evidence:** `drasi-core/components/reactions/REACTION-GUIDE.md`.
+**Evidence:** `drasi-core/components/reactions/STANDARD.md`.
 
 **Done when:** the rule is documented and the kit checks it.
 
@@ -3379,7 +3379,7 @@ documentation gaps are unknown and untracked.
   `CONFIGURATION.md`.
 
 **Progress:** the providers' declarations and pairing were reworked
-(`bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md`):
+(`bootstrap/STANDARD.md`):
 every bootstrap factory has a pure `describe` the Host forwards unchanged;
 paired providers (PostgreSQL, MySQL, SQL Server, SQLite coordinated) are
 opened by their source's coordinator through a declared protocol checked when
@@ -3392,7 +3392,7 @@ by them; `PluginBootstrapProvider` is split into required
 `QuiescentBootstrapProvider` and `DurableBootstrapProvider` hooks.
 
 The continuous models now have a standard
-(`continuous-models/CONTINUOUS-MODEL-GUIDE.md`: ports, declared
+(`continuous-models/STANDARD.md`: ports, declared
 descriptions and keyed inputs, lifecycle, durable output with
 `delivery_completed`/`resume_delivery`, bootstrap relay and status,
 transactions, management). The Continuous Middleware and Continuous View share one
@@ -4132,7 +4132,7 @@ The bridge source crate has no tests; `bridge-common/tests` covers the protocol 
 
 The shared README states wire version 1 although the protocol is version 2, and its configuration example uses `"to-analysis"`/`"from-plant"` as endpoint IDs, which are not valid component UUIDs. One 446-line README covers both endpoints, and the source has no `DESIGN.md` or `CONFIGURATION.md`.
 
-**What remains:** fix the version text and the endpoint examples; split the README into a source `DESIGN.md` (topology, v2 state machine, generations and sessions, receipts, cuts, durability ownership, TLS, failure semantics) and `CONFIGURATION.md` (every field, contract versus local, resources, update matrix, journal provisioning, erase), following `SOURCE-GUIDE.md`; add rustdoc.
+**What remains:** fix the version text and the endpoint examples; split the README into a source `DESIGN.md` (topology, v2 state machine, generations and sessions, receipts, cuts, durability ownership, TLS, failure semantics) and `CONFIGURATION.md` (every field, contract versus local, resources, update matrix, journal provisioning, erase), following `components/sources/STANDARD.md`; add rustdoc.
 
 **Example:** copying the README example fails validation because `receiver_endpoint` must be a UUID.
 
@@ -4225,11 +4225,11 @@ Counter has three tests, all about updates, although it is the reference impleme
 
 Counter has only a short README, so authors copying it have no explanation of its emission model, sequencing or update rules.
 
-**What remains:** a `DESIGN.md` (purpose, emission model, sequencing, pause concepts, volatility, patterns to copy) and a `CONFIGURATION.md` (fields, defaults, ranges, controls, update matrix, erase), following `SOURCE-GUIDE.md`.
+**What remains:** a `DESIGN.md` (purpose, emission model, sequencing, pause concepts, volatility, patterns to copy) and a `CONFIGURATION.md` (fields, defaults, ranges, controls, update matrix, erase), following `components/sources/STANDARD.md`.
 
 **Example:** the README does not say which configuration changes apply in place.
 
-**Evidence:** `drasi-core/components/sources/counter/README.md`; `drasi-core/components/sources/SOURCE-GUIDE.md`.
+**Evidence:** `drasi-core/components/sources/counter/README.md`; `drasi-core/components/sources/STANDARD.md`.
 
 **Done when:** both documents exist and match the code.
 
@@ -4648,7 +4648,7 @@ truncation and erase behaviour are not documented in the standard reaction
 layout.
 
 **What remains:** add `DESIGN.md` and `CONFIGURATION.md` following
-`drasi-core/components/reactions/REACTION-GUIDE.md`.
+`drasi-core/components/reactions/STANDARD.md`.
 
 **Example:** n/a (documentation).
 
@@ -5081,7 +5081,7 @@ cursor, but they are large production crates, not a teaching example.
   transport counters.
 - Demonstrate the lost-commit-response case, with destination-side
   deduplication where the effect and a receipt commit together.
-- Add a table to `REACTION-GUIDE.md` stating whether each profile's
+- Add a table to `components/reactions/STANDARD.md` stating whether each profile's
   guarantee covers an operation, a batch or a source transaction.
   `PluginTransactionalDeliveryReaction` does not enlist the vendor database.
 
@@ -5090,7 +5090,7 @@ fails on an identity-only delete that has no before image. The example should
 use the element identity instead.
 
 **Evidence:** `drasi-core/components/reactions/REACTION-INPUT.md:10-38,79-117`;
-`drasi-core/components/reactions/REACTION-GUIDE.md:23-36`;
+`drasi-core/components/reactions/STANDARD.md:23-36`;
 `drasi-core/components/contracts/src/data/graph_view.rs`;
 `drasi-core/components/contracts/src/wire/component_data.rs`;
 `drasi-core/components/contracts/src/delivery.rs:77-87`;
@@ -5472,7 +5472,7 @@ The sender should resolve the outcome through the receipt lane.
 These legacy reactions have no plugin. They were dropped with the legacy model
 ([CW-44](#cw-44)); their crates are kept for reference in
 `drasi-core/components/legacy/reactions/`. Every port must meet the
-[reaction guide](../../components/reactions/REACTION-GUIDE.md) and use the
+[reaction guide](../../components/reactions/STANDARD.md) and use the
 shared renderer and retry policy. Where the destination can confirm, it should
 use the `DeliveryRunner` with an idempotency key built from the delivery ID.
 The file reaction is covered by the capture reaction's [CP-03](#cp-03).
@@ -6334,7 +6334,7 @@ existed (review 4, 12 December 2026; each copy re-checked at `dac11b50a`):
    `declared_fingerprints`/`change_class` in `plugin-sdk/src/testing.rs`.
    Keep `KindDeclarations`, move `assert_lists`, `assert_claims`,
    `assert_refused`, `assert_changes` and `with_inputs` into it, delete the
-   rest, and point `REACTION-GUIDE.md` and `SOURCE-GUIDE.md` at it.
+   rest, and point `components/reactions/STANDARD.md` and `components/sources/STANDARD.md` at it.
 2. **Declaration and kind-list helpers in both the SDK and contracts.**
    `plugin-sdk/src/wire.rs:373-440` (`volatile_outputs`,
    `source_declaration`, `kind_lists::volatile_source`,
@@ -6474,8 +6474,8 @@ graph-definition work (review 4).
   coordinator's `docs/graph-definition/*.md`, where "7.2" names a different
   section in each document): about 336 references in `lib/src` and 234 in
   `components/` ("(5.5)", "(spec 7.3)", "decided 10 December 2026"), in
-  comments, crate READMEs, guides (`SOURCE-GUIDE.md`,
-  `CONTINUOUS-MODEL-GUIDE.md`), `lib/AGENTS.md` and the corpus README. Find
+  comments, crate READMEs, guides (`components/sources/STANDARD.md`,
+  `components/continuous-models/STANDARD.md`), `lib/AGENTS.md` and the corpus README. Find
   them with `rg '\(spec [0-9]|\([0-9]\.[0-9]+[,)]|decided [0-9]+ December'`.
   Keep the rule in words. Rule IDs in comments go too ([CW-147](#cw-147)
   covers messages).
@@ -6498,8 +6498,8 @@ graph-definition work (review 4).
   `resourceConstructionTimeoutMs`), and `:408` and `:569` are history;
   `components/PLUGINS.md` omits `drasi.test/results-view`;
   `components/plugin-architecture.md:127` and
-  `continuous-models/CONTINUOUS-MODEL-GUIDE.md:14` link
-  `bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md` (the folder is `bootstrap/`);
+  `continuous-models/STANDARD.md:14` link
+  `bootstrap/STANDARD.md` (the folder is `bootstrap/`);
   the definition corpus documents carry history and false claims
   (`components/host-sdk/tests/definition_corpus/documents/README.md`
   "the seeds predate the specification…", "sink objects" in the
@@ -6580,11 +6580,11 @@ developer guide is current: its starter and compiled examples pass
   `spawn_owned_worker` (now crate-private; plugins use
   `spawn_owned_component_worker` or `spawn_owned_scoped_worker`);
   `ProfilingConfig`; `drasi_network_common::diag!` and
-  `drasi_network_common::update::BoundaryPlanner` in SOURCE-GUIDE.md;
+  `drasi_network_common::update::BoundaryPlanner` in `components/sources/STANDARD.md`;
   links to `src/computation/v1/query_{recovery,delivery}.rs` (now
   `query_fixture/`) and `src/queries/output_state.rs` (now
   `src/query_results.rs`); the extension
-  plumbing in `BOOTSTRAP-PROVIDER-GUIDE.md`; and the DrasiLib integration
+  plumbing in `components/bootstrap/STANDARD.md`; and the DrasiLib integration
   test file names (now `lib/tests/<area>/main.rs`).
 - Known stale statements after review 3 (the Wave N, O and P reports in the
   coordinator's `docs/review-3/` list every line; line numbers are as of
@@ -6594,7 +6594,7 @@ developer guide is current: its starter and compiled examples pass
     seconds between attempts"). The delivery runner has no retry policy now:
     each delivery is one attempt and the graph retries with backoff
     (decision 1).
-  - `components/reactions/REACTION-GUIDE.md:101,127-128`:
+  - `components/reactions/STANDARD.md:101,127-128`:
     `drasi_network_common::retry` and in-reaction retries with
     `retryBudgetMs` (now `outcome::InputOutcome` and one attempt).
   - `lib/docs/computation-graph-middleware.md` and
@@ -6614,7 +6614,7 @@ developer guide is current: its starter and compiled examples pass
     `DescriptionError` for `ComponentDescription::validate`;
     `own_component_blocking_worker`, `StopRequest::aborted`,
     `SnapshotWorker::cleanup_retries` and `reconnect::Pacing` in the worker
-    sections of the developer guide and SOURCE-GUIDE.
+    sections of the developer guide and `components/sources/STANDARD.md`.
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
   `computation-graph-` prefix. Delete `componentgraph-vs-computationgraph.md`

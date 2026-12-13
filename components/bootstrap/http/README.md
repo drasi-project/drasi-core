@@ -77,7 +77,7 @@ supplies that source: the HTTP or gRPC source whose `bootstrap` input the
 provider node is connected to, or the single source a query reads when the
 provider is that query's local provider. An edge that gives the provider no
 single served source is refused when it binds. See the
-[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../STANDARD.md).
 `settings` (`rest::config::HttpBootstrapSettings`) covers multiple endpoints,
 GET/POST/PUT, headers/body, bearer/API-key/basic/OAuth2 client credentials,
 offset/page/cursor/Link/next-URL pagination, JSON/XML/YAML parsing and

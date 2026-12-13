@@ -1289,10 +1289,10 @@ a host loads it as a shared library or links it statically
 (`PluginLibrary::from_definition`) through the
 [Host SDK](../components/host-sdk/README.md). Plugins in this repository are in
 the [`components`](../components/PLUGINS.md) type folders,
-with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),
-[continuous models](../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md),
-[reactions](../components/reactions/REACTION-GUIDE.md) and
-[bootstrap providers](../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
+with guides for writing [sources](../components/sources/STANDARD.md),
+[continuous models](../components/continuous-models/STANDARD.md),
+[reactions](../components/reactions/STANDARD.md) and
+[bootstrap providers](../components/bootstrap/STANDARD.md).
 Built-in application components are described in
 [application components](docs/application-components.md).
 
@@ -1327,7 +1327,7 @@ Query -> Outbox -> Delivery -> Reaction handler -> External effect
 The [Host SDK guide](../components/host-sdk/README.md#delivery-reaction-completion)
 describes delivery-reaction completion and
 [handled input progress and position policy](../components/host-sdk/README.md#handled-input-progress-and-position-policy);
-the [reaction guide](../components/reactions/REACTION-GUIDE.md)
+the [reaction guide](../components/reactions/STANDARD.md)
 how a reaction declares its recovery.
 
 ### Query Outbox Configuration

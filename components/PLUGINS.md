@@ -59,10 +59,10 @@ checks every plugin library independently, including its build dependencies.
 | Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`provider::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
 Production components follow the
-[source standard](sources/SOURCE-GUIDE.md), the
-[reaction standard](reactions/REACTION-GUIDE.md), the
-[bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md)
-and the [continuous model standard](continuous-models/CONTINUOUS-MODEL-GUIDE.md).
+[source standard](sources/STANDARD.md), the
+[reaction standard](reactions/STANDARD.md), the
+[bootstrap provider standard](bootstrap/STANDARD.md)
+and the [continuous model standard](continuous-models/STANDARD.md).
 
 Registration is not qualification. The selected MySQL and SQLite scopes have
 real-library and Server qualification; SQL Server remains explicitly incomplete
@@ -171,8 +171,8 @@ the graph), never a subscriber's progress, and may export the optional
 returning persistent subscriber catches up through its bootstrap request: a
 paired provider answers from the source's history (`open_catch_up`), or a
 source that re-reads its live stream declares `reread_check`. The
-[source standard](sources/SOURCE-GUIDE.md#declared-services) and the
-[bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md#catch-up)
+[source standard](sources/STANDARD.md#declared-services) and the
+[bootstrap provider standard](bootstrap/STANDARD.md#catch-up)
 give the rules. Standalone continuous models and
 handled reactions may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.

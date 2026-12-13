@@ -53,7 +53,7 @@ If anything is missing, request clarification.
 
 Implement the plugin **exactly as specified** in the plan:
 
-- Follow `components/reactions/REACTION-GUIDE.md`; it is the standard every reaction must meet, and the source guide's rules for management, configuration, errors and documentation apply too
+- Follow `components/reactions/STANDARD.md`; it is the standard every reaction must meet, and the source guide's rules for management, configuration, errors and documentation apply too
 - Refer to the reference plugins in `components/reactions/`: `http` and `grpc` for network delivery, `sse` for server-style reactions, `storedproc-postgres` for exactly-once delivery reactions
 - The package is `drasi-reaction-<name>` in `components/reactions/<name>`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts`, `drasi-core-types` and shared `*-common` crates, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
 - **Error handling:** classify every delivery failure with `DeliveryFailure` (transient, transient after a delay, permanent, or skipped); classify by status code or error kind, never by message text; return a terminal `LifecycleError` only when the activation cannot deliver again

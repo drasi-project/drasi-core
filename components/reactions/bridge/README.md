@@ -56,7 +56,7 @@ or its deadline) ends a retry wait at once; a draining Stop waits at most for
 the rest of the budget.
 
 Delivery failures follow the shared
-[delivery-failure model](../REACTION-GUIDE.md#delivery-failures):
+[delivery-failure model](../STANDARD.md#delivery-failures):
 `Busy`, `Closed`, `AcceptanceUnknown` and `StaleGeneration` are transient; a
 receiver that rejects the input (`Invalid`, `Incompatible`) is permanent and
 follows `onPermanentFailure`; lost, conflicting or expired link state ends the
