@@ -320,7 +320,7 @@ impl ProviderInstance {
     /// stays protected until it is retired.
     pub(super) fn may_retain_data(&self) -> bool {
         match &self.resource {
-            InstanceResource::Indexes(provider) => !provider.is_volatile(),
+            InstanceResource::Indexes(provider) => !provider.durability().is_volatile(),
             _ => false,
         }
     }

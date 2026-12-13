@@ -457,7 +457,7 @@ fn query(
     indexes: Arc<dyn IndexProvider>,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<ComponentBatchBuilder> {
-    let capabilities = !indexes.is_volatile();
+    let capabilities = !indexes.durability().is_volatile();
     let mut builder = builder
         .declare_resource(ResourceSpecification {
             id: resource(&format!("{label}-indexes")),

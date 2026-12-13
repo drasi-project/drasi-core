@@ -58,7 +58,7 @@ impl ContinuousQueryTransformer {
         let query = self.query()?;
         let previous = self.read_reset_marker().await?;
         let generation = self.next_output_generation(previous.as_ref()).await?;
-        if !self.provider.is_volatile() {
+        if !self.provider.durability().is_volatile() {
             let id = &self.definition.id;
             let output = self.output_key();
             let resources = query.resources();
@@ -168,7 +168,8 @@ impl ContinuousQueryTransformer {
             .state
             .write_checked("query output state")?
             .ready = false;
-        let volatile_failed = self.provider.is_volatile() && self.failure.load(Ordering::Acquire);
+        let volatile_failed =
+            self.provider.durability().is_volatile() && self.failure.load(Ordering::Acquire);
         if volatile_failed {
             self.reset_for_bootstrap().await?;
         } else if let Err(error) = self.recover().await {
@@ -249,7 +250,7 @@ impl ContinuousQueryTransformer {
     ) -> anyhow::Result<()> {
         if preparation != crate::graph::BootstrapPreparation::Ready {
             if preparation == crate::graph::BootstrapPreparation::RefreshVolatile
-                && self.provider.is_volatile()
+                && self.provider.durability().is_volatile()
                 || self.options.recovery == QueryRecoveryPolicy::AutoReset
             {
                 self.reset_and_prepare_bootstrap(provider.as_ref()).await?;
@@ -259,7 +260,7 @@ impl ContinuousQueryTransformer {
         }
         if self.bootstrap_complete.load(Ordering::Acquire) && provider.has_pending_snapshot()? {
             if self.options.recovery != QueryRecoveryPolicy::AutoReset
-                && !self.provider.is_volatile()
+                && !self.provider.durability().is_volatile()
             {
                 return Err(QueryRecoveryError::SourceResetRequired.into());
             }
@@ -357,7 +358,7 @@ impl ContinuousQueryTransformer {
         }
         let old_marker = self.read_reset_marker().await?;
         let generation = self.next_output_generation(old_marker.as_ref()).await?;
-        if self.provider.is_volatile() {
+        if self.provider.durability().is_volatile() {
             query.shutdown().await?;
             self.release_query()?;
             self.build().await?;
@@ -589,7 +590,7 @@ impl ContinuousQueryTransformer {
                 let mut snapshot = provider
                     .open_snapshot(Arc::new(QueryBootstrapState::new(query)))
                     .await?;
-                validate_watermarks(&snapshot.watermarks, !self.provider.is_volatile())?;
+                validate_watermarks(&snapshot.watermarks, !self.provider.durability().is_volatile())?;
                 let bootstrap_stream = StreamId::try_new(format!(
                     "{}/bootstrap/{}",
                     self.definition.id,
@@ -691,7 +692,7 @@ impl ContinuousQueryTransformer {
                 snapshot
                     .watermarks
                     .extend(provider.complete_snapshot().await?);
-                validate_watermarks(&snapshot.watermarks, !self.provider.is_volatile())?;
+                validate_watermarks(&snapshot.watermarks, !self.provider.durability().is_volatile())?;
                 let completion_state = provider.completion_state()?;
                 if let Some(state) = &completion_state {
                     validate_bootstrap_state(state)?;

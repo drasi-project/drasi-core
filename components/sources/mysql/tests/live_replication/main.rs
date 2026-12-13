@@ -744,7 +744,7 @@ impl LiveQuery {
             },
             "stream": definition.output_stream.as_str(),
             "outboxCapacity": definition.outbox_capacity.get(),
-            "volatile": provider.is_volatile(),
+            "volatile": provider.durability().is_volatile(),
             "bootstrap": settings.bootstrap.is_some() || settings.graph_bootstrap,
             "recovery": match settings.recovery {
                 QueryRecoveryPolicy::Strict => "strict",

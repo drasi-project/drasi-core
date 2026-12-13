@@ -528,7 +528,7 @@ async fn processing_resolves_over_its_index_dependency_with_its_publication() ->
         .await?;
     let processing = handle.get::<crate::plugins::PluginProcessingResource>()?;
     assert_eq!(processing.publication(), QueryPublicationMode::NonAtomic);
-    assert!(processing.provider().is_volatile());
+    assert!(processing.provider().durability().is_volatile());
     assert_eq!(handle.claims(), store.claims());
     // The store is the entry's single, required dependency.
     assert!(resolver

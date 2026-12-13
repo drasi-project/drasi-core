@@ -55,7 +55,7 @@ impl IndexProvider for ArchivedMemoryIndexProvider {
         .map_err(IndexError::other)
     }
 
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }

@@ -752,8 +752,8 @@ impl IndexProvider for UnsupportedProvider {
         };
         IndexBundle::try_new(set, None, None, None, None).map_err(IndexError::other)
     }
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }
 
@@ -833,8 +833,8 @@ impl IndexProvider for Delayed {
             .await?;
         Ok(indexes)
     }
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }
 
@@ -849,8 +849,8 @@ impl IndexProvider for DelayedProvider {
         let indexes = self.0.create_indexes(graph, component).await?;
         Ok(indexes.with_cleanup(self.0.clone()))
     }
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }
 

@@ -196,8 +196,10 @@ impl IndexBackendPlugin for GarnetIndexProvider {
         GarnetIndexProvider::create_scoped_indexes(self, storage_scope, query_id).await
     }
 
-    fn is_volatile(&self) -> bool {
-        false // Redis/Garnet is persistent (assuming persistence is configured)
+    /// The server's persistence is its own configuration, which this
+    /// backend does not know.
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::UNKNOWN
     }
 
     fn supports_atomic_query_output(&self) -> bool {
@@ -232,9 +234,15 @@ mod tests {
     }
 
     #[test]
-    fn test_garnet_index_provider_is_volatile() {
+    fn test_garnet_index_provider_declares_no_durability() {
         let provider = GarnetIndexProvider::new("redis://localhost:6379", None, false); // DevSkim: ignore DS162092
-        assert!(!provider.is_volatile());
+                                                                                        // The server's persistence is its own configuration: undeclared, so
+                                                                                        // the backend counts as volatile.
+        assert_eq!(
+            provider.durability(),
+            drasi_core::interface::StorageDurability::UNKNOWN
+        );
+        assert!(provider.durability().is_volatile());
         assert!(provider.supports_atomic_query_output());
     }
 

@@ -376,7 +376,7 @@ pub fn provided_closure<'a>(claims: impl IntoIterator<Item = &'a Claim>) -> Vec<
 /// restart is guaranteed. A store that declares nothing (`Unknown`) or no
 /// guarantee provides nothing.
 pub fn storage_claims(durability: drasi_core_types::interface::StorageDurability) -> Vec<Claim> {
-    if durability.process_restart == drasi_core_types::interface::FailureSurvival::Guaranteed {
+    if !durability.is_volatile() {
         vec![Claim::component(Capability::Persistence)]
     } else {
         Vec::new()

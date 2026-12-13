@@ -85,9 +85,6 @@ impl drasi_core::graph::IndexProvider for DeliveryReactionProvider {
         }
         self.provider.create_indexes(&self.scope, component).await
     }
-    fn is_volatile(&self) -> bool {
-        self.provider.is_volatile()
-    }
     fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
         Some(&self.provider)
     }

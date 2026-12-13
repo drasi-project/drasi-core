@@ -590,7 +590,7 @@ impl LinearTransaction {
     ) -> anyhow::Result<Self> {
         let prepared = Prepared::new(&definition, &registry)?;
         anyhow::ensure!(
-            !provider.is_volatile(),
+            !provider.durability().is_volatile(),
             "transaction transformer requires persistent atomic storage"
         );
         let indexes = provider
@@ -1324,7 +1324,11 @@ impl ComponentFactory for TransactionTransformerFactory {
         for id in spec.dependencies.get("indexes").into_iter().flatten() {
             if let Some(handle) = resources.get(id) {
                 anyhow::ensure!(
-                    !handle.get::<QueryIndexProviderResource>()?.0.is_volatile(),
+                    !handle
+                        .get::<QueryIndexProviderResource>()?
+                        .0
+                        .durability()
+                        .is_volatile(),
                     "transaction storage must be persistent and atomic"
                 );
             }

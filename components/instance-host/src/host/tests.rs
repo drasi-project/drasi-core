@@ -140,7 +140,11 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
             &serde_json::from_value(serde_json::json!({"kind":"indexes","provider":"local"}))?,
         )
         .await?;
-    assert!(!indexes.get::<QueryIndexProviderResource>()?.0.is_volatile());
+    assert!(!indexes
+        .get::<QueryIndexProviderResource>()?
+        .0
+        .durability()
+        .is_volatile());
 
     // A provider kind no allowlisted or linked plugin publishes fails startup.
     let mut unknown = HostConfig::empty("unknown", directory.path().join("unknown"));

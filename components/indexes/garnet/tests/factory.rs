@@ -37,7 +37,14 @@ async fn factory_validates_connections_without_connecting() -> anyhow::Result<()
     let provider = factory
         .create(&request(json!({"connectionString": "redis://127.0.0.1:1"})))
         .await?;
-    assert!(!provider.is_volatile());
+    // Without a declared `durability` the server's persistence is unknown.
+    assert!(provider.durability().is_volatile());
+    let provider = factory
+        .create(&request(
+            json!({"connectionString": "redis://127.0.0.1:1", "durability": "processRestart"}),
+        ))
+        .await?;
+    assert!(!provider.durability().is_volatile());
     for invalid in [json!({}), json!({"connectionString": "http://x"})] {
         assert!(factory.validate(&request(invalid)).is_err());
     }

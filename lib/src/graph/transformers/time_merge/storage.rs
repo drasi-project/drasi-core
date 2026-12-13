@@ -64,7 +64,7 @@ impl SourceTimeMergeStorage {
         drasi_contracts::data::validate_identifier("merge instance", &instance)?;
         drasi_contracts::data::validate_identifier("merge graph", &graph)?;
         anyhow::ensure!(
-            !provider.is_volatile() && provider.transaction_group().is_none(),
+            !provider.durability().is_volatile() && provider.transaction_group().is_none(),
             "time merge requires its own persistent transaction owner"
         );
         Ok(Arc::new(Self {
@@ -84,7 +84,7 @@ impl SourceTimeMergeStorage {
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
         ResourceHandle::new(ResourceRole::IndexBackend, self.clone())
             .with_cleanup(self.clone())
-            .with_persistence(!self.provider.is_volatile())
+            .with_persistence(!self.provider.durability().is_volatile())
     }
 
     pub(super) fn validate_owner(
@@ -220,8 +220,8 @@ mod tests {
                 .await?
                 .with_cleanup(Arc::new(Cleanup(self.cleanups.clone()))))
         }
-        fn is_volatile(&self) -> bool {
-            false
+        fn durability(&self) -> drasi_core::interface::StorageDurability {
+            drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
         }
     }
 

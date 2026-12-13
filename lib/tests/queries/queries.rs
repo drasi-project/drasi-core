@@ -1190,9 +1190,6 @@ mod atomic_failure {
                 .with_cleanup(original.cleanup().expect("cleanup").clone())
                 .with_durability(original.durability()))
         }
-        fn is_volatile(&self) -> bool {
-            false
-        }
         fn durability(&self) -> drasi_core::graph::StorageDurability {
             self.inner.durability()
         }

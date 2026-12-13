@@ -416,8 +416,8 @@ impl IndexProvider for CountingProvider {
         self.0.fetch_add(1, Ordering::SeqCst);
         InMemoryIndexProvider.create_indexes(graph, query).await
     }
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }
 

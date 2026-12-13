@@ -494,8 +494,9 @@ impl IndexProvider for CountProvider {
         .map_err(IndexError::other)?
         .with_cleanup(original.cleanup().expect("cleanup").clone()))
     }
-    fn is_volatile(&self) -> bool {
-        false
+    /// The wrapped store's: the counting wrapper keeps nothing itself.
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        self.inner.durability()
     }
 }
 

@@ -441,7 +441,7 @@ impl MiddlewareTransformer {
         scope: String,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            !provider.is_volatile(),
+            !provider.durability().is_volatile(),
             "durable middleware rejects volatile providers"
         );
         crate::graph::validate_identifier("middleware graph", &options.graph_id)?;
@@ -1061,7 +1061,11 @@ impl ComponentFactory for MiddlewareTransformerFactory {
         for id in spec.dependencies.get("indexes").into_iter().flatten() {
             if let Some(handle) = resources.get(id) {
                 anyhow::ensure!(
-                    !handle.get::<QueryIndexProviderResource>()?.0.is_volatile(),
+                    !handle
+                        .get::<QueryIndexProviderResource>()?
+                        .0
+                        .durability()
+                        .is_volatile(),
                     "durable middleware rejects volatile providers"
                 );
             }

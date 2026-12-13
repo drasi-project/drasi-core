@@ -111,7 +111,7 @@ pub(crate) async fn graph(
             Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
         ),
     )?;
-    let durability = !indexes.is_volatile();
+    let durability = !indexes.durability().is_volatile();
     builder = provide(
         builder,
         "indexes",

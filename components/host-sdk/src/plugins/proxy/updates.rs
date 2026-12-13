@@ -76,7 +76,7 @@ impl PluginComponentProxy {
         Ok(match &self.query_construction {
             Some(binding) => Some(super::super::factory::query::configuration_for_update(
                 specification,
-                Some(binding.construction.provider.is_volatile()),
+                Some(binding.construction.provider.durability().is_volatile()),
                 Some(binding.construction.edge_bootstrap),
             )?),
             None => None,

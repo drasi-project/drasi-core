@@ -1448,9 +1448,6 @@ impl IndexProvider for FaultProvider {
             None => faulty,
         })
     }
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
-    }
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         self.inner.durability()
     }

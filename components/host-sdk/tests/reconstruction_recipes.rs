@@ -375,9 +375,6 @@ impl IndexProvider for CountedProvider {
             closed: AtomicBool::new(false),
         })))
     }
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
-    }
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         self.inner.durability()
     }
@@ -1246,8 +1243,8 @@ impl IndexProvider for InvalidPersistentProvider {
             closed: AtomicBool::new(false),
         })))
     }
-    fn is_volatile(&self) -> bool {
-        false
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
     }
 }
 

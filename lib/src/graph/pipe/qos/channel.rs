@@ -12,7 +12,7 @@ impl QosChannel {
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
         ResourceHandle::new(ResourceRole::StateStore, self.clone())
             .with_cleanup(self.clone())
-            .with_persistence(storage_persistence(self.durability))
+            .with_claims(drasi_contracts::storage_claims(self.durability))
     }
 
     pub fn durability(&self) -> drasi_core::interface::StorageDurability {

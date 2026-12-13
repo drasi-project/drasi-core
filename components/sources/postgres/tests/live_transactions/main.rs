@@ -437,7 +437,7 @@ impl PluginQuery {
             "query": self.text,
             "stream": self.stream,
             "outboxCapacity": self.capacity,
-            "volatile": provider.is_volatile(),
+            "volatile": provider.durability().is_volatile(),
             "bootstrap": self.bootstrap.is_some() || self.lane,
             "recovery": match self.recovery {
                 QueryRecoveryPolicy::Strict => "strict",

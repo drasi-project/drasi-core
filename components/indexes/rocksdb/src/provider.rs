@@ -153,10 +153,6 @@ impl IndexProvider for RocksDbGraphIndexProvider {
             .with_durability(self.durability()))
     }
 
-    fn is_volatile(&self) -> bool {
-        false
-    }
-
     /// Process-restart durable; power-loss durable only with synced writes.
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         if self.options.sync_writes() {

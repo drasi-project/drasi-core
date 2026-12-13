@@ -329,7 +329,7 @@ fn plugin_query_bootstrapped(
         "query": definition.query,
         "stream": definition.output_stream,
         "outboxCapacity": definition.outbox_capacity.get(),
-        "volatile": indexes.is_volatile(),
+        "volatile": indexes.durability().is_volatile(),
         "bootstrap": bootstrap.is_some() || graph_bootstrap,
     });
     if let Some(limits) = transactions {

@@ -144,10 +144,6 @@ impl IndexProvider for ObservedProvider {
             .with_durability(original.durability()))
     }
 
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
-    }
-
     fn durability(&self) -> StorageDurability {
         self.inner.durability()
     }

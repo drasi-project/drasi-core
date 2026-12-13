@@ -101,10 +101,6 @@ impl IndexProvider for SharedStorageGroup {
         self.owner.processor_indexes().map_err(IndexError::other)
     }
 
-    fn is_volatile(&self) -> bool {
-        false
-    }
-
     fn transaction_group(&self) -> Option<&TransactionGroup> {
         Some(&self.owner)
     }

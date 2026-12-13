@@ -1533,8 +1533,8 @@ impl IndexProvider for InjectingProvider {
         .map_err(IndexError::other)?;
         Ok(indexes.with_cleanup(original.cleanup().expect("cleanup owner").clone()))
     }
-    fn is_volatile(&self) -> bool {
-        false
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        self.inner.durability()
     }
 }
 
@@ -2005,8 +2005,8 @@ impl IndexProvider for IncompleteProvider {
             indexes.with_cleanup(original.cleanup().expect("cleanup owner").clone())
         })
     }
-    fn is_volatile(&self) -> bool {
-        false
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        self.inner.durability()
     }
 }
 

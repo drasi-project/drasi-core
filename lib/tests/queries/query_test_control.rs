@@ -700,9 +700,6 @@ datetime.realtime().epochMillis AS logicalTime";
                 None => indexes,
             })
         }
-        fn is_volatile(&self) -> bool {
-            false
-        }
         fn durability(&self) -> drasi_core::interface::StorageDurability {
             self.inner.durability()
         }

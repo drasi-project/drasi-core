@@ -841,8 +841,8 @@ impl IndexProvider for FaultIndexes {
         .with_cleanup(original.cleanup().expect("RocksDB cleanup").clone())
         .with_durability(original.durability()))
     }
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        self.inner.durability()
     }
 }
 

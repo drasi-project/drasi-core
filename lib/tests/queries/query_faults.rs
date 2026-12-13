@@ -367,9 +367,6 @@ impl IndexProvider for Provider {
             .with_cleanup(original.cleanup().expect("owner").clone())
             .with_durability(original.durability()))
     }
-    fn is_volatile(&self) -> bool {
-        false
-    }
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         self.inner.durability()
     }

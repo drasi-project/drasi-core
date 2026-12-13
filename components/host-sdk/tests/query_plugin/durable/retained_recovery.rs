@@ -56,9 +56,6 @@ impl IndexProvider for GatedProvider {
             gate: self.gate.clone(),
         })))
     }
-    fn is_volatile(&self) -> bool {
-        false
-    }
     fn durability(&self) -> StorageDurability {
         self.inner.durability()
     }

@@ -250,7 +250,7 @@ impl RecoveryTransitionRequired {
                         {
                             // A volatile store keeps nothing to retire, so it
                             // needs no processing owner.
-                            let volatile = provider.is_volatile();
+                            let volatile = provider.durability().is_volatile();
                             providers.push((provider, volatile));
                         }
                     }

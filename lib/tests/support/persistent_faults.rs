@@ -120,8 +120,8 @@ impl IndexProvider for FaultProvider {
             .with_durability(original.durability()))
     }
 
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        self.inner.durability()
     }
 }
 

@@ -860,8 +860,8 @@ impl drasi_core::graph::IndexProvider for CountingIndexes {
             .await
     }
 
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }
 

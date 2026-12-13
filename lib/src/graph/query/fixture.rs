@@ -192,7 +192,7 @@ impl ContinuousQueryTransformer {
     fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
         super::indexed_declaration(
             self.descriptor(),
-            Some(!self.provider.is_volatile()),
+            Some(!self.provider.durability().is_volatile()),
             self.options.publication == QueryPublicationMode::Atomic,
         )
     }
@@ -418,7 +418,7 @@ impl ContinuousQueryTransformer {
         })?;
         // Even a directly constructed persistent query (no external progress
         // resource) must resume from its recovered, committed input positions.
-        if self.source_progress.is_none() && !self.provider.is_volatile() {
+        if self.source_progress.is_none() && !self.provider.durability().is_volatile() {
             self.source_progress = Some(Arc::new(QuerySourceProgress::new(
                 self.definition.graph_id.as_str(),
                 self.definition.id.clone(),
@@ -500,8 +500,8 @@ impl ContinuousQueryTransformer {
         let mut checkpoints = BTreeMap::new();
         let mut transport_sequences = BTreeMap::new();
         let store = self.query()?.resources().checkpoint_store();
-        let persistent =
-            store.is_some_and(|store| store.is_persistent()) && !self.provider.is_volatile();
+        let persistent = store.is_some_and(|store| store.is_persistent())
+            && !self.provider.durability().is_volatile();
         if let Some(store) = store {
             for (key, checkpoint) in store.read_all_checkpoints().await? {
                 if key.is_progress() {
@@ -561,7 +561,7 @@ impl ContinuousQueryTransformer {
             .provider
             .create_indexes(&self.definition.graph_id, &self.definition.id)
             .await?;
-        self.output_persistent = !self.provider.is_volatile()
+        self.output_persistent = !self.provider.durability().is_volatile()
             && resources
                 .checkpoint_store()
                 .is_some_and(|store| store.is_persistent())
@@ -578,7 +578,7 @@ impl ContinuousQueryTransformer {
             }
         }
         if self.execution.source_transactions.is_some()
-            || (!self.provider.is_volatile()
+            || (!self.provider.durability().is_volatile()
                 && self.options.publication == QueryPublicationMode::Atomic)
         {
             resources.atomic_result_transaction()?;
@@ -590,7 +590,7 @@ impl ContinuousQueryTransformer {
         } else {
             crate::graph::ComponentRecovery::default()
         };
-        if !self.provider.is_volatile() && !self.output_persistent {
+        if !self.provider.durability().is_volatile() && !self.output_persistent {
             anyhow::bail!(
                 "persistent query recovery requires persistent checkpoint, outbox and live-result resources"
             );
@@ -990,7 +990,8 @@ impl ContinuousQueryTransformer {
                             .graph
                             .validate(
                                 checkpoint.as_ref(),
-                                !self.provider.is_volatile() && checkpoint.is_persistent(),
+                                !self.provider.durability().is_volatile()
+                                    && checkpoint.is_persistent(),
                             )
                             .await?
                     } else {
@@ -1167,7 +1168,7 @@ impl ContinuousQueryTransformer {
                         .await?;
                 }
             }
-            _ if self.provider.is_volatile()
+            _ if self.provider.durability().is_volatile()
                 || self.options.publication == QueryPublicationMode::NonAtomic =>
             {
                 query
@@ -1416,7 +1417,7 @@ impl Component for ContinuousQueryTransformer {
             );
         }
         if self.failure.load(Ordering::Acquire)
-            && self.provider.is_volatile()
+            && self.provider.durability().is_volatile()
             && (self.options.recovery != QueryRecoveryPolicy::AutoReset || self.bootstrap.is_none())
         {
             anyhow::bail!("failed volatile query requires explicit reconstruction and bootstrap");
@@ -1744,7 +1745,7 @@ impl Transformer for ContinuousQueryTransformer {
                             .await?;
                         }
                     }
-                    _ if self.provider.is_volatile()
+                    _ if self.provider.durability().is_volatile()
                         || self.options.publication == QueryPublicationMode::NonAtomic =>
                     {
                         Box::pin(query.process_due_futures_with_result_hook(None, hook)).await?;
@@ -1803,7 +1804,7 @@ impl ContinuousQueryTransformer {
         };
         if futures_due
             && progress.as_ref().is_none_or(|progress| {
-                !progress.identity().persistent() && self.provider.is_volatile()
+                !progress.identity().persistent() && self.provider.durability().is_volatile()
             })
         {
             self.draining_futures = true;

@@ -132,7 +132,7 @@ async fn measure(
     provider: Arc<dyn IndexProvider>,
 ) -> anyhow::Result<Value> {
     assert!(
-        provider.is_volatile(),
+        provider.durability().is_volatile(),
         "the demo's query-state comparison must be in memory"
     );
     let mut events = VecDeque::new();

@@ -309,10 +309,6 @@ impl IndexBackendPlugin for RocksDbIndexProvider {
         })
     }
 
-    fn is_volatile(&self) -> bool {
-        false // RocksDB is persistent
-    }
-
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
     }
@@ -399,9 +395,9 @@ mod tests {
     }
 
     #[test]
-    fn test_rocksdb_index_provider_is_volatile() {
+    fn test_rocksdb_index_provider_survives_a_process_restart() {
         let provider = RocksDbIndexProvider::new("/tmp/test", false, false);
-        assert!(!provider.is_volatile());
+        assert!(!provider.durability().is_volatile());
         assert!(provider.supports_atomic_query_output());
     }
 

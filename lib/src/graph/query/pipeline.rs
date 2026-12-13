@@ -75,8 +75,8 @@ impl IndexProvider for MemoryQueryProvider {
         .map_err(IndexError::other)
     }
 
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::VOLATILE
     }
 }
 
@@ -108,10 +108,6 @@ impl IndexProvider for InstanceIndexProvider {
         self.provider
             .create_indexes(&format!("{}.{}", self.namespace, encoded(graph)), query)
             .await
-    }
-
-    fn is_volatile(&self) -> bool {
-        self.provider.is_volatile()
     }
 
     fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
@@ -674,7 +670,7 @@ impl PipelineBuilder {
                             .ok_or_else(|| invalid(format!("unknown index provider {name}")))?;
                         // A persistent query publishes its results atomically
                         // with its input; the provider must prove it.
-                        let publication = if provider.is_volatile() {
+                        let publication = if provider.durability().is_volatile() {
                             QueryPublicationMode::NonAtomic
                         } else {
                             QueryPublicationMode::Atomic

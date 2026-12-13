@@ -48,7 +48,7 @@ impl ProcessingBinding {
     }
 
     pub(in crate::plugins) fn with_volatile_processing(mut self, supported: bool) -> Self {
-        self.volatile_processing = supported && self.provider.is_volatile();
+        self.volatile_processing = supported && self.provider.durability().is_volatile();
         self
     }
 
@@ -68,7 +68,7 @@ impl ProcessingBinding {
         );
         if enabled {
             anyhow::ensure!(
-                !self.provider.is_volatile()
+                !self.provider.durability().is_volatile()
                     && !self.volatile_processing
                     && !self.non_atomic_publication
                     && self.state.progress.is_some(),
@@ -86,7 +86,7 @@ impl ProcessingBinding {
         mode: drasi_lib::graph::QueryPublicationMode,
         supported: bool,
     ) -> anyhow::Result<Self> {
-        self.non_atomic_publication = !self.provider.is_volatile()
+        self.non_atomic_publication = !self.provider.durability().is_volatile()
             && mode == drasi_lib::graph::QueryPublicationMode::NonAtomic;
         anyhow::ensure!(
             !self.non_atomic_publication || supported,

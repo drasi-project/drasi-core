@@ -50,7 +50,8 @@ impl FailureSurvival {
 
 /// A provider's commit boundary, independent of transaction participation,
 /// retention policy, processing completion, and external side effects.
-/// A backend name or `is_volatile() == false` cannot supply this declaration.
+/// A backend name cannot supply this declaration; [`Self::is_volatile`]
+/// derives the volatility callers select bootstrap and replay behavior by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorageDurability {
@@ -90,6 +91,15 @@ impl StorageDurability {
         power_loss: FailureSurvival::Guaranteed,
         storage_loss: FailureSurvival::NotGuaranteed,
     };
+
+    /// Whether committed data may be lost when the process restarts: its
+    /// survival of a process restart is not
+    /// [`Guaranteed`](FailureSurvival::Guaranteed), unknown included. This is
+    /// the one derivation of "volatile" from a store's declared durability;
+    /// a store that is not volatile provides `persistence`.
+    pub const fn is_volatile(self) -> bool {
+        !matches!(self.process_restart, FailureSurvival::Guaranteed)
+    }
 
     /// Returns the declared survival of `failure`.
     pub const fn survival(self, failure: FailureMode) -> FailureSurvival {

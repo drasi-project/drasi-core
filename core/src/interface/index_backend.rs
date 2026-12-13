@@ -91,7 +91,7 @@ impl fmt::Debug for CreatedIndexes {
 /// The sketch is not compiled: the method bodies are elided.
 ///
 /// ```ignore
-/// use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError};
+/// use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, StorageDurability};
 ///
 /// pub struct MyIndexProvider {
 ///     // configuration fields
@@ -103,7 +103,9 @@ impl fmt::Debug for CreatedIndexes {
 ///         // Create and return all indexes (and an optional checkpoint store)
 ///         // from a shared backend instance
 ///     }
-///     fn is_volatile(&self) -> bool { false }
+///     fn durability(&self) -> StorageDurability {
+///         StorageDurability::LOCAL_PROCESS_RESTART
+///     }
 /// }
 /// ```
 #[async_trait]
@@ -135,23 +137,11 @@ pub trait IndexBackendPlugin: Send + Sync {
         component_id: &ComponentId,
     ) -> Result<CreatedIndexes, IndexError>;
 
-    /// Returns true if this backend is volatile (data lost on restart).
-    ///
-    /// This flag selects bootstrap and replay behavior. A false value does not
-    /// prove a specific failure-survival boundary; use [`Self::durability`] for that.
-    fn is_volatile(&self) -> bool;
-
-    /// Returns which failures data survives once a commit succeeds.
-    ///
-    /// [`Self::is_volatile`] alone does not establish it; the default derives
-    /// only `VOLATILE` or `UNKNOWN` from it.
-    fn durability(&self) -> super::StorageDurability {
-        if self.is_volatile() {
-            super::StorageDurability::VOLATILE
-        } else {
-            super::StorageDurability::UNKNOWN
-        }
-    }
+    /// Returns which failures data survives once a commit succeeds. Every
+    /// backend states it; [`super::StorageDurability::is_volatile`] derives
+    /// from it whether data is lost on restart, which selects bootstrap and
+    /// replay behavior.
+    fn durability(&self) -> super::StorageDurability;
 
     /// Whether query output writers participate in the returned index session.
     ///

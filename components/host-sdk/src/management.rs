@@ -650,7 +650,7 @@ impl HostManagementResources {
                 None => store_provider(dependencies)?,
             };
             anyhow::ensure!(
-                !indexes.is_volatile(),
+                !indexes.durability().is_volatile(),
                 "durable QoS cannot use volatile indexes"
             );
             let scope = format!("qos/{}/{instance}/{graph}", instance.len());
@@ -693,7 +693,7 @@ impl HostManagementResources {
         let store: Arc<dyn RetainedEnvelopeStore> = if durable {
             let provider = store_provider(dependencies)?;
             anyhow::ensure!(
-                !provider.is_volatile(),
+                !provider.durability().is_volatile(),
                 "durable retained history cannot use volatile indexes"
             );
             let scope = format!("retained/{}/{instance}/{graph}", instance.len());

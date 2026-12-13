@@ -156,10 +156,6 @@ impl IndexProvider for GarnetGraphIndexProvider {
         .map_err(IndexError::other)
     }
 
-    fn is_volatile(&self) -> bool {
-        false
-    }
-
     fn durability(&self) -> StorageDurability {
         self.durability
     }

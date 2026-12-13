@@ -3190,10 +3190,6 @@ impl drasi_core::graph::IndexProvider for DeferredPersistentProvider {
             .await
     }
 
-    fn is_volatile(&self) -> bool {
-        false
-    }
-
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
     }

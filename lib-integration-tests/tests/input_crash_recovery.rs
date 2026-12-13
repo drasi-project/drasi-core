@@ -259,8 +259,8 @@ impl IndexProvider for QueryProvider {
             .with_cleanup(original.cleanup().expect("actual cleanup owner").clone())
             .with_durability(original.durability()))
     }
-    fn is_volatile(&self) -> bool {
-        false
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
     }
 }
 

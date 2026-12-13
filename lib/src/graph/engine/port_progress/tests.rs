@@ -293,8 +293,8 @@ impl IndexProvider for Kept {
         .map(|indexes| indexes.with_durability(StorageDurability::LOCAL_PROCESS_RESTART))
         .map_err(IndexError::other)
     }
-    fn is_volatile(&self) -> bool {
-        false
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
     }
 }
 

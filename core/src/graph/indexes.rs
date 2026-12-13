@@ -220,7 +220,10 @@ pub trait IndexProvider: Send + Sync {
         component_id: &ComponentId,
     ) -> std::result::Result<IndexBundle, IndexError>;
 
-    fn is_volatile(&self) -> bool;
+    /// Which failures committed data survives. Every provider states it;
+    /// [`StorageDurability::is_volatile`] derives from it whether data is
+    /// lost on restart, which selects bootstrap and replay behavior.
+    fn durability(&self) -> StorageDurability;
 
     /// The actual prerequisite of a namespace-only wrapper. This is a declared
     /// ownership link, never a matching path or a shared transaction guarantee.
@@ -231,14 +234,6 @@ pub trait IndexProvider: Send + Sync {
     /// Actual shared-session owner, when the provider exposes grouped resources.
     fn transaction_group(&self) -> Option<&super::TransactionGroup> {
         None
-    }
-
-    fn durability(&self) -> StorageDurability {
-        if self.is_volatile() {
-            StorageDurability::VOLATILE
-        } else {
-            StorageDurability::UNKNOWN
-        }
     }
 }
 
@@ -288,7 +283,7 @@ impl IndexProvider for InMemoryIndexProvider {
         .map(|indexes| indexes.with_durability(StorageDurability::VOLATILE))
         .map_err(IndexError::other)
     }
-    fn is_volatile(&self) -> bool {
-        true
+    fn durability(&self) -> StorageDurability {
+        StorageDurability::VOLATILE
     }
 }

@@ -1020,8 +1020,8 @@ impl IndexProvider for ObservedProvider {
             indexes
         })
     }
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        self.inner.durability()
     }
 }
 fn observed(path: &Path) -> anyhow::Result<Arc<ObservedProvider>> {

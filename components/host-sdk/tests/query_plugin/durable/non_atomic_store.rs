@@ -158,9 +158,6 @@ impl IndexProvider for SplitOutputProvider {
         Ok(resources)
     }
 
-    fn is_volatile(&self) -> bool {
-        false
-    }
     fn durability(&self) -> StorageDurability {
         self.indexes.durability()
     }

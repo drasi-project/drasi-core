@@ -826,7 +826,7 @@ impl Inner {
                 saved.recorded = Recorded::decode(&bytes)?;
             }
             saved.store = Some(store);
-            saved.persistent = !provider.is_volatile();
+            saved.persistent = !provider.durability().is_volatile();
             saved.settled = true;
         }
         saved.loaded = true;

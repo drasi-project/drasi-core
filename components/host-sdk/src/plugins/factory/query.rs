@@ -308,19 +308,19 @@ impl QueryConstructor for PluginQueryConstructor {
         let create = async {
             let factory = self.factory()?;
             anyhow::ensure!(
-                construction.provider.is_volatile()
+                construction.provider.durability().is_volatile()
                     || construction.options.publication == QueryPublicationMode::Atomic
                     || factory.metadata().capabilities.non_atomic_publication,
                 "selected query factory does not support persistent non-atomic publication"
             );
             anyhow::ensure!(
-                !construction.provider.is_volatile()
+                !construction.provider.durability().is_volatile()
                     || factory.metadata().capabilities.volatile_processing,
                 "selected query factory does not support volatile indexed processing"
             );
             let mut configuration = serde_json::json!({
                 "query": construction.definition.query,
-                "volatile": construction.provider.is_volatile(),
+                "volatile": construction.provider.durability().is_volatile(),
                 "publication": match construction.options.publication {
                     QueryPublicationMode::Atomic => "atomic",
                     QueryPublicationMode::NonAtomic => "nonAtomic",

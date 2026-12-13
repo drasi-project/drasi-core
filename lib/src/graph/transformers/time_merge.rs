@@ -218,7 +218,7 @@ impl SourceTimeMergeTransformer {
         provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            !provider.is_volatile() && provider.transaction_group().is_none(),
+            !provider.durability().is_volatile() && provider.transaction_group().is_none(),
             "time merge requires its own persistent transaction owner"
         );
         let mut result = Self::construct(definition, schema, true)?;

@@ -73,9 +73,6 @@ impl IndexProvider for HeldProvider {
         )
         .map_err(|error| IndexError::Other(error.into_boxed_dyn_error()))
     }
-    fn is_volatile(&self) -> bool {
-        self.inner.is_volatile()
-    }
     fn durability(&self) -> StorageDurability {
         self.inner.durability()
     }

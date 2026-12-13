@@ -640,7 +640,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
             .resolve("instance", "graph", &indexes, &entry(&owned))
             .await?;
         let provider = handle.get::<QueryIndexProviderResource>()?.0.clone();
-        assert!(!provider.is_volatile());
+        assert!(!provider.durability().is_volatile());
         let bundle = provider.create_indexes("graph", &query).await?;
         let index = bundle.indexes().element_index.clone();
         let session = bundle.indexes().session_control.clone();
@@ -714,9 +714,6 @@ impl IndexProvider for DeclaredStore {
         drasi_core::graph::InMemoryIndexProvider
             .create_indexes(graph, component)
             .await
-    }
-    fn is_volatile(&self) -> bool {
-        false
     }
     fn durability(&self) -> StorageDurability {
         self.0

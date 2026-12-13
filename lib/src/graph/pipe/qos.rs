@@ -399,12 +399,6 @@ fn initial(definition: &QosChannelDefinition) -> Metadata {
     }
 }
 
-/// Whether a storage durability declaration provides `persistence`:
-/// exactly when the storage is guaranteed to survive a process restart.
-pub(crate) fn storage_persistence(durability: drasi_core::interface::StorageDurability) -> bool {
-    durability.process_restart == drasi_core::interface::FailureSurvival::Guaranteed
-}
-
 #[cfg(test)]
 mod foundation_tests {
     use super::*;
