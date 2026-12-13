@@ -1,0 +1,12 @@
+# Two inputs of one component with the same label.
+# expect: reactions.audit.inputs[1].as :: label `events`
+version: 1
+sources:
+  orders: {kind: application}
+  shipments: {kind: application}
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs:
+    - {from: orders, as: events}
+    - {from: shipments, as: events}

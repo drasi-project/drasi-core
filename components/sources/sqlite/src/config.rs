@@ -582,7 +582,7 @@ fn boolean(name: &str, description: &str) -> Field {
 /// Returns the published configuration options for `mode`.
 pub fn options(mode: Mode) -> Vec<Field> {
     let mut options = vec![
-        Field::new(STREAM, ValueType::String, true, "Output stream identifier carried by every emitted change."),
+        Field::new(STREAM, ValueType::String, true, "Output stream identifier carried by every emitted change.").derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
         string("path", "SQLite database file. The source opens it read-write and creates it if missing. Omit for a private in-memory database, which then needs initSql or sqlApi. Required by the journal factories.")
             .default_description("in-memory database (requires initSql or sqlApi)"),
         Field::new("tables", ValueType::Array, false, "Tables to capture and expose through REST. Empty captures every regular table except sqlite_* and __drasi_* tables.")

@@ -1,0 +1,19 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The graph definition corpus (`documents/`; specification 10.2).
+//!
+//! - Tier 1: every document loads and matches the definition schema.
+//! - Tier 2: every document whose kinds the test host registers compiles,
+//!   and together these documents use every field of the schema.
+//! - Tier 3: a fixed set seeds an instance and runs.
+//! - Refusals: each invalid document is refused at exactly the document
+//!   locations it names.
+
+mod corpus;
+mod coverage;
+mod host;
+mod refusals;
+mod run;
+mod stand_ins;
+mod tiers;

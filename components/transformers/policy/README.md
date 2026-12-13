@@ -18,7 +18,7 @@ policies, data and the entrypoint are all configuration.
 
 ## Configuration
 
-The required fields are `stream`, `modules` and `query`. Unknown fields are
+The required fields are `modules` and `query`; `stream` is derived. Unknown fields are
 rejected. The policy is compiled when the configuration is validated, including
 the entrypoint. Invalid Rego, an undefined entrypoint rule, or an over-limit
 module or data document therefore rejects the configuration before the
@@ -26,7 +26,7 @@ component exists.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `stream` | required | Output stream name. |
+| `stream` | derived | Output stream name. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. |
 | `modules` | required | Non-empty list of `{ "name", "source" }` Rego modules. Names must be unique and non-empty; they appear in compile errors. |
 | `data` | `{}` | Static JSON object exposed as `data` alongside the policy packages. |
 | `query` | required | Entrypoint rule path, starting with `data.` (for example `data.gpu.placement.decision`). |

@@ -1,0 +1,60 @@
+# Seed for drasi-core/lib/benches/core_workload.rs (instance core-workload, execution plugins, workload persistent-aggregate) — benchmark tool
+# Runtime-only (not in the seed): the workload and oracle of core_workload.plugins.yaml; each result is
+#   the running sum of the 64 keys' latest values.
+# Note: this workload requires plugins execution.
+# Note: every query's indexes use one RocksDB index provider (archive off, direct I/O off, 32 MiB total
+#   budget) in a fresh temporary directory per run (tempfile::tempdir): a temporary store. It measures
+#   throughput; it is not a recovery test.
+# Note: the program builds a standalone Graph named `core-workload` (Graph::builder), not a DrasiLib
+#   instance. CLI shape as in core_workload.plugins.yaml: <queries> = 2, <window> = 32 (source channel,
+#   pipes and outboxes); query ids pinned for the oracle (cid(1000 + i)); `input` stamps stream `input`.
+# Note: the queries are built by the query plugin's authoring factory and connected by data edges only:
+#   bootstrap: none.
+
+version: 1
+instance:
+  id: core-workload
+  allowExternalComponentIds: true
+defaults:
+  pipeCapacity: 32
+storage:
+  indexes:
+    kind: drasi.rocksdb/indexes
+    temporary: true
+    config:
+      enableArchive: false
+      directIo: false
+      memoryBudgetBytes: 33554432
+sources:
+  # The program builds input with {"capacity": 32}.
+  input:
+    kind: application
+    streams: {out: input}
+transformers:
+  query-0:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e8
+    inputs: [input]
+    bootstrap: none
+    storage: indexes
+    config:
+      query: MATCH (n:Bench) RETURN sum(n.value) AS value
+      outboxCapacity: 32
+  query-1:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e9
+    inputs: [input]
+    bootstrap: none
+    storage: indexes
+    config:
+      query: MATCH (n:Bench) RETURN sum(n.value) AS value
+      outboxCapacity: 32
+reactions:
+  reaction-0:
+    kind: application
+    inputs: [query-0]
+    completion: accepted
+  reaction-1:
+    kind: application
+    inputs: [query-1]
+    completion: accepted

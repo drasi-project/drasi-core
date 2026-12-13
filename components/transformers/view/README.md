@@ -21,11 +21,15 @@ and requires host-owned processing.
 
 ## Configuration
 
-The required fields are `stream`, `middleware` and `pipeline`, with the same
+The required fields are `middleware` and `pipeline`, with the same
 meaning and the same declared kinds (`decoder`, `map`, `parseJson`, `promote`,
 `relabel`) as the [middleware transformer](../middleware): both use the one
 pipeline in [`drasi-middleware-common`](../../middleware-common).
-The stream names this view's output. Middleware names must be unique, and every
+The derived `stream` names this view's output: in a graph definition DrasiLib
+fills it with the `out` port's stream (`<component id>/out` unless the
+definition's `streams` field names one) and refuses a definition that writes
+it; a host building the configuration by hand supplies it, as the example
+below does. Middleware names must be unique, and every
 pipeline step must name a declared middleware. An empty pipeline is an identity
 view.
 

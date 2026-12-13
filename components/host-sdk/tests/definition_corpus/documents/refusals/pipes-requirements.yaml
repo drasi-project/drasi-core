@@ -1,0 +1,11 @@
+# A pipe that cannot meet `defaults.pipeRequirements`.
+# expect: reactions.watch.inputs[0].pipe :: Backpressure
+version: 1
+defaults: {pipeRequirements: [backpressure]}
+sources:
+  orders: {kind: application}
+reactions:
+  watch:
+    kind: application
+    completion: accepted
+    inputs: [{from: orders, pipe: {kind: broadcast, capacity: 8}}]

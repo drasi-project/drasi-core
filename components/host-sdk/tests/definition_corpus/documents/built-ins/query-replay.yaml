@@ -1,0 +1,26 @@
+# `drasi.lib/query-replay` (4.5): brings an application reaction that keeps
+# a view of a durable query's results up to date, from the position the
+# reaction records in its own store. The query is durable, so it reads the
+# admission journal of its source.
+
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+transformers:
+  alerts:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
+  alerts-replay:
+    kind: drasi.lib/query-replay
+    inputs: [alerts]
+    config: {recovery: strict}
+reactions:
+  saved-view:
+    kind: application
+    completion: handled
+    inputs: [alerts-replay]
+    storage: main

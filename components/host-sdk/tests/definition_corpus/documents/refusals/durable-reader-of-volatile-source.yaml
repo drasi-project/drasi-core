@@ -1,0 +1,14 @@
+# A query that keeps its state in a durable store reading an application
+# source without `admission`, which it cannot read again after a restart.
+# expect: transformers.totals.inputs[0] :: admission
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}

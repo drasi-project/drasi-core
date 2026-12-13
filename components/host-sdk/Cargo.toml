@@ -115,6 +115,22 @@ drasi-transformer-query = { path = "../transformers/query" }
 drasi-identity-test-fixture = { workspace = true }
 drasi-secret-store-file = { workspace = true }
 yaml_serde = "0.10"
+# The definition corpus compiles against every plugin of this workspace.
+drasi-index-garnet = { workspace = true }
+drasi-reaction-bridge = { workspace = true }
+drasi-reaction-capture = { path = "../reactions/capture" }
+drasi-reaction-log = { path = "../reactions/log" }
+drasi-reaction-profiler = { path = "../reactions/profiler" }
+drasi-reaction-storedproc-postgres = { workspace = true }
+drasi-source-bridge = { workspace = true }
+drasi-source-counter = { path = "../sources/counter" }
+drasi-source-mock = { path = "../sources/mock" }
+drasi-transformer-arithmetic = { path = "../transformers/arithmetic" }
+drasi-transformer-geometry = { path = "../transformers/geometry" }
+drasi-transformer-middleware = { path = "../transformers/middleware" }
+drasi-transformer-optimization = { path = "../transformers/optimization" }
+drasi-transformer-policy = { path = "../transformers/policy" }
+drasi-transformer-view = { path = "../transformers/view" }
 
 [[example]]
 name = "scheduling_fixture"

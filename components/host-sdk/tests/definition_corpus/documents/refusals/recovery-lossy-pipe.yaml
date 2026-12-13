@@ -1,0 +1,13 @@
+# A `recovery` that depends on a connection that can drop entries, and a
+# guarantee no component offers.
+# expect: reactions.watch.inputs[0].pipe :: broadcast
+# expect: reactions.watch.recovery.guarantees[1] :: externalEffects
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  watch:
+    kind: application
+    completion: handled
+    recovery: {guarantees: [replay, externalEffects]}
+    inputs: [{from: orders, pipe: {kind: broadcast, capacity: 8}}]

@@ -200,6 +200,17 @@ impl Compiler<'_, '_> {
             self.issue(&location.key("storage"), super::undeclared_store(&storage));
             return None;
         };
+        // The engine's admission refuses a volatile channel ("client
+        // admission requires a persistent QoS channel").
+        if volatile {
+            self.issue(
+                &location.key("storage"),
+                format!(
+                    "store `{storage}` is volatile: an admission journal keeps every write it accepts across a restart, so it needs a durable store"
+                ),
+            );
+            return None;
+        }
         let mut limit = |key: &str, value: Option<u64>, default: u64| {
             let limit = positive(value.unwrap_or(default));
             if limit.is_none() {

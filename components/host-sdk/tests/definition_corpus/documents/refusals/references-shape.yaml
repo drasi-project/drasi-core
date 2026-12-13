@@ -1,0 +1,8 @@
+# References where the graph's shape is written.
+# expect: sources.orders.storage :: takes no reference
+# expect: reactions.audit.inputs[0] :: takes no reference
+version: 1
+sources:
+  orders: {kind: application, storage: "${env:ORDERS_STORE}"}
+reactions:
+  audit: {kind: application, completion: handled, inputs: ["${env:AUDIT_INPUT}"]}

@@ -27,7 +27,7 @@ it must be durable.
 
 | Field | Type | Default | Range | Update |
 |---|---|---|---|---|
-| `stream` | string, required | — | stream identifier | unsupported |
+| `stream` | string, derived | — | stream identifier. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | unsupported |
 | `coordinatedSnapshot` | boolean | `false` | — | unsupported |
 | `maxJournalTransactions` | integer | `10000` | ≥ 1 | restart, increase only |
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |

@@ -1,0 +1,47 @@
+# Seed for drasi-server/examples/native-computation.rs (instance native-example)
+# Not in the seed (Drasi Server settings): enableUi, host, persistConfig, verifyPlugins
+# Note: likely stale: the generator requires exactly one factory per library, but the middleware library now also
+#   exports the stateful middleware factory, so generation fails before writing this graph.
+# Note: the generator pins IDs 00000000-0000-0000-0000-00000000000{1..4}; nothing outside the graph refers to them, so they are dropped.
+# Note: the generator declares no bootstrap; the counter keeps no current state, so the chain starts empty.
+# Note: CAPTURE_PATH is the generator's second argument; every edge is an 8-envelope pipe.
+
+version: 1
+parameters:
+  CAPTURE_PATH:
+    default: native-output.jsonl
+    description: The file the capture reaction writes (the generator's second argument).
+instance:
+  id: native-example
+defaults:
+  pipeCapacity: 8
+sources:
+  counter:
+    kind: drasi.standard/counter
+    config:
+      count: 4
+      start: 2
+      step: 3
+transformers:
+  middleware:
+    kind: drasi.standard/middleware
+    inputs: [counter]
+    config:
+      middleware:
+      - name: relabel
+        kind: relabel
+        config:
+          labelMappings: {Counter: Projected}
+      pipeline: [relabel]
+  arithmetic:
+    kind: drasi.standard/arithmetic
+    inputs: [middleware]
+    config:
+      add: 10
+      multiply: 2
+reactions:
+  capture:
+    kind: drasi.standard/capture
+    inputs: [arithmetic]
+    config:
+      path: ${param:CAPTURE_PATH}

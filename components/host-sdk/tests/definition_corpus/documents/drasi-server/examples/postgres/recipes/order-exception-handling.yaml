@@ -1,0 +1,195 @@
+# Seed for drasi-server/examples/postgres/recipes/order-exception-handling.yaml (instance order-exception-system)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: order-exception-system
+sources:
+  orders-db:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: orders-db-bootstrap
+    config:
+      host: ${env:DB_HOST:-localhost}
+      port: 5432
+      database: ${env:DB_NAME:-ecommerce}
+      user: ${env:DB_USER:-drasi_user}
+      password: ${env:DB_PASSWORD}
+      sslMode: prefer
+      tables: [orders, order_items, payments, inventory]
+      publication: drasi_orders_pub
+      tableKeys:
+      - table: orders
+        keyColumns: [order_id]
+      - table: order_items
+        keyColumns: [item_id]
+      - table: payments
+        keyColumns: [payment_id]
+      - table: inventory
+        keyColumns: [product_id]
+bootstrapProviders:
+  orders-db-bootstrap:
+    kind: drasi.postgres/snapshot
+    config:
+      host: ${env:DB_HOST:-localhost}
+      port: 5432
+      database: ${env:DB_NAME:-ecommerce}
+      user: ${env:DB_USER:-drasi_user}
+      password: ${env:DB_PASSWORD}
+      tables: [orders, order_items, payments, inventory]
+      sslMode: prefer
+      tableKeys:
+      - table: orders
+        keyColumns: [order_id]
+      - table: order_items
+        keyColumns: [item_id]
+      - table: payments
+        keyColumns: [payment_id]
+      - table: inventory
+        keyColumns: [product_id]
+transformers:
+  high-value-orders:
+    kind: drasi.query/indexed
+    inputs: [orders-db]
+    config:
+      query: |
+        MATCH (o:orders)
+        WHERE o.total_amount > 10000 AND o.status = 'pending_approval'
+        RETURN o.order_id AS OrderId,
+               o.customer_id AS CustomerId,
+               o.total_amount AS Amount,
+               o.created_at AS CreatedAt,
+               'HIGH_VALUE_REVIEW' AS ExceptionType
+  stuck-orders:
+    kind: drasi.query/indexed
+    inputs: [orders-db]
+    config:
+      query: |
+        MATCH (o:orders)
+        WHERE o.status = 'pending' AND o.is_stale = true
+        RETURN o.order_id AS OrderId,
+               o.status AS Status,
+               o.created_at AS CreatedAt,
+               'STUCK_ORDER' AS ExceptionType
+  payment-failures:
+    kind: drasi.query/indexed
+    inputs: [orders-db]
+    config:
+      query: |
+        MATCH (p:payments)
+        WHERE p.status = 'failed'
+        RETURN p.payment_id AS PaymentId,
+               p.order_id AS OrderId,
+               p.amount AS Amount,
+               p.error_code AS ErrorCode,
+               p.error_message AS ErrorMessage,
+               'PAYMENT_FAILED' AS ExceptionType
+  inventory-shortage:
+    kind: drasi.query/indexed
+    inputs: [orders-db]
+    config:
+      query: |
+        MATCH (i:order_items), (inv:inventory)
+        WHERE i.product_id = inv.product_id AND i.quantity > inv.stock_quantity
+        RETURN i.order_id AS OrderId,
+               i.product_id AS ProductId,
+               i.quantity AS OrderedQuantity,
+               inv.stock_quantity AS AvailableStock,
+               'INVENTORY_SHORTAGE' AS ExceptionType
+  pending-orders:
+    kind: drasi.query/indexed
+    inputs: [orders-db]
+    config:
+      query: |
+        MATCH (o:orders)
+        WHERE o.status IN ['pending', 'pending_approval', 'processing']
+        RETURN o.order_id AS OrderId,
+               o.status AS Status,
+               o.total_amount AS Amount,
+               o.created_at AS CreatedAt
+  order-stats:
+    kind: drasi.query/indexed
+    inputs: [orders-db]
+    config:
+      query: |
+        MATCH (o:orders)
+        RETURN o.status AS Status,
+               count(o) AS OrderCount,
+               sum(o.total_amount) AS TotalAmount
+reactions:
+  exception-logger:
+    kind: drasi.standard/log
+    inputs: [high-value-orders, stuck-orders, payment-failures, inventory-shortage]
+    config:
+      routes:
+        high-value-orders:
+          added:
+            template: '[EXCEPTION] HIGH VALUE ORDER: Order {{after.OrderId}} for ${{after.Amount}} (Customer: {{after.CustomerId}}) - {{after.ExceptionType}}'
+        stuck-orders:
+          added:
+            template: '[EXCEPTION] STUCK ORDER: Order {{after.OrderId}} in {{after.Status}} since {{after.CreatedAt}} - {{after.ExceptionType}}'
+        payment-failures:
+          added:
+            template: '[EXCEPTION] PAYMENT FAILED: Payment {{after.PaymentId}} for Order {{after.OrderId}} (${{after.Amount}}) - {{after.ErrorCode}}: {{after.ErrorMessage}}'
+        inventory-shortage:
+          added:
+            template: '[EXCEPTION] INVENTORY SHORTAGE: Order {{after.OrderId}} needs {{after.OrderedQuantity}} of {{after.ProductId}} (only {{after.AvailableStock}} available)'
+  ops-dashboard:
+    kind: drasi.network/sse-reaction
+    inputs:
+    - high-value-orders
+    - stuck-orders
+    - payment-failures
+    - inventory-shortage
+    - pending-orders
+    - order-stats
+    config:
+      host: ${env:SSE_HOST:-0.0.0.0}
+      port: ${env:SSE_PORT:-8081}
+      ssePath: /orders
+      heartbeatIntervalMs: 15000
+      routes:
+        high-value-orders:
+          added:
+            template: '{"event": "exception", "type": "{{after.ExceptionType}}", "orderId": "{{after.OrderId}}", "customerId": "{{after.CustomerId}}", "amount": {{after.Amount}}, "createdAt": "{{after.CreatedAt}}"}'
+        stuck-orders:
+          added:
+            template: '{"event": "exception", "type": "{{after.ExceptionType}}", "orderId": "{{after.OrderId}}", "status": "{{after.Status}}", "createdAt": "{{after.CreatedAt}}"}'
+        payment-failures:
+          added:
+            template: '{"event": "exception", "type": "{{after.ExceptionType}}", "paymentId": "{{after.PaymentId}}", "orderId": "{{after.OrderId}}", "amount": {{after.Amount}}, "errorCode": "{{after.ErrorCode}}", "errorMessage": "{{after.ErrorMessage}}"}'
+        inventory-shortage:
+          added:
+            template: '{"event": "exception", "type": "{{after.ExceptionType}}", "orderId": "{{after.OrderId}}", "productId": "{{after.ProductId}}", "ordered": {{after.OrderedQuantity}}, "available": {{after.AvailableStock}}}'
+        pending-orders:
+          added:
+            template: '{"event": "pending_order", "orderId": "{{after.OrderId}}", "status": "{{after.Status}}", "amount": {{after.Amount}}, "createdAt": "{{after.CreatedAt}}"}'
+          updated:
+            template: '{"event": "order_update", "orderId": "{{after.OrderId}}", "status": "{{after.Status}}", "amount": {{after.Amount}}}'
+        order-stats:
+          added:
+            template: '{"event": "stats", "status": "{{after.Status}}", "count": {{after.OrderCount}}, "totalAmount": {{after.TotalAmount}}}'
+          updated:
+            template: '{"event": "stats", "status": "{{after.Status}}", "count": {{after.OrderCount}}, "totalAmount": {{after.TotalAmount}}}'
+  exception-alerts:
+    kind: drasi.network/http-reaction
+    inputs: [payment-failures, inventory-shortage]
+    config:
+      baseUrl: ${env:ALERT_WEBHOOK_URL:-http://localhost:3000}
+      timeoutMs: 5000
+      outputTemplates:
+        routes:
+          payment-failures:
+            added:
+              url: /alerts/payment-failure
+              method: POST
+              template: '{"type": "payment_failure", "paymentId": "{{after.PaymentId}}", "orderId": "{{after.OrderId}}", "amount": {{after.Amount}}, "errorCode": "{{after.ErrorCode}}", "errorMessage": "{{after.ErrorMessage}}"}'
+              headers:
+                Content-Type: application/json
+          inventory-shortage:
+            added:
+              url: /alerts/inventory-shortage
+              method: POST
+              template: '{"type": "inventory_shortage", "orderId": "{{after.OrderId}}", "productId": "{{after.ProductId}}", "orderedQuantity": {{after.OrderedQuantity}}, "availableStock": {{after.AvailableStock}}}'
+              headers:
+                Content-Type: application/json

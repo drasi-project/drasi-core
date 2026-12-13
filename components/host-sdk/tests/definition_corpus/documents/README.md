@@ -1,0 +1,85 @@
+# The graph definition corpus
+
+The definitions the `definition_corpus` tests read (specification 10.2,
+`docs/graph-definition/unified-design.md` in the ComputationGraph workspace).
+The documents are maintained here: change them here, with the tests.
+
+## Where they came from
+
+The documents under `drasi-core/`, `drasi-server/` and
+`learning-drasi-server/` are copies of the 117 example definitions of the
+workspace's `ideal-seeds/` directory, one per DrasiLib instance of the sample
+programs and configurations of those three repositories, at the same relative
+paths. Each document's header comments name the program or configuration it
+describes. The seeds predate the specification; each copy was brought into
+line with it, keeping its intent:
+
+- Plugin settings: derived settings left out (a reaction's `outputs` aliases;
+  an alias that differs from the input's name is the input's `as`);
+  settings renamed or regrouped to the plugins' current schemas (for example
+  the HTTP reaction's `routes` under `outputTemplates`, the PostgreSQL
+  source's `publication`, middleware settings in camelCase); retry counts left
+  out, because a reaction makes one delivery attempt and the graph retries.
+- References: `${seed:dir}` is `${definition:dir}`; a secret setting takes a
+  `${secret:...}` or `${env:...}` reference without a default, so literals and
+  defaults there became environment references; a reference where the
+  graph's shape is written (an instance `id`), nested in another reference,
+  or one that leaves its setting out, was replaced by its value.
+- Inputs: an input's `nodes`, `relations` and `pipeline` are under its
+  `config`; `bootstrap: false` on an input is `initialState: false`; inputs
+  listed per port are entries with `toPort`.
+- Durable sources: a `qos` pipe with `recovery: {kind: admission}` is the
+  source's `admission`, and the pipe keeps only `subscriber` and `start`;
+  `maxEnvelopeBytes` is `maxEntryBytes`.
+- Bootstrap: a PostgreSQL snapshot provider named on its source without
+  settings is the source's paired provider,
+  `drasi.postgres/coordinated-changes-bootstrap`, with `coordinatedSnapshot:
+  true` on the source; a slot name of a managed slot is left out.
+- Application components: `kind: application` takes no `config`; the settings
+  the program builds a component with are a comment above it.
+- Renamed kinds: `drasi.standard/counter`,
+  `drasi.postgres/coordinated-changes-bootstrap`.
+- Left out: `enabled` and inputs chosen by pattern (3.15); a component that
+  existed only when a variable was set is left out, as in the program's
+  default run.
+
+A document's own notes say what changed where the change is not one of these.
+
+## The other documents
+
+- `coverage/`: definitions that use the fields no example uses.
+- `built-ins/`: one definition for each built-in kind (4.5) that a definition
+  can name in this release.
+- `refusals/`: invalid definitions. Each names, in comments, the document
+  location and a fragment of the message of every problem it is refused with
+  (`# expect: <location> :: <fragment>`, `<document>` for the document
+  itself), and the application components the program supplies when they
+  differ from the declared ones (`# applications: a, b`).
+- `run-values.yaml`: the environment variables and parameter values of the
+  run every document compiles in.
+
+## Tiers
+
+1. Every document loads and matches the definition schema.
+2. Every document whose kinds the test host registers compiles: the host
+   registers every plugin of this workspace, the built-in kinds and stand-ins
+   for the kinds of one application (the stockroom, move-a-wall and GPU
+   cluster lab demos). Together these documents use every field of the
+   schema, apart from those the coverage test excludes with a reason. The
+   documents left to tier 1 are listed, with the reason, in `corpus.rs`.
+3. The library examples `builder.yaml` and `with-rocksdb-index.yaml`, the
+   developer guide's `stockroom.state.yaml`, the GPU cluster lab (ignored,
+   see below) and each built-in kind's document seed an instance and run
+   (`run.rs`).
+
+## Out of this version
+
+Application components with more than one port of a direction are not part
+of this version: an application source has the one output port `out`, an
+application transformer the ports `in` and `out`, and an application
+reaction the one input port `in` (3.12). The GPU cluster lab's
+`diagnostic-envelopes`, an application reaction with two input ports
+(`graph` and `query`), is therefore left out of its document, with a note.
+The lab's document stays as it is: it compiles in tier 2 with stand-ins for
+the lab's kinds, and its tier 3 test stays ignored (its PostgreSQL source
+and paired provider need a PostgreSQL server).

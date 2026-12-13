@@ -1,0 +1,8 @@
+# A reaction named as a producer.
+# expect: reactions.second.inputs[0] :: reaction
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  first: {kind: application, completion: handled, inputs: [orders]}
+  second: {kind: application, completion: handled, inputs: [first]}

@@ -1,0 +1,41 @@
+# Seed for drasi-core/examples/query/process_monitor.rs (instance process-monitor) — equivalent DrasiLib graph
+# Runtime-only (not in the seed): every second the program samples the host's processes (sysinfo) and
+#   pushes an update for each one (System/<pid>, label Process, {pid, name, cpu_usage}) through the
+#   source's handle until Ctrl-C.
+# Note: the example drives drasi-core's ContinuousQuery directly (QueryBuilder with the Cypher parser and
+#   function set, in-memory indexes) without DrasiLib; this seed is the equivalent graph, and its
+#   instance and component names are chosen here.
+# Note: the sampling loop stays in the program, which pushes into an application source; updates for
+#   unseen processes act as inserts, and processes that exit are never deleted.
+# Note: the program prints Adding/Removing/Updating itself; here the log reaction prints to stdout in
+#   its compact form ([ADD] {after}, [UPDATE] {before} -> {after}, [DELETE] {before}).
+# Note: the query starts empty and follows the pushed changes: bootstrap: none.
+
+version: 1
+instance:
+  id: process-monitor
+sources:
+  system:
+    kind: application
+    description: The program pushes one update per running process every second.
+transformers:
+  high-cpu:
+    kind: drasi.query/indexed
+    inputs: [system]
+    bootstrap: none
+    config:
+      query: |
+        MATCH
+            (p:Process)
+        WHERE p.cpu_usage > 10
+        RETURN
+            p.pid AS process_pid,
+            p.name AS process_name,
+            p.cpu_usage AS process_cpu_usage
+reactions:
+  console:
+    kind: drasi.standard/log
+    inputs: [high-cpu]
+    config:
+      output: stdout
+      format: compact

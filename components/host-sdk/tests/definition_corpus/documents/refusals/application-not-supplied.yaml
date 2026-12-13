@@ -1,0 +1,10 @@
+# An application component the program does not supply, and one it
+# supplies that the definition does not declare.
+# applications: orders, refunds
+# expect: reactions.audit.kind :: supplies no application component
+# expect: <document> :: refunds
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  audit: {kind: application, completion: handled, inputs: [orders]}

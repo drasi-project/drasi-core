@@ -43,7 +43,7 @@ The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
 
 | Field | Default | Meaning |
 |---|---|---|
-| `stream` | required | Output stream id. |
+| `stream` | derived | Output stream id. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. |
 | `namespace` | component id | Namespace of emitted elements. |
 | `debounceMs` / `maxDelayMs` | 100 / 1000 | Quiet period, and the longest delay after the first pending change. |
 | `timeLimitMs` | 2000 | Time limit for each main solve. |

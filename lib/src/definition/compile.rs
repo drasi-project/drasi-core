@@ -52,6 +52,7 @@ use crate::management::{
 mod generated;
 mod inputs;
 mod providers;
+mod recovery;
 mod settings;
 mod slots;
 mod steps;
@@ -210,6 +211,7 @@ fn compile_into(
     compiler.bind();
     compiler.generate(ids);
     compiler.wire();
+    compiler.recovery();
     if !compiler.issues.is_empty() {
         return Err(DefinitionError {
             issues: compiler.issues,
@@ -239,6 +241,9 @@ struct Member<'d> {
     /// Whether the member compiled so far without a problem that leaves it
     /// unusable for later steps.
     valid: bool,
+    /// Whether its factory refused its `config`, so its ports are unknown;
+    /// its inputs and bootstrap are still checked (4.1: every error).
+    config_refused: bool,
     id: Option<g::ComponentId>,
     /// The authored `config` as stored values, without derived settings.
     config: BTreeMap<Arc<str>, g::ConfigurationValue>,
@@ -305,6 +310,9 @@ pub(super) struct Compiler<'d, 'c> {
     by_name: BTreeMap<String, usize>,
     ids: BTreeMap<String, g::ComponentId>,
     relationships: Vec<g::DesiredRelationship>,
+    /// Where each authored connection is written, for the problems the
+    /// graph's own validation finds in it.
+    connection_locations: BTreeMap<g::EdgeDefinition, Location>,
     control_connections: Vec<(g::ComponentId, g::ComponentId)>,
     channels: BTreeMap<inputs::ChannelKey, inputs::Channel>,
     /// Each generated entry's dependencies on other resources.
@@ -346,6 +354,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             by_name: BTreeMap::new(),
             ids: BTreeMap::new(),
             relationships: Vec::new(),
+            connection_locations: BTreeMap::new(),
             control_connections: Vec::new(),
             channels: BTreeMap::new(),
             dependencies: BTreeMap::new(),
@@ -547,6 +556,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 factory: None,
                 application: entry.kind == APPLICATION_KIND,
                 valid: true,
+                config_refused: false,
                 id: None,
                 config: BTreeMap::new(),
                 derived: BTreeMap::new(),
@@ -1079,7 +1089,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .components
             .sort_by(|left, right| left.descriptor.id().cmp(right.descriptor.id()));
         if let Err(error) = topology.validate_structure() {
-            return Err(graph_error(&error.to_string(), &locations));
+            return Err(self.graph_error(&topology, &error.to_string(), &locations));
         }
         let mut providers = std::mem::take(&mut self.providers);
         providers
@@ -1173,18 +1183,49 @@ fn pipe_capability(requirement: super::PipeRequirement) -> g::PipeCapability {
     }
 }
 
-/// A graph validation failure, at the first component it names.
-fn graph_error(message: &str, locations: &BTreeMap<String, Location>) -> DefinitionError {
-    let location = locations
-        .iter()
-        .filter_map(|(id, location)| message.find(id.as_str()).map(|at| (at, location)))
-        .min_by_key(|(at, _)| *at)
-        .map(|(_, location)| location.clone())
-        .unwrap_or_default();
-    DefinitionError::single(
-        location.as_str(),
-        format!("the compiled graph is invalid: {message}"),
-    )
+impl Compiler<'_, '_> {
+    /// A failure of the graph's own validation, at the most specific place
+    /// it can be traced to: the one connection whose check fails on its own,
+    /// else the first component the message names, else the document.
+    fn graph_error(
+        &self,
+        topology: &g::DesiredTopology,
+        message: &str,
+        locations: &BTreeMap<String, Location>,
+    ) -> DefinitionError {
+        let connection = topology.relationships.iter().find_map(|relationship| {
+            let location = self.connection_locations.get(&relationship.definition)?;
+            let mut alone = topology.clone();
+            alone.relationships = vec![relationship.clone()];
+            alone
+                .validate_structure()
+                .err()
+                .filter(|error| error.to_string() == message)
+                .map(|_| location.clone())
+        });
+        let location = connection.unwrap_or_else(|| {
+            locations
+                .iter()
+                .filter_map(|(id, location)| message.find(id.as_str()).map(|at| (at, location)))
+                .min_by_key(|(at, _)| *at)
+                .map(|(_, location)| location.clone())
+                .unwrap_or_default()
+        });
+        let required = self
+            .definition
+            .defaults
+            .as_ref()
+            .is_some_and(|defaults| !defaults.pipe_requirements.is_empty());
+        let hint = if required && message.contains("does not support required capability") {
+            "; `defaults.pipeRequirements`, or a port of the connection, requires it"
+        } else {
+            ""
+        };
+        DefinitionError::single(
+            location.as_str(),
+            format!("the compiled graph is invalid: {message}{hint}"),
+        )
+    }
 }
 
 /// The derived setting a configuration field is, from its marker.

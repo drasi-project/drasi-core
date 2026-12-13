@@ -1,0 +1,55 @@
+# Seed for drasi-core/lib/benches/core_workload.rs (instance core-workload, execution application, workload join) — benchmark tool
+# Runtime-only (not in the seed): first pushes 64 Reference nodes (input/reference-<k>, {key: k,
+#   factor: 2}), then keyed Bench nodes as in core_workload.application.yaml with key = n % 64, and
+#   checks each joined value (value x 2) and payload.
+# Note: shown with application execution, <queries> = 2 and <window> = 32. Plugins execution builds
+#   the same queries (joins as QueryExecutionSettings) in the graph of core_workload.plugins.yaml.
+# Note: query ids are pinned as in core_workload.application.yaml (cid(1000 + i), for the oracle).
+# Note: `input` is an ApplicationSource channel and `output` an ApplicationReaction callback
+#   (completion handled), as in core_workload.application.yaml.
+
+version: 1
+instance:
+  id: core-workload
+  allowExternalComponentIds: true
+sources:
+  # The program builds input with {"capacity": 32}.
+  input:
+    kind: application
+transformers:
+  query-0:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e8
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: |
+        MATCH (n:Bench)-[:FACTOR]->(r:Reference) RETURN n.value * r.factor AS value, n.payload AS payload
+      joins:
+      - id: FACTOR
+        keys:
+        - {label: Bench, property: key}
+        - {label: Reference, property: key}
+  query-1:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e9
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: |
+        MATCH (n:Bench)-[:FACTOR]->(r:Reference) RETURN n.value * r.factor AS value, n.payload AS payload
+      joins:
+      - id: FACTOR
+        keys:
+        - {label: Bench, property: key}
+        - {label: Reference, property: key}
+reactions:
+  output:
+    kind: application
+    description: Callback that forwards each decoded query output to the program's channel.
+    inputs:
+    - from: query-0
+      pipe: {capacity: 32}
+    - from: query-1
+      pipe: {capacity: 32}
+    completion: handled

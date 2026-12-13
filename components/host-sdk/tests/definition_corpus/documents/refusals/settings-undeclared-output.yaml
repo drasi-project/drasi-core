@@ -1,0 +1,16 @@
+# An output to read the current state of that the definition does not
+# declare.
+# expect: reactions.dashboard.snapshots.outputs[0] :: nobody
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  late:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}
+reactions:
+  dashboard:
+    kind: drasi.network/sse-reaction
+    inputs: [late]
+    snapshots: {outputs: [nobody]}

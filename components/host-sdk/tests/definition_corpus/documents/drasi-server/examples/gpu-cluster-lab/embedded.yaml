@@ -1,0 +1,927 @@
+# Seed for drasi-server/examples/gpu-cluster-lab/embedded/src/main.rs (instance gpu-demo)
+# Not in the seed (gpu-runtime host settings): LISTEN_ADDRESS (default 0.0.0.0:8080), the read-only Server v1 API, embedded UI
+#   and / redirect, /health/ready, /internal/runtime/{start,stop} and /internal/diagnostics/metrics (Bearer INTERNAL_TOKEN),
+#   plugin libraries (GPU_NATIVE_PLUGIN, GPU_NETWORK_PLUGIN, GPU_POLICY_PLUGIN, GPU_OPTIMIZATION_PLUGIN), the host's
+#   start/shutdown waits, RUST_LOG, Compose ports and volumes
+# App plugin (libgpu_native, built by the demo): gpu.lab/configuration, gpu.lab/telemetry-simulator, gpu.lab/placement-planner,
+#   gpu.lab/runtime-status, gpu.lab/plan-writer; program-registered middleware kind gpu-postgres-json
+# Runtime-only (not in the seed): the host waits until input-configuration matches a read-only database snapshot, then sends the
+#   bootstrap boundary to configuration through input-configuration (gpu.lab/database-bootstrap-complete or
+#   gpu.lab/database-bootstrap-transfer/v1 control notifications) and runtime observations to runtime-status every 100 ms;
+#   control-service resets stop and rebuild the whole instance; plan-writer POSTs candidate plans to the control service,
+#   which writes them to PostgreSQL; plan-writer reports write outcomes to runtime-status through the plugin's in-process
+#   status hub; the React UI reads through the control service's proxy
+# Note: the program loads the source factory as drasi/postgres-transactions, now drasi.postgres/transactions.
+# Note: ids are pinned (gpu_contracts::component_id: UUID v4 bits over SHA-256("gpu-cluster-lab.component.v1:" + name)):
+#   the lab plugin dispatches on its inputs' query ids and labels components by id, ops/check-postgres-mutations.py maps
+#   logged query ids to names, and the managed replication slot name derives from the postgres source id.
+# Note: the program binds a drasi.postgres/coordinated-bootstrap provider, built from the source's settings, as
+#   input-configuration's bootstrap resource; the paired provider (no settings) now serves the source's subscribers, so
+#   the postgres source names postgres-bootstrap (coordinatedSnapshot: true requires it) and input-configuration
+#   bootstraps from its input.
+# Note: the RocksDB index resource (GPU_STATE_DIR, 64 MiB budget) becomes store gpu-db-indexes for input-configuration and
+#   the postgres source, whose progress (the program's source_progress, shared with the query) must be durable. All
+#   other state is memory.
+# Note: queries load their inputs' current state (the volatile lab transformers keep none, so theirs is empty); the lab,
+#   policy and optimization transformers take no baseline and skip their inputs' state (`bootstrap: none`), as in the
+#   original; configuration gets its baseline from the host.
+# Note: dropped the generated plumbing: the query-results and database-results outlets, the two query catalogs and the
+#   memory index resource; gpu-ui-output-snapshots (the nine ui-* outputs, 5 s, 16 readers) becomes defaults.snapshots.
+# Note: the SSE reaction's `outputs` aliases (query name -> component id) become its input names.
+# Note: the runtime resolves the replication password and internal token from the environment variables
+#   REPLICATION_PASSWORD and INTERNAL_TOKEN; a secret setting takes an environment reference (3.10).
+# Note: pipes hold 64 by default (UI fan-out); processing inputs hold 32 and postgres -> input-configuration holds 1.
+# Note: the host adds both batches with autoStart false and starts every component itself once the graph is realized; the
+#   default autoStart gives the same running graph.
+# Note: control_connections (input-configuration -> runtime-status) becomes runtime-status' controlInputs; the host's
+#   notifications to configuration travel over its data input.
+# Note: the definition is the default run: diagnostic-envelopes and the three diagnostic-* queries (GPU_LAB_DIAGNOSTICS=1)
+#   and gpu-query-log (GPU_LAB_LOG_QUERIES set; its value selected its inputs) are left out. A definition has no switch
+#   that leaves a component out and no inputs chosen by pattern (3.15), and diagnostic-envelopes, an application reaction
+#   with two input ports (graph and query), has no form: an application reaction has the one input port `in` (3.12).
+# Note: the program writes the policy transformer's settings in snake_case (rego_version, output_label,
+#   copy_input_properties, output_properties, on_error, timeout_ms; shared/crates/contracts/src/policy.rs,
+#   shared/crates/native/src/plugins.rs), which the current plugin refuses; the seed uses its camelCase keys.
+# Note: the policy module sources must match shared/policies/*.rego exactly: the planner compares the policy transformer's
+#   policy_hash with gpu_contracts::policy::bundle_hash(). That function still hashes the key rego_version, while the
+#   plugin hashes regoVersion (src/policy.rs), so the two differ until the program follows the plugin.
+# Note: YAML anchors share the join sets and constraints that the code shares (cluster_settings, execution_settings, constraints).
+# Note: plan-writer's snapshot input and accepted completion come from its plugin.
+# Note: the reference queries in shared/queries that the runtime does not register (active-allocation, gpu-inventory,
+#   gpu-settings, missing-gpu-reports, placement-to-write, regional-clusters, workload-intent) are not in the seed.
+
+version: 1
+instance:
+  id: gpu-demo
+  allowExternalComponentIds: true
+defaults:
+  pipeCapacity: 64
+  snapshots:
+    maxReaders: 16
+    timeoutMs: 5000
+storage:
+  gpu-db-indexes:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: ${env:GPU_STATE_DIR}
+      enableArchive: false
+      directIo: false
+      memoryBudgetBytes: 67108864
+sources:
+  postgres:
+    kind: drasi.postgres/transactions
+    id: 718e87a0-18cb-479a-9bed-4be72c56c89e
+    storage: gpu-db-indexes
+    bootstrap: {provider: postgres-bootstrap}
+    config:
+      host: ${env:PGHOST}
+      port: ${env:PGPORT:-5432}
+      database: gpu_demo
+      user: gpu_reader
+      password: ${env:REPLICATION_PASSWORD}
+      sslMode: disable
+      publication: gpu_demo_publication
+      tables: [regional_clusters, placement_policies, data_profiles, gpu_inventory, gpu_telemetry, workload_requirements, gpu_placements]
+      tableKeys:
+      - {table: regional_clusters, keyColumns: [cluster_id]}
+      - {table: placement_policies, keyColumns: [policy_id]}
+      - {table: data_profiles, keyColumns: [data_profile_id]}
+      - {table: gpu_inventory, keyColumns: [gpu_id]}
+      - {table: gpu_telemetry, keyColumns: [gpu_id]}
+      - {table: workload_requirements, keyColumns: [workload_id]}
+      - {table: gpu_placements, keyColumns: [fleet_id]}
+      slotOwnership: managed
+      maxTransactionChanges: 1024
+      maxTransactionBytes: 8388608
+      maxTransactionDurationMs: 30000
+      maxProtocolBytes: 8388608
+      ioTimeoutMs: 30000
+      feedbackIntervalMs: 1000
+      reconnectBudgetMs: 300000
+      coordinatedSnapshot: true
+  # Readiness, component status, plan-write outcomes and timeline events from the lab's status hub.
+  runtime-status:
+    kind: gpu.lab/runtime-status
+    id: 71af87e9-3e94-47b0-9598-5106ffde0cfd
+    controlInputs: [input-configuration]
+bootstrapProviders:
+  postgres-bootstrap:
+    kind: drasi.postgres/coordinated-bootstrap
+transformers:
+  # One aggregate row of {table, value} records from every published table, persisted with its source position.
+  input-configuration:
+    kind: drasi.query/indexed
+    id: 47578b62-36f4-435e-a7a9-a406ac252ce2
+    inputs:
+    - from: postgres
+      pipe: {capacity: 1}
+      config:
+        pipeline: [gpu-postgres-json]
+    storage: gpu-db-indexes
+    config:
+      query: |
+        MATCH (n) RETURN collect({table: n.`__gpu_table`, value: CASE n.`__gpu_table` WHEN 'regional_clusters' THEN {cluster_id: n.cluster_id, name: n.name, region: n.region, revision: n.revision} WHEN 'placement_policies' THEN {policy_id: n.policy_id, name: n.name, customer_id: n.customer_id, allowed_regions: n.allowed_regions, allowed_purposes: n.allowed_purposes, allowed_classifications: n.allowed_classifications, authority_ref: n.authority_ref, revision: n.revision} WHEN 'data_profiles' THEN {data_profile_id: n.data_profile_id, customer_id: n.customer_id, classification: n.classification, policy_id: n.policy_id, authority_ref: n.authority_ref, revision: n.revision} WHEN 'gpu_inventory' THEN {gpu_id: n.gpu_id, name: n.name, cluster_id: n.cluster_id, host_id: n.host_id, gpu_index: n.gpu_index, model: n.model, vm_size: n.vm_size, nominal_vram_gb: n.nominal_vram_gb, memory_mib: n.memory_mib, compute_units: n.compute_units, failure_domain: n.failure_domain, scheduling_enabled: n.scheduling_enabled, revision: n.revision} WHEN 'gpu_telemetry' THEN {gpu_id: n.gpu_id, powered_on: n.powered_on, reporting_enabled: n.reporting_enabled, interval_ms: n.interval_ms, background_compute_units: n.background_compute_units, background_memory_mib: n.background_memory_mib, revision: n.revision} WHEN 'workload_requirements' THEN {workload_id: n.workload_id, name: n.name, model_ref: n.model_ref, profile_id: n.profile_id, data_profile_id: n.data_profile_id, purpose: n.purpose, replicas: n.replicas, memory_mib_per_replica: n.memory_mib_per_replica, compute_units_per_replica: n.compute_units_per_replica, allowed_gpu_models: n.allowed_gpu_models, spread_across_domains: n.spread_across_domains, revision: n.revision} WHEN 'gpu_placements' THEN {fleet_id:n.fleet_id, plan_version:n.plan_version, decision_id:n.decision_id, config_fingerprint:n.config_fingerprint, policy_signature:n.policy_signature, policy_bundle_hash:n.policy_bundle_hash, assignments:n.assignments, decision_details:n.decision_details} END}) AS records
+      middleware:
+      - name: gpu-postgres-json
+        kind: gpu-postgres-json
+        config: {}
+      sourceTransactions:
+        maxChanges: 1024
+        maxBytes: 8388608
+        maxDurationMs: 30000
+      outboxCapacity: 128
+  # Projects the committed records into graph changes, with FleetConfiguration and the saved PlanAssignment rows.
+  configuration:
+    kind: gpu.lab/configuration
+    id: a8da46a1-a0b9-405a-b7d0-55a48c94cb1e
+    inputs:
+    - from: input-configuration
+      pipe: {capacity: 32}
+    bootstrap: none
+  simulation-inputs:
+    kind: drasi.query/indexed
+    id: f5d4b1d9-eadf-49b7-89c7-da3c1266fefa
+    inputs:
+    - from: configuration
+      pipe: {capacity: 32}
+    config:
+      query: |
+        MATCH (f:FleetConfiguration)
+        RETURN {epoch:f.epoch, configuration:f.configuration, settings:f.settings, plan:f.plan} AS snapshot
+      outboxCapacity: 128
+  placement-pairs:
+    kind: drasi.query/indexed
+    id: 0f745d4d-7a28-4d9a-8a87-ef33f47f50d2
+    inputs:
+    - from: configuration
+      pipe: {capacity: 32}
+    config:
+      query: |
+        MATCH (w:workload_requirements), (c:regional_clusters), (f:FleetConfiguration)
+        OPTIONAL MATCH (w)-[:WORKLOAD_PROFILE]->(d:data_profiles)
+        OPTIONAL MATCH (d)-[:PROFILE_POLICY]->(p:placement_policies)
+        WITH w, c, f, d, p, w.workload_id + '/' + c.cluster_id AS id
+        RETURN id, w.workload_id AS workload_id, c.cluster_id AS cluster_id,
+               c.region AS region, w.data_profile_id AS data_profile_id, w.purpose AS purpose,
+               coalesce(d.policy_id, 'unresolved') AS policy_id,
+               coalesce(p.authority_ref, '') AS authority_ref,
+               p.revision AS policy_revision, coalesce(p.allowed_regions, []) AS allowed_regions,
+               f.epoch AS observation_epoch,
+               id + '@' + w.revision + ':' + w.data_profile_id + ':' + coalesce(d.revision, '-') + ':'
+                 + coalesce(d.policy_id, '-') + ':' + coalesce(p.revision, '-') + ':' + c.revision AS context_key,
+               {workload_id: w.workload_id, data_profile_id: w.data_profile_id, purpose: w.purpose} AS workload,
+               CASE WHEN d IS NULL THEN null ELSE {
+                 data_profile_id: d.data_profile_id, customer_id: d.customer_id,
+                 classification: d.classification, policy_id: d.policy_id,
+                 authority_ref: d.authority_ref, revision: d.revision} END AS data_profile,
+               CASE WHEN p IS NULL THEN null ELSE {
+                 policy_id: p.policy_id, customer_id: p.customer_id, allowed_regions: p.allowed_regions,
+                 allowed_purposes: p.allowed_purposes, allowed_classifications: p.allowed_classifications,
+                 authority_ref: p.authority_ref, revision: p.revision} END AS policy,
+               {cluster_id: c.cluster_id, name: c.name, region: c.region, revision: c.revision} AS cluster
+      joins:
+      - id: WORKLOAD_PROFILE
+        keys:
+        - {label: workload_requirements, property: data_profile_id}
+        - {label: data_profiles, property: data_profile_id}
+      - id: PROFILE_POLICY
+        keys:
+        - {label: data_profiles, property: policy_id}
+        - {label: placement_policies, property: policy_id}
+      result: {label: PlacementPair}
+      outboxCapacity: 128
+  # Evaluates eligibility.rego once per PlacementPair row.
+  policy:
+    kind: drasi.standard/policy
+    id: 6755642b-4dfe-4b44-8a93-ee9d2df0c54a
+    inputs:
+    - from: placement-pairs
+      pipe: {capacity: 32}
+    bootstrap: none
+    config:
+      regoVersion: v1
+      modules:
+      - name: placement.rego
+        source: |
+          package gpu.placement
+          import rego.v1
+
+          region_allowed if input.cluster.region in input.policy.allowed_regions
+          region_allowed if input.policy.allowed_regions == ["*"]
+
+          reasons contains "region-not-permitted" if not region_allowed
+          reasons contains "purpose-not-permitted" if not input.workload.purpose in input.policy.allowed_purposes
+          reasons contains "classification-not-permitted" if not input.data_profile.classification in input.policy.allowed_classifications
+          reasons contains "customer-mismatch" if input.data_profile.customer_id != input.policy.customer_id
+
+          default allow := false
+          allow if count(reasons) == 0
+
+          decision := {"allow": allow, "reasons": sort(reasons)}
+      - name: eligibility.rego
+        source: |
+          package gpu.eligibility
+          import rego.v1
+
+          # Wraps gpu.placement with the lab's context validation. Invalid or missing
+          # context is never authorized: it decides "unknown".
+
+          valid_context if {
+              is_object(input.data_profile)
+              is_object(input.policy)
+              input.data_profile.policy_id == input.policy.policy_id
+              input.data_profile.classification in {"synthetic", "restricted"}
+              to_number(input.data_profile.revision) > 0
+              to_number(input.policy.revision) > 0
+              input.data_profile.authority_ref != ""
+              input.policy.authority_ref != ""
+              input.workload.purpose in {"demo", "customer-support"}
+          }
+
+          default result := {"authorization": "unknown", "reasons": ["invalid-policy-context"]}
+
+          result := {"authorization": "allow", "reasons": []} if {
+              valid_context
+              data.gpu.placement.decision.allow
+          }
+
+          result := {"authorization": "deny", "reasons": data.gpu.placement.decision.reasons} if {
+              valid_context
+              not data.gpu.placement.decision.allow
+          }
+      query: data.gpu.eligibility.result
+      data: {}
+      labels: [PlacementPair]
+      input:
+        workload:
+          workload_id: $properties.workload_id
+          data_profile_id: $properties.data_profile_id
+          purpose: $properties.purpose
+        data_profile: $properties.data_profile
+        policy: $properties.policy
+        cluster: $properties.cluster
+      outputLabel: PlacementEligibility
+      copyInputProperties: true
+      outputProperties:
+        input_fingerprint: $element.properties.context_key
+        authorization: $decision.authorization
+        reasons: $decision.reasons
+        status: $status
+        error: $error
+      provenance: true
+      onError: emit
+      timeoutMs: 50
+  planner-policy:
+    kind: drasi.query/indexed
+    id: 43d16973-eaaf-4a7e-87f0-98f3d4afe98d
+    inputs:
+    - from: policy
+      pipe: {capacity: 32}
+    config:
+      query: |
+        MATCH (e:PlacementEligibility)
+        RETURN e.id AS id, e.workload_id AS workload_id, e.cluster_id AS cluster_id,
+               e.context_key AS context_key, e.authorization AS authorization, e.reasons AS reasons,
+               e.status AS status, e.error AS error, e.policy_hash AS policy_hash
+      outboxCapacity: 128
+  # Applies saved plans, enforces policy decisions and produces simulated GPU reports.
+  simulator:
+    kind: gpu.lab/telemetry-simulator
+    id: 1f1d5165-9062-4708-be26-c4910685e1d8
+    inputs:
+    - from: simulation-inputs
+      pipe: {capacity: 32}
+    - from: planner-policy
+      pipe: {capacity: 32}
+    bootstrap: none
+  placement-gpus:
+    kind: drasi.query/indexed
+    id: 70beec88-5472-4683-9259-9478f9356795
+    inputs:
+    - from: configuration
+      pipe: {capacity: 32}
+    - from: simulator
+      pipe: {capacity: 32}
+    config:
+      query: |
+        MATCH (f:FleetConfiguration), (g:gpu_inventory)-[:GPU_CLUSTER]->(c:regional_clusters)
+        OPTIONAL MATCH (g)-[:GPU_SAMPLE]->(s:GpuSample)
+        WITH f, g, c, s,
+             CASE WHEN s IS NULL THEN false
+                  WHEN s.observation_epoch <> f.epoch THEN false
+                  ELSE NOT drasi.trueNowOrLater(
+                      datetime.realtime().epochMillis >= s.report_time_ms + 5000,
+                      datetime({epochMillis: s.report_time_ms + 5000})) END AS fresh
+        WITH g, c, fresh,
+             CASE WHEN fresh THEN g.memory_mib - s.background_memory_requested_mib ELSE 0 END AS memory,
+             CASE WHEN fresh THEN 85 - s.background_compute_units ELSE 0 END AS compute
+        RETURN g.gpu_id AS gpu_id, g.host_id AS host_id, c.cluster_id AS cluster_id, c.region AS region,
+               g.memory_mib AS installed_memory_mib,
+               CASE WHEN memory > 0 THEN memory ELSE 0 END AS memory_mib,
+               CASE WHEN compute > 0 THEN compute ELSE 0 END AS compute_units,
+               g.scheduling_enabled = true AND fresh AS eligible
+      joins: &cluster-joins
+      - id: GPU_CLUSTER
+        keys:
+        - {label: gpu_inventory, property: cluster_id}
+        - {label: regional_clusters, property: cluster_id}
+      - id: GPU_SAMPLE
+        keys:
+        - {label: gpu_inventory, property: gpu_id}
+        - {label: GpuSample, property: gpu_id}
+      result: {label: PlacementGpu}
+      outboxCapacity: 128
+  placement-candidates:
+    kind: drasi.query/indexed
+    id: 2406fa60-2dd7-4a96-a69f-339eef92e45b
+    inputs:
+    - from: configuration
+      pipe: {capacity: 32}
+    config:
+      query: |
+        MATCH (w:workload_requirements), (g:gpu_inventory)-[:GPU_CLUSTER]->(c:regional_clusters)
+        WHERE '*' IN w.allowed_gpu_models OR g.model IN w.allowed_gpu_models
+        RETURN w.workload_id AS workload_id, g.gpu_id AS gpu_id, c.cluster_id AS cluster_id,
+               g.host_id AS host_id, c.region AS region, g.failure_domain AS failure_domain,
+               w.replicas AS replicas, w.spread_across_domains = true AS spread,
+               w.memory_mib_per_replica AS memory_mib, w.compute_units_per_replica AS compute_units
+      joins: *cluster-joins
+      result: {label: PlacementCandidate}
+      outboxCapacity: 128
+  # The policy-filtered placement model: minimum movement from the saved plan, then minimum peak utilisation,
+  # plus worker and region loss scenarios.
+  solver:
+    kind: drasi.standard/optimization
+    id: a7f2c47a-466b-42ee-b0c8-49e51daa56d0
+    inputs:
+    - from: configuration
+      pipe: {capacity: 32}
+    - from: policy
+      pipe: {capacity: 32}
+    - from: placement-gpus
+      pipe: {capacity: 32}
+    - from: placement-candidates
+      pipe: {capacity: 32}
+    bootstrap: none
+    config:
+      debounceMs: 250
+      maxDelayMs: 2000
+      timeLimitMs: 2000
+      sets:
+      - name: gpus
+        label: PlacementGpu
+        key: [gpu_id]
+        where:
+        - {property: eligible, op: "==", value: true}
+      - {name: workloads, label: workload_requirements, key: [workload_id]}
+      - name: replicas
+        from: workloads
+        expand: {count: replicas, index: replica_index}
+      - {name: context, label: FleetConfiguration, key: [id]}
+      - {name: previous, label: PlanAssignment, key: [workload_id, replica_index]}
+      - name: allowed
+        label: PlacementEligibility
+        key: [workload_id, cluster_id]
+        where:
+        - {property: authorization, op: "==", value: allow}
+        - {property: status, op: "==", value: decided}
+      - name: pairs
+        label: PlacementCandidate
+        key: [workload_id, gpu_id]
+        where:
+        - {inSet: gpus, match: {gpu_id: gpu_id}}
+        - {inSet: allowed, match: {workload_id: workload_id, cluster_id: cluster_id}}
+      - name: edges
+        from: pairs
+        expand: {count: replicas, index: replica_index}
+      variables:
+      - name: assign
+        type: binary
+        over: edges
+        output:
+          label: PlacementAssignment
+          properties: [workload_id, replica_index, gpu_id]
+      - {name: peak, type: continuous, lower: 0, output: {emit: false}}
+      constraints: &placement-constraints
+      - name: one-gpu-per-replica
+        forEach: replicas
+        terms:
+        - {variable: assign, match: {workload_id: workload_id, replica_index: replica_index}}
+        op: "=="
+        rhs: 1
+      - name: observed-memory
+        forEach: gpus
+        terms:
+        - {variable: assign, match: {gpu_id: gpu_id}, coefficient: {property: memory_mib, scale: 0.0009765625}}
+        op: "<="
+        rhs: {property: memory_mib, scale: 0.0009765625}
+      - name: installed-memory
+        forEach: gpus
+        terms:
+        - {variable: assign, match: {gpu_id: gpu_id}, coefficient: {property: memory_mib, scale: 0.0009765625}}
+        op: "<="
+        rhs: {property: installed_memory_mib, scale: 0.0009765625}
+      - name: observed-compute
+        forEach: gpus
+        terms:
+        - {variable: assign, match: {gpu_id: gpu_id}, coefficient: {property: compute_units}}
+        op: "<="
+        rhs: {property: compute_units}
+      - name: planning-compute
+        forEach: gpus
+        terms:
+        - {variable: assign, match: {gpu_id: gpu_id}, coefficient: {property: compute_units}}
+        op: "<="
+        rhs: 85
+      - name: peak-utilization
+        forEach: gpus
+        where:
+        - {property: compute_units, op: ">", value: 0}
+        terms:
+        - {variable: assign, match: {gpu_id: gpu_id}, coefficient: {property: compute_units}}
+        - {variable: peak, coefficient: {property: compute_units, of: group, scale: -1}}
+        op: "<="
+        rhs: 0
+      - name: spread-failure-domains
+        groupBy: [workload_id, failure_domain]
+        terms:
+        - variable: assign
+          where:
+          - {property: spread, op: "==", value: true}
+        op: "<="
+        rhs: 1
+      objectives:
+      - name: moves
+        sense: minimize
+        terms:
+        - variable: assign
+          where:
+          - {inSet: previous, match: {workload_id: workload_id, replica_index: replica_index}}
+          - {notInSet: previous, match: {workload_id: workload_id, replica_index: replica_index, gpu_id: gpu_id}}
+      - name: peak
+        sense: minimize
+        terms:
+        - {variable: peak}
+      scenarios:
+      - {name: worker, set: gpus, property: host_id, removeFrom: [gpus, pairs]}
+      - {name: region, set: gpus, property: region, removeFrom: [gpus, pairs]}
+      statusLabel: PlacementStatus
+      scenarioLabel: PlacementScenario
+      provenance:
+        set: context
+        properties: [config_fingerprint, plan_version, epoch]
+  # The same resource model without policy: a read-only capacity diagnostic.
+  capacity-check:
+    kind: drasi.standard/optimization
+    id: 58be6f4a-e2f6-400d-9037-3402b2475905
+    inputs:
+    - from: configuration
+      pipe: {capacity: 32}
+    - from: placement-gpus
+      pipe: {capacity: 32}
+    - from: placement-candidates
+      pipe: {capacity: 32}
+    bootstrap: none
+    config:
+      debounceMs: 250
+      maxDelayMs: 2000
+      timeLimitMs: 2000
+      sets:
+      - name: gpus
+        label: PlacementGpu
+        key: [gpu_id]
+        where:
+        - {property: eligible, op: "==", value: true}
+      - {name: workloads, label: workload_requirements, key: [workload_id]}
+      - name: replicas
+        from: workloads
+        expand: {count: replicas, index: replica_index}
+      - {name: context, label: FleetConfiguration, key: [id]}
+      - name: pairs
+        label: PlacementCandidate
+        key: [workload_id, gpu_id]
+        where:
+        - {inSet: gpus, match: {gpu_id: gpu_id}}
+      - name: edges
+        from: pairs
+        expand: {count: replicas, index: replica_index}
+      variables:
+      - {name: assign, type: binary, over: edges, output: {emit: false}}
+      - {name: peak, type: continuous, lower: 0, output: {emit: false}}
+      constraints: *placement-constraints
+      statusLabel: CapacityStatus
+      provenance:
+        set: context
+        properties: [config_fingerprint, plan_version, epoch]
+  planner-solution:
+    kind: drasi.query/indexed
+    id: 3fcde944-d58e-42af-8c06-02b76223e0e5
+    inputs:
+    - from: solver
+      pipe: {capacity: 32}
+    config:
+      query: MATCH (a:PlacementAssignment) RETURN a.workload_id AS workload_id, a.replica_index AS replica_index, a.gpu_id AS gpu_id
+      outboxCapacity: 128
+  planner-status:
+    kind: drasi.query/indexed
+    id: 0f76cfb0-4e22-4cb7-a5b2-5587d1a14da3
+    inputs:
+    - from: solver
+      pipe: {capacity: 32}
+    config:
+      query: MATCH (s:PlacementStatus) RETURN s.status AS status, s.detail AS detail, s.signature AS signature, s.provenance AS provenance
+      outboxCapacity: 128
+  # Correlates the solution with its inputs, versions and explains decisions, and emits candidate plans.
+  placement:
+    kind: gpu.lab/placement-planner
+    id: aa3002bf-bf49-4acb-b35c-70fc12ebadaf
+    inputs:
+    - from: simulation-inputs
+      pipe: {capacity: 32}
+    - from: planner-policy
+      pipe: {capacity: 32}
+    - from: placement-gpus
+      pipe: {capacity: 32}
+    - from: planner-solution
+      pipe: {capacity: 32}
+    - from: planner-status
+      pipe: {capacity: 32}
+    bootstrap: none
+  plan-output:
+    kind: drasi.query/indexed
+    id: 32576fad-0bee-4ae8-88b5-7d2378d93f2b
+    inputs:
+    - from: placement
+      pipe: {capacity: 32}
+    config:
+      query: MATCH (p:CandidatePlan) RETURN p.payload AS payload
+      outboxCapacity: 128
+  runtime-context:
+    kind: drasi.query/indexed
+    id: 6a347e83-1a9f-4f25-bd34-d0dc1f3b516c
+    inputs:
+    - from: placement
+      pipe: {capacity: 32}
+    config:
+      query: MATCH (c:SchedulingContext) RETURN c.scheduling_signature AS scheduling_signature, c.policy_signature AS policy_signature, c.required_replicas AS required_replicas, c.current AS current
+      outboxCapacity: 128
+  # The nine UI queries read every graph producer.
+  ui-gpus:
+    kind: drasi.query/indexed
+    id: fff7b116-742d-4e94-9b39-1eaf6b0e7222
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (g:gpu_inventory)-[:GPU_CLUSTER]->(c:regional_clusters)
+        MATCH (g)-[:GPU_SETTINGS]->(t:gpu_telemetry)
+        OPTIONAL MATCH (g)-[:GPU_SAMPLE]->(s:GpuSample)
+        WITH g, c, t, s, datetime.realtime().epochMillis AS now,
+             CASE WHEN s IS NULL THEN false ELSE drasi.trueNowOrLater(
+               datetime.realtime().epochMillis >= s.report_time_ms + 5000,
+               datetime({epochMillis: s.report_time_ms + 5000})
+             ) END AS expired
+        RETURN g.gpu_id AS gpu_id, g.name AS name, g.host_id AS host_id,
+               g.cluster_id AS cluster_id, c.region AS region, g.gpu_index AS slot,
+               g.memory_mib AS memory_mib, toString(g.revision) AS inventory_revision,
+               toString(t.revision) AS telemetry_revision,
+               g.scheduling_enabled AS scheduling_enabled,
+               t.powered_on AS powered_on, t.reporting_enabled AS reporting_enabled,
+               t.interval_ms AS interval_ms, t.background_compute_units AS background_compute_units,
+               t.background_memory_mib AS background_memory_mib,
+               coalesce(s.observation_epoch, '') AS observation_epoch,
+               CASE WHEN s IS NULL THEN 'unknown' WHEN expired THEN 'unreachable' ELSE 'healthy' END AS health,
+               CASE WHEN s IS NULL THEN null ELSE now - s.report_time_ms END AS sample_age_ms,
+               s.report_time_ms AS report_time_ms, s.report_sequence AS report_sequence,
+               s.applied_plan_version AS sample_plan_version,
+               s.inventory_revision AS sample_inventory_revision,
+               s.telemetry_revision AS sample_telemetry_revision,
+               s.background_compute_units AS reported_background_compute_units,
+               s.managed_compute_units AS managed_compute_units,
+               s.total_compute_units AS total_compute_units, s.busy_percent AS busy_percent,
+               s.managed_memory_mib AS managed_memory_mib,
+               s.background_memory_requested_mib AS reported_background_memory_requested_mib,
+               s.background_memory_allocated_mib AS background_memory_allocated_mib,
+               s.modeled_memory_used_mib AS modeled_memory_used_mib
+      joins:
+      - id: GPU_CLUSTER
+        keys:
+        - {label: gpu_inventory, property: cluster_id}
+        - {label: regional_clusters, property: cluster_id}
+      - id: GPU_SAMPLE
+        keys:
+        - {label: gpu_inventory, property: gpu_id}
+        - {label: GpuSample, property: gpu_id}
+      - id: GPU_SETTINGS
+        keys:
+        - {label: gpu_inventory, property: gpu_id}
+        - {label: gpu_telemetry, property: gpu_id}
+      outboxCapacity: 128
+  ui-clusters:
+    kind: drasi.query/indexed
+    id: ccf36d6a-ea0d-47d7-8a31-6f2e8fef0a91
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (c:regional_clusters)
+        OPTIONAL MATCH (c)-[:GPU_CLUSTER]->(g:gpu_inventory)
+        OPTIONAL MATCH (g)-[:GPU_SAMPLE]->(s:GpuSample)
+        WITH c, g, s,
+             CASE WHEN s IS NULL THEN false ELSE drasi.trueNowOrLater(
+               datetime.realtime().epochMillis >= s.report_time_ms + 5000,
+               datetime({epochMillis: s.report_time_ms + 5000})
+             ) END AS expired
+        WITH c.cluster_id AS cluster_id, c.name AS name, c.region AS region,
+             collect(g.host_id) AS hosts, count(g.gpu_id) AS gpu_count, count(s.gpu_id) AS sample_count,
+             sum(CASE WHEN s IS NULL OR expired THEN 0 ELSE 1 END) AS healthy_count
+        RETURN cluster_id, name, region, size(coll.distinct(hosts)) AS registered_workers,
+               CASE WHEN gpu_count > sample_count THEN null ELSE healthy_count END AS healthy_gpus
+      joins: *cluster-joins
+      outboxCapacity: 128
+  ui-workloads:
+    kind: drasi.query/indexed
+    id: 64f73b93-a2ab-4640-89a9-6751a20f32bd
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (w:workload_requirements)
+        OPTIONAL MATCH (a:AppliedPlan)
+        OPTIONAL MATCH (p:gpu_placements)
+        OPTIONAL MATCH (c:SchedulingContext)
+        OPTIONAL MATCH (r:DemoReadiness)
+        OPTIONAL MATCH (w)-[:EXECUTION_WORKLOAD]->(e:PolicyEnforcement)
+        OPTIONAL MATCH (e)-[:EXECUTION_GPU]->(g:gpu_inventory)
+        OPTIONAL MATCH (e)-[:EXECUTION_SAMPLE]->(s:GpuSample)
+        OPTIONAL MATCH (e)-[:EXECUTION_POLICY]->(auth:PlacementEligibility)
+        WITH w, a, p, c, r, e, g, s, auth,
+             CASE WHEN s IS NULL THEN true ELSE drasi.trueNowOrLater(
+               datetime.realtime().epochMillis >= s.report_time_ms + 5000,
+               datetime({epochMillis: s.report_time_ms + 5000})
+             ) END AS expired
+        WITH w, a, r, e,
+             r.observation_epoch = c.observation_epoch AND a.observation_epoch = c.observation_epoch
+             AND e.observation_epoch = c.observation_epoch AND s.observation_epoch = c.observation_epoch
+             AND auth.observation_epoch = c.observation_epoch AS epoch_current,
+             r.inputs_ready = true AND c.current = true AND a.source_ready = true
+             AND r.scheduling_signature = c.scheduling_signature AND r.policy_signature = c.policy_signature
+             AND a.config_fingerprint = c.config_fingerprint AS inputs_current,
+             a.application.applied_plan_version = toString(p.plan_version)
+             AND e.applied_plan_version = toString(p.plan_version) AS plan_applied,
+             e.state = 'running' AND e.replica_index < w.replicas AND g.scheduling_enabled = true
+             AND e.profile_id = w.profile_id AND e.data_profile_id = w.data_profile_id AND e.purpose = w.purpose
+             AND e.memory_mib = w.memory_mib_per_replica AND e.compute_units = w.compute_units_per_replica AS workload_matches,
+             auth.status = 'decided' AND auth.authorization = 'allow' AND auth.policy_hash = c.policy_bundle_hash
+             AND auth.workload_id = w.workload_id AND auth.cluster_id = g.cluster_id
+             AND auth.data_profile_id = w.data_profile_id AND auth.purpose = w.purpose AS policy_current,
+             s.applied_plan_version = toString(p.plan_version) AND NOT expired
+             AND s.report_time_ms >= e.acknowledged_at_ms AS report_current,
+             size([d IN p.assignments WHERE d = e.assignment]) = 1 AS assignment_matches
+        WITH w, a, r, e, epoch_current AND inputs_current AND plan_applied AND workload_matches
+             AND policy_current AND report_current AND assignment_matches AS confirmed
+        WITH w,
+             max(CASE WHEN a IS NOT NULL THEN 1 ELSE 0 END) = 1 AS execution_known,
+             max(CASE WHEN r IS NOT NULL AND r.inputs_ready = true THEN 1 ELSE 0 END) = 1 AS readiness_known,
+             sum(CASE WHEN e.state = 'running' THEN 1 ELSE 0 END) AS running_count,
+             sum(CASE WHEN confirmed THEN 1 ELSE 0 END) AS confirmed_count,
+             sum(CASE WHEN e.state = 'suspended' THEN 1 ELSE 0 END) AS suspended_count,
+             sum(CASE WHEN e.state = 'fenced' THEN 1 ELSE 0 END) AS fenced_count
+        RETURN w.workload_id AS workload_id, w.name AS name, w.profile_id AS profile_id,
+               w.data_profile_id AS data_profile_id, w.purpose AS purpose, toString(w.revision) AS revision,
+               w.replicas AS replicas, w.memory_mib_per_replica AS memory_mib_per_replica,
+               w.compute_units_per_replica AS compute_units_per_replica,
+               w.spread_across_domains AS spread_across_domains,
+               CASE WHEN execution_known THEN running_count ELSE null END AS running_replicas,
+               CASE WHEN execution_known AND readiness_known THEN confirmed_count ELSE null END AS ready_replicas,
+               CASE WHEN execution_known THEN suspended_count ELSE null END AS suspended_replicas,
+               CASE WHEN execution_known THEN fenced_count ELSE null END AS fenced_replicas,
+               CASE WHEN execution_known THEN 0 ELSE null END AS fencing_pending_replicas
+      joins: &execution-joins
+      - id: EXECUTION_WORKLOAD
+        keys:
+        - {label: PolicyEnforcement, property: workload_id}
+        - {label: workload_requirements, property: workload_id}
+      - id: EXECUTION_GPU
+        keys:
+        - {label: PolicyEnforcement, property: gpu_id}
+        - {label: gpu_inventory, property: gpu_id}
+      - id: EXECUTION_SAMPLE
+        keys:
+        - {label: PolicyEnforcement, property: gpu_id}
+        - {label: GpuSample, property: gpu_id}
+      - id: EXECUTION_POLICY
+        keys:
+        - {label: PolicyEnforcement, property: input_fingerprint}
+        - {label: PlacementEligibility, property: input_fingerprint}
+      outboxCapacity: 128
+  ui-placements:
+    kind: drasi.query/indexed
+    id: a1fc0762-0e9b-46c6-b3f2-50d67cee6e7a
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (p:gpu_placements)
+        OPTIONAL MATCH (a:AppliedPlan)
+        OPTIONAL MATCH (c:SchedulingContext)
+        OPTIONAL MATCH (r:DemoReadiness)
+        OPTIONAL MATCH (e:PolicyEnforcement)
+        OPTIONAL MATCH (e)-[:EXECUTION_WORKLOAD]->(w:workload_requirements)
+        OPTIONAL MATCH (e)-[:EXECUTION_GPU]->(g:gpu_inventory)
+        OPTIONAL MATCH (e)-[:EXECUTION_SAMPLE]->(s:GpuSample)
+        OPTIONAL MATCH (e)-[:EXECUTION_POLICY]->(auth:PlacementEligibility)
+        WITH p, a, c, r, e, w, g, s, auth,
+             CASE WHEN s IS NULL THEN true ELSE drasi.trueNowOrLater(
+               datetime.realtime().epochMillis >= s.report_time_ms + 5000,
+               datetime({epochMillis: s.report_time_ms + 5000})
+             ) END AS expired
+        WITH p, a, c, r, e,
+             r.observation_epoch = c.observation_epoch AND a.observation_epoch = c.observation_epoch
+             AND e.observation_epoch = c.observation_epoch AND s.observation_epoch = c.observation_epoch
+             AND auth.observation_epoch = c.observation_epoch AS epoch_current,
+             r.inputs_ready = true AND c.current = true AND a.source_ready = true
+             AND r.scheduling_signature = c.scheduling_signature AND r.policy_signature = c.policy_signature
+             AND a.config_fingerprint = c.config_fingerprint AS inputs_current,
+             a.application.applied_plan_version = toString(p.plan_version)
+             AND e.applied_plan_version = toString(p.plan_version) AS plan_applied,
+             e.state = 'running' AND e.replica_index < w.replicas AND g.scheduling_enabled = true
+             AND e.profile_id = w.profile_id AND e.data_profile_id = w.data_profile_id AND e.purpose = w.purpose
+             AND e.memory_mib = w.memory_mib_per_replica AND e.compute_units = w.compute_units_per_replica AS workload_matches,
+             auth.status = 'decided' AND auth.authorization = 'allow' AND auth.policy_hash = c.policy_bundle_hash
+             AND auth.workload_id = w.workload_id AND auth.cluster_id = g.cluster_id
+             AND auth.data_profile_id = w.data_profile_id AND auth.purpose = w.purpose AS policy_current,
+             s.applied_plan_version = toString(p.plan_version) AND NOT expired
+             AND s.report_time_ms >= e.acknowledged_at_ms AS report_current,
+             size([d IN p.assignments WHERE d = e.assignment]) = 1 AS assignment_matches
+        WITH p, a, c, r, e, epoch_current AND inputs_current AND plan_applied AND workload_matches
+             AND policy_current AND report_current AND assignment_matches AS confirmed
+        WITH p, a, c, r, sum(CASE WHEN confirmed THEN 1 ELSE 0 END) AS confirmed_count,
+             sum(CASE WHEN e IS NOT NULL AND e.state <> 'fenced' THEN 1 ELSE 0 END) AS active_count
+        WITH p, a, c, confirmed_count, active_count,
+             CASE WHEN a IS NULL OR c IS NULL OR r IS NULL OR c.current <> true
+               OR r.inputs_ready <> true OR a.source_ready <> true
+               OR r.observation_epoch <> c.observation_epoch OR a.observation_epoch <> c.observation_epoch
+               OR r.scheduling_signature <> c.scheduling_signature OR r.policy_signature <> c.policy_signature THEN 'unknown'
+             WHEN a.application.error IS NOT NULL THEN 'blocked'
+             WHEN a.application.applied_plan_version IS NULL OR a.application.applied_plan_version <> toString(p.plan_version)
+               THEN 'awaiting-application'
+             WHEN confirmed_count = size(p.assignments) AND active_count = size(p.assignments)
+               AND c.required_replicas = size(p.assignments) AND a.config_fingerprint = c.config_fingerprint THEN 'confirmed'
+             ELSE 'awaiting-measurements' END AS status
+        RETURN p.fleet_id AS fleet_id, coalesce(c.observation_epoch, a.observation_epoch, '') AS observation_epoch,
+               coalesce(c.scheduling_signature, '') AS scheduling_signature,
+               coalesce(c.policy_signature, '') AS policy_signature,
+               p.decision_id AS decision_id, p.config_fingerprint AS config_fingerprint,
+               CASE WHEN p.plan_version = 0 OR p.plan_version = '0' THEN null ELSE toString(p.plan_version) END AS desired_plan_version,
+               a.application.applied_plan_version AS applied_plan_version,
+               CASE WHEN status = 'confirmed' THEN toString(p.plan_version) ELSE null END AS confirmed_plan_version,
+               [d IN p.assignments | {id: d.workload_id + '/' + toString(d.replica_index),
+                 workload_id: d.workload_id, replica_index: d.replica_index, gpu_id: d.gpu_id,
+                 profile_id: d.profile_id, data_profile_id: d.data_profile_id, purpose: d.purpose,
+                 memory_mib: d.memory_mib, compute_units: d.compute_units}] AS desired,
+               coalesce(a.execution, []) AS actual, status AS status,
+               CASE WHEN status = 'confirmed' THEN 'Current replicas match the saved plan, policy and fresh reports.'
+                 WHEN a.application.error IS NOT NULL THEN a.application.error
+                 WHEN status = 'awaiting-measurements' AND a.config_fingerprint <> c.config_fingerprint
+                   THEN 'Waiting for the simulator to observe the current configuration.'
+                 WHEN status = 'awaiting-measurements'
+                   THEN 'Waiting for fleet confirmation: ' + toString(confirmed_count) + ' confirmed, '
+                     + toString(active_count) + ' active, ' + toString(size(p.assignments)) + ' saved, '
+                     + toString(c.required_replicas) + ' required replicas.'
+                 ELSE 'Waiting for matching runtime, application and report evidence.' END AS reason
+      joins: *execution-joins
+      outboxCapacity: 128
+  ui-status:
+    kind: drasi.query/indexed
+    id: 208e8eae-6c01-4907-82e0-c6b12886501e
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (r:DemoReadiness)
+        OPTIONAL MATCH (f:FleetConfiguration)
+        OPTIONAL MATCH (c:SchedulingContext)
+        RETURN r.fleet_id AS fleet_id, r.observation_epoch AS observation_epoch,
+               r.scheduling_signature AS scheduling_signature, r.policy_signature AS policy_signature,
+               r.scenario_ready AS scenario_ready, r.inputs_ready AS inputs_ready, r.scenario AS scenario,
+               CASE WHEN c.observation_epoch = r.observation_epoch AND c.policy_signature = r.policy_signature
+                 THEN c.policy_bundle_hash ELSE null END AS policy_hash,
+               r.state AS state, r.detail AS detail, r.components AS components,
+               CASE WHEN f.epoch = r.observation_epoch THEN f.configuration.policies ELSE null END AS policy_rules,
+               CASE WHEN f.epoch = r.observation_epoch THEN f.configuration.data_profiles ELSE null END AS data_profiles,
+               CASE WHEN f.epoch = r.observation_epoch AND c.observation_epoch = f.epoch
+                 AND c.config_fingerprint = f.config_fingerprint AND c.current = true
+                 AND c.policy_signature = r.policy_signature AND r.inputs_ready = true
+                 THEN true ELSE false END AS policy_rules_current
+      outboxCapacity: 128
+  ui-policy:
+    kind: drasi.query/indexed
+    id: b35710ea-2a51-4b08-97c3-7ea1721e9e5a
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (p:PlacementEligibility)
+        RETURN p.id AS id, p.workload_id AS workload_id, p.cluster_id AS cluster_id,
+               p.region AS region, p.data_profile_id AS data_profile_id, p.purpose AS purpose,
+               p.policy_id AS policy_id, p.authority_ref AS authority_ref,
+               p.policy_revision AS policy_revision, p.allowed_regions AS allowed_regions,
+               p.observation_epoch AS observation_epoch, p.input_fingerprint AS input_fingerprint,
+               p.policy_hash AS policy_hash, coalesce(p.authorization, 'unknown') AS authorization,
+               coalesce(p.reasons, []) AS reasons, p.status = 'decided' AS current, p.error AS error
+      outboxCapacity: 128
+  ui-decisions:
+    kind: drasi.query/indexed
+    id: f374cf8f-e939-46c2-bd24-c3330e0402ec
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (d:DecisionExplanation)
+        OPTIONAL MATCH (d)-[:DECISION_WRITE]->(w:PlanWriteOutcome)
+        RETURN d.decision_id AS decision_id, d.observation_epoch AS observation_epoch,
+               d.scheduling_signature AS scheduling_signature, d.policy_signature AS policy_signature,
+               d.config_fingerprint AS config_fingerprint, d.outcome AS outcome,
+               CASE WHEN d.stage = 'candidate' AND w.observation_epoch = d.observation_epoch
+                         AND w.outcome = 'rejected' THEN 'rejected' ELSE d.stage END AS stage,
+               d.plan_version AS plan_version,
+               CASE WHEN d.stage = 'candidate' AND w.observation_epoch = d.observation_epoch
+                         AND w.outcome = 'rejected' THEN w.detail ELSE d.summary END AS summary,
+               d.reason_codes AS reason_codes,
+               d.moved_replicas AS moved_replicas, d.new_replicas AS new_replicas,
+               d.retained_replicas AS retained_replicas, d.pre_plan_free_memory_mib AS pre_plan_free_memory_mib,
+               d.pre_plan_largest_gap_mib AS pre_plan_largest_gap_mib, d.moves AS moves
+      joins:
+      - id: DECISION_WRITE
+        keys:
+        - {label: DecisionExplanation, property: decision_id}
+        - {label: PlanWriteOutcome, property: decision_id}
+      outboxCapacity: 128
+  ui-timeline:
+    kind: drasi.query/indexed
+    id: 077ecf95-ffc6-4fb5-9a04-a358eb41f3cb
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (e:DemoEvent)
+        RETURN e.event_id AS event_id, e.observation_epoch AS observation_epoch,
+               e.event_sequence AS event_sequence, e.time_ms AS time_ms,
+               e.component_id AS component_id, e.kind AS kind, e.message AS message,
+               e.decision_id AS decision_id, e.plan_version AS plan_version
+      outboxCapacity: 128
+  ui-resilience:
+    kind: drasi.query/indexed
+    id: 98a891a2-3c39-47f7-9859-a089d55b5d49
+    inputs: [configuration, simulator, placement, runtime-status, policy, solver, capacity-check]
+    config:
+      query: |
+        MATCH (c:SchedulingContext)
+        OPTIONAL MATCH (s:PlacementStatus)
+        OPTIONAL MATCH (k:CapacityStatus)
+        OPTIONAL MATCH (r:PlacementScenario)
+        WITH c, s, k, r,
+             c.current = true AND s.provenance.config_fingerprint = c.config_fingerprint
+             AND s.provenance.epoch = c.observation_epoch AS current,
+             r.provenance.config_fingerprint = c.config_fingerprint
+             AND r.provenance.epoch = c.observation_epoch AS scenario_current
+        WITH c, s, k, current, k.status = 'optimal' AS capacity_ok,
+             collect(CASE WHEN scenario_current AND r.scenario = 'worker'
+               THEN {excluded: r.value, feasible: r.feasible, detail: r.detail} ELSE null END) AS workers,
+             collect(CASE WHEN scenario_current AND r.scenario = 'region'
+               THEN {excluded: r.value, feasible: r.feasible, detail: r.detail} ELSE null END) AS regions
+        RETURN c.fleet_id AS fleet_id, c.observation_epoch AS observation_epoch,
+               c.scheduling_signature AS scheduling_signature, c.policy_signature AS policy_signature,
+               CASE WHEN current THEN 'current' ELSE 'checking' END AS status,
+               CASE WHEN current THEN s.status ELSE null END AS placement_status,
+               [x IN workers WHERE x IS NOT NULL] AS workers,
+               [x IN regions WHERE x IS NOT NULL] AS regions,
+               CASE WHEN current AND s.status = 'infeasible' THEN capacity_ok ELSE null END AS capacity_only_feasible,
+               CASE WHEN NOT current THEN 'No capacity-only result for these inputs.'
+                    WHEN s.status <> 'infeasible' THEN 'The policy-constrained placement is feasible.'
+                    WHEN k.status = 'optimal' THEN 'Capacity alone could place every replica; data policy blocks the plan.'
+                    ELSE coalesce(k.detail, 'Capacity alone cannot place every replica.') END AS capacity_only_detail
+      outboxCapacity: 128
+reactions:
+  # Submits each complete candidate plan to the control service, which commits it to PostgreSQL.
+  plan-writer:
+    kind: gpu.lab/plan-writer
+    id: 1aaf5210-b259-4201-97e9-ac0968905c83
+    inputs:
+    - from: plan-output
+      pipe: {capacity: 32}
+    config:
+      endpoint: ${env:PLAN_ENDPOINT}
+      token: ${env:INTERNAL_TOKEN}
+  # Streams the UI queries' changes; events and snapshot URLs use the input names.
+  gpu-demo-ui:
+    kind: drasi.network/sse-reaction
+    inputs:
+    - ui-gpus
+    - ui-workloads
+    - ui-placements
+    - ui-resilience
+    - ui-decisions
+    - ui-status
+    - ui-timeline
+    - ui-clusters
+    - ui-policy
+    config:
+      host: ${env:GPU_SSE_HOST:-0.0.0.0}
+      port: ${env:GPU_SSE_PORT:-8081}
+      ssePath: /events
+      # The SSE port is reachable only inside the demo network; the control service proxies it to the browser.
+      allowUnauthenticated: true

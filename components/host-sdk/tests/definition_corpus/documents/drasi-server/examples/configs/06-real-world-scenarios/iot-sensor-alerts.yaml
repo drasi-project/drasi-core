@@ -1,0 +1,133 @@
+# Seed for drasi-server/examples/configs/06-real-world-scenarios/iot-sensor-alerts.yaml (instance iot-sensor-system)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: iot-sensor-system
+sources:
+  sensor-ingest:
+    kind: drasi.network/http-source
+    config:
+      host: 0.0.0.0
+      port: 9000
+      timeoutMs: 30000
+transformers:
+  all-readings:
+    kind: drasi.query/indexed
+    inputs: [sensor-ingest]
+    config:
+      query: |
+        MATCH (s:Sensor)
+        RETURN s.id AS SensorId,
+               s.type AS SensorType,
+               s.value AS Value,
+               s.unit AS Unit,
+               s.location AS Location
+  high-temp-alerts:
+    kind: drasi.query/indexed
+    inputs: [sensor-ingest]
+    config:
+      query: |
+        MATCH (s:Sensor)
+        WHERE s.type = 'temperature' AND s.value > 80
+        RETURN s.id AS SensorId,
+               s.value AS Temperature,
+               s.location AS Location,
+               'HIGH_TEMPERATURE' AS AlertType
+  freeze-alerts:
+    kind: drasi.query/indexed
+    inputs: [sensor-ingest]
+    config:
+      query: |
+        MATCH (s:Sensor)
+        WHERE s.type = 'temperature' AND s.value < 32
+        RETURN s.id AS SensorId,
+               s.value AS Temperature,
+               s.location AS Location,
+               'FREEZING' AS AlertType
+  humidity-alerts:
+    kind: drasi.query/indexed
+    inputs: [sensor-ingest]
+    config:
+      query: |
+        MATCH (s:Sensor)
+        WHERE s.type = 'humidity' AND s.value > 70
+        RETURN s.id AS SensorId,
+               s.value AS Humidity,
+               s.location AS Location,
+               'HIGH_HUMIDITY' AS AlertType
+  sensor-stats:
+    kind: drasi.query/indexed
+    inputs: [sensor-ingest]
+    config:
+      query: |
+        MATCH (s:Sensor)
+        RETURN s.type AS SensorType,
+               count(s) AS SensorCount,
+               avg(s.value) AS AverageValue,
+               min(s.value) AS MinValue,
+               max(s.value) AS MaxValue
+reactions:
+  sensor-console:
+    kind: drasi.standard/log
+    inputs: [all-readings, high-temp-alerts, freeze-alerts, humidity-alerts]
+    config:
+      routes:
+        all-readings:
+          added:
+            template: '[SENSOR] + {{after.SensorId}} ({{after.SensorType}}): {{after.Value}}{{after.Unit}} at {{after.Location}}'
+          updated:
+            template: '[SENSOR] ~ {{after.SensorId}}: {{after.Value}}{{after.Unit}}'
+        high-temp-alerts:
+          added:
+            template: '[ALERT] HIGH TEMP: Sensor {{after.SensorId}} at {{after.Temperature}}F ({{after.Location}}) - {{after.AlertType}}'
+        freeze-alerts:
+          added:
+            template: '[ALERT] FREEZING: Sensor {{after.SensorId}} at {{after.Temperature}}F ({{after.Location}}) - {{after.AlertType}}'
+        humidity-alerts:
+          added:
+            template: '[ALERT] HIGH HUMIDITY: Sensor {{after.SensorId}} at {{after.Humidity}}% ({{after.Location}}) - {{after.AlertType}}'
+  dashboard-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [all-readings, high-temp-alerts, freeze-alerts, humidity-alerts, sensor-stats]
+    config:
+      host: 0.0.0.0
+      port: 8081
+      ssePath: /sensors
+      heartbeatIntervalMs: 15000
+      routes:
+        all-readings:
+          added:
+            template: '{"type": "reading", "sensorId": "{{after.SensorId}}", "sensorType": "{{after.SensorType}}", "value": {{after.Value}}, "unit": "{{after.Unit}}", "location": "{{after.Location}}"}'
+        high-temp-alerts:
+          added:
+            path: /alerts
+            template: '{"type": "alert", "severity": "warning", "alertType": "{{after.AlertType}}", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "location": "{{after.Location}}"}'
+        freeze-alerts:
+          added:
+            path: /alerts
+            template: '{"type": "alert", "severity": "critical", "alertType": "{{after.AlertType}}", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "location": "{{after.Location}}"}'
+        humidity-alerts:
+          added:
+            template: '{"type": "alert", "severity": "warning", "alertType": "{{after.AlertType}}", "sensorId": "{{after.SensorId}}", "humidity": {{after.Humidity}}, "location": "{{after.Location}}"}'
+        sensor-stats:
+          added:
+            template: '{"type": "stats", "sensorType": "{{after.SensorType}}", "count": {{after.SensorCount}}, "avg": {{after.AverageValue}}, "min": {{after.MinValue}}, "max": {{after.MaxValue}}}'
+          updated:
+            template: '{"type": "stats", "sensorType": "{{after.SensorType}}", "count": {{after.SensorCount}}, "avg": {{after.AverageValue}}, "min": {{after.MinValue}}, "max": {{after.MaxValue}}}'
+  alert-webhook:
+    kind: drasi.network/http-reaction
+    inputs: [freeze-alerts]
+    config:
+      baseUrl: ${env:ALERT_WEBHOOK_URL:-http://localhost:3000}
+      timeoutMs: 5000
+      outputTemplates:
+        routes:
+          freeze-alerts:
+            added:
+              url: /alerts/critical
+              method: POST
+              body: '{"alert": "FREEZING_DETECTED", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "location": "{{after.Location}}", "alertType": "{{after.AlertType}}", "priority": "critical"}'
+              headers:
+                Content-Type: application/json
+                X-Alert-Priority: critical

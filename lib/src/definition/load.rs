@@ -68,6 +68,9 @@ impl GraphDefinitionExt for GraphDefinition {
     }
 }
 
+/// The message `check_structure` gives a key the format does not have.
+const UNKNOWN_KEY: &str = "unknown key";
+
 /// How a document is loaded.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LoadOptions {
@@ -107,7 +110,13 @@ pub(crate) fn load_value(
     for issue in drasi_contracts::definition::check_structure(&document) {
         let location = Location::of_pointer(&document, &issue.pointer);
         let message = match document.pointer(&issue.pointer) {
-            Some(Value::String(text)) if drasi_contracts::definition::holds_reference(text) => {
+            // A reference the schema refuses at a position that takes no
+            // reference; any other problem there, such as an unknown key,
+            // is reported as it is.
+            Some(Value::String(text))
+                if drasi_contracts::definition::holds_reference(text)
+                    && issue.message != UNKNOWN_KEY =>
+            {
                 let field = issue
                     .pointer
                     .rsplit('/')

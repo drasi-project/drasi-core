@@ -83,6 +83,8 @@ pub(super) struct Fixture {
     query_reads: bool,
     /// It can be a step of a transaction.
     transactional: bool,
+    /// A bootstrap provider paired with the source it serves.
+    paired: bool,
 }
 
 impl Fixture {
@@ -104,6 +106,7 @@ impl Fixture {
             late_port: false,
             query_reads: false,
             transactional: false,
+            paired: false,
         }
     }
 
@@ -166,6 +169,10 @@ impl ComponentFactory for Fixture {
 
     fn transactional_step(&self) -> bool {
         self.transactional
+    }
+
+    fn pairs_with_source(&self) -> bool {
+        self.paired
     }
 
     fn specification_from_config(
@@ -334,6 +341,21 @@ pub(super) fn factories() -> FactoryRegistry {
         BootstrapProvider,
         vec![state("snapshot", Output)],
     );
+    let mut paired = Fixture::new(
+        "test/paired-provider",
+        "1",
+        BootstrapProvider,
+        vec![state("snapshot", Output)],
+    );
+    paired.paired = true;
+    let coordinated = Fixture::new(
+        "test/coordinated-source",
+        "1",
+        Source,
+        vec![data("out", Output), state("snapshot", Output), state("bootstrap", Input)],
+    )
+    .primaries(None, Some("out"))
+    .field("stream", derived("stream"));
     let feed = Fixture::new("test/feed", "1", Source, vec![data("out", Output)])
         .field("stream", derived("stream"));
     let mut slotted = Fixture::new("test/slotted", "1", Transformer, vec![data("in", Input)]);
@@ -404,6 +426,8 @@ pub(super) fn factories() -> FactoryRegistry {
         reaction,
         plain,
         provider,
+        paired,
+        coordinated,
         feed,
         slotted,
         stateful,

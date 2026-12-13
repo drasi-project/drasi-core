@@ -34,10 +34,17 @@ leak-timeout = "500ms"
 # on a host port ("cannot bind tcp port ... address already in use"). The
 # package's tests run one at a time, beside the rest of the suite.
 redis-containers = { max-threads = 1 }
+# The two library examples of the graph definition corpus serve their HTTP
+# source on the fixed port 9000 their documents name.
+definition-corpus-port-9000 = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = "package(drasi-index-garnet)"
 test-group = "redis-containers"
+
+[[profile.default.overrides]]
+filter = "binary(definition_corpus) & (test(the_builder_example_runs) | test(the_rocksdb_example_runs))"
+test-group = "definition-corpus-port-9000"
 
 [profile.ci]
 # CI does not retry tests: a test that fails intermittently is a bug to fix,

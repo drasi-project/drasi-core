@@ -45,7 +45,7 @@ and requires host-owned processing.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `stream` | required | The output stream. It must equal the stream the host binds to this component's `out` port (Drasi Server: `<component id>/out`); otherwise the graph rejects the emission. It cannot be changed by an update. |
+| `stream` | derived | The output stream. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it. A host building the configuration by hand outside a definition supplies it, and it must equal the stream the host binds to this component's `out` port; otherwise the graph rejects the emission. It cannot be changed by an update. |
 | `sets` | required | Named roles (at least one). Every set must be used by a relation. |
 | `relations` | required | Relations between two sets (at least one). |
 | `epsilon` | `1e-7` | Non-negative length tolerance. It is used for distance comparisons, ring closure, zero-length edges and degenerate rings. |

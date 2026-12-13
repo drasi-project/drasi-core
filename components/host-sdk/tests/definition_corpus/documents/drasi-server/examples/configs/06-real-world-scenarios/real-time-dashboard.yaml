@@ -1,0 +1,177 @@
+# Seed for drasi-server/examples/configs/06-real-world-scenarios/real-time-dashboard.yaml (instance dashboard-backend)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: dashboard-backend
+sources:
+  sales-data:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 1000
+  user-activity:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 500
+  system-metrics:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: sensorReading
+      intervalMs: 2000
+transformers:
+  kpi-total-sales:
+    kind: drasi.query/indexed
+    inputs: [sales-data]
+    config:
+      query: |
+        MATCH (s:Sale)
+        RETURN count(s) AS TotalTransactions,
+               sum(s.amount) AS TotalRevenue,
+               avg(s.amount) AS AverageOrderValue
+  kpi-active-users:
+    kind: drasi.query/indexed
+    inputs: [user-activity]
+    config:
+      query: |
+        MATCH (u:User)
+        WHERE u.status = 'active'
+        RETURN count(u) AS ActiveUsers
+  kpi-system-health:
+    kind: drasi.query/indexed
+    inputs: [system-metrics]
+    config:
+      query: |
+        MATCH (m:Metric)
+        RETURN avg(m.cpu) AS AvgCPU,
+               avg(m.memory) AS AvgMemory,
+               max(m.latency) AS MaxLatency
+  recent-sales:
+    kind: drasi.query/indexed
+    inputs: [sales-data]
+    config:
+      query: |
+        MATCH (s:Sale)
+        RETURN s.id AS SaleId,
+               s.customer AS Customer,
+               s.amount AS Amount,
+               s.product AS Product,
+               s.timestamp AS Timestamp
+  user-events:
+    kind: drasi.query/indexed
+    inputs: [user-activity]
+    config:
+      query: |
+        MATCH (e:UserEvent)
+        RETURN e.user_id AS UserId,
+               e.action AS Action,
+               e.timestamp AS Timestamp
+  high-value-sales:
+    kind: drasi.query/indexed
+    inputs: [sales-data]
+    config:
+      query: |
+        MATCH (s:Sale)
+        WHERE s.amount > 1000
+        RETURN s.id AS SaleId,
+               s.amount AS Amount,
+               s.customer AS Customer,
+               'HIGH_VALUE' AS AlertType
+  system-warnings:
+    kind: drasi.query/indexed
+    inputs: [system-metrics]
+    config:
+      query: |
+        MATCH (m:Metric)
+        WHERE m.cpu > 80 OR m.memory > 90
+        RETURN m.host AS Host,
+               m.cpu AS CPU,
+               m.memory AS Memory,
+               'RESOURCE_WARNING' AS AlertType
+  sales-by-category:
+    kind: drasi.query/indexed
+    inputs: [sales-data]
+    config:
+      query: |
+        MATCH (s:Sale)
+        RETURN s.category AS Category,
+               count(s) AS Count,
+               sum(s.amount) AS Total
+reactions:
+  dashboard-debug:
+    kind: drasi.standard/log
+    inputs: [kpi-total-sales, kpi-active-users, kpi-system-health]
+    config:
+      routes:
+        kpi-total-sales:
+          updated:
+            template: '[KPI] kpi-total-sales: Transactions={{after.TotalTransactions}} Revenue={{after.TotalRevenue}} AOV={{after.AverageOrderValue}}'
+        kpi-active-users:
+          updated:
+            template: '[KPI] kpi-active-users: Active={{after.ActiveUsers}}'
+        kpi-system-health:
+          updated:
+            template: '[KPI] kpi-system-health: CPU={{after.AvgCPU}}% Memory={{after.AvgMemory}}% Latency={{after.MaxLatency}}ms'
+  kpi-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [kpi-total-sales, kpi-active-users, kpi-system-health, sales-by-category]
+    config:
+      host: 0.0.0.0
+      port: 8081
+      ssePath: /kpis
+      heartbeatIntervalMs: 5000
+      routes:
+        kpi-total-sales:
+          added:
+            template: '{"widget": "kpi-total-sales", "totalTransactions": {{after.TotalTransactions}}, "totalRevenue": {{after.TotalRevenue}}, "avgOrderValue": {{after.AverageOrderValue}}}'
+          updated:
+            template: '{"widget": "kpi-total-sales", "totalTransactions": {{after.TotalTransactions}}, "totalRevenue": {{after.TotalRevenue}}, "avgOrderValue": {{after.AverageOrderValue}}}'
+        kpi-active-users:
+          added:
+            template: '{"widget": "kpi-active-users", "activeUsers": {{after.ActiveUsers}}}'
+          updated:
+            template: '{"widget": "kpi-active-users", "activeUsers": {{after.ActiveUsers}}}'
+        kpi-system-health:
+          added:
+            template: '{"widget": "kpi-system-health", "avgCpu": {{after.AvgCPU}}, "avgMemory": {{after.AvgMemory}}, "maxLatency": {{after.MaxLatency}}}'
+          updated:
+            template: '{"widget": "kpi-system-health", "avgCpu": {{after.AvgCPU}}, "avgMemory": {{after.AvgMemory}}, "maxLatency": {{after.MaxLatency}}}'
+        sales-by-category:
+          added:
+            template: '{"widget": "sales-by-category", "category": "{{after.Category}}", "count": {{after.Count}}, "total": {{after.Total}}}'
+          updated:
+            template: '{"widget": "sales-by-category", "category": "{{after.Category}}", "count": {{after.Count}}, "total": {{after.Total}}}'
+  activity-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [recent-sales, user-events]
+    config:
+      host: 0.0.0.0
+      port: 8082
+      ssePath: /activity
+      heartbeatIntervalMs: 10000
+      routes:
+        recent-sales:
+          added:
+            template: '{"type": "activity", "source": "recent-sales", "saleId": "{{after.SaleId}}", "customer": "{{after.Customer}}", "amount": {{after.Amount}}, "product": "{{after.Product}}", "timestamp": "{{after.Timestamp}}"}'
+        user-events:
+          added:
+            template: '{"type": "activity", "source": "user-events", "userId": "{{after.UserId}}", "action": "{{after.Action}}", "timestamp": "{{after.Timestamp}}"}'
+  alert-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [high-value-sales, system-warnings]
+    config:
+      host: 0.0.0.0
+      port: 8083
+      ssePath: /alerts
+      heartbeatIntervalMs: 10000
+      routes:
+        high-value-sales:
+          added:
+            template: '{"severity": "info", "type": "high_value_sale", "saleId": "{{after.SaleId}}", "amount": {{after.Amount}}, "customer": "{{after.Customer}}", "alertType": "{{after.AlertType}}"}'
+        system-warnings:
+          added:
+            template: '{"severity": "warning", "type": "resource_alert", "host": "{{after.Host}}", "cpu": {{after.CPU}}, "memory": {{after.Memory}}, "alertType": "{{after.AlertType}}"}'

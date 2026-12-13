@@ -1,0 +1,97 @@
+# Seed for drasi-server/examples/configs/04-query-patterns/multi-source-queries.yaml (instance multi-source-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: multi-source-demo
+sources:
+  customer-service:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 3000
+  order-service:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 2000
+  inventory-service:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 2500
+transformers:
+  customer-orders:
+    kind: drasi.query/indexed
+    inputs: [customer-service, order-service]
+    config:
+      query: |
+        MATCH (c:Customer), (o:Order)
+        WHERE c.id = o.customer_id
+        RETURN c.name AS CustomerName,
+               o.id AS OrderId,
+               o.total AS OrderTotal
+  order-inventory:
+    kind: drasi.query/indexed
+    inputs: [order-service, inventory-service]
+    config:
+      query: |
+        MATCH (o:Order), (i:Inventory)
+        WHERE o.product_id = i.product_id
+        RETURN o.id AS OrderId,
+               i.product_id AS ProductId,
+               i.quantity AS InStock,
+               o.quantity AS Ordered
+  stock-shortage-alert:
+    kind: drasi.query/indexed
+    inputs: [order-service, inventory-service]
+    config:
+      query: |
+        MATCH (o:Order), (i:Inventory)
+        WHERE o.product_id = i.product_id AND o.quantity > i.quantity
+        RETURN o.id AS OrderId,
+               i.product_id AS ProductId,
+               o.quantity AS Ordered,
+               i.quantity AS Available,
+               'STOCK_SHORTAGE' AS AlertType
+  full-order-view:
+    kind: drasi.query/indexed
+    inputs: [customer-service, order-service, inventory-service]
+    config:
+      query: |
+        MATCH (c:Customer), (o:Order), (i:Inventory)
+        WHERE c.id = o.customer_id AND o.product_id = i.product_id
+        RETURN c.name AS Customer,
+               o.id AS OrderId,
+               i.product_name AS Product,
+               o.quantity AS Ordered,
+               i.quantity AS InStock
+reactions:
+  multi-source-logger:
+    kind: drasi.standard/log
+    inputs: [customer-orders, order-inventory, stock-shortage-alert, full-order-view]
+    config:
+      routes:
+        customer-orders:
+          added:
+            template: '[customer-orders] + {{after.CustomerName}}: Order {{after.OrderId}} (${{after.OrderTotal}})'
+          updated:
+            template: '[customer-orders] ~ {{after.CustomerName}}: Order {{after.OrderId}} (${{after.OrderTotal}})'
+        order-inventory:
+          added:
+            template: '[order-inventory] + Order {{after.OrderId}}: Product {{after.ProductId}} (ordered={{after.Ordered}}, stock={{after.InStock}})'
+          updated:
+            template: '[order-inventory] ~ Order {{after.OrderId}}: Product {{after.ProductId}} (ordered={{after.Ordered}}, stock={{after.InStock}})'
+        stock-shortage-alert:
+          added:
+            template: '[ALERT] Stock shortage: Order {{after.OrderId}} needs {{after.Ordered}} of {{after.ProductId}} (only {{after.Available}} available)'
+          updated:
+            template: '[ALERT] Stock shortage update: Order {{after.OrderId}} needs {{after.Ordered}} of {{after.ProductId}} (only {{after.Available}} available)'
+        full-order-view:
+          added:
+            template: '[full-order-view] + {{after.Customer}}: Order {{after.OrderId}} - {{after.Product}} (qty={{after.Ordered}}, stock={{after.InStock}})'
+          updated:
+            template: '[full-order-view] ~ {{after.Customer}}: Order {{after.OrderId}} - {{after.Product}} (qty={{after.Ordered}}, stock={{after.InStock}})'

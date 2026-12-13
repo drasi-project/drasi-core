@@ -1,0 +1,5 @@
+# A store the definition does not declare.
+# expect: sources.orders.storage :: nowhere
+version: 1
+sources:
+  orders: {kind: application, storage: nowhere}

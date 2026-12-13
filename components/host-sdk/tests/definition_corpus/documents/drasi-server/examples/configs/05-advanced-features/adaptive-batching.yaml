@@ -1,0 +1,74 @@
+# Seed for drasi-server/examples/configs/05-advanced-features/adaptive-batching.yaml (instance adaptive-batching-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+# Note: adaptive-http: the example's 'http-adaptive' reaction is the native drasi.network/http-reaction with adaptive batching; its adaptive* settings
+#   are the plugin's `adaptive` object (adaptiveMinBatchSize -> minBatchSize, adaptiveMaxBatchSize -> maxBatchSize, adaptiveBatchTimeoutMs ->
+#   maxWaitMs) and its batch route's url /events/batch is the plugin's batchEndpoint. adaptiveWindowSize, a count of observations, has no
+#   counterpart: the plugin's observation window, windowMs, is a time.
+# Note: adaptive-grpc: the example's 'grpc-adaptive' reaction is the native drasi.network/grpc-reaction with adaptive batching, as for adaptive-http;
+#   initialConnectionTimeoutMs is the plugin's connectTimeoutMs. maxRetries and connectionRetryAttempts are left out: a reaction makes one
+#   delivery attempt and the graph retries.
+
+version: 1
+instance:
+  id: adaptive-batching-demo
+sources:
+  high-volume-stream:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 100
+transformers:
+  all-events:
+    kind: drasi.query/indexed
+    inputs: [high-volume-stream]
+    config:
+      query: |
+        MATCH (e:Event)
+        RETURN e.id AS EventId, e.type AS Type, e.data AS Data
+  event-stats:
+    kind: drasi.query/indexed
+    inputs: [high-volume-stream]
+    config:
+      query: |
+        MATCH (e:Event)
+        RETURN count(e) AS TotalEvents
+reactions:
+  adaptive-http:
+    kind: drasi.network/http-reaction
+    inputs: [all-events]
+    config:
+      baseUrl: ${env:WEBHOOK_URL:-http://localhost:3000}
+      timeoutMs: 10000
+      outputTemplates:
+        routes:
+          all-events:
+            added:
+              url: /events/batch
+              method: POST
+              body: '{"eventId": "{{after.EventId}}", "type": "{{after.Type}}", "data": "{{after.Data}}"}'
+              headers:
+                Content-Type: application/json
+      batchEndpoint: /events/batch
+      adaptive:
+        minBatchSize: 10
+        maxBatchSize: 500
+        maxWaitMs: 2000
+  adaptive-grpc:
+    kind: drasi.network/grpc-reaction
+    inputs: [all-events]
+    config:
+      endpoint: ${env:GRPC_ENDPOINT:-grpc://localhost:50052}
+      timeoutMs: 5000
+      connectTimeoutMs: 10000
+      adaptive:
+        minBatchSize: 5
+        maxBatchSize: 200
+        maxWaitMs: 1000
+  batch-debug:
+    kind: drasi.standard/log
+    inputs: [event-stats]
+    config:
+      defaultTemplate:
+        updated:
+          template: '[STATS] Total events processed: {{after.TotalEvents}}'

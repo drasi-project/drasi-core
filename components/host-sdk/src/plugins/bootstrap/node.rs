@@ -100,6 +100,10 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
         &self.descriptor
     }
 
+    fn pairs_with_source(&self) -> bool {
+        self.factory.requires_source_bootstrap()
+    }
+
     /// The plugin's own declaration for this configuration, on the node's
     /// bootstrap output.
     fn describe(

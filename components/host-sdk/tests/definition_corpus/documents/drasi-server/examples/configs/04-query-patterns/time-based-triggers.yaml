@@ -1,0 +1,121 @@
+# Seed for drasi-server/examples/configs/04-query-patterns/time-based-triggers.yaml (instance time-triggers-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: time-triggers-demo
+sources:
+  activity-stream:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 5000
+transformers:
+  activity-times:
+    kind: drasi.query/indexed
+    inputs: [activity-stream]
+    config:
+      query: |
+        MATCH (a:Activity)
+        RETURN a.id AS ActivityId,
+               a.user_id AS UserId,
+               a.timestamp AS Timestamp,
+               a.type AS ActivityType
+  recent-activity:
+    kind: drasi.query/indexed
+    inputs: [activity-stream]
+    config:
+      query: |
+        MATCH (a:Activity)
+        WHERE a.is_recent = true
+        RETURN a.user_id AS UserId,
+               a.timestamp AS LastActivity,
+               'ACTIVE' AS Status
+  stale-sessions:
+    kind: drasi.query/indexed
+    inputs: [activity-stream]
+    config:
+      query: |
+        MATCH (s:Session)
+        WHERE s.is_stale = true
+        RETURN s.id AS SessionId,
+               s.user_id AS UserId,
+               s.last_activity AS LastActivity,
+               'STALE' AS Status
+  processing-timeouts:
+    kind: drasi.query/indexed
+    inputs: [activity-stream]
+    config:
+      query: |
+        MATCH (o:Order)
+        WHERE o.status = 'processing' AND o.is_overdue = true
+        RETURN o.id AS OrderId,
+               o.created_at AS CreatedAt,
+               o.status AS Status,
+               'TIMEOUT' AS AlertType
+  missing-heartbeats:
+    kind: drasi.query/indexed
+    inputs: [activity-stream]
+    config:
+      query: |
+        MATCH (s:Service)
+        WHERE s.heartbeat_missing = true
+        RETURN s.id AS ServiceId,
+               s.name AS ServiceName,
+               s.last_heartbeat AS LastHeartbeat,
+               'HEARTBEAT_MISSING' AS Alert
+  sla-violations:
+    kind: drasi.query/indexed
+    inputs: [activity-stream]
+    config:
+      query: |
+        MATCH (t:Ticket)
+        WHERE t.status <> 'resolved' AND t.sla_breached = true
+        RETURN t.id AS TicketId,
+               t.priority AS Priority,
+               t.created_at AS Created,
+               t.sla_deadline AS Deadline,
+               'SLA_BREACH' AS Alert
+reactions:
+  time-trigger-logger:
+    kind: drasi.standard/log
+    inputs:
+    - activity-times
+    - recent-activity
+    - stale-sessions
+    - processing-timeouts
+    - missing-heartbeats
+    - sla-violations
+    config:
+      routes:
+        activity-times:
+          added:
+            template: '[activity-times] + Activity {{after.ActivityId}}: User {{after.UserId}} - {{after.ActivityType}} at {{after.Timestamp}}'
+          updated:
+            template: '[activity-times] ~ Activity {{after.ActivityId}}: User {{after.UserId}} - {{after.ActivityType}}'
+        recent-activity:
+          added:
+            template: '[recent-activity] + User {{after.UserId}} is {{after.Status}} (last: {{after.LastActivity}})'
+          updated:
+            template: '[recent-activity] ~ User {{after.UserId}} status: {{after.Status}}'
+        stale-sessions:
+          added:
+            template: '[stale-sessions] + Session {{after.SessionId}}: User {{after.UserId}} - {{after.Status}} (last: {{after.LastActivity}})'
+          updated:
+            template: '[stale-sessions] ~ Session {{after.SessionId}}: User {{after.UserId}} - {{after.Status}}'
+        processing-timeouts:
+          added:
+            template: '[TIMEOUT ALERT] Order {{after.OrderId}}: {{after.AlertType}} (created: {{after.CreatedAt}}, status: {{after.Status}})'
+          updated:
+            template: '[TIMEOUT ALERT] Order {{after.OrderId}} still in {{after.Status}}'
+        missing-heartbeats:
+          added:
+            template: '[HEALTH ALERT] {{after.Alert}}: Service {{after.ServiceId}} ({{after.ServiceName}}) - last: {{after.LastHeartbeat}}'
+          updated:
+            template: '[HEALTH ALERT] Service {{after.ServiceId}} still missing heartbeat'
+        sla-violations:
+          added:
+            template: '[SLA ALERT] {{after.Alert}}: Ticket {{after.TicketId}} ({{after.Priority}}) - deadline: {{after.Deadline}}, created: {{after.Created}}'
+          updated:
+            template: '[SLA ALERT] Ticket {{after.TicketId}} still breaching SLA'

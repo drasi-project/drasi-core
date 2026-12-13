@@ -19,7 +19,8 @@ fn one() -> i64 {
 pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     Schema::new([
-        Field::new("stream", String, true, "Nonempty output stream identifier."),
+        Field::new("stream", String, true, "Nonempty output stream identifier.")
+            .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
         Field::new(
             "field",
             String,

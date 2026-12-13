@@ -1,0 +1,6 @@
+# Seed for drasi-server/examples/playground/app/examples/playground/server/playground.yaml (instance c99a43b2-cb1e-478b-b3d6-f710cf09f084)
+# Not in the seed (Drasi Server settings): apiVersion, host, logLevel, persistConfig, port
+
+version: 1
+instance:
+  id: c99a43b2-cb1e-478b-b3d6-f710cf09f084

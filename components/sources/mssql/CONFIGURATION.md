@@ -31,7 +31,7 @@ credentials then replace `user` and `password` for each activation.
 
 | Field | Type | Default | Range and notes | Secret | Update |
 |---|---|---|---|---|---|
-| `stream` | string | required | Output stream identifier on every change. | | unsupported |
+| `stream` | string | derived | Output stream identifier on every change. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | | unsupported |
 | `host` | string | `localhost` | Host name or address (≤ 253 bytes). Also the endpoint given to an identity provider. Not part of the cursor binding. | | Restart |
 | `port` | integer | `1433` | 1..=65535. | | Restart |
 | `database` | string | required | ≤ 128 characters. | | unsupported |

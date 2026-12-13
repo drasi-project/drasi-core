@@ -143,7 +143,9 @@ Sequence exhaustion fails `next`.
 
 - Configuration is camelCase (`dataType`, `sensorCount`, `intervalMs`) with
   data type names `counter`, `generic`, `sensorReading`, as
-  `drasi-source-mock`'s Server descriptor already accepted; `stream` is required.
+  `drasi-source-mock`'s Server descriptor already accepted; `stream` is derived:
+  DrasiLib fills it from the graph definition, and only a hand-built
+  configuration supplies it.
 - `intervalMs` is bounded to one day and `sensorCount` to 100000.
 - A stopped and restarted object continues its element IDs;
   `drasi-source-mock` restarted its counter at 1.

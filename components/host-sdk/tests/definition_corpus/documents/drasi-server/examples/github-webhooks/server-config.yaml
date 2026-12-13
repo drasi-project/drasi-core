@@ -1,0 +1,139 @@
+# Seed for drasi-server/examples/github-webhooks/server-config.yaml (instance github-webhooks-server)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+# Note: the push signature's secretEnv is the plugin's secret setting `secret`, an environment reference, and its type
+#   hmac-sha256 is the plugin's hmacSha256.
+
+version: 1
+instance:
+  id: github-webhooks-server
+sources:
+  github-webhooks:
+    kind: drasi.network/http-source
+    config:
+      host: 0.0.0.0
+      port: ${env:WEBHOOK_PORT:-9000}
+      timeoutMs: 30000
+      webhooks:
+        errorBehavior: reject
+        routes:
+        - path: /github/events
+          methods: [POST]
+          auth:
+            signature:
+              type: hmacSha256
+              secret: ${env:GITHUB_WEBHOOK_SECRET}
+              header: X-Hub-Signature-256
+              prefix: sha256=
+              encoding: hex
+          mappings:
+          - when:
+              header: X-GitHub-Event
+              equals: push
+            operation: insert
+            elementType: node
+            template:
+              id: push-{{payload.head_commit.id}}
+              labels: [PushEvent]
+              properties:
+                repo: '{{payload.repository.full_name}}'
+                branch: '{{payload.ref}}'
+                pusher: '{{payload.pusher.name}}'
+                message: '{{payload.head_commit.message}}'
+                commit_url: '{{payload.head_commit.url}}'
+                timestamp: '{{payload.head_commit.timestamp}}'
+                commit_count: '{{payload.size}}'
+          - when:
+              header: X-GitHub-Event
+              equals: pull_request
+            operation: insert
+            elementType: node
+            template:
+              id: pr-{{payload.pull_request.id}}
+              labels: [PullRequestEvent]
+              properties:
+                repo: '{{payload.repository.full_name}}'
+                action: '{{payload.action}}'
+                title: '{{payload.pull_request.title}}'
+                author: '{{payload.pull_request.user.login}}'
+                number: '{{payload.pull_request.number}}'
+                state: '{{payload.pull_request.state}}'
+                url: '{{payload.pull_request.html_url}}'
+                base_branch: '{{payload.pull_request.base.ref}}'
+                head_branch: '{{payload.pull_request.head.ref}}'
+          - when:
+              header: X-GitHub-Event
+              equals: issues
+            operation: insert
+            elementType: node
+            template:
+              id: issue-{{payload.issue.id}}
+              labels: [IssueEvent]
+              properties:
+                repo: '{{payload.repository.full_name}}'
+                action: '{{payload.action}}'
+                title: '{{payload.issue.title}}'
+                author: '{{payload.issue.user.login}}'
+                number: '{{payload.issue.number}}'
+                state: '{{payload.issue.state}}'
+                url: '{{payload.issue.html_url}}'
+transformers:
+  recent-pushes:
+    kind: drasi.query/indexed
+    inputs: [github-webhooks]
+    config:
+      query: |
+        MATCH (p:PushEvent)
+        RETURN elementId(p) AS EventId, p.repo AS Repository,
+               p.branch AS Branch, p.pusher AS Pusher,
+               p.message AS CommitMessage
+  open-pull-requests:
+    kind: drasi.query/indexed
+    inputs: [github-webhooks]
+    config:
+      query: |
+        MATCH (pr:PullRequestEvent)
+        WHERE pr.state = 'open'
+        RETURN elementId(pr) AS EventId, pr.repo AS Repository,
+               pr.number AS PRNumber, pr.title AS Title,
+               pr.author AS Author, pr.head_branch AS HeadBranch,
+               pr.base_branch AS BaseBranch
+  issues-opened:
+    kind: drasi.query/indexed
+    inputs: [github-webhooks]
+    config:
+      query: |
+        MATCH (i:IssueEvent)
+        WHERE i.action = 'opened'
+        RETURN elementId(i) AS EventId, i.repo AS Repository,
+               i.number AS IssueNumber, i.title AS Title,
+               i.author AS Author, i.url AS URL
+reactions:
+  log-github-activity:
+    kind: drasi.standard/log
+    inputs: [recent-pushes, open-pull-requests, issues-opened]
+    config:
+      defaultTemplate:
+        added:
+          template: '[{{query_name}}] + {{after}}'
+        updated:
+          template: '[{{query_name}}] ~ {{before}} -> {{after}}'
+        deleted:
+          template: '[{{query_name}}] - {{before}}'
+      routes:
+        recent-pushes:
+          added:
+            template: '[PUSH] {{after.Pusher}} pushed to {{after.Branch}} in {{after.Repository}}: {{after.CommitMessage}}'
+        open-pull-requests:
+          added:
+            template: '[PR] #{{after.PRNumber}} opened by {{after.Author}} in {{after.Repository}}: {{after.Title}}'
+        issues-opened:
+          added:
+            template: '[ISSUE] #{{after.IssueNumber}} opened by {{after.Author}} in {{after.Repository}}: {{after.Title}}'
+  sse-github-events:
+    kind: drasi.network/sse-reaction
+    inputs: [recent-pushes, open-pull-requests, issues-opened]
+    config:
+      host: ${env:SSE_HOST:-0.0.0.0}
+      port: ${env:SSE_PORT:-8081}
+      ssePath: /events
+      heartbeatIntervalMs: 30000

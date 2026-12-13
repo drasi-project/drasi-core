@@ -1,0 +1,44 @@
+# Seed for drasi-core/examples/runtime/stockroom.rs (instance stockroom, mode graph)
+# Runtime-only (not in the seed): pushes an insert, an update and a delete of Product bolts (quantity
+#   3, then 2, then removed) through the source's channel; prints each result the reaction forwards and
+#   compares the query's current rows.
+# Note: `inventory`, `audit` and `alerts` are in-process objects (kind: application): a channel-fed
+#   source (capacity 8), a transformer that re-emits each graph change with the annotation
+#   checked-by=stockroom, and a reaction that forwards results to the program (completion accepted).
+# Note: the query is built by the query plugin's authoring factory (in-memory index provider,
+#   outbox_capacity 128) and connected by data edges only, so it starts empty: bootstrap: none. Every
+#   connection is a bounded pipe of 8; the bound streams (<name>/out) are the default names.
+# Note: fixture UUIDs (inventory cid(1), low-stock cid(2), alerts cid(3), audit cid(4)) are not pinned.
+
+version: 1
+instance:
+  id: stockroom
+defaults:
+  pipeCapacity: 8
+sources:
+  # The program builds inventory with {"capacity": 8}.
+  inventory:
+    kind: application
+    description: Emits the graph changes the program sends on its channel.
+transformers:
+  audit:
+    kind: application
+    description: Re-emits each change with the annotation checked-by=stockroom.
+    inputs: [inventory]
+  low-stock:
+    kind: drasi.query/indexed
+    inputs: [audit]
+    bootstrap: none
+    config:
+      query: |
+        MATCH (p:Product)
+        WHERE p.quantity < p.minimum
+        RETURN p.sku AS sku, p.quantity AS quantity
+      outboxCapacity: 128
+reactions:
+  # The program builds alerts with {"capacity": 8}.
+  alerts:
+    kind: application
+    description: Forwards each result to the program's channel.
+    inputs: [low-stock]
+    completion: accepted

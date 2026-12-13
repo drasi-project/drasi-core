@@ -1,0 +1,8 @@
+# An identity provider the definition does not declare.
+# expect: sources.orders.identity :: nobody
+version: 1
+sources:
+  orders:
+    kind: drasi.postgres/changes
+    identity: nobody
+    config: {database: shop, user: drasi, publication: orders_pub}

@@ -17,7 +17,7 @@ fn step_default() -> i64 {
 pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     Schema::new([
-        Field::new("stream", String, true, "Nonempty output stream identifier."),
+        Field::new("stream", String, true, "Nonempty output stream identifier.").derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
         Field::new("count", Integer, false, "Number of events; zero produces no events. The complete start/step range must fit signed 64-bit integers.").default(count_default()).minimum(0).maximum(u64::MAX),
         Field::new("start", Integer, false, "First counter value.").default(0).minimum(i64::MIN).maximum(i64::MAX as u64),
         Field::new("step", Integer, false, "Signed increment for each event.").default(step_default()).minimum(i64::MIN).maximum(i64::MAX as u64),

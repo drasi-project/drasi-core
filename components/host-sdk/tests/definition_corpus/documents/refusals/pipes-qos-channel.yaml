@@ -1,0 +1,10 @@
+# Two `qos` pipes on one channel with different settings.
+# expect: reactions.second.inputs[0].pipe :: first
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application}
+reactions:
+  first: {kind: application, completion: handled, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 16}}]}
+  second: {kind: application, completion: handled, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 32}}]}

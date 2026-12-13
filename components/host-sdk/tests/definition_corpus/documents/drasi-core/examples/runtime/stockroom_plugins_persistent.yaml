@@ -1,0 +1,78 @@
+# Seed for drasi-core/examples/runtime/stockroom_plugins_persistent.rs (instance stockroom-plugin-persistent)
+# Runtime-only (not in the seed): `stage` (new directory) registers producer cid(763) and admits one
+#   encoded insert of Product bolts {sku: bolts, quantity: 3, minimum: 5} twice at sequence 1 (the retry
+#   must return the same receipt) while the reaction never handles the retained alert, then stops with
+#   it in flight; `resume` checks the delivery runner's and the output journal's progress, then handles
+#   it without resubmitting input (or reports that nothing is pending).
+# Note: <directory> is the program's first argument; ./stockroom-plugin-persistent stands in for it.
+# Note: one RocksDB index provider at <directory> (archive off, direct I/O off, 128 MiB budget), under
+#   the graph __drasi_lib_runtime__, holds the query's indexes, both journals and the reaction's
+#   transactional state: the `durable` store.
+# Note: `inventory` is an in-process source driven by admission into a durable QoS journal (the query
+#   input's pipe); its recovery contract replays to durable delivery.
+# Note: the query is built by the query plugin's authoring factory (outbox_capacity 32) and connected by
+#   data edges only: bootstrap: none. Its output reaches `alerts` through a second durable QoS journal
+#   (the alerts input's pipe) with replay recovery.
+# Note: `alerts` is the program's transactional delivery reaction (kind application, completion
+#   handled): it stores alert/<namespace>/<hex id> = quantity and a `handled` count. Its delivery runner
+#   (process-restart scope, 1 stream, 32 receipts per stream) is `delivery`.
+# Note: as written, the delivery runner's scope names cid(759) while `alerts` is cid(3), and the
+#   journals' codec registers only the graph-change schema although the output journal carries query
+#   changes. The seed keeps the intended pipeline and pins no ids (inventory cid(1), low-stock cid(2),
+#   alerts cid(3)).
+
+version: 1
+instance:
+  id: stockroom-plugin-persistent
+storage:
+  durable:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: ./stockroom-plugin-persistent
+      enableArchive: false
+      directIo: false
+      memoryBudgetBytes: 134217728
+sources:
+  inventory:
+    kind: application
+    description: Publishes the input admitted into its durable journal.
+    admission:
+      storage: durable
+      capacity: 32
+      retention: backpressure
+      failureScope: processRestart
+      maxProducers: 1
+      receiptsPerProducer: 32
+      maxEntryBytes: 1048576
+transformers:
+  low-stock:
+    kind: drasi.query/indexed
+    inputs:
+    - from: inventory
+      pipe: {subscriber: low-stock, start: earliest}
+    bootstrap: none
+    storage: durable
+    config:
+      query: MATCH (p:Product) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity
+      outboxCapacity: 32
+reactions:
+  alerts:
+    kind: application
+    description: Transactional delivery reaction that saves each alert and a handled count.
+    inputs:
+    - from: low-stock
+      pipe:
+        kind: qos
+        storage: durable
+        capacity: 32
+        retention: backpressure
+        subscriber: alerts
+        start: earliest
+        recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 32}
+        maxEntryBytes: 1048576
+    storage: durable
+    completion: handled
+    delivery:
+      failureScope: processRestart
+      maxStreams: 1
+      receiptsPerStream: 32

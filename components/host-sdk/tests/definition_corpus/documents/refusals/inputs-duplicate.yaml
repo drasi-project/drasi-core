@@ -1,0 +1,7 @@
+# Two inputs that read one producer port into one input port.
+# expect: reactions.audit.inputs[1] :: inputs[0]
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  audit: {kind: application, completion: handled, inputs: [orders, orders.out]}

@@ -1,0 +1,17 @@
+# Fields that do not apply to their components.
+# expect: reactions.audit.delivery :: delivery
+# expect: reactions.audit.completion :: completion
+# expect: transformers.relay.admission :: admission
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application}
+transformers:
+  relay: {kind: application, inputs: [orders], admission: {storage: main}}
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs: [relay]
+    completion: handled
+    delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 8}

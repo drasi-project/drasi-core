@@ -17,6 +17,9 @@ cargo build -p drasi-source-http --features dynamic-plugin
   exposure rules and operations.
 
 Minimal configuration: `{"stream": "orders"}` listens on `127.0.0.1:9000`.
+`stream` is derived: a graph definition leaves it out (so its minimal settings
+are empty) and DrasiLib fills it with the `out` port's stream; only a host
+building the configuration by hand supplies it.
 Listening on another address requires `authToken`, webhook route
 authentication, or an explicit `allowUnauthenticated: true`.
 

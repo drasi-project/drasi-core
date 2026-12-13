@@ -1,0 +1,5 @@
+# A program-built store that is `temporary`.
+# expect: storage.main.temporary :: temporary
+version: 1
+storage:
+  main: {kind: application, temporary: true}

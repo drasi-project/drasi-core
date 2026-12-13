@@ -1,0 +1,89 @@
+# Seed for drasi-core/examples/lib/three-query (instance stock-monitor)
+# Runtime-only (not in the seed): the results API on 127.0.0.1:8080 (GET /queries/:name/results reads a query's current
+#   results); price events posted to http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events
+#   (change.http, README curl)
+# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (kind application): the app reads the Node
+#   records of bootstrap_data.jsonl from its crate directory and binds the one provider to all three queries
+#   (query_bootstrap); ${definition:dir} finds the file beside the seed, as if the seed shipped in the example's directory.
+# Note: stock-prices keeps the app's fixed UUID: clients address the HTTP source's event routes by its UUID. The app
+#   also fixes the queries' UUIDs because console-logger's `outputs` aliases name them; in the seed the aliases name
+#   the queries and DrasiLib resolves them. The templates print the alias ({{output.alias}}). The app's stream name
+#   stock-prices/out is left to DrasiLib.
+# Note: ${{after.price}} in the templates is a literal $ before {{after.price}}.
+# Note: the app connects each query to console-logger with a bounded pipe of 64.
+
+version: 1
+instance:
+  id: stock-monitor
+  allowExternalComponentIds: true
+sources:
+  stock-prices:
+    kind: drasi.network/http-source
+    id: 5704c000-0000-4000-8000-000000000001
+    config:
+      host: 127.0.0.1
+      port: 9000
+      adaptive:
+        minBatchSize: 1
+        maxBatchSize: 100
+        minWaitMs: 10
+        maxWaitMs: 50
+bootstrapProviders:
+  # The program builds stock-prices-bootstrap with {"path": "${definition:dir}/bootstrap_data.jsonl"}.
+  stock-prices-bootstrap:
+    kind: application
+    description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
+transformers:
+  all-prices:
+    kind: drasi.query/indexed
+    inputs: [stock-prices]
+    bootstrap:
+      provider: stock-prices-bootstrap
+    config:
+      query: |
+        MATCH (sp:stock_prices)
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.previous_close AS previous_close,
+               sp.volume AS volume
+  gainers:
+    kind: drasi.query/indexed
+    inputs: [stock-prices]
+    bootstrap:
+      provider: stock-prices-bootstrap
+    config:
+      query: |
+        MATCH (sp:stock_prices)
+        WHERE sp.price > sp.previous_close
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.previous_close AS previous_close,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS gain_percent
+  high-volume:
+    kind: drasi.query/indexed
+    inputs: [stock-prices]
+    bootstrap:
+      provider: stock-prices-bootstrap
+    config:
+      query: |
+        MATCH (sp:stock_prices)
+        WHERE sp.volume > 1000000
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.volume AS volume
+reactions:
+  console-logger:
+    kind: drasi.standard/log
+    inputs:
+    - {from: all-prices, pipe: {capacity: 64}}
+    - {from: gainers, pipe: {capacity: 64}}
+    - {from: high-volume, pipe: {capacity: 64}}
+    config:
+      output: stdout
+      defaultTemplate:
+        added:
+          template: '[{{output.alias}}] + {{after.symbol}}: ${{after.price}}'
+        updated:
+          template: '[{{output.alias}}] ~ {{after.symbol}}: ${{before.price}} -> ${{after.price}}'
+        deleted:
+          template: '[{{output.alias}}] - {{before.symbol}} removed'

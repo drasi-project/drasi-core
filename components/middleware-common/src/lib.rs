@@ -102,7 +102,7 @@ impl Mode {
             ),
         };
         [
-            Field::new("stream", ValueType::String, true, stream),
+            Field::new("stream", ValueType::String, true, stream).derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
             Field::new(
                 "middleware",
                 ValueType::Array,

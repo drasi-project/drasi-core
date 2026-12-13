@@ -1,0 +1,5 @@
+# A component name with whitespace.
+# expect: sources.new orders :: whitespace
+version: 1
+sources:
+  new orders: {kind: application}

@@ -1,0 +1,6 @@
+# A component ID the instance does not have, without
+# `allowExternalComponentIds`.
+# expect: sources.orders.id :: allowExternalComponentIds
+version: 1
+sources:
+  orders: {kind: application, id: 5704c000-0000-4000-8000-000000000001}

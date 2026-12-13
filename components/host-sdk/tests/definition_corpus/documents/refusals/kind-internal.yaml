@@ -1,0 +1,5 @@
+# A kind DrasiLib generates itself.
+# expect: transformers.outlet.kind :: internal
+version: 1
+transformers:
+  outlet: {kind: drasi.lib/query-results-outlet}

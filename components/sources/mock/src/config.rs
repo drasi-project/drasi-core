@@ -117,7 +117,8 @@ pub(crate) fn definition() -> Schema {
             String,
             true,
             "Nonempty output stream identifier of the out port.",
-        ),
+        )
+        .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
         Field::new(
             "dataType",
             Object,

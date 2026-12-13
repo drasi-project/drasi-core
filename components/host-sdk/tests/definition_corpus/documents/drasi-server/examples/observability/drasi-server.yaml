@@ -1,0 +1,35 @@
+# Seed for drasi-server/examples/observability/drasi-server.yaml (instance ${DRASI_DEMO_INSTANCE})
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port, telemetry (except its profile), verifyPlugins
+# Note: Only the telemetry profile is DrasiLib's; exporters, inspection and sampling stay with the host.
+# Note: the instance ID was ${env:DRASI_DEMO_INSTANCE}; an `id` is written literally (3.10), so the definition names
+#   one instance, here drasi-demo.
+
+version: 1
+instance:
+  id: drasi-demo
+  telemetry:
+    profile: ${env:DRASI_DEMO_PROFILE:-persistence}
+sources:
+  observations:
+    kind: drasi.network/http-source
+    config:
+      host: 127.0.0.1
+      port: ${env:DRASI_DEMO_SOURCE_PORT:-18090}
+      timeoutMs: 10000
+transformers:
+  observed-values:
+    kind: drasi.query/indexed
+    inputs: [observations]
+    bootstrap: none
+    config:
+      query: MATCH (n:Reading) RETURN n.value AS value
+  high-readings:
+    kind: drasi.query/indexed
+    inputs: [observations]
+    bootstrap: none
+    config:
+      query: MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value
+reactions:
+  observed-log:
+    kind: drasi.standard/log
+    inputs: [observed-values, high-readings]

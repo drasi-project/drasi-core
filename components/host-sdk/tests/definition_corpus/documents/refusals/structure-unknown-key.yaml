@@ -1,0 +1,5 @@
+# An unknown key outside `config`.
+# expect: sources.orders.colour :: unknown key
+version: 1
+sources:
+  orders: {kind: application, colour: red}

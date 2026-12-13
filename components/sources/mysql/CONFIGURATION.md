@@ -16,8 +16,14 @@ also accepted by the MySQL bootstrap providers
 
 | Field | Type | Default | Factories | Update |
 |---|---|---|---|---|
-| `stream` | string, required | | all | unsupported |
+| `stream` | string, derived | | all | unsupported |
 | `retention` | `server` \| `untilProcessed` | `server` | tracked: `transactions` | unsupported |
+
+`stream` is derived: when the source is declared in a graph definition,
+DrasiLib fills it with the stream of the `out` port (`<component id>/out`
+unless the definition's `streams` field names one), and a definition that
+writes it is refused. A host that builds the configuration by hand outside a
+definition supplies it.
 
 The source's progress is its own port view, which the graph keeps from the
 progress its subscribers save: it resumes after the oldest position its running

@@ -1,0 +1,18 @@
+# `drasi.lib/source-time-merge` (4.5): two application sources merged in
+# event-time order, within a window, on a volatile store.
+
+version: 1
+sources:
+  orders: {kind: application}
+  shipments: {kind: application}
+transformers:
+  ordered:
+    kind: drasi.lib/source-time-merge
+    inputs: [orders, shipments]
+    config:
+      reorderWindowMs: 5000
+      maxWaitMs: 50
+      maxBufferedEvents: 100
+      maxBufferedBytes: 1048576
+reactions:
+  sorted: {kind: application, completion: handled, inputs: [ordered]}

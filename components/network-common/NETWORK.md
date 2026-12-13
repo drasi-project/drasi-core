@@ -162,8 +162,11 @@ documents, and the gRPC source [configuration](../sources/grpc/CONFIGURATION.md)
 and [design](../sources/grpc/DESIGN.md) documents. This section summarizes what
 the two sources share.
 
-Both sources require `stream`, matching the graph's output stream binding, and
-share these listener settings:
+Both sources take a derived `stream`, matching the graph's output stream
+binding: in a graph definition DrasiLib fills it with the `out` port's stream
+(`<component id>/out` unless the definition's `streams` field names one) and
+refuses a definition that writes it, and a host building the configuration by
+hand supplies it. They share these listener settings:
 
 - **Address:** `host` (default `127.0.0.1`, which must be a literal IP) and
   `port`.
@@ -236,7 +239,8 @@ specification's `admission` dependency to an actual `QosChannel` with producer
 admission enabled, and use that same channel for every outgoing edge. Configure
 its storage, failure scope, capacity and receipt limits using the
 [QoS admission contract](../../lib/docs/computation-graph-qos.md).
-The source's `stream` must match the channel. Missing service support, incompatible
+The source's `stream` (filled from the graph, or supplied by a host building
+the configuration by hand) must match the channel. Missing service support, incompatible
 storage, foreign scope or a memory/mixed output path rejects rather than silently
 downgrading. Construction still performs no network I/O.
 

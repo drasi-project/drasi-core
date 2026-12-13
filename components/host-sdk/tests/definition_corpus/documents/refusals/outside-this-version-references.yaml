@@ -1,0 +1,14 @@
+# The references of 3.15: one inside a longer string, and one nested in
+# another's default, which reads as a reference followed by text.
+# expect: reactions.notify.config.baseUrl :: longer string
+# expect: reactions.notify.config.token :: longer string
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  notify:
+    kind: drasi.network/http-reaction
+    inputs: [orders]
+    config:
+      baseUrl: "https://${env:HOOK_HOST}/hooks"
+      token: "${env:HOOK_TOKEN:-${env:FALLBACK_TOKEN}}"

@@ -434,7 +434,8 @@ pub fn ingress_options(
     use drasi_plugin_sdk::{config::Field, config::ValueType::*};
     let mut fields = vec![
         Field::new("stream", String, true, "Nonempty output stream identifier.")
-            .default_description("Required; no default."),
+            .default_description("Required; no default.")
+            .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
         Field::new(
             "port",
             Integer,

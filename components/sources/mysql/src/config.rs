@@ -224,7 +224,8 @@ pub fn definition(mode: Mode) -> Schema {
         STREAM,
         true,
         "Output stream identifier carried by every emitted change.",
-    )];
+    )
+    .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream)];
     options.extend(definition::options());
     if mode.tracked() {
         options.push(

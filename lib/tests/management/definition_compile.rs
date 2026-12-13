@@ -543,7 +543,7 @@ version: 1
 storage:
   main: {kind: application}
 sources:
-  orders: {kind: application}
+  orders: {kind: application, admission: {storage: main}}
 transformers:
   big:
     kind: drasi.query/indexed

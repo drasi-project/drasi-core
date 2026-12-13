@@ -174,7 +174,8 @@ impl PolicyConfig {
                 String,
                 true,
                 "Nonempty stream identifier for this transformer's own volatile decision output.",
-            ),
+            )
+            .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
             Field::new(
                 "modules",
                 Array,

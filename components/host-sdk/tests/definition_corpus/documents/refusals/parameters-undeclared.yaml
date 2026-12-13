@@ -1,0 +1,4 @@
+# A reference to a parameter the definition does not declare.
+# expect: defaults.pipeCapacity :: NOPE
+version: 1
+defaults: {pipeCapacity: "${param:NOPE}"}

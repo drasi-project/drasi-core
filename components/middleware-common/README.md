@@ -12,7 +12,9 @@ factories.
   `drasi_middleware::stateless::StatelessMiddleware`: it never reads stored
   elements, so the transformers need no element index.
 - `Mode::options()`: the `stream`, `middleware` and `pipeline` configuration
-  options. The `middleware` option carries a `ConfigurationConstraint` that
+  options. `stream` is derived (`x-drasi-derived: stream`): DrasiLib fills it
+  from a graph definition, which may not write it, and only a configuration
+  built by hand outside a definition supplies it. The `middleware` option carries a `ConfigurationConstraint` that
   restricts `kind` to the declared list (and, in `Mode::Images`, restricts map
   declarations to insert rules emitting complete `Insert`/`Replace` images).
   The graph checks it when the component binds.

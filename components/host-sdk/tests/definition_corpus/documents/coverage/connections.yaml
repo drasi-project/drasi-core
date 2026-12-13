@@ -1,0 +1,70 @@
+# Coverage: every form of an input (named ports, a label, a connection policy
+# with every key), every pipe kind and pipe setting, a bootstrap provider with
+# its own pipe, and a state transfer through a temporary file.
+
+version: 1
+storage:
+  main: {kind: application}
+  history:
+    kind: memory
+    config: {enableArchive: true}
+sources:
+  orders: {kind: application}
+  shipments: {kind: application}
+bootstrapProviders:
+  orders-snapshot: {kind: application}
+transformers:
+  ordered:
+    kind: drasi.lib/source-time-merge
+    inputs:
+    - orders
+    - from: shipments
+      port: out
+      toPort: in
+      policy:
+        stateTransfer: {temporaryFile: {maxFileBytes: 1048576}}
+        bootstrapWindow: {maxEnvelopes: 512, maxBytes: 8388608}
+        requiredForCreation: false
+        requiredForBinding: true
+        dynamicallyReplaceable: true
+        rebindOnConsumerReplace: false
+        activation: independent
+        propagateFailure: false
+        fenceProducerOnFailure: false
+        orphanPermitted: false
+    config:
+      reorderWindowMs: 5000
+      maxWaitMs: 30000
+      maxBufferedEvents: 1000
+      maxBufferedBytes: 1048576
+      latePolicy: route
+  totals:
+    kind: drasi.query/indexed
+    bootstrap:
+      provider: orders-snapshot
+      pipe: {capacity: 8}
+    inputs:
+    - from: ordered
+      initialState: false
+      pipe: {kind: bounded, capacity: 64, maxBytes: 1048576}
+    - ordered.late
+    config:
+      query: MATCH (o:Order) RETURN o.customer AS customer, sum(o.total) AS total
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs:
+    - from: totals
+      as: order-totals
+      pipe: {kind: retained, storage: history, capacity: 100, retention: pruneOldest, gapPolicy: skipWithNotification}
+  watch:
+    kind: application
+    completion: accepted
+    inputs:
+    - from: shipments
+      pipe: {kind: broadcast, capacity: 16, lagPolicy: skipWithNotification}
+  archive:
+    kind: drasi.standard/log
+    inputs:
+    - from: ordered
+      pipe: {kind: qos, storage: main, capacity: 16, start: {after: 5}}

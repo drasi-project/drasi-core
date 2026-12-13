@@ -1,0 +1,67 @@
+# Seed for drasi-core/examples/lib/observability/src/main.rs (instance source-trace-demo, mode follow)
+# Runtime-only (not in the seed): a dashboard (axum on TELEMETRY_PORT, default 19091) posts real HTTP
+#   insert, update, delete, burst and reset events to the source (at most four trace_items nodes); the
+#   reaction's callback counts each handled envelope, prints its trace ID and logs its change counts;
+#   the program stops on Ctrl-C, dashboard exit or a component failure. demo.sh runs Jaeger and verifiers.
+# Note: DEMO_SCENARIO=controls runs this same graph; only telemetry environment settings differ.
+# Note: the program derives each component's UUID from its name (ComponentId::derive_owned under the
+#   nil UUID); nothing outside the graph uses the UUIDs, so they are not pinned. The dashboard, metric
+#   checks and verifier scripts refer to components by name.
+# Note: the program also passes `sourceId: http` to drasi.network/http-source, meaning the ingest path
+#   /sources/http/events the dashboard posts to; the plugin declares no such setting (it rejects
+#   unknown keys) and serves /sources/<component UUID>/events, so it is left out.
+# Note: instance.telemetry holds the program's TelemetrySettings: TELEMETRY_PROFILE=off also turns
+#   tracing and metrics off; distributed tracing and plugin metrics are required only when enabled;
+#   METRIC_EXCLUDE is one optional substring, which has no form: a reference cannot leave its item out
+#   (3.15), and an empty substring would exclude every metric, so the definition excludes none. The trace
+#   directives drasi::telemetry=trace,drasi_demo=info are telemetry.traceDirectives.
+# Note: excluded host settings: component
+#   logging (DEMO_LOG_LEVEL, default info); the OTLP/HTTP trace exporter
+#   (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, default http://127.0.0.1:14318/v1/traces, 3 s timeout, service
+#   drasi-observability-demo); the Prometheus recorder and its buckets; the OpenTelemetry context
+#   adapter and plugin span collector; static registration of the http source, postgres source and
+#   arithmetic plugins; JAEGER_URL (default http://127.0.0.1:16689).
+# Note: the query is built by the query plugin's authoring factory (in-memory index provider,
+#   outbox_capacity 32) and connected by data edges only: bootstrap: none (the demo has no bootstrap
+#   provider). Every connection is bounded with capacity 32; bound streams are the default <name>/out.
+
+version: 1
+instance:
+  id: source-trace-demo
+  telemetry:
+    profile: ${env:TELEMETRY_PROFILE:-debug}
+    tracing: ${env:TRACE_ENABLED:-true}
+    metrics: ${env:METRICS_ENABLED:-true}
+    sampling: ${env:TRACE_SAMPLING:-always}
+    requireDistributedTracing: ${env:TRACE_ENABLED:-true}
+    requirePluginMetrics: ${env:METRICS_ENABLED:-true}
+    traceDirectives: drasi::telemetry=trace,drasi_demo=info
+defaults:
+  pipeCapacity: 32
+sources:
+  http:
+    kind: drasi.network/http-source
+    config:
+      host: 127.0.0.1
+      port: ${env:HTTP_PORT:-19090}
+transformers:
+  http-transform:
+    kind: drasi.standard/arithmetic
+    inputs: [http]
+    config:
+      field: value
+      add: 0
+      multiply: 2
+  http-query:
+    kind: drasi.query/indexed
+    inputs: [http-transform]
+    bootstrap: none
+    config:
+      query: MATCH (n:trace_items) RETURN n.id AS id, n.name AS name, n.value AS value
+      outboxCapacity: 32
+reactions:
+  http-output:
+    kind: application
+    description: Callback that records each handled envelope and logs its result-change counts.
+    inputs: [http-query]
+    completion: handled

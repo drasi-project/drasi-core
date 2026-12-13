@@ -1,0 +1,42 @@
+# Seed for drasi-core/components/host-sdk/examples/source-query-reaction.yaml (instance yaml-pipeline)
+# Runtime-only (not in the seed): yaml_pipeline.rs commits the file to an empty, temporary Redb
+#   configuration store (initialize_if_absent, owner `seed`), builds instance yaml-pipeline from it,
+#   starts it, waits up to 30 s for management_status to converge and runs for <run-seconds>.
+# Note: the file is a stored DesiredInstance (version 3) that DrasiLib generated: each component's full
+#   descriptor, factory recipe and connection policy. The seed keeps the graph: names, kinds, inputs and
+#   plugin settings. Plugin libraries (libdrasi_source_counter, libdrasi_transformer_query,
+#   libdrasi_reaction_log) are named on the command line; which are loaded is the host's choice.
+# Note: the stored component UUIDs (numbers 00000000-0000-4000-8000-000000000001, evens ...0002, printer
+#   ...0003) are not pinned; only the graph refers to them.
+# Note: the query's stored settings enableBootstrap false and outboxCapacity 1000 are kept (bootstrap:
+#   none; the counter keeps no state anyway); its bootstrapTimeoutMs 300000 is the stored default for a
+#   bootstrap it does not run. The evens -> printer connection is a bounded pipe of 64.
+
+version: 1
+instance:
+  id: yaml-pipeline
+sources:
+  numbers:
+    kind: drasi.standard/counter
+    config:
+      start: 1
+      count: 10
+      intervalMs: 500
+transformers:
+  evens:
+    kind: drasi.query/indexed
+    inputs: [numbers]
+    bootstrap: none
+    config:
+      query: MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
+      language: cypher
+      outboxCapacity: 1000
+reactions:
+  printer:
+    kind: drasi.standard/log
+    inputs:
+    - from: evens
+      pipe: {capacity: 64}
+    config:
+      format: compact
+      output: stdout

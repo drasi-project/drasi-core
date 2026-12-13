@@ -1,0 +1,5 @@
+# A reaction's kind in the transformers section.
+# expect: transformers.audit.kind :: reaction
+version: 1
+transformers:
+  audit: {kind: drasi.standard/log}

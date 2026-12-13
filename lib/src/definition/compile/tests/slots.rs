@@ -300,7 +300,7 @@ sources:
   idle:
     kind: test/admitting
     storage: main
-    admission: {storage: memory}
+    admission: {storage: main}
 transformers:
   a: {kind: test/stateful, inputs: [api]}
   b: {kind: test/stateful, inputs: [{from: api, pipe: {subscriber: b-reader, start: latest}}]}
@@ -346,7 +346,8 @@ fn a_source_with_admission_gets_one_journal_that_every_reader_reads() {
         dependencies(&desired, "api"),
         &BTreeMap::from([(Arc::from("admission"), vec![journal.clone()])])
     );
-    let idle_journal = resource(format!("qos/{idle}/out/memory"));
+    // A source that names a `storage` keeps its own state there.
+    let idle_journal = resource(format!("qos/{idle}/out/main"));
     assert_eq!(
         dependencies(&desired, "idle"),
         &BTreeMap::from([
@@ -354,11 +355,6 @@ fn a_source_with_admission_gets_one_journal_that_every_reader_reads() {
             (Arc::from("state"), vec![resource("storage/main")]),
         ])
     );
-    assert!(matches!(
-        &topology.resource_configurations[&idle_journal],
-        ResourceEntry::Qos { channel, .. } if !channel.durable
-    ));
-    assert!(!topology.resource_dependencies.contains_key(&idle_journal));
     for (reader, subscriber, start) in [
         (
             "a",
@@ -388,11 +384,14 @@ fn admission_refusals_name_their_field() {
     let error = compile_yaml(
         r#"
 version: 1
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
 sources:
-  api: {kind: test/admitting, admission: {storage: memory}}
-  feed: {kind: test/feed, admission: {storage: memory}}
-  wide: {kind: test/wide-source, admission: {storage: memory}}
+  api: {kind: test/admitting, admission: {storage: main}}
+  feed: {kind: test/feed, admission: {storage: main}}
+  wide: {kind: test/wide-source, admission: {storage: main}}
   lost: {kind: test/admitting, admission: {storage: nowhere, capacity: 0}}
+  scratch: {kind: test/admitting, admission: {storage: memory}}
 transformers:
   a: {kind: test/stateful, inputs: [{from: api, pipe: {kind: qos, capacity: 4, subscriber: x}}]}
 "#,
@@ -414,7 +413,9 @@ transformers:
     );
     assert!(refused_at(&error, "sources.lost.admission.storage")
         .contains("store `nowhere` is not declared"));
-    assert_eq!(error.issues.len(), 5, "{error}");
+    assert!(refused_at(&error, "sources.scratch.admission.storage")
+        .contains("store `memory` is volatile"));
+    assert_eq!(error.issues.len(), 6, "{error}");
 }
 
 #[test]
@@ -422,8 +423,10 @@ fn an_application_source_takes_admission() {
     let desired = compile_against(
         r#"
 version: 1
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
 sources:
-  app: {kind: application, admission: {storage: memory}}
+  app: {kind: application, admission: {storage: main}}
 transformers:
   log: {kind: test/transformer, inputs: [app]}
 "#,
@@ -435,7 +438,7 @@ transformers:
     let DesiredPipe::Qos(pipe) = &relationship(&desired, "app", "log").pipe else {
         panic!("the reaction reads the journal");
     };
-    assert_eq!(pipe.resource, resource(format!("qos/{app}/out/memory")));
+    assert_eq!(pipe.resource, resource(format!("qos/{app}/out/main")));
 }
 
 #[test]

@@ -450,7 +450,8 @@ pub(crate) fn definition() -> Schema {
             ValueType::String,
             true,
             "Nonempty stream identifier for this transformer's output.",
-        ),
+        )
+        .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
         Field::new(
             "sets",
             ValueType::Array,

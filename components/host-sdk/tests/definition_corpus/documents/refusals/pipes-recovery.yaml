@@ -1,0 +1,11 @@
+# A component whose `recovery` asks for more than its pipes and store give.
+# expect: transformers.totals.recovery :: committedProcessing
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    recovery: {failureScope: powerLoss, guarantees: [replay, committedProcessing]}
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}

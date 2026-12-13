@@ -1,0 +1,25 @@
+# `drasi.lib/source-time-merge` (4.5) on a durable store: its buffer is a
+# `sourceTimeMergeStorage` entry on the store, it reads the admission journals
+# of its sources, and its reader reads it through a durable `qos` pipe.
+
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+  shipments: {kind: application, admission: {storage: main}}
+transformers:
+  ordered:
+    kind: drasi.lib/source-time-merge
+    inputs: [orders, shipments]
+    storage: main
+    config:
+      reorderWindowMs: 5000
+      maxWaitMs: 50
+      maxBufferedEvents: 100
+      maxBufferedBytes: 1048576
+reactions:
+  sorted:
+    kind: application
+    completion: handled
+    inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 16}}]

@@ -7,9 +7,15 @@ every level; unknown keys, including snake_case spellings, are refused.
 
 | Field | Type | Default | Range | Required | Update boundary |
 |---|---|---|---|---|---|
-| `stream` | string | — | nonempty stream identifier | yes | new component |
+| `stream` | string | — | nonempty stream identifier | derived | new component |
 | `dataType` | object | `{"type": "generic"}` | see below | no | new component |
 | `intervalMs` | integer | `5000` | `1..=86400000` | no | in place (Pause) |
+
+`stream` is derived: when the source is declared in a graph definition,
+DrasiLib fills it with the stream of the `out` port (`<component id>/out`
+unless the definition's `streams` field names one), and a definition that
+writes it is refused. A host that builds the configuration by hand outside a
+definition supplies it.
 
 `dataType` selects the generator with `type`:
 
@@ -65,8 +71,9 @@ None.
 Only `intervalMs` changes in place: the Host pauses the source, applies the
 new interval and resumes it; element IDs, inserted sensors and sequence
 numbers are kept and the next tick is immediate. A stopped source also
-accepts the update. Changing `stream` or `dataType` is unsupported; replace
-the component.
+accepts the update. Changing `stream` (through the definition's `streams`
+field or the component ID) or `dataType` is unsupported; replace the
+component.
 
 ### Removal and erase
 

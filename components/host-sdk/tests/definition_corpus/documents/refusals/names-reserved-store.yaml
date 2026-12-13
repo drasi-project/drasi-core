@@ -1,0 +1,5 @@
+# A declared store named `memory`, which always exists.
+# expect: storage.memory :: reserved
+version: 1
+storage:
+  memory: {kind: memory}

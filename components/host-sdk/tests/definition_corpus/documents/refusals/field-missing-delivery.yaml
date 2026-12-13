@@ -1,0 +1,10 @@
+# A reaction with delivery tracking and no `delivery`.
+# expect: reactions.notify :: needs `delivery`
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  notify:
+    kind: drasi.network/http-delivery
+    inputs: [orders]
+    config: {url: "https://hooks.example.com/orders"}

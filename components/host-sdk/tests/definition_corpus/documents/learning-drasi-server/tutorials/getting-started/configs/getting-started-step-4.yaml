@@ -1,0 +1,54 @@
+# Seed for learning-drasi-server/tutorials/getting-started/configs/getting-started-step-4.yaml (instance getting-started-server)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
+
+version: 1
+instance:
+  id: getting-started-server
+  allowExternalComponentIds: true
+sources:
+  my-postgres:
+    kind: drasi.postgres/changes
+    id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
+    bootstrap:
+      provider: my-postgres-bootstrap
+    config:
+      host: 127.0.0.1
+      port: ${env:POSTGRES_PORT:-5532}
+      database: getting_started
+      user: drasi_user
+      password: ${env:POSTGRES_PASSWORD}
+      tables: [Message]
+      publication: drasi_pub
+      sslMode: disable
+      tableKeys:
+      - table: Message
+        keyColumns: [MessageId]
+      coordinatedSnapshot: true
+bootstrapProviders:
+  my-postgres-bootstrap:
+    kind: drasi.postgres/coordinated-changes-bootstrap
+transformers:
+  all-messages:
+    kind: drasi.query/indexed
+    id: 67ff1d64-e938-4a9b-b80e-074666bdef95
+    inputs: [my-postgres]
+    config:
+      query: |
+        MATCH (m:Message)
+        RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+      language: gql
+      result:
+        label: Message
+  hello-world-senders:
+    kind: drasi.query/indexed
+    id: 420bc6f5-d87a-4f99-9c79-7f88a7f0a88e
+    inputs: [all-messages]
+    config:
+      query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
+      result:
+        label: HelloWorldSender
+reactions:
+  log-reaction:
+    kind: drasi.standard/log
+    id: 92e8fa7a-bd91-46a3-95ff-8c364677f077
+    inputs: [all-messages, hello-world-senders]

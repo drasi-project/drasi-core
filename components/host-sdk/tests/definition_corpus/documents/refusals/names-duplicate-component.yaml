@@ -1,0 +1,7 @@
+# One name in two role sections.
+# expect: transformers.orders :: orders
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  orders: {kind: application}

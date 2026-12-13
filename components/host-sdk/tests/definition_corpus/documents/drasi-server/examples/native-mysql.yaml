@@ -1,0 +1,97 @@
+# Seed for drasi-server/examples/native-mysql.rs (instance mysql; recipe examples/mysql/recipe.json)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
+# Runtime-only (not in the seed): MySQL with binlog replication and the effect procedure (external); the tests write rows,
+#   read query results through the Server API and check the procedure's effects and audit tables
+# Note: the same graph as the generated examples/mysql/server.yaml; this seed also keeps the 8-envelope data and bootstrap
+#   pipes and the nativeConsumer delivery resource (as mysql-procedures' `delivery`).
+# Note: the `configuration` resource's env-json:DRASI_MYSQL_<FIELD> and env-json:DRASI_MYSQL_SINK_<FIELD> references become
+#   ${env-json:...} (examples/mysql/qualify.py json.dumps every value); the placeholder literals (database/user
+#   "deployment") are dropped.
+# Note: DRASI_MYSQL_SINK_OUTPUTS maps output aliases to {component, port} for the procedure templates
+#   ({{param output.alias}}); qualify.py uses the input names (all-items, selected-items).
+# Note: the generator loads drasi.mysql/shared-changes and drasi.mysql/shared-row-bootstrap, which no longer exist. With
+#   qualify.py's startFrom: snapshot, the current equivalent is drasi.mysql/transactions paired with
+#   drasi.mysql/coordinated-bootstrap: drasi.mysql/changes refuses startFrom snapshot and pairs with no provider. The
+#   source now emits whole transactions, so each query sets sourceTransactions (the source's default transaction
+#   limits; the generator sets none).
+# Note: drasi.mysql/transactions requires durable progress, so the source keeps it in store `source-progress`, a
+#   temporary RocksDB store (durable within a run, empty in the next, like the generator's memoryIndexes with
+#   persistent: false). The source has no `persistent` setting.
+# Note: password and the reaction's password are secret settings; they read the tests' JSON values from the
+#   environment (${env-json:...}), which a secret setting accepts (3.10).
+# Note: mysql-procedures only acts on changes after it starts (the tests count only post-start effects), so `bootstrap: none`.
+# Note: mysql-procedures' deliveryGuarantee is atLeastOnce: the plugin's default exactlyOnce refuses producers without a
+#   durable output identity, and both memory queries have none. The generator sets no guarantee.
+# Note: the generator's explicit mysql-source.snapshot -> query.bootstrap edges are the default `bootstrap: inputs`.
+# Note: dropped the generated plumbing: mysql-query-results (query-results outlet), mysql-results catalog, memory index
+#   resources, and the all-items/selected-items progress and mysql-consumers resources (derived from the stores).
+# Note: the recipe's fixed component IDs are not referenced outside the graph, so they are dropped.
+# Note: the identity test variant adds identityProviders.mysql-identity {kind: mysql-test-password (registered by the test),
+#   config: {username: native_identity, password: ${secret:MYSQL_ACTIVATION_PASSWORD}}} and `identity: mysql-identity` on
+#   mysql-procedures without user/password; the tests read every DRASI_MYSQL_* JSON value from the secret store.
+
+version: 1
+instance:
+  id: mysql
+defaults:
+  pipeCapacity: 8
+  bootstrapPipeCapacity: 8
+storage:
+  source-progress:
+    kind: drasi.rocksdb/indexes
+    temporary: true
+sources:
+  mysql-source:
+    kind: drasi.mysql/transactions
+    storage: source-progress
+    bootstrap:
+      provider: mysql-source-bootstrap
+    config:
+      host: ${env-json:DRASI_MYSQL_HOST}
+      port: ${env-json:DRASI_MYSQL_PORT}
+      database: ${env-json:DRASI_MYSQL_DATABASE}
+      user: ${env-json:DRASI_MYSQL_USER}
+      password: ${env-json:DRASI_MYSQL_PASSWORD}
+      sslMode: ${env-json:DRASI_MYSQL_SSL_MODE}
+      serverId: ${env-json:DRASI_MYSQL_SERVER_ID}
+      tables: ${env-json:DRASI_MYSQL_TABLES}
+      startFrom: ${env-json:DRASI_MYSQL_START_FROM}
+bootstrapProviders:
+  mysql-source-bootstrap:
+    kind: drasi.mysql/coordinated-bootstrap
+transformers:
+  all-items:
+    kind: drasi.query/indexed
+    inputs: [mysql-source]
+    config:
+      query: MATCH (n:items) RETURN n.id AS id,n.value AS value
+      sourceTransactions: &source-transactions
+        maxChanges: 100000
+        maxBytes: 67108864
+        maxDurationMs: 300000
+      outboxCapacity: 32
+  selected-items:
+    kind: drasi.query/indexed
+    inputs: [mysql-source]
+    config:
+      query: MATCH (n:items) WHERE n.id >= 2 RETURN n.id AS id,n.value AS value
+      sourceTransactions: *source-transactions
+      outboxCapacity: 32
+reactions:
+  mysql-procedures:
+    kind: drasi.mysql/storedproc
+    inputs: [all-items, selected-items]
+    bootstrap: none
+    delivery:
+      failureScope: processRestart
+      maxStreams: 2
+      receiptsPerStream: 64
+    config:
+      host: ${env-json:DRASI_MYSQL_SINK_HOST}
+      port: ${env-json:DRASI_MYSQL_SINK_PORT}
+      database: ${env-json:DRASI_MYSQL_SINK_DATABASE}
+      user: ${env-json:DRASI_MYSQL_SINK_USER}
+      password: ${env-json:DRASI_MYSQL_SINK_PASSWORD}
+      sslMode: ${env-json:DRASI_MYSQL_SINK_SSL_MODE}
+      defaultTemplate: ${env-json:DRASI_MYSQL_SINK_DEFAULT_TEMPLATE}
+      deliveryGuarantee: atLeastOnce

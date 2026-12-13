@@ -1,0 +1,55 @@
+# Seed for drasi-core/examples/lib/observability/src/main.rs (instance source-trace-demo, mode latency)
+# Runtime-only (not in the seed): the dashboard's `prepare` posts ten demo_copies nodes to the source and
+#   waits until the query has processed them; `pause`/`release` close and open the slow reaction's gate;
+#   other actions, callbacks and stop conditions as in observability.follow.yaml.
+# Note: component UUID, sourceId and host-setting notes as in observability.follow.yaml. This scenario
+#   requires metrics without exclusions (the program refuses otherwise) and turns on handled-branch
+#   latency measurement with its default limits.
+# Note: no transformer: the source feeds the query directly, and the query's output fans out to two
+#   callback reactions whose pipes have capacity 2 (the source-to-query pipe keeps 32).
+# Note: the query is built by the query plugin's authoring factory (in-memory index provider,
+#   outbox_capacity 32) and connected by data edges only: bootstrap: none.
+
+version: 1
+instance:
+  id: source-trace-demo
+  telemetry:
+    profile: ${env:TELEMETRY_PROFILE:-debug}
+    tracing: ${env:TRACE_ENABLED:-true}
+    metrics: true
+    sampling: ${env:TRACE_SAMPLING:-always}
+    requireDistributedTracing: ${env:TRACE_ENABLED:-true}
+    requirePluginMetrics: true
+    handledBranchLatency: {}
+defaults:
+  pipeCapacity: 32
+sources:
+  http:
+    kind: drasi.network/http-source
+    config:
+      host: 127.0.0.1
+      port: ${env:HTTP_PORT:-19090}
+transformers:
+  http-query:
+    kind: drasi.query/indexed
+    inputs: [http]
+    bootstrap: none
+    config:
+      query: |
+        MATCH (n:trace_items), (copy:demo_copies) RETURN n.id AS id, copy.id AS copy, n.name AS name, n.value AS value
+      outboxCapacity: 32
+reactions:
+  http-fast:
+    kind: application
+    description: Callback that records each handled envelope and logs its result-change counts.
+    inputs:
+    - from: http-query
+      pipe: {capacity: 2}
+    completion: handled
+  http-slow:
+    kind: application
+    description: The same callback, after waiting at a pause gate and then 300 ms.
+    inputs:
+    - from: http-query
+      pipe: {capacity: 2}
+    completion: handled

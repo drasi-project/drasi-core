@@ -1,0 +1,13 @@
+# The features of 3.15 a document's structure refuses: a switch that leaves a
+# component out and inputs chosen by pattern.
+# expect: sources.orders.enabled :: unknown key
+# expect: reactions.audit.inputs[0] :: "from" is a required property
+# expect: reactions.audit.inputs[0].select :: unknown key
+version: 1
+sources:
+  orders: {kind: application, enabled: false}
+reactions:
+  audit:
+    kind: application
+    completion: handled
+    inputs: [{select: "*"}]

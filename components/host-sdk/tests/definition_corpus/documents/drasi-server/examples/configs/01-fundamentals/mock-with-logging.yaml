@@ -1,0 +1,33 @@
+# Seed for drasi-server/examples/configs/01-fundamentals/mock-with-logging.yaml (instance mock-logging-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: mock-logging-demo
+sources:
+  data-generator:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 3000
+transformers:
+  track-all-changes:
+    kind: drasi.query/indexed
+    inputs: [data-generator]
+    config:
+      query: |
+        MATCH (n:Generic)
+        RETURN n.value AS Value, n.message AS Message, n.timestamp AS Timestamp
+reactions:
+  formatted-logger:
+    kind: drasi.standard/log
+    inputs: [track-all-changes]
+    config:
+      defaultTemplate:
+        added:
+          template: '[ADD] {{query_name}} | Value: {{after.Value}} | Message: {{after.Message}}'
+        updated:
+          template: '[UPDATE] {{query_name}} | Value: {{after.Value}} (was {{before.Value}})'
+        deleted:
+          template: '[DELETE] {{query_name}} | Removed value: {{before.Value}}'

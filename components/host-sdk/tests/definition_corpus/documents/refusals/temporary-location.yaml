@@ -1,0 +1,8 @@
+# The location of a temporary store, written by the author.
+# expect: storage.scratch.config.path :: temporary
+version: 1
+storage:
+  scratch:
+    kind: drasi.rocksdb/indexes
+    temporary: true
+    config: {path: ./scratch}

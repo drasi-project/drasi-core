@@ -31,6 +31,9 @@ pub(super) struct Input {
     /// Whether the input supplies the component's starting state.
     pub(super) supplies: bool,
     pub(super) relationship: g::DesiredRelationship,
+    /// Where the connection's pipe is written: the input's `pipe`, else the
+    /// input.
+    pub(super) pipe_location: Location,
 }
 
 /// A producer port read through `qos` pipes in one store.
@@ -129,18 +132,63 @@ impl Compiler<'_, '_> {
         (DURABLE_KINDS.contains(&kind) && acknowledged).then(|| kind.to_owned())
     }
 
-    /// Resolves every component's inputs and bootstrap provider.
+    /// Whether the member keeps its processing state on a durable store, so
+    /// that it recovers its input after a restart: a plugin with indexed
+    /// processing, or a built-in time merge, middleware transformer or
+    /// transaction (4.5).
+    fn durable_consumer(&self, index: usize) -> Option<String> {
+        const DURABLE_KINDS: [&str; 3] = [
+            "drasi.lib/source-time-merge",
+            "drasi.lib/middleware-transformer",
+            "drasi.lib/transaction-transformer",
+        ];
+        let member = &self.members[index];
+        let recovers = DURABLE_KINDS.contains(&member.entry.kind.as_str())
+            || member.factory.as_deref().is_some_and(|factory| {
+                super::slots::declares(factory, "processing", g::ResourceRole::StateStore)
+            });
+        let durable = self
+            .stores
+            .get(&member.store)
+            .is_some_and(|store| !store.volatile);
+        (recovers && durable).then(|| member.store.clone())
+    }
+
+    /// Whether the starting state of `producer`, a source, comes from a
+    /// bootstrap provider paired with it. Such a source hands its readers
+    /// their coordinated starting state as part of its own start, so a reader
+    /// that waited for it to run would never start (3.4).
+    fn paired_starting_state(&self, producer: usize) -> bool {
+        let member = &self.members[producer];
+        let Some(BootstrapEntry::Provider(provider)) = &member.entry.bootstrap else {
+            return false;
+        };
+        member.section == RoleSection::Sources
+            && self
+                .by_name
+                .get(&provider.provider)
+                .and_then(|&index| self.members[index].factory.as_deref())
+                .is_some_and(|factory| factory.pairs_with_source())
+    }
+
+    /// Resolves every component's inputs and bootstrap provider. A
+    /// component whose `config` its factory refused has no known ports: its
+    /// inputs and bootstrap are checked, and connect nothing.
     pub(super) fn connect(&mut self) {
         for index in 0..self.members.len() {
-            if !self.members[index].valid || self.members[index].descriptor.is_none() {
+            let member = &self.members[index];
+            let described = member.valid && member.descriptor.is_some();
+            if !described && !member.config_refused {
                 continue;
             }
             let inputs = self.inputs(index);
             let supplies = inputs.iter().any(|input| input.supplies);
             let provider = self.bootstrap_provider(index);
-            let member = &mut self.members[index];
-            member.inputs = inputs;
-            member.bootstrap = supplies || provider;
+            if described {
+                let member = &mut self.members[index];
+                member.inputs = inputs;
+                member.bootstrap = supplies || provider;
+            }
         }
     }
 
@@ -175,7 +223,10 @@ impl Compiler<'_, '_> {
             }
         }
         let member = &self.members[index];
-        if !entry.inputs.is_empty() && !member.has_port(g::PortDirection::Input, g::PortKind::Data)
+        let described = member.descriptor.is_some();
+        if described
+            && !entry.inputs.is_empty()
+            && !member.has_port(g::PortDirection::Input, g::PortKind::Data)
         {
             self.issue(
                 &location,
@@ -248,27 +299,36 @@ impl Compiler<'_, '_> {
                 }
                 RoleSection::Sources | RoleSection::Transformers => {}
             }
-            if !source.valid || source.descriptor.is_none() {
-                continue;
-            }
-            let primary = source
-                .primaries()
-                .resolve(source.ports(), g::PortDirection::Output, None)
-                .ok();
-            let from_port = match &settings.port {
-                Some(port) => match data_port(source.ports(), g::PortDirection::Output, port) {
-                    Some(port) => port,
-                    None => {
-                        let message = format!(
-                            "`{}` (kind `{}`) has no data output port `{port}`",
-                            settings.from, source.entry.kind
-                        );
-                        self.issue(&field("port"), message);
-                        continue;
+            // A producer or consumer whose `config` was refused has no known
+            // ports: the input's own settings are still checked.
+            let source_described = source.valid && source.descriptor.is_some();
+            let primary = source_described
+                .then(|| {
+                    source
+                        .primaries()
+                        .resolve(source.ports(), g::PortDirection::Output, None)
+                        .ok()
+                })
+                .flatten();
+            let from_port = match (&settings.port, source_described) {
+                (port, false) => port
+                    .as_deref()
+                    .and_then(|port| g::PortId::try_new(port).ok()),
+                (Some(port), true) => {
+                    match data_port(source.ports(), g::PortDirection::Output, port) {
+                        Some(port) => Some(port),
+                        None => {
+                            let message = format!(
+                                "`{}` (kind `{}`) has no data output port `{port}`",
+                                settings.from, source.entry.kind
+                            );
+                            self.issue(&field("port"), message);
+                            continue;
+                        }
                     }
-                },
-                None => match &primary {
-                    Some(port) => port.clone(),
+                }
+                (None, true) => match &primary {
+                    Some(port) => Some(port.clone()),
                     None => {
                         let message = format!(
                             "`{}` (kind `{}`) has no primary data output port; name the port",
@@ -280,22 +340,27 @@ impl Compiler<'_, '_> {
                 },
             };
             let consumer = &self.members[index];
-            let to_port = match &settings.to_port {
-                Some(port) => match data_port(consumer.ports(), g::PortDirection::Input, port) {
-                    Some(port) => port,
-                    None => {
-                        let message =
-                            format!("kind `{consumer_kind}` has no data input port `{port}`");
-                        self.issue(&field("toPort"), message);
-                        continue;
+            let to_port = match (&settings.to_port, described) {
+                (port, false) => port
+                    .as_deref()
+                    .and_then(|port| g::PortId::try_new(port).ok()),
+                (Some(port), true) => {
+                    match data_port(consumer.ports(), g::PortDirection::Input, port) {
+                        Some(port) => Some(port),
+                        None => {
+                            let message =
+                                format!("kind `{consumer_kind}` has no data input port `{port}`");
+                            self.issue(&field("toPort"), message);
+                            continue;
+                        }
                     }
-                },
-                None => match consumer.primaries().resolve(
+                }
+                (None, true) => match consumer.primaries().resolve(
                     consumer.ports(),
                     g::PortDirection::Input,
                     None,
                 ) {
-                    Ok(port) => port,
+                    Ok(port) => Some(port),
                     Err(error) => {
                         let message =
                             format!("kind `{consumer_kind}` has no primary input port: {error}");
@@ -304,35 +369,35 @@ impl Compiler<'_, '_> {
                     }
                 },
             };
-            let lane = source
-                .descriptor
-                .as_ref()
-                .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
-                && consumer
-                    .descriptor
-                    .as_ref()
-                    .is_some_and(|descriptor| descriptor.state_port_for(&to_port).is_some());
-            let Some(producer_id) = source.id.clone() else {
-                continue;
-            };
-            let from = g::Endpoint::new(producer_id, from_port.clone());
-            if let Some(first) = endpoints.insert((from.clone(), to_port.clone()), position) {
-                self.issue(
-                    &at,
-                    format!(
-                        "inputs[{first}] already reads `{}` port `{from_port}` into port `{to_port}`",
-                        settings.from
-                    ),
-                );
-                continue;
-            }
-            let label = settings.label.clone().unwrap_or_else(|| {
-                if Some(&from_port) == primary.as_ref() {
-                    settings.from.clone()
-                } else {
-                    format!("{}.{from_port}", settings.from)
+            if let (Some(from_port), Some(to_port), Some(producer_id)) =
+                (&from_port, &to_port, self.members[producer].id.clone())
+            {
+                let from = g::Endpoint::new(producer_id, from_port.clone());
+                if let Some(first) = endpoints.insert((from, to_port.clone()), position) {
+                    self.issue(
+                        &at,
+                        format!(
+                            "inputs[{first}] already reads `{}` port `{from_port}` into port `{to_port}`",
+                            settings.from
+                        ),
+                    );
+                    continue;
                 }
-            });
+            }
+            let label =
+                settings
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| match (&from_port, source_described) {
+                        (Some(port), true) if Some(port) != primary.as_ref() => {
+                            format!("{}.{port}", settings.from)
+                        }
+                        (Some(_), true) => settings.from.clone(),
+                        _ => match &settings.port {
+                            Some(port) => format!("{}.{port}", settings.from),
+                            None => settings.from.clone(),
+                        },
+                    });
             if settings.label.is_some() && !takes_labels {
                 self.issue(
                     &field("as"),
@@ -372,11 +437,35 @@ impl Compiler<'_, '_> {
                     "with a bootstrap provider the inputs are not asked for starting state",
                 );
             }
+            let (Some(from_port), Some(to_port)) = (from_port, to_port) else {
+                self.unconnected_input(
+                    index,
+                    producer,
+                    &settings,
+                    &field("pipe"),
+                    &field("policy"),
+                );
+                continue;
+            };
+            let (source, consumer) = (&self.members[producer], &self.members[index]);
+            let lane = source
+                .descriptor
+                .as_ref()
+                .is_some_and(|descriptor| descriptor.state_port_for(&from_port).is_some())
+                && consumer
+                    .descriptor
+                    .as_ref()
+                    .is_some_and(|descriptor| descriptor.state_port_for(&to_port).is_some());
+            let Some(producer_id) = source.id.clone() else {
+                continue;
+            };
+            let from = g::Endpoint::new(producer_id, from_port.clone());
             let requested = settings
                 .initial_state
                 .unwrap_or(mode == BootstrapMode::Inputs);
             let consumer = &self.members[index];
             let supplies = requested && lane;
+            let requires_running = supplies && !self.paired_starting_state(producer);
             let initial_state = (lane || !requested).then_some(requested);
             let Some(consumer_id) = consumer.id.clone() else {
                 continue;
@@ -388,7 +477,7 @@ impl Compiler<'_, '_> {
             let policy = self.policy(
                 settings.policy.as_ref(),
                 initial_state,
-                supplies,
+                requires_running,
                 &field("policy"),
                 &edge,
             );
@@ -405,6 +494,26 @@ impl Compiler<'_, '_> {
             let Some(pipe) = pipe else {
                 continue;
             };
+            // The engine fails a durable consumer at its first input from a
+            // producer that cannot be read again ("persistent graph
+            // processing cannot recover through volatile middleware").
+            let producer_member = &self.members[producer];
+            if producer_member.application
+                && producer_member.section == RoleSection::Sources
+                && producer_member.entry.admission.is_none()
+            {
+                if let Some(store) = self.durable_consumer(index) {
+                    let consumer = self.members[index].name;
+                    self.issue(
+                        &field("from"),
+                        format!(
+                            "`{consumer}` keeps its state in durable store `{store}`, so it reads only inputs it can read again after a restart; `{}` is an application source without `admission`, whose writes a restart loses: give it `admission`, or keep `{consumer}` on a volatile store",
+                            settings.from
+                        ),
+                    );
+                    continue;
+                }
+            }
             if let Some(kind) = self.durable_built_in(producer, &from_port) {
                 if !matches!(&pipe, g::DesiredPipe::Qos(qos) if qos.definition.durable) {
                     self.issue(
@@ -429,9 +538,57 @@ impl Compiler<'_, '_> {
                     policy,
                     pipe,
                 },
+                pipe_location: if settings.pipe.is_some() {
+                    field("pipe")
+                } else {
+                    at.clone()
+                },
             });
         }
         resolved
+    }
+
+    /// Checks the pipe and policy of an input that is not connected because
+    /// its producer's or consumer's ports are unknown (its `config` was
+    /// refused), over the ports it names, else `out` and `in`.
+    fn unconnected_input(
+        &mut self,
+        index: usize,
+        producer: usize,
+        settings: &InputSettings,
+        pipe: &Location,
+        policy: &Location,
+    ) {
+        let port = |name: Option<&String>, default: &str| {
+            g::PortId::try_new(name.map_or(default, String::as_str)).ok()
+        };
+        let (Some(from), Some(to), Some(producer_id), Some(consumer_id)) = (
+            port(settings.port.as_ref(), "out"),
+            port(settings.to_port.as_ref(), "in"),
+            self.members[producer].id.clone(),
+            self.members[index].id.clone(),
+        ) else {
+            return;
+        };
+        let edge = g::EdgeDefinition::new(
+            g::Endpoint::new(producer_id, from),
+            g::Endpoint::new(consumer_id, to),
+        );
+        self.policy(settings.policy.as_ref(), None, false, policy, &edge);
+        match self.members[producer].journal.clone() {
+            Some(journal) => {
+                self.journal_pipe(
+                    settings.pipe.as_ref(),
+                    &journal,
+                    &edge,
+                    pipe,
+                    &settings.from,
+                );
+            }
+            None => {
+                self.pipe(settings.pipe.as_ref(), producer, &edge, pipe);
+            }
+        }
     }
 
     /// One input's own settings, as stored values in the item of the
@@ -485,7 +642,7 @@ impl Compiler<'_, '_> {
         &mut self,
         entry: Option<&PolicyEntry>,
         initial_state: Option<bool>,
-        supplies: bool,
+        requires_running: bool,
         location: &Location,
         edge: &g::EdgeDefinition,
     ) -> g::RelationshipPolicy {
@@ -493,7 +650,7 @@ impl Compiler<'_, '_> {
         let Some(entry) = entry else {
             return g::RelationshipPolicy {
                 initial_state,
-                activation: if supplies {
+                activation: if requires_running {
                     g::ActivationCoupling::RequiresRunning
                 } else {
                     g::ActivationCoupling::Independent
@@ -603,7 +760,7 @@ impl Compiler<'_, '_> {
                 .unwrap_or(defaults.rebind_on_consumer_replace),
             activation: match lit(&entry.activation) {
                 Some(activation) => references::activation(activation),
-                None if supplies => g::ActivationCoupling::RequiresRunning,
+                None if requires_running => g::ActivationCoupling::RequiresRunning,
                 None => g::ActivationCoupling::Independent,
             },
             propagate_failure: lit(&entry.propagate_failure).unwrap_or(defaults.propagate_failure),
@@ -1021,6 +1178,10 @@ impl Compiler<'_, '_> {
             );
             return true;
         }
+        if member.descriptor.is_none() {
+            // Its ports are unknown: its `config` was refused.
+            return true;
+        }
         let input = only_port(
             member.ports(),
             g::PortDirection::Input,
@@ -1082,6 +1243,8 @@ impl Compiler<'_, '_> {
         let edge =
             g::EdgeDefinition::new(g::Endpoint::new(from, output), g::Endpoint::new(to, input));
         self.connection_sites(&edge, [(field, ConnectionSetting::Capacity)]);
+        self.connection_locations
+            .insert(edge.clone(), location.clone());
         self.relationships.push(g::DesiredRelationship {
             definition: edge,
             policy: g::RelationshipPolicy::default(),
@@ -1095,6 +1258,8 @@ impl Compiler<'_, '_> {
         let mut issues = Vec::new();
         for member in &mut self.members {
             for input in std::mem::take(&mut member.inputs) {
+                self.connection_locations
+                    .insert(input.relationship.definition.clone(), input.pipe_location);
                 self.relationships.push(input.relationship);
             }
             let Some(id) = &member.id else {

@@ -1,0 +1,63 @@
+# Seed for drasi-server/examples/configs/04-query-patterns/filter-and-projection.yaml (instance filter-projection-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: filter-projection-demo
+sources:
+  data-source:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 2000
+transformers:
+  positive-values:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value > 0
+        RETURN g.value AS Value, g.message AS Message, g.timestamp AS Timestamp
+  negative-values:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value < 0
+        RETURN g.value AS Value, g.timestamp AS Timestamp
+  message-pattern:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.message CONTAINS 'mock'
+        RETURN g.value AS Value, g.message AS Message
+  all-values:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN g.value AS Value, g.message AS Message
+reactions:
+  query-results:
+    kind: drasi.standard/log
+    inputs: [positive-values, negative-values, message-pattern, all-values]
+    config:
+      routes:
+        positive-values:
+          added:
+            template: '[positive] Value={{after.Value}} at {{after.Timestamp}}'
+        negative-values:
+          added:
+            template: '[negative] Value={{after.Value}} at {{after.Timestamp}}'
+        message-pattern:
+          added:
+            template: '[pattern] Matched: {{after.Message}} (value={{after.Value}})'
+        all-values:
+          added:
+            template: '[all] Value={{after.Value}} Message={{after.Message}}'

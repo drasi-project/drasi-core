@@ -1,0 +1,7 @@
+# An input naming a port its producer does not have.
+# expect: reactions.audit.inputs[0] :: late
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  audit: {kind: application, completion: handled, inputs: [orders.late]}

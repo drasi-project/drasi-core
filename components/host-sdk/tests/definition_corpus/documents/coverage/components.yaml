@@ -1,0 +1,40 @@
+# Coverage: the component fields a definition sets on each component: its
+# own autoStart and identity, the order it merges its inputs in, its
+# publication mode, what must survive a failure, readers of current output and
+# waiting for its readers.
+
+version: 1
+storage:
+  main: {kind: application}
+identityProviders:
+  db-login:
+    kind: drasi.test/identity
+    config: {username: drasi}
+sources:
+  orders:
+    kind: drasi.postgres/changes
+    identity: db-login
+    autoStart: false
+    config:
+      database: shop
+      user: drasi
+      publication: orders_pub
+      tables: [orders]
+  shipments: {kind: application, admission: {storage: main}}
+transformers:
+  late-orders:
+    kind: drasi.query/indexed
+    storage: main
+    publication: nonAtomic
+    inputMerge: eventTime
+    waitForReaders: true
+    recovery: {failureScope: processRestart, guarantees: [committedProcessing]}
+    inputs: [orders, shipments]
+    config:
+      query: MATCH (o:orders) WHERE o.status = 'late' RETURN o.id AS id
+reactions:
+  dashboard:
+    kind: drasi.network/sse-reaction
+    inputs: [late-orders]
+    snapshots: {outputs: [late-orders], maxReaders: 4, timeoutMs: 5000}
+    config: {port: 0}

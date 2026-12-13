@@ -1,0 +1,44 @@
+# Seed for drasi-core/examples/query/temperature.rs (instance temperature) — equivalent DrasiLib graph
+# Runtime-only (not in the seed): the program first pushes its initial data: nodes Component1 {name:
+#   Component1, temperature: 10}, Component2 {name: Component2, temperature: 15} and Limit1
+#   {max_temperature: 20}, and HAS_LIMIT relations Component1-Limit1 (Component1 -> Limit1) and
+#   Component2-Limit1 (Limit1 -> Component2); then every 3 s it pushes {temperature: <random 0..30>}
+#   updates for Component1 and Component2 and prints them, until Ctrl-C.
+# Note: the example drives drasi-core's ContinuousQuery directly (QueryBuilder with the Cypher parser and
+#   function set, in-memory indexes) without DrasiLib; this seed is the equivalent graph, and its
+#   instance and component names are chosen here. The example's elements use an empty source id.
+# Note: as written, the second HAS_LIMIT relation runs from Limit1 to Component2, so Component2 never
+#   matches the query (the README's output shows this).
+# Note: the program prints `Results affected` and Adding/Removing/Updating itself; here the log
+#   reaction prints to stdout in its compact form ([ADD] {after}, [UPDATE] {before} -> {after},
+#   [DELETE] {before}).
+# Note: the query starts empty and follows the pushed changes: bootstrap: none.
+
+version: 1
+instance:
+  id: temperature
+sources:
+  components:
+    kind: application
+    description: The program pushes the initial components, limit and relations, then temperature updates.
+transformers:
+  over-limit:
+    kind: drasi.query/indexed
+    inputs: [components]
+    bootstrap: none
+    config:
+      query: |
+        MATCH
+            (c:Component)-[:HAS_LIMIT]->(l:Limit)
+        WHERE c.temperature > l.max_temperature
+        RETURN
+            c.name AS component_name,
+            c.temperature AS component_temperature,
+            l.max_temperature AS limit_temperature
+reactions:
+  console:
+    kind: drasi.standard/log
+    inputs: [over-limit]
+    config:
+      output: stdout
+      format: compact

@@ -1,0 +1,4 @@
+# A value of the wrong type.
+# expect: defaults.pipeCapacity :: many
+version: 1
+defaults: {pipeCapacity: many}

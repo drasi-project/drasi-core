@@ -19,7 +19,11 @@ also uses. Neither factory needs a query evaluator or query index.
 cargo build -p drasi-transformer-middleware --features dynamic-plugin
 ```
 
-Both require `stream`, `middleware` and `pipeline`. Both `in` and `out` use
+Both require `middleware` and `pipeline`. Their output `stream` is derived: in a
+graph definition DrasiLib fills it with the `out` port's stream
+(`<component id>/out` unless the definition's `streams` field names one) and
+refuses a definition that writes it; a host building the configuration by hand
+supplies it. Both `in` and `out` use
 `GraphChangeCodec`. Each `middleware` entry is `{name, kind, config}`.
 
 The supported kinds are declared: the factories' configuration schemas

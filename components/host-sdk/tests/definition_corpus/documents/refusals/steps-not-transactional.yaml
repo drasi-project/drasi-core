@@ -1,0 +1,26 @@
+# A transaction step whose kind cannot take part in a transaction, and two
+# steps with one name.
+# expect: transformers.normalize.config.steps[0].kind :: transaction
+# expect: transformers.normalize.config.steps[2].name :: clean
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+transformers:
+  normalize:
+    kind: drasi.lib/transaction-transformer
+    inputs: [orders]
+    storage: main
+    config:
+      outboxCapacity: 16
+      steps:
+      - name: query
+        kind: drasi.query/indexed
+        config: {query: "MATCH (o:Order) RETURN o.id AS id"}
+      - name: clean
+        kind: drasi.lib/middleware-transformer
+        config: {middleware: [], pipeline: []}
+      - name: clean
+        kind: drasi.lib/middleware-transformer
+        config: {middleware: [], pipeline: []}

@@ -1,0 +1,7 @@
+# A plugin setting its schema does not have.
+# expect: reactions.audit.config.colour :: colour
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  audit: {kind: drasi.standard/log, inputs: [orders], config: {colour: red}}

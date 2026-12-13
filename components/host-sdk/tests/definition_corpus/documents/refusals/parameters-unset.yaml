@@ -1,0 +1,7 @@
+# A parameter with no value: none is given, it reads no environment variable
+# and it has no default.
+# expect: defaults.pipeCapacity :: no value
+version: 1
+parameters:
+  CAPACITY: {description: The capacity of every pipe.}
+defaults: {pipeCapacity: "${param:CAPACITY}"}

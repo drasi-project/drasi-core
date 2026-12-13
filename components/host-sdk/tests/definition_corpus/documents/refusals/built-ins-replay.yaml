@@ -1,0 +1,30 @@
+# A replay with two inputs, and a replay with two readers.
+# expect: transformers.both-replay.inputs :: exactly one input
+# expect: reactions.first-view.inputs :: exactly one reader
+# expect: reactions.second-view.inputs :: exactly one reader
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+transformers:
+  alerts:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}
+  totals:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN count(o) AS orders"}
+  alerts-replay:
+    kind: drasi.lib/query-replay
+    inputs: [alerts]
+  both-replay:
+    kind: drasi.lib/query-replay
+    inputs: [alerts, totals]
+reactions:
+  first-view: {kind: application, completion: handled, storage: main, inputs: [alerts-replay]}
+  second-view: {kind: application, completion: handled, storage: main, inputs: [alerts-replay]}
+  both-view: {kind: application, completion: handled, storage: main, inputs: [both-replay]}

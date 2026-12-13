@@ -1,0 +1,60 @@
+# Seed for drasi-server/examples/configs/03-reactions/log-with-templates.yaml (instance log-templates-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: log-templates-demo
+sources:
+  events:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 2000
+transformers:
+  alerts:
+    kind: drasi.query/indexed
+    inputs: [events]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value < 0
+        RETURN g.value AS AlertValue, g.message AS Message, g.timestamp AS Timestamp
+  metrics:
+    kind: drasi.query/indexed
+    inputs: [events]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value >= 0
+        RETURN g.value AS MetricValue, g.timestamp AS Timestamp
+  all-events:
+    kind: drasi.query/indexed
+    inputs: [events]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN g.value AS Value, g.message AS Message, g.timestamp AS Timestamp
+reactions:
+  formatted-output:
+    kind: drasi.standard/log
+    inputs: [alerts, metrics, all-events]
+    config:
+      defaultTemplate:
+        added:
+          template: '[INFO] {{query_name}}: value={{after.Value}} message={{after.Message}}'
+        updated:
+          template: '[INFO] {{query_name}} updated: value={{after.Value}}'
+        deleted:
+          template: '[INFO] {{query_name}}: removed value={{before.Value}}'
+      routes:
+        alerts:
+          added:
+            template: '[ALERT] ⚠ Value={{after.AlertValue}} at {{after.Timestamp}}'
+          deleted:
+            template: '[ALERT] ✓ Alert cleared (was {{before.AlertValue}})'
+        metrics:
+          added:
+            template: '[METRIC] + value={{after.MetricValue}} at {{after.Timestamp}}'
+          updated:
+            template: '[METRIC] ~ value={{after.MetricValue}}'

@@ -30,6 +30,10 @@ Minimal configuration:
 {"stream": "sqlite/out", "path": "data/app.db", "tables": ["items"], "restApi": true}
 ```
 
+`stream` is derived: a graph definition leaves it out and DrasiLib fills
+it with the `out` port's stream; a host building the configuration by hand
+supplies it, as here.
+
 The REST listener is off by default and binds loopback; a non-loopback
 address needs `authToken` (a secret) or `allowUnauthenticated: true`.
 

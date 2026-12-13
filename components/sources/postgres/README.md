@@ -38,6 +38,10 @@ Minimal configuration (a managed slot, created by the source on first start):
  "password": {"secret": "postgres-password"}, "publication": "drasi_orders"}
 ```
 
+`stream` is derived: a graph definition leaves it out and DrasiLib fills
+it with the `out` port's stream; a host building the configuration by hand
+supplies it, as here.
+
 Initial data comes from the paired providers in
 [`drasi-bootstrap-postgres`](../../bootstrap/postgres), which
 take the same settings.

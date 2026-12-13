@@ -80,6 +80,7 @@ impl Compiler<'_, '_> {
         self.members[index].config = config;
         if failed {
             self.members[index].valid = false;
+            self.members[index].config_refused = true;
             return;
         }
         let mut configuration = self.members[index].config.clone();
@@ -90,7 +91,10 @@ impl Compiler<'_, '_> {
                 member.descriptor = Some(specification.descriptor.clone());
                 member.specification = Some(specification);
             }
-            None => self.members[index].valid = false,
+            None => {
+                self.members[index].valid = false;
+                self.members[index].config_refused = true;
+            }
         }
     }
 

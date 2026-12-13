@@ -1,0 +1,5 @@
+# An admission journal on a volatile store.
+# expect: sources.orders.admission.storage :: volatile
+version: 1
+sources:
+  orders: {kind: application, admission: {storage: memory}}

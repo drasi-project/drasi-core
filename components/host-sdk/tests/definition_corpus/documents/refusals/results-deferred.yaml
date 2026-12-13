@@ -1,0 +1,11 @@
+# `results`, which this version does not have.
+# expect: transformers.totals.results :: results
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    results: true
+    config: {query: "MATCH (o:Order) RETURN o.id AS id"}

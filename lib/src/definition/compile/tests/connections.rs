@@ -271,6 +271,41 @@ reactions:
     assert!(refused_at(&error, "reactions.notify.bootstrap").contains("no bootstrap input port"));
 }
 
+/// An input that supplies starting state waits for its producer to run,
+/// unless the producer is a source whose starting state comes from a
+/// provider paired with it: that source hands its readers their starting
+/// state as part of its own start. An authored `activation` wins.
+#[test]
+fn an_input_from_a_source_with_a_paired_provider_does_not_wait_for_it() {
+    let desired = compile_yaml(
+        r#"
+version: 1
+sources:
+  orders: {kind: test/coordinated-source, bootstrap: {provider: orders-snapshot}}
+  returns: {kind: test/coordinated-source, bootstrap: {provider: returns-snapshot}}
+bootstrapProviders:
+  orders-snapshot: {kind: test/paired-provider}
+  returns-snapshot: {kind: test/provider}
+transformers:
+  paired: {kind: test/transformer, inputs: [orders]}
+  unpaired: {kind: test/transformer, inputs: [returns]}
+  authored:
+    kind: test/transformer
+    inputs: [{from: orders, policy: {activation: requiresRunning}}]
+"#,
+    )
+    .unwrap();
+    for (producer, consumer, activation) in [
+        ("orders", "paired", ActivationCoupling::Independent),
+        ("returns", "unpaired", ActivationCoupling::RequiresRunning),
+        ("orders", "authored", ActivationCoupling::RequiresRunning),
+    ] {
+        let input = relationship(&desired, producer, consumer);
+        assert_eq!(input.policy.initial_state, Some(true), "{consumer}");
+        assert_eq!(input.policy.activation, activation, "{consumer}");
+    }
+}
+
 #[test]
 fn qos_pipes_share_one_channel_per_producer_port_and_store() {
     let text = r#"

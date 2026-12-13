@@ -1,0 +1,75 @@
+# Seed for drasi-server/examples/postgres/recipes/getting-started-server.yaml (instance getting-started-server)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: getting-started-server
+sources:
+  postgres-messages:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: postgres-messages-bootstrap
+    config:
+      host: ${env:POSTGRES_HOST:-localhost}
+      port: ${env:POSTGRES_PORT:-5432}
+      database: ${env:POSTGRES_DATABASE:-getting_started}
+      user: ${env:POSTGRES_USER:-drasi_user}
+      password: ${env:POSTGRES_PASSWORD}
+      sslMode: prefer
+      tables: [message]
+      publication: drasi_getting_started_pub
+      tableKeys:
+      - table: message
+        keyColumns: [messageid]
+      coordinatedSnapshot: true
+bootstrapProviders:
+  postgres-messages-bootstrap:
+    kind: drasi.postgres/coordinated-changes-bootstrap
+transformers:
+  hello-world-from:
+    kind: drasi.query/indexed
+    inputs: [postgres-messages]
+    config:
+      query: |
+        MATCH (m:message {message: 'Hello World'})
+        RETURN m.messageid AS MessageId, m.from AS MessageFrom
+  message-count:
+    kind: drasi.query/indexed
+    inputs: [postgres-messages]
+    config:
+      query: |
+        MATCH (m:message)
+        RETURN m.message AS Message, count(m) AS Frequency
+  inactive-people:
+    kind: drasi.query/indexed
+    inputs: [postgres-messages]
+    config:
+      query: |
+        MATCH (m:message)
+        WITH m.from AS MessageFrom, max(drasi.changeDateTime(m)) AS LastMessageTimestamp
+        WHERE LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 })
+          OR drasi.trueLater(
+               LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 }),
+               LastMessageTimestamp + duration({ seconds: 20 })
+             )
+        RETURN MessageFrom, LastMessageTimestamp
+reactions:
+  log-all-queries:
+    kind: drasi.standard/log
+    inputs: [hello-world-from, message-count, inactive-people]
+    config:
+      defaultTemplate:
+        added:
+          template: '[{{query_name}}] + {{after}}'
+        updated:
+          template: '[{{query_name}}] ~ {{before}} -> {{after}}'
+        deleted:
+          template: '[{{query_name}}] - {{before}}'
+  sse-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [hello-world-from, message-count, inactive-people]
+    config:
+      host: ${env:SSE_HOST:-0.0.0.0}
+      port: ${env:SSE_PORT:-8081}
+      ssePath: /events
+      heartbeatIntervalMs: 30000

@@ -1,0 +1,13 @@
+# A pipe setting other than `subscriber` and `start` on an input that reads a
+# source with `admission`.
+# expect: reactions.audit.inputs[0].pipe.capacity :: admission
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+reactions:
+  audit:
+    kind: application
+    completion: handled
+    inputs: [{from: orders, pipe: {capacity: 8}}]

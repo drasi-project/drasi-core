@@ -1,0 +1,52 @@
+# Seed for drasi-server/examples/postgres/recipes/getting-started-step-5.yaml (instance ccc77569-0c72-4865-ac2b-3cde1ef03d8d)
+# Not in the seed (Drasi Server settings): autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
+sources:
+  my-postgres:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: my-postgres-bootstrap
+    config:
+      host: ${env:DB_HOST:-localhost}
+      port: 5432
+      database: getting_started
+      user: drasi_user
+      password: ${env:POSTGRES_PASSWORD}
+      tables: [Message]
+      publication: drasi_pub
+      sslMode: prefer
+      tableKeys:
+      - table: Message
+        keyColumns: [MessageId]
+      coordinatedSnapshot: true
+bootstrapProviders:
+  my-postgres-bootstrap:
+    kind: drasi.postgres/coordinated-changes-bootstrap
+transformers:
+  all-messages:
+    kind: drasi.query/indexed
+    inputs: [my-postgres]
+    config:
+      query: |
+        MATCH (m:Message)
+        RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+      language: gql
+  hello-world-senders:
+    kind: drasi.query/indexed
+    inputs: [my-postgres]
+    config:
+      query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
+  message-counts:
+    kind: drasi.query/indexed
+    inputs: [my-postgres]
+    config:
+      query: MATCH (m:Message) RETURN m.Message AS MessageText, count(m) AS Count
+reactions:
+  log-reaction:
+    kind: drasi.standard/log
+    inputs: [all-messages, hello-world-senders]
+    config:
+      routes: {}

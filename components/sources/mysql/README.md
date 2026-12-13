@@ -45,6 +45,10 @@ Minimal configuration:
  "password": {"secret": "mysql-password"}, "tables": ["orders"]}
 ```
 
+`stream` is derived: a graph definition leaves it out and DrasiLib fills
+it with the `out` port's stream; a host building the configuration by hand
+supplies it, as here.
+
 Initial data comes from the paired providers in
 [`drasi-bootstrap-mysql`](../../bootstrap/mysql), which take the
 same flat settings. MariaDB is not supported.

@@ -117,7 +117,8 @@ Updates are planned by `component::plan`:
   `streamIdleTimeoutMs`. These are read per call or per stream.
 - **Stop:** everything bound into the tonic server at start: address, port,
   `timeoutMs`, `maxMessageBytes`, capacities, `headerReadTimeoutMs` and TLS.
-- **Replace:** `stream`.
+- **Replace:** `stream` (derived from the graph, so a changed `streams` field
+  or component ID changes it).
 
 Apply re-checks the current configuration, the plan and the exposure rule
 before changing anything.

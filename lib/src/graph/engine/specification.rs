@@ -947,6 +947,13 @@ pub trait ComponentFactory: Send + Sync {
     fn transactional_step(&self) -> bool {
         false
     }
+    /// Whether this bootstrap provider factory is paired with the source it
+    /// serves: it reads the source's own settings and hands the source its
+    /// coordinated starting state. A graph definition does not make a
+    /// reader of such a source wait for it to run. The default is no.
+    fn pairs_with_source(&self) -> bool {
+        false
+    }
     /// The dependency slots a graph definition binds for this factory's
     /// components, by name. The default is every dependency the descriptor
     /// declares; a factory whose descriptor also accepts resources of

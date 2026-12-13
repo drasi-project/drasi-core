@@ -1,0 +1,40 @@
+# Seed for drasi-server/examples/playground/server/playground.yaml (instance playground-server)
+# Note: includes the source the app creates when the instance has none
+#   (app/src/components/SourceManager.tsx:29-49)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+# Runtime-only (not in the seed): everything a user creates in the UI (app/src/services/DrasiClient.ts):
+#   - sources from the form: kind http, host 0.0.0.0, port 9000 + current source count, timeoutMs 10000
+#     (SourceManager.tsx:59-81); the "example source" button posts product-catalog, but only while there are no
+#     sources (SourceManager.tsx:118-137)
+#   - queries: {id, query, autoStart, inputs: [selected sources], queryLanguage: Cypher, enableBootstrap: true}
+#     (DrasiClient.ts:201-221). The editor starts with MATCH (n) RETURN n; its template presets
+#     (QueryManager.tsx:36-62) only fill the editor:
+#     All Products: MATCH (p:Product)\nRETURN elementId(p) AS id, p.name AS name, p.category AS category, p.price AS price, p.stock AS stock
+#     Low Stock Items: MATCH (p:Product)\nWHERE p.stock < 10\nRETURN elementId(p) AS id, p.name AS name, p.stock AS stock, p.category AS category
+#     Electronics Category: MATCH (p:Product)\nWHERE p.category = 'Electronics'\nRETURN elementId(p) AS id, p.name AS name, p.price AS price, p.stock AS stock
+#     Price Range $100-$500: MATCH (p:Product)\nWHERE p.price >= 100 AND p.price <= 500\nRETURN elementId(p) AS id, p.name AS name, p.price AS price\nORDER BY p.price DESC
+#     Category Summary: MATCH (p:Product)\nRETURN p.category AS category, COUNT(p) AS product_count, AVG(p.price) AS avg_price\nORDER BY product_count DESC
+#   - one SSE reaction per query, sse-<query>: kind sse, queries [<query>], host 0.0.0.0, port 8381 + the number of
+#     sse reactions the page already tracks, ssePath /events, heartbeatIntervalMs 15000; created with each query and,
+#     when the app loads, for every existing query (DrasiClient.ts:43-75, :388-446); deleting a query deletes it
+#   - data pushed through POST /api/v1/instances/playground-server/sources/<id>/push, including "Load Example Data"
+#     (ten example products under the selected type label, app/src/components/DataTable.tsx:32-43)
+# Note: demo-source is the only component the app creates without a user action. With it in the seed, the app's
+#   "no sources" branch never runs, so it neither posts demo-source nor shows the product-catalog button (whose
+#   body uses the legacy source_type/auto_start/timeout_ms fields and no kind).
+# Note: as the app writes it, demo-source listens on 0.0.0.0 without authToken; the http-source refuses a
+#   non-loopback listener unless authToken or allowUnauthenticated is set. The per-query sse reactions would meet the
+#   same rule as drasi.network/sse-reaction, which also sends no CORS headers by default (corsAllowedOrigins) and frames
+#   changes as {output, sequence, publishedAt, changes}, not the {queryId, results, timestamp} the app's SSE client
+#   parses.
+
+version: 1
+instance:
+  id: playground-server
+sources:
+  demo-source:
+    kind: drasi.network/http-source
+    config:
+      host: 0.0.0.0
+      port: 9000
+      timeoutMs: 10000

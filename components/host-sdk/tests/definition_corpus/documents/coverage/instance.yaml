@@ -1,0 +1,87 @@
+# Coverage: every instance and telemetry setting, a parameter read from the
+# environment, every default, and declared stores, secret stores and identity
+# providers with every field. A PostgreSQL source takes its login from the
+# default identity provider; an HTTP reaction reads its token from the secret
+# store.
+
+version: 1
+parameters:
+  THRESHOLD:
+    env: CORPUS_THRESHOLD
+    default: 100
+    description: The order total above which an order is reported.
+instance:
+  id: coverage-instance
+  allowExternalComponentIds: false
+  activationTimeoutMs: 300000
+  startupTimeoutMs: 600000
+  shutdownTimeoutMs: 60000
+  constructionTimeoutMs: 5000
+  resourceConstructionTimeoutMs: 30000
+  cleanupTimeoutMs: 5000
+  feedbackShutdown: false
+  telemetry:
+    profile: basic
+    tracing: true
+    metrics: true
+    excludeMetrics: [drasi.queue]
+    sampling: 0.5
+    requireDistributedTracing: false
+    requirePluginMetrics: false
+    requirePluginQueryObservations: false
+    handledBranchLatency: {maxRecords: 1024, maxBytes: 1048576}
+    traceDirectives: drasi=debug
+    linkLimits: {maxLinks: 64, maxBytes: 32768}
+defaults:
+  storage:
+    sources: main
+    bootstrapProviders: main
+    transformers: main
+    reactions: main
+    services: main
+  identity: db-login
+  autoStart: true
+  pipeCapacity: 32
+  bootstrapPipeCapacity: 16
+  pipeRequirements: [fifoPerStream]
+  snapshots: {maxReaders: 8, timeoutMs: 10000}
+storage:
+  main:
+    kind: drasi.rocksdb/indexes
+    version: "1"
+    description: Durable indexes.
+    config: {path: ./state/coverage/indexes}
+secretStores:
+  vault:
+    kind: drasi.file/secret-store
+    version: "1"
+    description: Secrets read from a file.
+    config: {path: ./secrets.json}
+identityProviders:
+  db-login:
+    kind: drasi.test/identity
+    version: "1"
+    description: Fixed test credentials.
+    config: {username: drasi}
+    context: {tenant: shop}
+sources:
+  orders:
+    kind: drasi.postgres/changes
+    config:
+      database: shop
+      user: drasi
+      publication: orders_pub
+      tables: [orders]
+transformers:
+  large-orders:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config:
+      query: MATCH (o:orders) WHERE o.total > ${param:THRESHOLD} RETURN o.id AS id, o.total AS total
+reactions:
+  notify:
+    kind: drasi.network/http-reaction
+    inputs: [large-orders]
+    config:
+      baseUrl: https://hooks.example.com
+      token: ${secret:WEBHOOK_TOKEN}

@@ -7,8 +7,11 @@
 cargo build -p drasi-transformer-arithmetic --features dynamic-plugin
 ```
 
-Both `in` and `out` use `GraphChangeCodec`. Configuration requires `stream`;
-defaults are `field="value"`, `add=0`, `multiply=1`,
+Both `in` and `out` use `GraphChangeCodec`. The output `stream` is derived: in a
+graph definition DrasiLib fills it with the `out` port's stream
+(`<component id>/out` unless the definition's `streams` field names one) and
+refuses a definition that writes it; a host building the configuration by hand
+supplies it. Defaults are `field="value"`, `add=0`, `multiply=1`,
 `counterProperty="batch_count"`. Arithmetic is `(value + add) * multiply`, with
 checked integer overflow and explicit type errors.
 

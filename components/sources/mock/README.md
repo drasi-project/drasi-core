@@ -36,6 +36,10 @@ This emits the five sensor nodes, one per second, then the mesh relations,
 and from then on sensor updates, relation strength updates and rewired
 chords.
 
+`stream` is derived: a graph definition leaves it out and DrasiLib fills
+it with the `out` port's stream; a host building the configuration by hand
+supplies it, as the example does.
+
 - **[DESIGN.md](DESIGN.md)**: generation model and data mapping, ordering,
   lifecycle, management, bootstrap, limitations and
   differences from `drasi-source-mock`.

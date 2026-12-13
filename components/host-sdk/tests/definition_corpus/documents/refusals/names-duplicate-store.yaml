@@ -1,0 +1,9 @@
+# One name for a store and a secret store.
+# expect: storage.vault :: also declared under secretStores
+version: 1
+storage:
+  vault: {kind: memory}
+secretStores:
+  vault:
+    kind: drasi.file/secret-store
+    config: {path: ./secrets.json}

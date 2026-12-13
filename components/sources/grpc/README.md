@@ -20,6 +20,9 @@ in `drasi-grpc-common`; there is no local copy of `common.proto`.
   and operations.
 
 Minimal configuration: `{"stream": "telemetry"}` listens on `127.0.0.1:50051`.
+`stream` is derived: a graph definition leaves it out (so its minimal settings
+are empty) and DrasiLib fills it with the `out` port's stream; only a host
+building the configuration by hand supplies it.
 Listening on another address requires `authToken` or an explicit
 `allowUnauthenticated: true`.
 

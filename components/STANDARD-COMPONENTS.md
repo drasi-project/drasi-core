@@ -9,17 +9,21 @@ are `"1"` and configuration versions are `1`.
 
 | Implementation | Role | Configuration |
 |---|---|---|
-| `drasi.standard/counter` | `EnvelopeSource` | `stream` required; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
-| `drasi.standard/mock` | `EnvelopeSource` | `stream` required; `dataType={"type":"generic"}` (`counter`, `generic`, `sensorReading` with `sensorCount=5`, `mesh=false`), `intervalMs=5000` |
-| `drasi.standard/middleware` | `Transformer` | Required `stream`, `middleware`, `pipeline`; declared stateless kinds `decoder`, `map`, `parseJson`, `promote`, `relabel` (the schema rejects others at binding) |
+| `drasi.standard/counter` | `EnvelopeSource` | `stream` derived; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
+| `drasi.standard/mock` | `EnvelopeSource` | `stream` derived; `dataType={"type":"generic"}` (`counter`, `generic`, `sensorReading` with `sensorCount=5`, `mesh=false`), `intervalMs=5000` |
+| `drasi.standard/middleware` | `Transformer` | Required `middleware`, `pipeline`; `stream` derived; declared stateless kinds `decoder`, `map`, `parseJson`, `promote`, `relabel` (the schema rejects others at binding) |
 | `drasi.standard/stateful-middleware` | `Transformer` | The same pipeline configuration and kinds, plus the stateful transformer options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
-| `drasi.standard/view` | `Transformer` | Required `stream`, `middleware`, `pipeline`; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful transformer |
+| `drasi.standard/view` | `Transformer` | Required `middleware`, `pipeline`; `stream` derived; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful transformer |
 | `drasi.standard/capture` | `EnvelopeReaction` | `path` required; `append=false` |
-| `drasi.standard/arithmetic` | `Transformer`, optional transaction participant | `stream` required; `field="value"`, `add=0`, `multiply=1`, `counterProperty="batch_count"` |
+| `drasi.standard/arithmetic` | `Transformer`, optional transaction participant | `stream` derived; `field="value"`, `add=0`, `multiply=1`, `counterProperty="batch_count"` |
 
 Every data port uses `GraphChangeCodec::schema()`. Sources expose `out`, reactions
-expose `in`, and transformers expose both. Configuration getters return the
-complete normalized configuration, including defaults, never transient counters.
+expose `in`, and transformers expose both. A derived `stream` is the stream of
+the `out` port: in a graph definition DrasiLib fills it (`<component id>/out`
+unless the definition's `streams` field names one) and refuses a definition
+that writes it; a host building a configuration by hand supplies it.
+Configuration getters return the complete normalized configuration, including
+defaults, never transient counters.
 Construction performs validation only; file/timer work begins in host-owned
 lifecycle/data operations.
 

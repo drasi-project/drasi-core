@@ -1,0 +1,5 @@
+# A version of a kind that is not registered.
+# expect: sources.orders.version :: 9
+version: 1
+sources:
+  orders: {kind: drasi.standard/mock, version: "9"}

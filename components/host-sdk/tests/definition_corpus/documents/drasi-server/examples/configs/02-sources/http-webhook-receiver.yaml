@@ -1,0 +1,41 @@
+# Seed for drasi-server/examples/configs/02-sources/http-webhook-receiver.yaml (instance http-source-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: http-source-demo
+sources:
+  webhook-receiver:
+    kind: drasi.network/http-source
+    config:
+      host: 0.0.0.0
+      port: 9000
+      timeoutMs: 30000
+transformers:
+  all-events:
+    kind: drasi.query/indexed
+    inputs: [webhook-receiver]
+    config:
+      query: |
+        MATCH (e:Event)
+        RETURN e.id AS EventId, e.type AS EventType, e.data AS Data
+  high-value-events:
+    kind: drasi.query/indexed
+    inputs: [webhook-receiver]
+    config:
+      query: |
+        MATCH (e:Event)
+        WHERE e.amount > 1000
+        RETURN e.id AS EventId, e.amount AS Amount
+reactions:
+  event-logger:
+    kind: drasi.standard/log
+    inputs: [all-events, high-value-events]
+    config:
+      routes:
+        all-events:
+          added:
+            template: '[HTTP] Event {{after.EventId}} ({{after.EventType}}): {{after.Data}}'
+        high-value-events:
+          added:
+            template: '[HTTP] HIGH VALUE: Event {{after.EventId}} amount={{after.Amount}}'

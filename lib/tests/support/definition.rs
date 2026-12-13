@@ -45,11 +45,16 @@ pub struct Application {
 }
 
 impl Application {
-    /// Supplies the constructor of the application source `name`.
+    /// Supplies the constructor of the application source `name`. A source
+    /// with `admission` is built over its journal, and has no handle.
     pub fn source(&self, builder: DrasiLibBuilder, name: &str) -> DrasiLibBuilder {
         let sources = self.sources.clone();
         let key = name.to_owned();
         builder.with_application_component(name, move |context: ApplicationContext| {
+            if context.admission.is_some() {
+                let source = ApplicationSource::durable_for(&context)?;
+                return Ok(ConstructedComponent::source(Box::new(source)));
+            }
             let (source, handle) = ApplicationSource::channel_for(&context, capacity())?;
             sources.lock().expect("sources").insert(key.clone(), handle);
             Ok(ConstructedComponent::source(Box::new(source)))

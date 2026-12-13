@@ -8,7 +8,7 @@ projection and lifecycle these settings control.
 
 | Field | Type | Default | Range | Secret | Update boundary | Description |
 |---|---|---|---|---|---|---|
-| `stream` | string | **required** | nonempty stream id | | Replace | Output stream identifier; must match the graph's binding for the `out` port. |
+| `stream` | string | derived | nonempty stream id | | Replace | Output stream identifier. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it. A host building the configuration by hand supplies it; it must match the graph's binding for the `out` port. |
 | `host` | string | `127.0.0.1` | literal IP | | Stop | Address both listeners bind. A non-loopback address requires `authToken` or `allowUnauthenticated`. |
 | `protocols` | array | `["grpc"]` | one or both of `grpc`, `http`, no duplicates | | Stop | OTLP transports to serve. |
 | `grpcPort` | integer | `4317` | 0–65535 | | Stop | OTLP/gRPC port, when `protocols` contains `grpc`. Zero picks an available port. |

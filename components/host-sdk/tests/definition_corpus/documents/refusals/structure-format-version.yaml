@@ -1,0 +1,3 @@
+# A format version this release does not read.
+# expect: version :: unsupported format version 2
+version: 2

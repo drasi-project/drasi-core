@@ -1,0 +1,10 @@
+# A derived setting written by the author.
+# expect: transformers.totals.config.stream :: derived
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN o.id AS id", stream: totals/out}

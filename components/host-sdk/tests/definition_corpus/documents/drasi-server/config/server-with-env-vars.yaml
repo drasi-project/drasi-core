@@ -1,0 +1,60 @@
+# Seed for drasi-server/config/server-with-env-vars.yaml (instance ${SERVER_ID:-drasi-server-1})
+# Not in the seed (Drasi Server settings): apiVersion, host, logLevel, persistConfig, port
+# Note: the PostgreSQL source requires a publication, which the example does not name; it reads DB_PUBLICATION like
+#   the other connection settings.
+
+version: 1
+instance:
+  id: drasi-server-1
+sources:
+  my-postgres-db:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: my-postgres-db-bootstrap
+    config:
+      host: ${env:DB_HOST}
+      port: ${env:DB_PORT:-5432}
+      database: ${env:DB_NAME}
+      user: ${env:DB_USER}
+      password: ${env:DB_PASSWORD}
+      publication: ${env:DB_PUBLICATION}
+      coordinatedSnapshot: true
+  webhook-receiver:
+    kind: drasi.network/http-source
+    config:
+      host: ${env:WEBHOOK_HOST:-0.0.0.0}
+      port: ${env:WEBHOOK_PORT:-9000}
+bootstrapProviders:
+  my-postgres-db-bootstrap:
+    kind: drasi.postgres/coordinated-changes-bootstrap
+transformers:
+  high-value-orders:
+    kind: drasi.query/indexed
+    inputs: [my-postgres-db]
+    config:
+      query: |
+        MATCH (o:Order)
+        WHERE o.total > 1000
+        RETURN o.id AS order_id, o.total AS total, o.customer AS customer
+reactions:
+  log-high-value-orders:
+    kind: drasi.standard/log
+    inputs: [high-value-orders]
+  notify-high-value-orders:
+    kind: drasi.network/http-reaction
+    inputs: [high-value-orders]
+    config:
+      baseUrl: ${env:WEBHOOK_URL}
+      outputTemplates:
+        routes:
+          high-value-orders:
+            added:
+              url: /notifications/high-value
+              method: POST
+              body: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
+  sse-high-value-orders:
+    kind: drasi.network/sse-reaction
+    inputs: [high-value-orders]
+    config:
+      host: ${env:SSE_HOST:-0.0.0.0}
+      port: ${env:SSE_PORT:-8081}

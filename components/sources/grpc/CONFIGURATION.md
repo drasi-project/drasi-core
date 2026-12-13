@@ -14,7 +14,7 @@ and the HTTP-only `maxBatchSize`, are rejected.
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|
-| `stream` | string | required | Nonempty stream ID. It must match the graph's stream binding and, when durable, the QoS channel's stream. | Replace |
+| `stream` | string | derived | Nonempty stream ID. In a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it. A host building the configuration by hand outside a definition supplies it; it must match the graph's stream binding and, when durable, the QoS channel's stream. | Replace |
 | `host` | string | `127.0.0.1` | Literal IP address. A non-loopback address requires `authToken` or `allowUnauthenticated`. | Stop |
 | `port` | integer | `50051` | `0..=65535`. `0` picks a free port, which is shown only in the log. | Stop |
 | `timeoutMs` | integer | `60000` | ≥ 1. Unary admission deadline. The transport deadline is set slightly above it. | Stop |

@@ -1,0 +1,5 @@
+# An unknown key whose value is a reference.
+# expect: sources.orders.enabled :: unknown key
+version: 1
+sources:
+  orders: {kind: application, enabled: "${env:ORDERS_ENABLED}"}

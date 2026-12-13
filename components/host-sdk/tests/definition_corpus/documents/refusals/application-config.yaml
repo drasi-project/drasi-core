@@ -1,0 +1,5 @@
+# `config` on an application component.
+# expect: sources.orders.config :: config
+version: 1
+sources:
+  orders: {kind: application, config: {path: orders.json}}
