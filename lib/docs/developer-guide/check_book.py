@@ -193,6 +193,8 @@ def compile_contexts(project):
         "query-factory": "",
         "provider-resource": f"{provider}, {batch}, indexes: ResourceId, specification: ComponentSpecification, factory: Arc<dyn ComponentFactory>",
         "identity-provider": "items",
+        "index-provider-factory": "items",
+        "index-owner-inventory": "items",
         "provider-instances": "secrets_file: &Path, warehouse_identity_plugin: fn() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition>",
         "secret-reference": "",
         "credential-request": "service: drasi_plugin_sdk::CredentialService",
@@ -259,13 +261,6 @@ def test_starter(test, network):
             ]:
                 subprocess.run(["cargo", *arguments], cwd=project, env=environment, check=True)
         if network:
-            subprocess.run([
-                "cargo", "build", "--locked", "--quiet",
-                "-p", "drasi-source-http",
-                "-p", "drasi-reaction-sse",
-                "-p", "drasi-reaction-http",
-                "--features", "dynamic-plugin",
-            ], cwd=REPOSITORY, env=environment, check=True)
             build = subprocess.run([
                 "cargo", "build", "--locked", "--quiet", "--features", "plugins",
                 "--message-format=json",
@@ -282,6 +277,20 @@ def test_starter(test, network):
                     executable = Path(message["executable"])
             if executable is None:
                 raise SystemExit("Cargo did not report the Stockroom executable.")
+            # Stockroom links the HTTP reaction as a dependency. That build
+            # writes a library without the plugin export to the same paths,
+            # so remove it and build the loadable libraries afterwards.
+            for directory in [executable.parent, executable.parent / "deps"]:
+                for extension in ["so", "dylib", "dll"]:
+                    for name in ["libdrasi_reaction_http", "drasi_reaction_http"]:
+                        (directory / f"{name}.{extension}").unlink(missing_ok=True)
+            subprocess.run([
+                "cargo", "build", "--locked", "--quiet",
+                "-p", "drasi-source-http",
+                "-p", "drasi-reaction-sse",
+                "-p", "drasi-reaction-http",
+                "--features", "dynamic-plugin",
+            ], cwd=REPOSITORY, env=environment, check=True)
             subprocess.run([
                 sys.executable, str(BOOK / "network_smoke.py"),
                 "--binary", str(executable),

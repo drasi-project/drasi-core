@@ -1,0 +1,34 @@
+# The tracked notifier: the host records each delivered reorder in a RocksDB store.
+version: 1
+storage:
+  ledger:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: state/ledger
+sources:
+  inventory:
+    kind: stockroom/warehouse-feed
+    config:
+      path: inventory.json
+continuousModels:
+  low-stock:
+    kind: drasi.query/indexed
+    storage: ledger
+    inputs:
+      - from: inventory
+        pipe: {kind: qos, capacity: 64, storage: ledger}
+    config:
+      query: >-
+        MATCH (p:Product) WHERE p.quantity < p.minimum
+        RETURN p.sku AS sku, p.quantity AS quantity
+reactions:
+  supplier:
+    kind: stockroom/tracked-notifier
+    inputs: [low-stock]
+    storage: ledger
+    delivery:
+      maxStreams: 4
+      receiptsPerStream: 64
+    config:
+      path: reorders.txt
+      onPermanentFailure: stall

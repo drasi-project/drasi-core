@@ -244,17 +244,17 @@ Every reaction runs the shared conformance suite from
 `drasi-plugin-sdk` (feature `test-support`):
 
 ```rust
-use drasi_plugin_sdk::testing::{SinkConformance, SinkProbe};
+use drasi_plugin_sdk::testing::{ReactionConformance, ReactionProbe};
 
 struct Probe; // builds inputs and observes (or breaks) the destination
 #[async_trait::async_trait]
-impl SinkProbe for Probe {
+impl ReactionProbe for Probe {
     fn input(&self, sequence: u64) -> anyhow::Result<InputEnvelope> { /* ... */ }
     async fn expect_delivered(&self, configuration: &serde_json::Value, count: usize) -> anyhow::Result<()> { /* ... */ }
     async fn set_available(&self, available: bool) -> anyhow::Result<bool> { /* ... */ }
 }
 
-let suite = SinkConformance::new(&MyFactory, "<component uuid>", inputs)?;
+let suite = ReactionConformance::new(&MyFactory, "<component uuid>", inputs)?;
 suite.lifecycle(config.clone(), &Probe).await?;           // start, pause, Drain/Abort, restart, dispose
 suite.retry_after_failure(config.clone(), &Probe).await?; // a failed input retries without a restart
 suite.erase(config.clone()).await?;                       // erase twice succeeds
@@ -267,7 +267,7 @@ suite.apply(current, proposed, &Probe).await?;            // live in-place and r
 
 Run the suite on both Tokio flavours, linked and against the built dynamic
 library through the Host SDK's `LoadedTarget` with
-`SinkConformance::with_target` (see the source guide; a loaded repeated Start is
+`ReactionConformance::with_target` (see the source guide; a loaded repeated Start is
 acknowledged rather than refused). Also test the destination protocol, the
 security boundaries and the delivery profile's duplicate behaviour.
 

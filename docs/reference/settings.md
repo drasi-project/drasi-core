@@ -219,6 +219,10 @@ passed with `with_management_resources`):
 Provider instances, application providers and index providers share one
 namespace of names; `environment` is reserved.
 
+The RocksDB index provider keeps an owner whose instance and query identifiers
+together are too long for a directory name in a fixed-length hashed
+directory, so names never need shortening to fit the file system.
+
 **Provider factories for definitions.** `definition_registry()` on the Host
 SDK's `drasi_host_sdk::plugins::ProviderRegistry` returns the
 `drasi_lib::definition::ProviderRegistry` to pass to `with_provider_registry`.

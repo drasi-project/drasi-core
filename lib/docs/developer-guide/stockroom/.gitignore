@@ -3,3 +3,4 @@
 /stockroom.key
 !/Cargo.lock
 /reorders.txt
+/secrets.env

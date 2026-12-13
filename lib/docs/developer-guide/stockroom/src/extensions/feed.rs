@@ -131,13 +131,53 @@ impl Factory for WarehouseFeedFactory {
 }
 // ANCHOR_END: feed-factory
 
+/// One product of the stock file.
 #[derive(Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Product {
+pub(super) struct Product {
     sku: String,
     quantity: i64,
     minimum: i64,
     warehouse: String,
+}
+
+/// Reads the stock file's products, by SKU, keeping only `warehouse`'s when
+/// it is given.
+pub(super) async fn read_products(
+    path: &str,
+    warehouse: Option<&str>,
+) -> anyhow::Result<BTreeMap<String, Product>> {
+    let text = tokio::fs::read_to_string(path).await?;
+    Ok(serde_json::from_str::<Vec<Product>>(&text)?
+        .into_iter()
+        .filter(|product| warehouse.is_none_or(|warehouse| warehouse == product.warehouse))
+        .map(|product| (product.sku.clone(), product))
+        .collect())
+}
+
+/// The Product node of `product`, identified by the source `namespace` and
+/// its SKU.
+pub(super) fn product_element(namespace: &str, product: &Product, time: u64) -> Element {
+    let mut properties = ElementPropertyMap::new();
+    properties.insert("sku", ElementValue::String(Arc::from(product.sku.as_str())));
+    properties.insert("quantity", ElementValue::Integer(product.quantity));
+    properties.insert("minimum", ElementValue::Integer(product.minimum));
+    properties.insert(
+        "warehouse",
+        ElementValue::String(Arc::from(product.warehouse.as_str())),
+    );
+    Element::Node {
+        metadata: product_metadata(namespace, &product.sku, time),
+        properties,
+    }
+}
+
+fn product_metadata(namespace: &str, sku: &str, time: u64) -> ElementMetadata {
+    ElementMetadata {
+        reference: ElementReference::new(namespace, sku),
+        labels: Arc::from([Arc::from("Product")]),
+        effective_from: time,
+    }
 }
 
 struct WarehouseFeed {
@@ -214,35 +254,28 @@ impl WarehouseFeed {
     /// that cannot be read or parsed leaves the published products as they
     /// are, so saving a half-edited file publishes nothing.
     async fn read_changes(&mut self) -> Vec<SourceChange> {
-        let read = async {
-            let text = tokio::fs::read_to_string(&self.configuration.path).await?;
-            Ok::<_, anyhow::Error>(serde_json::from_str::<Vec<Product>>(&text)?)
-        };
-        let current: BTreeMap<String, Product> = match read.await {
-            Ok(products) => products
-                .into_iter()
-                .filter(|product| {
-                    self.configuration
-                        .warehouse
-                        .as_ref()
-                        .is_none_or(|warehouse| warehouse == &product.warehouse)
-                })
-                .map(|product| (product.sku.clone(), product))
-                .collect(),
+        let current = match read_products(
+            &self.configuration.path,
+            self.configuration.warehouse.as_deref(),
+        )
+        .await
+        {
+            Ok(products) => products,
             Err(error) => {
                 drasi_plugin_sdk::log::warn!("warehouse feed kept its products: {error:#}");
                 return Vec::new();
             }
         };
+        let namespace = self.descriptor.id().as_str();
         let time = self.sequence + 1;
         let mut changes = Vec::new();
         for (sku, product) in &current {
             match self.products.get(sku) {
                 None => changes.push(SourceChange::Insert {
-                    element: self.element(product, time),
+                    element: product_element(namespace, product, time),
                 }),
                 Some(previous) if previous != product => changes.push(SourceChange::Update {
-                    element: self.element(product, time),
+                    element: product_element(namespace, product, time),
                     removed_properties: Default::default(),
                 }),
                 Some(_) => {}
@@ -251,34 +284,11 @@ impl WarehouseFeed {
         for sku in self.products.keys() {
             if !current.contains_key(sku) {
                 changes.push(SourceChange::Delete {
-                    metadata: self.metadata(sku, time),
+                    metadata: product_metadata(namespace, sku, time),
                 });
             }
         }
         self.products = current;
         changes
-    }
-
-    fn metadata(&self, sku: &str, time: u64) -> ElementMetadata {
-        ElementMetadata {
-            reference: ElementReference::new(self.descriptor.id().as_str(), sku),
-            labels: Arc::from([Arc::from("Product")]),
-            effective_from: time,
-        }
-    }
-
-    fn element(&self, product: &Product, time: u64) -> Element {
-        let mut properties = ElementPropertyMap::new();
-        properties.insert("sku", ElementValue::String(Arc::from(product.sku.as_str())));
-        properties.insert("quantity", ElementValue::Integer(product.quantity));
-        properties.insert("minimum", ElementValue::Integer(product.minimum));
-        properties.insert(
-            "warehouse",
-            ElementValue::String(Arc::from(product.warehouse.as_str())),
-        );
-        Element::Node {
-            metadata: self.metadata(&product.sku, time),
-            properties,
-        }
     }
 }

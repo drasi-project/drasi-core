@@ -21,7 +21,7 @@ use tokio::io::AsyncWriteExt;
 const REORDER_NOTIFIER: &str = "stockroom/reorder-notifier";
 
 // ANCHOR: notifier-configuration
-fn schema() -> drasi_plugin_sdk::config::Schema {
+pub(super) fn schema() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::config::{Field, Schema, ValueType::*};
     use drasi_plugin_sdk::contracts::ChangeClass::Runtime;
     // The notifier keeps no state: it writes from where its input resumes,
@@ -41,14 +41,14 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Configuration {
-    path: String,
+pub(super) struct Configuration {
+    pub(super) path: String,
     #[serde(default)]
-    on_permanent_failure: PermanentFailurePolicy,
+    pub(super) on_permanent_failure: PermanentFailurePolicy,
 }
 
 impl Configuration {
-    fn parse(value: serde_json::Value) -> anyhow::Result<Self> {
+    pub(super) fn parse(value: serde_json::Value) -> anyhow::Result<Self> {
         let configuration: Self = serde_json::from_value(value)?;
         ConfigurationRefusal::ensure(
             !configuration.path.is_empty(),
@@ -116,6 +116,10 @@ impl PluginComponent for ReorderNotifier {
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 
     async fn start(&mut self, _context: &mut StartContext) -> LifecycleResult {
+        // A second start while running is a host error, not a no-op.
+        if self.running {
+            return Err(anyhow::anyhow!("the reorder notifier is already running").into());
+        }
         self.running = true;
         Ok(())
     }
@@ -152,7 +156,7 @@ impl PluginReaction for ReorderNotifier {
 }
 // ANCHOR_END: notifier-handle
 
-async fn append(path: &str, lines: &str) -> anyhow::Result<()> {
+pub(super) async fn append(path: &str, lines: &str) -> anyhow::Result<()> {
     let mut file = tokio::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -164,7 +168,7 @@ async fn append(path: &str, lines: &str) -> anyhow::Result<()> {
 }
 
 /// One line for a change: a new reorder, a changed one or a cancelled one.
-fn reorder_line(change: &GraphChange) -> anyhow::Result<String> {
+pub(super) fn reorder_line(change: &GraphChange) -> anyhow::Result<String> {
     let row = match change.operation() {
         "DELETE" => change.before_json()?,
         _ => change.after_json()?,

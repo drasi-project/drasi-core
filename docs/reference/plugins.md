@@ -9,7 +9,7 @@ ABI is in [Plugin interface](plugin-interface.md).
 The developer guide teaches how to use plugins in
 [Connect existing plugins](../../lib/docs/developer-guide/README.md#connect-existing-plugins)
 and [Connect external systems](../../lib/docs/developer-guide/README.md#9-connect-external-systems),
-and how to write them in
+and how to write, test and publish them in
 [Part V](../../lib/docs/developer-guide/README.md#part-v---extend-drasi-lib-with-plugins).
 
 ## Contents
@@ -20,6 +20,8 @@ and how to write them in
 - [Continuous models](#continuous-models)
 - [Reactions](#reactions)
 - [Providers](#providers)
+- [Completion and recovery](#completion-and-recovery)
+- [Database setup](#database-setup)
 - [Test components](#test-components)
 - [Hosting](#hosting)
 - [Configuration schemas](#configuration-schemas)
@@ -94,8 +96,8 @@ persistent store their output survives a restart and can be replayed.
 Standard: [reaction standard](../../components/reactions/STANDARD.md). Every
 reaction accepts graph changes from any source, continuous model or query
 ([reaction input contract](../../components/reactions/REACTION-INPUT.md)).
-A *delivery* kind uses the host's delivery tracking and requires
-exactly-once input.
+A *delivery* kind uses the host's delivery tracking; it declares
+exactly-once or at-least-once input.
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
@@ -115,8 +117,11 @@ exactly-once input.
 Providers are named in a definition's `storage`, `secretStores` and
 `identityProviders` sections and bound by name
 ([graph definition](graph-definition.md#stores-secret-stores-and-identity-providers),
-[capabilities](capabilities.md#providers)). There is no separate provider
-standard.
+[capabilities](capabilities.md#providers)). Standards:
+[secret store](../../components/secret_stores/STANDARD.md),
+[identity provider](../../components/identity/STANDARD.md),
+[index provider](../../components/indexes/STANDARD.md). Services follow the
+[service standard](../../components/services/STANDARD.md).
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
@@ -128,6 +133,80 @@ standard.
 The instance's configuration store is a builder setting, not a plugin:
 `drasi-config-store-redb`
 ([CONFIGURATION](../../components/config_stores/redb/CONFIGURATION.md)).
+
+## Completion and recovery
+
+What each kind completes, and what survives a failure or a restart. A
+reaction's completion is `Handled` or `Accepted`
+([Maintain an application view](../../lib/docs/developer-guide/README.md#4-maintain-an-application-view));
+every reaction also accepts `onPermanentFailure` (`stall` or `skip`).
+
+**Sources**
+
+| Kinds | Completion or recovery boundary |
+|---|---|
+| `drasi.network/http-source` | Accepted into a bounded volatile queue. With its admission bound to a persistent QoS channel, each event is committed before the response: at least once, or idempotently per client session and sequence. A batch reports its committed prefix |
+| `drasi.network/grpc-source` | As for the HTTP source |
+| `drasi.network/otel-source` | Accepted into a volatile queue; no replay or bootstrap |
+| `drasi.sqlite/{changes, transactions, replay-transactions}` | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to any number of subscribers and, with `coordinatedSnapshot`, catches each returning one up from it |
+| `drasi.postgres/transactions`, `drasi.postgres/changes` | Any number of subscribers; with a coordinated snapshot, each is caught up from a temporary slot copy when it returns. The whole-commit factory needs an atomic persistent query |
+| `drasi.mysql/{changes, untracked-transactions, transactions, positional-changes}` | `transactions` needs durable progress, serves any number of subscribers and, with `startFrom: snapshot`, catches each returning one up from the binary log; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
+| `drasi.mssql/changes` | Any number of subscribers; its port view is as durable as the storage bound to `source_progress` |
+| `drasi.standard/counter` | Volatile; reconstruction resets its position |
+| `drasi.bridge/source` | Volatile acceptance or durable receiver admission; a statically linked factory only |
+
+**Continuous models**
+
+| Kinds | Recovery |
+|---|---|
+| `drasi.query/indexed` | Volatile with an in-memory index. With a persistent index, it commits indexes, results and retained output together by default, and replays unconfirmed output after a restart |
+| `drasi.standard/middleware` | Stateless; its current state is its input's, transformed on read |
+| `drasi.standard/stateful-middleware` | The query's recovery: volatile in memory, or with a persistent index it commits state and retained output together and replays unconfirmed output after a restart |
+| `drasi.standard/view` | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, output associations and retained output together and replays unconfirmed output after a restart |
+| `drasi.standard/policy` | Volatile, with memory-backed snapshots |
+| `drasi.standard/optimization` | Volatile |
+| `drasi.standard/geometry` | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
+| `drasi.standard/arithmetic` | Volatile; can join the host's transaction |
+
+**Reactions**
+
+| Kinds | Completion |
+|---|---|
+| `drasi.network/http-reaction` | `Handled` when the destination returns a configured success status. Each delivery is one attempt; the graph retries a retryable failure. Each request carries a stable `x-drasi-delivery-id` |
+| `drasi.network/http-delivery` | A delivery reaction (`DeliveryRunner`), complete only on an exact `200` that echoes the batch identity |
+| `drasi.network/grpc-reaction` | `Handled` when the receiver returns `success=true` with an exact `items_processed` count |
+| `drasi.network/grpc-delivery` | A delivery reaction (`DeliveryRunner`): each operation completes on an exact acknowledgement, and a replay repeats none that completed |
+| `drasi.network/sse-reaction` | `Accepted` into a volatile broadcast; clients receive only what is sent while they are connected |
+| `drasi.standard/log` | `Handled` after the lines are emitted |
+| `drasi.standard/capture` | `Handled` after write and flush, not fsync; replay can append duplicates |
+| `drasi.standard/profiler` | `Handled` |
+| `drasi.{postgres,mysql,mssql}/storedproc` | A delivery reaction (`DeliveryRunner`). Each call commits with the reaction's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
+| `drasi.bridge/reaction` | Volatile acceptance or durable receiver admission; a statically linked factory only |
+| An [application callback or channel](../../lib/src/application/reaction.rs), in process only | Callback completion or bounded channel acceptance |
+
+## Database setup
+
+| Database | Required setup |
+|---|---|
+| [SQLite](../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. Replaying factories need a persistent query; paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
+| [PostgreSQL](../../components/sources/postgres/CONFIGURATION.md#server-prerequisites) | PostgreSQL 13 or later (15 for coordinated snapshots), `wal_level = logical`, a publication of inserts, updates and deletes without truncate, keyed tables, and a replication slot that the source creates or an operator provides |
+| [MySQL](../../components/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest subscriber; MariaDB is not supported |
+| [SQL Server](../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Coordinated snapshots also need an administrator-provisioned barrier table and `ALLOW_SNAPSHOT_ISOLATION ON` |
+
+Registering a factory does not qualify it. Selected MySQL and SQLite factories
+are qualified statically linked, as rebuilt libraries and through Drasi Server,
+on both Tokio runtime flavors. The PostgreSQL source, bootstrap and procedure
+libraries have a live container suite that runs them statically linked and as
+built libraries. The SQL Server libraries are verified only by unit tests and
+database-free host checks, and are not qualified against a real server
+([status](../../components/sources/mssql/README.md#qualification)).
+
+Choose the MySQL positional factories explicitly for servers without full row
+metadata, such as MySQL 5.7. They name properties by column position (`@N`),
+need explicit key positions, fence the source when a selected table's catalog
+changes, and offer no coordinated snapshot. MySQL cursors are binary-log
+positions, so a failover to another server needs a new source. Procedure
+templates bind every value as a parameter rather than interpolating SQL.
 
 ## Test components
 

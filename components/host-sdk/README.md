@@ -800,7 +800,7 @@ The `OciRegistryClient` supports downloading plugins from OCI registries and opt
 - Use `OciRegistryClient::with_verifier(config, verifier)` to enable signature verification on download
 - The client uses the process-default rustls `CryptoProvider`. The application installs it before creating a client, for example `rustls::crypto::ring::default_provider().install_default()`; `OciRegistryClient::new` and `with_verifier` fail without one. The Host SDK installs no process-wide provider
 - `VerificationConfig` allows configuring trusted identities (issuer + subject pattern)
-- `download_plugin()` returns `DownloadResult` containing the plugin path and an optional `VerificationResult`
+- `download_plugin()` returns `DownloadResult` containing the plugin path and a `SignatureStatus` (`Verified`, `Unsigned` or `Tampered`)
 - `PluginMetadata` now includes `git_commit` and `build_timestamp` fields for build provenance
 
 ### Registry compatibility

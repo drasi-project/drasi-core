@@ -1,0 +1,27 @@
+# The reorder summary service reports how many reorders the supplier's file holds.
+version: 1
+sources:
+  inventory:
+    kind: stockroom/warehouse-feed
+    config:
+      path: inventory.json
+continuousModels:
+  low-stock:
+    kind: drasi.query/indexed
+    inputs: [inventory]
+    config:
+      query: >-
+        MATCH (p:Product) WHERE p.quantity < p.minimum
+        RETURN p.sku AS sku, p.quantity AS quantity
+reactions:
+  supplier:
+    kind: stockroom/reorder-notifier
+    inputs: [low-stock]
+    config:
+      path: reorders.txt
+      onPermanentFailure: stall
+services:
+  summary:
+    kind: stockroom/reorder-summary
+    config:
+      path: reorders.txt

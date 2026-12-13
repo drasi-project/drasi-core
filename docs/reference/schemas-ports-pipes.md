@@ -1,7 +1,7 @@
 # Understanding schemas, ports, and pipes
 
 [Maintainer's guide](../../lib/docs/computation-graph-maintainers-guide.md) |
-[Settings reference](../../lib/docs/developer-guide/README.md#appendix-d-settings-reference) |
+[Settings reference](settings.md) |
 [QoS and durable handoffs](pipe-qos.md) |
 [Transactions](transaction-model.md)
 

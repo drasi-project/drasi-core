@@ -4,7 +4,7 @@
 //! Runs Stockroom from a graph definition file, with the plugins it links.
 
 use super::*;
-use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary};
+use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 
 // ANCHOR: connect-factories
@@ -34,21 +34,38 @@ fn factories() -> anyhow::Result<FactoryRegistry> {
 }
 // ANCHOR_END: register-stockroom-plugin
 
-/// The standard stores a definition can name, such as `memory`.
-fn resources() -> anyhow::Result<Arc<HostManagementResources>> {
+// ANCHOR: provider-plugins
+/// The plugins whose providers a definition can name: Stockroom's secret
+/// store and, with `persistence`, the RocksDB store.
+fn provider_plugins() -> anyhow::Result<PluginRegistry> {
+    let mut plugins = PluginRegistry::new();
+    plugins.register_plugin(PluginLibrary::from_definition(crate::extensions::plugin()?)?)?;
+    #[cfg(feature = "persistence")]
+    plugins.register_plugin(PluginLibrary::from_definition(
+        drasi_index_rocksdb::provider::plugin()?,
+    )?)?;
+    Ok(plugins)
+}
+// ANCHOR_END: provider-plugins
+
+/// The resources a definition can name: the standard stores, such as
+/// `memory`, and the providers of `plugins`.
+fn resources(plugins: &PluginRegistry) -> anyhow::Result<Arc<HostManagementResources>> {
     Ok(Arc::new(HostManagementResources::new(
-        &drasi_host_sdk::PluginRegistry::new(),
+        plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?))
 }
 
 // ANCHOR: connect-builder
 async fn build(definition: GraphDefinition) -> anyhow::Result<DrasiLib> {
+    let plugins = provider_plugins()?;
     Ok(DrasiLib::builder()
         .with_id("stockroom")
         .with_component_logging(crate::component_logging()?)
         .with_component_factories(factories()?)
-        .with_management_resources(resources()?)
+        .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+        .with_management_resources(resources(&plugins)?)
         // The same name and settings give a component the same ID in
         // every run, so the source finds its replication slot again.
         .with_predictable_component_ids(true)
@@ -111,7 +128,17 @@ mod tests {
     /// Stockroom registers, without connecting to anything.
     #[tokio::test(flavor = "current_thread")]
     async fn lesson_definitions_compile() -> anyhow::Result<()> {
-        for file in ["connect.yaml", "feed.yaml", "notify.yaml", "priority.yaml"] {
+        for file in [
+            "connect.yaml",
+            "feed.yaml",
+            "notify.yaml",
+            "priority.yaml",
+            "snapshot.yaml",
+            "summary.yaml",
+            "secrets.yaml",
+            #[cfg(feature = "persistence")]
+            "tracked.yaml",
+        ] {
             let definition = GraphDefinition::from_path(file)?;
             let core = build(definition)
                 .await
@@ -184,6 +211,73 @@ mod tests {
         finish(&core, work).await
     }
 
+    /// The rows of the query `late-stock`, added to a running Stockroom
+    /// that already holds low bolts, with `definition`'s source.
+    async fn late_rows(mut definition: GraphDefinition) -> anyhow::Result<Vec<serde_json::Value>> {
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let products = serde_json::json!([
+            {"sku": "bolts", "quantity": 3, "minimum": 5, "warehouse": "west"}
+        ]);
+        std::fs::write(&inventory, serde_json::to_vec(&products)?)?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        if definition
+            .bootstrap_providers
+            .contains_key("warehouse-snapshot")
+        {
+            set_path(
+                &mut definition.bootstrap_providers,
+                "warehouse-snapshot",
+                &inventory,
+            )?;
+        }
+        set_path(
+            &mut definition.reactions,
+            "supplier",
+            &directory.path().join("reorders.txt"),
+        )?;
+        let (core, _health) = open(definition.clone()).await?;
+        let work = async {
+            let wait = Duration::from_secs(10);
+            drasi_lib::test_support::results::wait_query_rows_by_name(
+                &core,
+                "low-stock",
+                wait,
+                |rows| rows.len() == 1,
+            )
+            .await?;
+            let query = definition.continuous_models["low-stock"].clone();
+            definition
+                .continuous_models
+                .insert("late-stock".into(), query);
+            core.apply_definition(&definition, Default::default())
+                .await?;
+            cli::wait_started(&core, "late-stock", wait).await?;
+            Ok(
+                drasi_lib::test_support::results::query_results_by_name(&core, "late-stock", wait)
+                    .await?
+                    .to_vec(),
+            )
+        }
+        .await;
+        finish(&core, work).await
+    }
+
+    /// A query added while the feed runs starts from the warehouse snapshot;
+    /// without one it never learns of the products the feed already
+    /// published.
+    #[tokio::test(flavor = "current_thread")]
+    async fn warehouse_snapshot_serves_a_late_subscriber() -> anyhow::Result<()> {
+        let rows = late_rows(GraphDefinition::from_path("snapshot.yaml")?).await?;
+        ensure!(
+            rows == vec![serde_json::json!({"sku": "bolts", "quantity": 3})],
+            "{rows:?}"
+        );
+        let rows = late_rows(GraphDefinition::from_path("notify.yaml")?).await?;
+        ensure!(rows.is_empty(), "{rows:?}");
+        Ok(())
+    }
+
     /// Reads one HTTP request and answers 200; returns its body.
     async fn receive(listener: &tokio::net::TcpListener) -> anyhow::Result<serde_json::Value> {
         let (stream, _) = listener.accept().await?;
@@ -237,7 +331,7 @@ mod tests {
         let core = DrasiLib::builder()
             .with_id("stockroom")
             .with_component_factories(factories()?)
-            .with_management_resources(resources()?)
+            .with_management_resources(resources(&PluginRegistry::new())?)
             .with_application_component(
                 "inventory",
                 move |context: drasi_lib::application::ApplicationContext| {

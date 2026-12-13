@@ -29,7 +29,7 @@ after the Continuous Model rename):
 |---|---|
 | **High: silent data loss** | Re-reading producers: [CW-121](#cw-121), [CW-122](#cw-122), [CW-123](#cw-123). |
 | **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
-| **High: correctness and failure reporting** | [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
+| **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
 | **Medium** | Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
 | **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
@@ -2827,9 +2827,6 @@ specification, outside any repository users see.
 - **Standards:** rename the four `*-GUIDE.md` standards to `STANDARD.md`.
 - **Later:** how-to guides and an operations guide (deployment, sizing,
   backup and restore of stores, security hardening, troubleshooting).
-- **Standards for providers:** secret stores, identity providers and
-  index/state-store providers have no `STANDARD.md`; write them with the
-  Part V chapter that teaches those types.
 - **Telemetry declared but never recorded:** `drasi.reaction.dedup_skips`,
   `drasi.reaction.gaps_detected` and `drasi.reaction.recovery_triggers` are in
   the telemetry catalogue (`docs/reference/telemetry.md`) but nothing records
@@ -2842,6 +2839,9 @@ specification, outside any repository users see.
   `lib/docs/developer-guide/stockroom/src/extensions/`) does not appear in the
   host's output — check that plugin log records reach the host's log
   subscriber.
+- **Starter plugins and the conformance kit:** Stockroom's feed (Chapter 20) and
+  reorder-priority model (Chapter 22) do not refuse a second start, which the
+  conformance kit flags; fix them and add them to Chapter 25's suite.
 - **Optimizer namespace:** `drasi.standard/optimization` declares no record
   namespace, so a definition cannot take a namespace from its output
   (`components/continuous-models/optimizer/CONFIGURATION.md`).
@@ -2850,6 +2850,37 @@ specification, outside any repository users see.
 working, checked code (`check_book.py --test`); the reference covers every
 item above and the guide links to it; no reference catalogue remains in the
 book; `lib/README.md` is an overview; every link resolves.
+
+<a id="cw-170"></a>
+
+### Deliver an unfinished delivery-tracked operation once after a restart (CW-170)
+
+**Kind:** Investigation, then issue. **Area:** Host SDK (delivery reactions),
+core graph (query output replay). **Priority:** High: a delivery-tracked
+reaction is exactly-once. **Effort:** Medium.
+
+Found while writing the developer guide's delivery-tracked reaction
+(Chapter 21's Alternative, `lib/docs/developer-guide/stockroom/tracked.yaml`,
+`stockroom/tracked-notifier`, a RocksDB store bound to its `delivery` slot):
+
+- With a bounded pipe from the persistent query, an output the reaction had
+  not completed when Stockroom stopped was **not delivered** after a restart.
+- With a `qos` pipe on the reaction's input, it was delivered after the
+  restart with the same delivery ID, but the order file held the line
+  **twice with the same ID** — once even without a restart — while the
+  reaction printed it once.
+
+**Evidence:** `components/host-sdk/src/plugins/proxy/delivery_reaction.rs`;
+query output replay to a bounded subscriber; the guide stream's report.
+
+**What remains:** reproduce both in a focused test (a delivery reaction
+behind a persistent query, stopped with an operation in flight; with a
+bounded pipe and with a `qos` pipe); find whether the bounded subscriber is
+not replayed from its committed position, and why the external write
+happens twice; fix, and add the guide's Try it once it holds.
+
+**Done when:** in both pipe forms an unfinished operation is delivered
+exactly once after a restart, and never twice without one, with tests.
 
 <a id="cw-165"></a>
 
