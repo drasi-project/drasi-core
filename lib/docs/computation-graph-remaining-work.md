@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -676,27 +676,28 @@ a clear error.
 **Kind:** Improvement. **Area:** Core, Host SDK, plugin SDK. **Priority:** Medium.
 **Effort:** Medium.
 
-Components describe themselves through one `ComponentDescription`
-(component facts, per-port facts, per-dependency requirements). Factories
-declare it from their configuration and the declared `ResourceCapabilities`
-of bound resources, constructed components from the instance, and the graph
-compares descriptions when it binds edges and resources, recording a
-mismatch on the nodes. The model carries only producer identity and replay,
-input delivery, component progress persistence and resource durability so
-far.
+Components declare an `InstanceDeclaration`: claims (capabilities provided
+and required at the component, its ports and its slots) and relational facts
+(`ComponentDescription`). Factories declare it with their pure `declare` from
+their configuration and the claims of bound resources, within their kind's
+four lists; constructed components report it through `Component::claims` and
+`Component::description`; and the graph matches claims when it binds edges
+and resources, recording a mismatch on the nodes. The engine matches only
+`persistence`, `outputIdentity`, `replay` and `exactlyOnceDelivery` so far
+(stage 1a of the compatibility design; the full matcher is stage 2).
 
 **What remains:**
 
 - QoS replay pipes that need producer identity are not yet checked against
   the producer's description.
-- An instance's description is its factory's describer answer; the
-  plugin's constructed object does not report its own description across the
+- An instance's declaration is its factory's `declare` answer; the
+  plugin's constructed object does not report its own claims across the
   ABI, so the instance-versus-factory check is meaningful only for in-process
   components.
 - Constructions outside the graph (for example the Host's query factory
-  adapter) derive the describer's resource capabilities from the bound
-  objects; resource handles created without `with_capabilities` stay
-  undeclared and satisfy no requirement.
+  adapter) derive the claims of bound resources from the bound objects;
+  resource handles created without `with_claims`/`with_persistence` claim
+  nothing and satisfy no requirement.
 - Bootstrap facts are declared: providers declare completion (quiescent or
   durable), pairing protocol, element namespace and identity; sources declare
   their coordination offer and element identity; the Host declares bootstrap
@@ -847,6 +848,38 @@ costs to keep or recompute the old contents during a rebuild.
 **Done when:** a changes-only reaction of a rebuilt component ends with
 exactly the rebuilt contents in the external system it feeds, with a test,
 or the decision not to is recorded.
+
+<a id="cw-141"></a>
+
+### Report an incompatible edge at start, whichever outcome it lands in (CW-141)
+
+**Kind:** Bug. **Area:** Core (`lib`) and the developer guide.
+**Priority:** Low. **Effort:** Small.
+
+The developer guide's "Try it" in "Declare what a component guarantees" makes
+Stockroom's `alerts` reaction require `exactlyOnceDelivery` of an in-memory
+query. Run directly, the binary stops with the expected message
+("component 'alerts' failed: the input requires `outputIdentity(durable)` of
+the producer's output, which provides `outputIdentity(volatile)`"). In two
+of two runs under `cargo run --locked` (10 December 2026) it printed only the
+start report instead: "activation failed: {…: NotCreated, …: Started, …:
+NotCreated}", with the query and the reaction `NotCreated` and no cause.
+Stockroom's `cli::error_messages` expands only `StartOutcome::StartFailed`
+outcomes, so when the incompatibility leaves the components `NotCreated`
+the cause is never shown. Which outcome a run lands in appears to depend on
+timing; not confirmed to predate stage 1a of the compatibility design.
+
+**What remains:** find why the outcome differs between runs, and make the
+start report carry the binding failure for a `NotCreated` component (or make
+`error_messages` read it from the component's failure), so the message never
+depends on timing.
+
+**Evidence:** `lib/docs/developer-guide/stockroom/src/cli.rs`
+(`error_messages`); `lib/src/graph/component/lifecycle.rs`
+(`LifecycleReportError::Start`).
+
+**Done when:** the "Try it" prints the incompatibility on every run, with a
+test.
 
 <a id="cw-119"></a>
 
@@ -2831,7 +2864,7 @@ bootstrap schemas are built from the same option lists as their sources
 (`drasi_{mssql,mysql,postgres}_common::…::definition::options`; MSA-6,
 MYA-10); the HTTP provider's hand-written key allow-list is gone and the
 `drasi_http_common` bootstrap types are camelCase with `deny_unknown_fields`
-at every level, refused at `describe` (HTA-12). The query transformer's keys
+at every level, refused at `declare` (HTA-12). The query transformer's keys
 are camelCase (`outboxCapacity`, `sourceTransactions`, `resetConfiguration`).
 
 **Example:** whether a SQLite initial-data provider stopped mid-snapshot
@@ -3006,9 +3039,9 @@ An untracked (volatile) MySQL factory keeps no position: after a restart it star
 
 The live test that covers it was changed to expect this: with the untracked factory the offline update is asserted to be missing after restart, while the coordinated (tracked) factory replays it.
 
-The untracked factories now declare `ProgressPersistence::Volatile` (and the tracked ones durable progress requirements), so the fact is declared. The graph does not act on it: query inputs are unkeyed and no edge check compares a producer's progress persistence with the consuming query's, so the pairing is still accepted.
+The untracked factories claim no `persistence` (and the tracked ones require `persistence` of their progress slot), so the fact is declared. The graph does not act on it: query inputs are unkeyed and no edge check compares a producer's `persistence` with the consuming query's, so the pairing is still accepted.
 
-**What remains:** an owner decision: either document the behaviour as intended for untracked factories (the MySQL DESIGN.md describes it), or add the edge rule (CW-106): a query whose progress is durable declares that its inputs need a producer whose progress is not `Volatile`, and the graph refuses the edge at binding. The rule would apply to every volatile source (HTTP, gRPC, SQLite `changes`, PostgreSQL volatile rows), not only MySQL.
+**What remains:** an owner decision: either document the behaviour as intended for untracked factories (the MySQL DESIGN.md describes it), or add the edge rule (CW-106): a query that provides `persistence` requires its inputs' producers to provide it too, and the graph refuses the edge at binding. The rule would apply to every volatile source (HTTP, gRPC, SQLite `changes`, PostgreSQL volatile rows), not only MySQL.
 
 **Example:** stop a graph whose `drasi.mysql/changes` source feeds a RocksDB-backed query, run `UPDATE items SET value='offline' WHERE code=3`, start again: the query still shows the old value, and only a later update reaches it.
 
@@ -4305,26 +4338,26 @@ Server authenticates with an Entra ID token.
 **Kind:** Improvement. **Area:** Reactions. **Priority:** Low.
 **Effort:** Small to medium.
 
-Compatibility is declared: each plugin's pure describer returns a
-`ComponentDescription`, and the graph compares the producer's output with
-the consumer's input when it binds the edge, recording a mismatch as a
+Compatibility is declared: each plugin's pure `declare` returns an
+`InstanceDeclaration`, and the graph matches the producer's output claims with
+the consumer's input claims when it binds the edge, recording a mismatch as a
 failed edge and a terminal binding failure on the consumer. The HTTP delivery
-consumer describes its inputs as `ExactlyOnce` only, so an edge from a
+consumer requires `exactlyOnceDelivery` of its inputs only, so an edge from a
 producer with a volatile identity (for example an in-memory query) always
 fails.
 
 **What remains:** decide whether the HTTP consumer should offer
 `AtLeastOnce` too. That needs a `deliveryGuarantee` configuration field read
-by its describer and by `DeliveryHandler::delivery_guarantee`, and
+by its `declare` and by `DeliveryHandler::delivery_guarantee`, and
 receiver-side handling of the per-run `epoch` the at-least-once identity
 carries (the receiver deduplicates by delivery identity today).
 
 **Example:** an HTTP delivery consumer behind an in-memory query: the edge is
-`Failed` with `Incompatibility::ProducerIdentity` on the consumer node.
+`Failed` with `Incompatibility::ProducerOutput` on the consumer node.
 
 **Evidence:** `drasi-core/components/reactions/http/src/lib.rs`
-(`HttpDeliveryReactionFactory::describe`);
-`drasi-core/components/contracts/src/component/description.rs:933`
+(`HttpDeliveryReactionFactory::declare`);
+`drasi-core/components/contracts/src/component/description.rs:840`
 (`check_edge`).
 
 **Done when:** the HTTP consumer either supports `deliveryGuarantee:
@@ -4394,8 +4427,8 @@ with a permanent, never-skipped error ("receipt expired", "unfinished
 operations", "an earlier attempt … ended the delivery transaction"). The
 owner digest omits the construction scope, so two instances with the same
 graph and component IDs on one database share a `maxStreams` budget and an
-Erase; and `ComponentDescription` declares `ProgressPersistence::Durable` for
-consumers even under `atLeastOnce`.
+Erase; and a delivery reaction provides `persistence` even under
+`atLeastOnce` (`DeclareRequest::delivery_reaction`).
 
 **What remains:** a runbook (and optionally a management command) that resets
 one stream's cursor for an owner; decide whether the owner digest includes the
@@ -4404,7 +4437,7 @@ globally unique; declare consumer progress persistence per guarantee.
 
 **Evidence:** `drasi-core/components/storedproc-common/src/cursor.rs`
 (`owner`, `decide`); `drasi-core/components/plugin-sdk/src/wire.rs`
-(`DescribeRequest::consumer`).
+(`DeclareRequest::delivery_reaction`).
 
 **Done when:** each stalled-cursor error names its recovery and the owner
 scope is decided.
@@ -7312,7 +7345,7 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="cw-104"></a>CW-104: the fixed startup hold for late progress bindings | A producer's progress is its own port view, which needs no binding from its subscribers, and a producer never waits for a subscriber at start. Subscribing a query to a running producer binds only the new edge ([`qos_late_subscribers.rs`](../tests/pipes/qos_late_subscribers.rs), [`port_progress/tests.rs`](../src/graph/engine/port_progress/tests.rs)). |
 | <a id="cw-112"></a>CW-112: the legacy PostgreSQL source's replaced-database detection, outage handling and bootstrap warnings | The legacy source is removed. The PostgreSQL source plugin binds its cursors to the database's system identifier and name and reconnects with bounded backoff; its bootstrap provider is a graph node serving only its own source's edge. Moving the tutorials to it is [Phase 2](#phase-2). |
 | <a id="cw-113"></a>CW-113: query names in legacy reaction results | The legacy reaction host is removed. Reactions name their inputs by operator-chosen output aliases (`outputs`), which do not change when a query is renamed. |
-| <a id="cw-117"></a>CW-117: legacy sources declaring whether they can replay | The legacy `Source` trait and its `supports_replay()` default are removed. Plugins declare output identity and replay in their component description (`Factory::describe`), and the graph checks a persistent query's inputs against it. Families without a plugin declare it when ported ([CW-44](#cw-44)). |
+| <a id="cw-117"></a>CW-117: legacy sources declaring whether they can replay | The legacy `Source` trait and its `supports_replay()` default are removed. Plugins claim output identity and replay in their declaration (`Factory::declare`), and the graph checks a persistent query's inputs against it. Families without a plugin declare it when ported ([CW-44](#cw-44)). |
 | <a id="lr-01"></a>LR-01: move application consumers and retire the legacy application reaction | The application source, reaction and bootstrap provider are DrasiLib built-in components (`drasi_lib::application`); examples and tests use them, and the legacy crates are removed. |
 | <a id="lr-12"></a>LR-12: retire the snapshot-test reaction | Removed with the legacy ABI; the capture reaction and plugin fixtures cover the snapshot-reader and initialization-failure paths. |
 | <a id="sms-08"></a>SMS-08: the injection gap in the legacy SQL Server reaction | The legacy reaction is removed. The SQL Server stored-procedure reaction accepts only parameter templates (`drasi_template_common::validate_parameter_only`). |
