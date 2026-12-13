@@ -272,7 +272,7 @@ fn a_durable_time_merge_keeps_its_buffer_on_its_store() {
         "indexes"
     );
 
-    // A volatile store keeps no buffer, and its readers need no qos pipes.
+    // A volatile store keeps no buffer, and its subscribers need no qos pipes.
     let volatile = TIME_MERGE
         .replace("storage: main\n", "storage: scratch\n")
         .replace(", pipe: {kind: qos, storage: main, capacity: 64}", "");
@@ -292,7 +292,7 @@ fn time_merge_refusals_are_located() {
     );
     let message = refused(&text, "continuousModels.ordered.config.latePolicy");
     assert!(message.contains("cannot take a reference"), "{message}");
-    // A durable merger's readers use qos pipes.
+    // A durable merger's subscribers use qos pipes.
     let text = format!(
         "version: 1\n{STORE}{}",
         TIME_MERGE.replace(

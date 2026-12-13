@@ -25,7 +25,7 @@ patch's `removed_properties`, the producer `sequence`, the envelope
 `timestamp` when there is one, and a `payload` (the canonical change JSON, a
 rendered template, or nothing; see `outputFormat`). The projection is the
 shared truthful change projection of [REACTION-INPUT.md](../REACTION-INPUT.md); no query
-annotation is read, so source, transformer and query outputs are sent the same
+annotation is read, so source, continuous model and query outputs are sent the same
 way.
 
 ## Architecture
@@ -181,7 +181,7 @@ with `items_processed == 1`, and the runner then records it, so:
   ledger records it as completed and the graph counts it.
 
 `x-drasi-delivery-id` is the operation's `DeliveryItem::id`
-(`drasi-delivery-v1-<sha256>`), derived from the consumer, the producing
+(`drasi-delivery-v1-<sha256>`), derived from the subscriber, the producing
 stream and producer, the producer's sequence and the change's ordinal. It is
 the same for every retry and replay of the operation and differs across a
 durable query's output generations, so a receiver that keeps the IDs it has

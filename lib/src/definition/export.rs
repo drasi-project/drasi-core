@@ -1204,7 +1204,7 @@ impl<'a> Exporter<'a> {
             Some(&SubscriptionStart::Named(SubscriptionStartName::Earliest)),
             &[],
         );
-        // A source's admission journal: its readers choose only where they
+        // A source's admission journal: its subscribers choose only where they
         // start (3.5).
         if matches!(recovery, Some(StoredQosRecovery::Admission { .. })) {
             return;
@@ -1291,7 +1291,7 @@ impl<'a> Exporter<'a> {
         // The input supplies starting state through a state lane (3.4).
         let requires_running = policy.initial_state == Some(true) && lane && {
             // The default activation: the producer starts only after its
-            // readers (3.4, R1) when it declares so or a paired provider is
+            // subscribers (3.4, R1) when it declares so or a paired provider is
             // attached to it.
             let check = super::CheckContext::new(
                 self.context.factories,

@@ -1,4 +1,4 @@
-# Arithmetic transformer
+# Continuous Arithmetic
 
 `drasi-continuous-arithmetic` provides only
 `drasi.standard/arithmetic` (implementation `"1"`, configuration `1`).

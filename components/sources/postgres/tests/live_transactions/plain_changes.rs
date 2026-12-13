@@ -1025,7 +1025,7 @@ async fn temporary_exported_snapshot_preserves_configured_slot_and_imported_read
 /// so the query's input does not wait for it to run (3.4).
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
-async fn a_definition_starts_plain_changes_and_its_reader() -> Result<()> {
+async fn a_definition_starts_plain_changes_and_its_subscriber() -> Result<()> {
     let mut database = Database::new().await?;
     database.config.slot_ownership = drasi_source_postgres::SlotOwnership::Managed;
     database.config.slot_name = None;
@@ -1081,7 +1081,7 @@ async fn a_definition_starts_plain_changes_and_its_reader() -> Result<()> {
     let outcome = match started {
         Ok(result) => result,
         Err(_) => Err(anyhow::anyhow!(
-            "the source and its reader did not start: {:?}",
+            "the source and its subscriber did not start: {:?}",
             core.graph_control()?.observed()
         )),
     };

@@ -360,7 +360,7 @@ impl ProcessingBinding {
     }
 
     /// Fence the progress view after a failed start has been cleaned up. The
-    /// cleanup reset the view, so a reader waiting for this component to become
+    /// cleanup reset the view, so a subscriber waiting for this component to become
     /// ready, such as a source waiting for its subscribers, would otherwise wait
     /// for an activation that has already ended.
     pub(in crate::plugins) fn fail_start(&mut self) -> anyhow::Result<()> {

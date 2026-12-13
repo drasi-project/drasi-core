@@ -44,7 +44,7 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
 pub const STANDARD_POLICY: &str = "drasi.standard/policy";
 
-/// The current decisions `out` gives a new reader.
+/// The current decisions `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
     drasi_plugin_sdk::contracts::Claim::output(
         drasi_plugin_sdk::contracts::Capability::StartingState,
@@ -87,7 +87,7 @@ impl ContinuousPolicyFactory {
 
 impl Factory for ContinuousPolicyFactory {
     /// Declares a volatile continuous model: outputs carry a new producer
-    /// identity on every construction, and give a new reader the current
+    /// identity on every construction, and give a new subscriber the current
     /// decisions.
     fn declare(
         &self,

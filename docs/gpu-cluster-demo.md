@@ -30,11 +30,11 @@ Technical names appear where needed for implementation. The important terms are:
 | Replica | One copy of a model-serving workload |
 | Placement | The GPU assigned to each replica |
 | Continuous query, or CQ | A query whose result is kept up to date as its inputs change |
-| Transformer | A Drasi component that consumes change events and produces new change events, possibly maintaining state or using timers |
+| Continuous model | A Drasi component that consumes change events and produces new change events, possibly maintaining state or using timers |
 | Reaction | A component that acts on query results, such as writing to an HTTP endpoint or streaming updates to a browser |
 | CDC | Change data capture: reading committed database changes without repeatedly polling its tables |
 | SSE | Server-Sent Events: a persistent HTTP connection carrying updates from Drasi to the browser |
-| Snapshot | A complete current set of records, used to initialize or recover a consumer |
+| Snapshot | A complete current set of records, used to initialize or recover a subscriber |
 | Input signature | A hash identifying exactly which scheduling facts a calculation used; it detects obsolete results |
 | Processing policy | Rules defining which workload/data contexts may use which regional clusters |
 | Fencing | Stopping a replica from processing more work; this requires an acknowledgement, not just a warning |
@@ -56,7 +56,7 @@ The audience should leave with these observations:
 | Lose approved regional capacity while prohibited capacity stays healthy | Available hardware is not necessarily a permitted processing destination |
 | Change a processing policy while workloads run | Existing placements must be reevaluated and prohibited processing stopped, even when no replacement fits |
 
-Drasi's role is to connect **different forms of processing** in one computation graph: queries interpret data, a timed transformer simulates devices, a Regorus policy transformer determines permitted destinations, a solver transformer decides placement, and a reaction writes the result back to the database. Another query observes that write and changes the simulator's allocation.
+Drasi's role is to connect **different forms of processing** in one computation graph: queries interpret data, a timed continuous model simulates devices, a Regorus Continuous Policy determines permitted destinations, a solver continuous model decides placement, and a reaction writes the result back to the database. Another query observes that write and changes the simulator's allocation.
 
 **Policy determines where a workload may run; the solver determines where it fits.** Build one application, schema, graph, and UI. Baseline, fragmentation, and regional-boundary demonstrations are different fixtures, not separate implementations. Policy evaluation runs in every fixture; the original demonstrations use an explicit permissive policy, not a policy bypass.
 
@@ -220,20 +220,20 @@ flowchart TD
         SOURCE --> REQ[Requirements query]
         SOURCE --> PLAN[Allocation query]
         SOURCE --> CONTEXT[Cluster and policy-context queries]
-        CONTEXT --> POLICY[Regorus policy transformer]
+        CONTEXT --> POLICY[Regorus policy continuous model]
         CONTEXT -->|Invalidate changed authorizations| SIM
         POLICY -->|Current permissions and fencing| SIM
-        CONFIG --> SIM[Telemetry simulator transformer]
+        CONFIG --> SIM[Telemetry simulator continuous model]
         PLAN --> SIM
         REQ -->|Retire removed replicas only| SIM
         SIM --> HEALTH[Missing-report and capacity queries]
         CONFIG --> HEALTH
-        CONFIG --> SOLVER[Placement transformer]
+        CONFIG --> SOLVER[Placement continuous model]
         REQ --> SOLVER
         HEALTH --> SOLVER
         PLAN --> SOLVER
         POLICY --> SOLVER
-        CONFIG --> RES[Read-only resilience transformer]
+        CONFIG --> RES[Read-only resilience continuous model]
         REQ --> RES
         HEALTH --> RES
         POLICY --> RES
@@ -258,7 +258,7 @@ flowchart TD
     UI -->|Validation and query snapshots| REST[Drasi server v1 API]
 ```
 
-Feedback passes through PostgreSQL, not a direct cycle between graph components. A query computes an allocation description; the simulator transformer applies it. Queries do not execute hardware operations.
+Feedback passes through PostgreSQL, not a direct cycle between graph components. A query computes an allocation description; the simulator continuous model applies it. Queries do not execute hardware operations.
 
 Policy invalidation/fencing is an additional safety input to the simulator, not an alternative placement writer. It can stop prohibited execution without waiting for a feasible replacement. Only the existing plan reaction commits complete allocations.
 
@@ -267,11 +267,11 @@ Policy invalidation/fencing is an additional safety input to the simulator, not 
 | Reuse where compatible | New demo code |
 |---|---|
 | PostgreSQL source and PostgreSQL bootstrap provider | Database schema, validators, command service |
-| Continuous-query transformer and future-time query functions | Telemetry simulator |
-| SSE Reaction and `@drasi/react` package | Shared placement model and placement transformer |
-| HTTP reaction infrastructure, if it exposes required responses | Read-only resilience transformer |
+| Continuous Query and future-time query functions | Telemetry simulator |
+| SSE Reaction and `@drasi/react` package | Shared placement model and placement continuous model |
+| HTTP reaction infrastructure, if it exposes required responses | Read-only resilience continuous model |
 | Computation graph lifecycle, codecs and timer hooks | Structured explanations, UI views, fixtures, launcher |
-| Microsoft Regorus Rust library | One policy transformer, policy input/output contracts, and simulator enforcement gate |
+| Microsoft Regorus Rust library | One Continuous Policy, policy input/output contracts, and simulator enforcement gate |
 
 Use one pure scheduling model for placement and hypothetical checks, and one policy-evaluation library/bundle shared with plan-write validation. Rechecking a decision at the write boundary is not a second policy implementation. Do not duplicate schemas, queries, components, or UI pages for the regional fixture.
 
@@ -414,7 +414,7 @@ Enforce eight workers, 16 GPUs, and 32 total requested replicas at API admission
 
 #### `gpu_placements`
 
-Store the **complete active fleet plan in one singleton record**, so a consumer cannot act on half of a multi-row or cross-cluster plan.
+Store the **complete active fleet plan in one singleton record**, so a subscriber cannot act on half of a multi-row or cross-cluster plan.
 
 | Column | Type / constraint |
 |---|---|
@@ -579,11 +579,11 @@ The service and solver share the fingerprint implementation and golden tests. A 
 
 Report convergence only if current requirements are satisfied, the plan is fully applied, actual assignments match its resources/profiles/data context, every assignment is currently permitted, and assigned GPUs have fresh reports for that version. An old plan matching old applied state is not convergence when current requirements are infeasible or current authorization is unknown.
 
-## 7. Transformer behavior
+## 7. Continuous model behavior
 
 ### 7.1 Telemetry simulator
 
-Use one stateful fleet transformer. Mutable calls are serialized; each GPU has settings, a reporting deadline, and current execution. Keep one complete desired plan and one actual allocation map.
+Use one stateful fleet continuous model. Mutable calls are serialized; each GPU has settings, a reporting deadline, and current execution. Keep one complete desired plan and one actual allocation map.
 
 At startup, wait for configuration, policy, and allocation bootstrap to finish before applying a plan. Start a new observation epoch; no previous-run measurement or authorization counts as fresh.
 
@@ -621,7 +621,7 @@ Administrative retirements and policy fencing are allowed without a new feasible
 
 A central simulator guarantees one owner per replica. A real distributed implementation would need fencing/leases and a staged deployment protocol; these are not implied by the simulation.
 
-Use the runtime's `Transformer::wakeup_source` / `on_wakeup` hooks and `WakeupSource`, available in the source revision listed in section 10. Use monotonic scheduling, generation checks on stale callbacks, and bounded emissions. Skip missed ticks instead of emitting a backlog of stale reports. Preserve producer sequence high-watermarks when restarting the same component; a newly constructed stream uses a new identity.
+Use the runtime's `ContinuousModel::wakeup_source` / `on_wakeup` hooks and `WakeupSource`, available in the source revision listed in section 10. Use monotonic scheduling, generation checks on stale callbacks, and bounded emissions. Skip missed ticks instead of emitting a backlog of stale reports. Preserve producer sequence high-watermarks when restarting the same component; a newly constructed stream uses a new identity.
 
 Stop cancels timers and waits for owned work. Do not launch detached background loops. Slow browser clients must not stall device reporting: verify the SSE reaction's client isolation/lag behavior and force slow clients to resynchronize rather than block the scheduling path.
 
@@ -682,7 +682,7 @@ Keep the accepted explanation with the database plan. Retain at most 50 recent n
 
 Implement runtime status as a lifecycle-owned producer observing component control/status notifications and bounded reporting channels from the demo components. Plan-writer errors and reset state use this same path. It is observability, not an alternative source of placement inputs or a second browser event service. When the graph itself is unavailable, show the HTTP command failure and stale/disconnected query state instead of manufacturing a CQ success row.
 
-### 7.6 Regorus policy transformer and execution gate
+### 7.6 Regorus Continuous Policy and execution gate
 
 Embed the Rust `regorus` library; do not run a separate OPA server or duplicate a policy-aware graph. Pin the tested crate/features and hash the checked-in Rego bundle with its input/output schema version. Regorus does not discover PII, infer purpose, or automatically make policy evaluation incremental.
 
@@ -986,11 +986,11 @@ Source review found these concrete starting points:
 
 These are **reviewed source starting points, not a tested three-way release combination**. Keep the React checkout separate from the graph-server checkout. The graph server uses a sibling `../drasi-core` and enables the computation feature; the React branch's live example uses a different backend dependency/plugin setup. Do not copy that example's backend pins into the graph server blindly.
 
-The reviewed core exposes `Transformer`, `WakeupSource`, `InputEnvelope`, and `OutputEnvelope` in `lib/src/graph/component.rs`, graph/query codecs in the same directory, and managed lifecycle support. Timed processing is therefore a concrete implementation path, not a reason to invent an unmanaged timer service.
+The core exposes the `ContinuousModel` trait (`lib/src/graph/component/contract.rs`), `WakeupSource`, `InputEnvelope` and `OutputEnvelope` (`drasi-contracts`), graph/query codecs, and managed lifecycle support. Timed processing is therefore a concrete implementation path, not a reason to invent an unmanaged timer service.
 
 Server exposes the instance ComputationGraph at `/api/v1/instances/{instance}/computation`, with component-batch admission and selected-component lifecycle operations. Verify that demo query results are also visible through the ordinary v1 query/reaction reads expected by the React package.
 
-Before feature work, prove a tiny database -> query -> timed transformer -> query -> SSE browser path and a complete-plan write back to PostgreSQL. Verify snapshot/deletion behavior, transaction-coherent policy contexts, invalidation/fencing delivery, and HTTP error feedback. Also pin Regorus and exercise its Rego v1 evaluation, result validation, and execution limits. Record exact successful source revisions, Rust/Node versions, image digests, plugin versions/hashes, and the policy bundle hash in a checked-in `dependencies.lock.json`. A changed binary/plugin interface must fail visibly, not be "fixed" by weakening client validation.
+Before feature work, prove a tiny database -> query -> timed continuous model -> query -> SSE browser path and a complete-plan write back to PostgreSQL. Verify snapshot/deletion behavior, transaction-coherent policy contexts, invalidation/fencing delivery, and HTTP error feedback. Also pin Regorus and exercise its Rego v1 evaluation, result validation, and execution limits. Record exact successful source revisions, Rust/Node versions, image digests, plugin versions/hashes, and the policy bundle hash in a checked-in `dependencies.lock.json`. A changed binary/plugin interface must fail visibly, not be "fixed" by weakening client validation.
 
 ### 10.2 Required deliverables
 
@@ -1002,9 +1002,9 @@ compose.yaml                 # postgres, control, drasi
 dependencies.lock.json        # exact tested upstream/artifact identities
 .env.example                 # non-secret settings and port defaults
 crates/contracts/            # typed records, validation, fingerprints, shared profile catalogs
-crates/policy/               # single Regorus evaluator, used by transformer and write guard
+crates/policy/               # single Regorus evaluator, used by the policy model and write guard
 crates/control/              # HTTP commands, database writes, reset coordinator
-crates/gpu-components/       # generator, policy transformer, solver, resilience, enforcement/status
+crates/gpu-components/       # generator, policy model, solver, resilience, enforcement/status
 policies/                   # one checked-in Rego bundle and its test cases
 queries/                    # shared internal and nine UI query definitions
 config/                     # graph/source/reaction definitions, rendered at startup
@@ -1031,7 +1031,7 @@ Recommended dependencies: Tokio/Axum/SQLx/Serde/UUID/SHA-256 for the service and
 | 6. UI | Nine shared subscriptions, regional grouping, policy controls, errors/recovery and inspectors |
 | 7. Packaging | Reproducible launcher/install, scenario resets, automated acceptance and presenter rehearsal |
 
-Do not start with elaborate visuals while source/transformer/React integration is unproven.
+Do not start with elaborate visuals while source, continuous model and React integration is unproven.
 
 The earlier estimate of 5-7 engineer-days covered fragmentation, worker resilience, and explanations after the core loop. It **does not cover** this policy/regional extension. Estimate that work separately after the transaction-context and enforcement integration checks; it includes shared schema evolution, policy evaluation, write guards, fencing, regional UI, and new scenarios, not a second application.
 
@@ -1094,8 +1094,8 @@ Use the Rust toolchain declared by the pinned graph repositories, not the older 
 
 1. PostgreSQL is accepting connections; migrations and publication are valid.
 2. Control service can accept internal plan writes.
-3. Drasi registers schemas/components and starts consumers before producers.
-4. Source/bootstrap completes; policy transformer publishes a complete batch; generator initializes settings, execution gates, and desired allocation.
+3. Drasi registers schemas/components and starts subscribers before producers.
+4. Source/bootstrap completes; Continuous Policy publishes a complete batch; generator initializes settings, execution gates, and desired allocation.
 5. New device samples establish health; placement may run.
 6. UI query snapshots and the SSE Reaction are available; readiness checks finish.
 
@@ -1197,7 +1197,7 @@ The task is complete only when the implementation, installation commands, and al
 ## References
 
 - [Presenter runbook](gpu-cluster-demo-runbook.md)
-- [Computation transformer/timer contracts at reviewed core commit](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/graph/component.rs)
+- [Computation continuous-model and timer contracts at reviewed core commit](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/graph/component.rs)
 - [Computation graph and codec documentation](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/graph/mod.rs)
 - [Graph-aware server routes at reviewed commit](https://github.com/drasi-project/drasi-server/blob/e302f97752eac76a5069aeb594492421b62ab832/src/api/v1/routes.rs)
 - [PostgreSQL source and bootstrap](https://github.com/drasi-project/drasi-core/tree/main/components/sources/postgres), [heartbeat query example](https://github.com/drasi-project/drasi-core/blob/main/shared-tests/src/use_cases/sensor_heartbeat/queries.rs), [SSE Reaction](https://github.com/drasi-project/drasi-core/tree/main/components/reactions/sse)

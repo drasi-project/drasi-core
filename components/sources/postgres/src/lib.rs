@@ -123,7 +123,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
 }
 
 /// The kind's lists ([`declaration`]): a whole-commit source always
-/// resumes from its readers' committed progress, so it provides
+/// resumes from its subscribers' committed progress, so it provides
 /// `persistence` and a restartable output and requires `persistence` of its
 /// progress; a row source does so when `persistent` or coordinated. Either
 /// requires stable component IDs when it owns a managed slot, whose name is
@@ -255,13 +255,13 @@ fn declare(mode: Mode, request: &DeclareRequest) -> Result<InstanceDeclaration> 
 /// must survive a process restart ([`PostgresSourceConfig::recoverable`])
 /// requires that progress to be persistent, so the graph refuses wiring it
 /// to volatile progress before anything starts; it then provides
-/// `persistence`, and its output is restartable: a reader that kept its
+/// `persistence`, and its output is restartable: a subscriber that kept its
 /// position resumes exactly after it. A managed slot is named after the
 /// graph and the source's ID, so the source requires stable component IDs.
 ///
 /// Relations: the coordination offer its paired providers must use (the
 /// source owns their settings), and `startsAfterSubscribers` when its start
-/// waits for its readers: a coordinated source starts from the slot its
+/// waits for its subscribers: a coordinated source starts from the slot its
 /// paired provider hands over, and a row source whose progress is on no
 /// persistent store starts once each subscriber has recovered its progress.
 pub fn declaration(

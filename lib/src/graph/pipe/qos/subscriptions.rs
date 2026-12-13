@@ -36,8 +36,8 @@ impl QosChannel {
     }
 
     /// Moves `subscriber`'s read position back to the oldest record the
-    /// channel retains, so a reader rebuilt from its inputs reads the
-    /// retained history again (7.3). Only before the reader reads.
+    /// channel retains, so a subscriber rebuilt from its inputs reads the
+    /// retained history again (7.3). Only before the subscriber reads.
     pub(crate) async fn rewind(&self, subscriber: &str) -> Result<(), PipeError> {
         if self.shared.is_some() {
             return Err(backend("a shared QoS journal cannot rewind one subscriber"));

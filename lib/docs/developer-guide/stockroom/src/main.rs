@@ -810,9 +810,8 @@ fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::plugins::PluginLibrary>>
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_continuous_query::plugin()?,
-    )?;
+    let plugin =
+        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -1118,7 +1117,8 @@ async fn build_application(
         #[cfg(feature = "normalize")]
         {
             let normalize = normalization()?;
-            batch = batch.continuous_model(ComponentName::try_new("normalize")?, Box::new(normalize));
+            batch =
+                batch.continuous_model(ComponentName::try_new("normalize")?, Box::new(normalize));
             let normalize_id = component_id(760);
             producers.push(("normalize", normalize_id.clone()));
             vec![
@@ -2223,7 +2223,14 @@ mod tests {
             };
             let mut model = normalization()?;
             model.initialize(&initialize_context()).await?;
-            model.start(&start_context()).await?;
+            // The graph assigns every output an incarnation at start.
+            let incarnations =
+                drasi_lib::test_support::lifecycle_contexts::incarnations([PortId::try_new(
+                    "out",
+                )?]);
+            model
+                .start(&start_context().with_output_incarnations(incarnations))
+                .await?;
             let error = model
                 .transform(InputEnvelope {
                     execution_context: Default::default(),

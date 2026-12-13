@@ -474,7 +474,7 @@ pub fn capabilities(manages_updates: bool) -> Capabilities {
 /// Declares a stateful continuous model from its shared options
 /// ([`Options::checked`]) and its bound `processing`:
 ///
-/// - its output always gives a new reader its current contents
+/// - its output always gives a new subscriber its current contents
 ///   (`startingState`, the state lane);
 /// - kept in memory (`volatile`), its output carries a volatile producer
 ///   identity, new on every construction;

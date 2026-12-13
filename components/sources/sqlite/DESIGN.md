@@ -34,7 +34,7 @@ volatile or undeclared storage (an `Incompatible` binding failure on the
 source node) before the database is opened; the source does not check
 durability itself. It provides `persistence` and `restartableOutput` on `out`,
 and its journal is bound to its ID, so it requires `stableComponentIds`; with
-`coordinatedSnapshot` it starts after its readers (`startsAfterReaders`). The
+`coordinatedSnapshot` it starts after its subscribers (`startsAfterSubscribers`). The
 volatile factories keep no progress and claim nothing. Configuration fields are
 marked by what a change means (`x-drasi-change`): `path`, `tables`,
 `tableKeys` and `coordinatedSnapshot` are `state`, `authTokenSecondary` is
@@ -312,7 +312,7 @@ Pause gates the source's independent work:
 3. While paused the worker refuses transaction commands with the typed
    `SqlitePaused` error (handle writes; REST maps it to 503), stops journal
    replay and holds any committed envelope instead of emitting it. Reads
-   (`GET` routes, `query`) are still answered, and consumer feedback still
+   (`GET` routes, `query`) are still answered, and subscriber feedback still
    retires journal records, so memory stays bounded.
 
 A cancelled or expired Pause reopens admission and leaves the source running

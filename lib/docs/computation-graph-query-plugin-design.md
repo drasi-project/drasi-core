@@ -1,9 +1,9 @@
-# Continuous queries as standard plugin transformers
+# Continuous Queries as standard plugin continuous models
 
 ## Outcome and current implementation
 
 The query plugin runs the existing Core query evaluator as an ordinary
-ComputationGraph Transformer. It does not introduce another query engine, graph,
+ComputationGraph Continuous model. It does not introduce another query engine, graph,
 timer runtime, projection or output cache. `drasi-query-common` contains the
 extracted query definition, semantic fingerprint, execution settings, builder
 configuration, canonical result state, readers and shared execution/recovery
@@ -39,7 +39,7 @@ The implemented query profiles cover:
 - Core future evaluation and the existing scheduling/test-clock resources.
 - Snapshots, outbox, generation, channel/broadcast subscriptions, the
   application reaction, coherent committed-progress metrics and canonical output gauges.
-- Retained recovery views after completed cleanup, using the existing consumer
+- Retained recovery views after completed cleanup, using the existing subscriber
   recovery policies and handled-checkpoint reaction.
 - Paged snapshot/history and snapshot/live attachment, including results
   larger than the former whole-response row/envelope/byte limits.
@@ -120,7 +120,7 @@ progress before output completion, or silently downgrade an incomplete provider.
 
 ### Bootstrap and cleanup
 
-Bootstrap is a configurable source/transformer capability, not a query-only
+Bootstrap is a configurable source and continuous model capability, not a query-only
 execution phase. Starting empty does not acquire a provider merely because a
 component supports initialization.
 
@@ -129,8 +129,8 @@ explicit provider, including composite plans. Bind that plan to the actual live
 producer/port and its cursor/epoch. Prepare lossless retention before capture;
 bounded buffering or durable replay must preserve the uncovered suffix.
 
-For `source -> transformer -> query`, initial data must pass through the
-transformer's behavior before evaluation. Do not bypass it by independently
+For `source -> continuous model -> query`, initial data must pass through the
+continuous model's behavior before evaluation. Do not bypass it by independently
 reading the source snapshot, or consume both that snapshot and the transformed
 copy. Multiple inputs keep their own frontiers; these are not distributed
 snapshots unless the actual providers establish that guarantee.
@@ -150,7 +150,7 @@ Identified malformed rows or retained output use the same typed AutoReset
 classification as the evaluator on `main`. The first attempt remains read-only until
 validation completes; unknown storage failures and foreign ownership remain
 errors. Authorized rebuilding retains the logical high-water mark in a persisted
-reset baseline, independently of transport emissions, so existing consumer
+reset baseline, independently of transport emissions, so existing subscriber
 checkpoints can accept the replacement snapshot. Baseline initialization is a
 one-use Host grant within the actual bootstrap reset operation, never a way to
 acknowledge or bypass pending live delivery.
@@ -236,7 +236,7 @@ acceptance without an actual execution path.
 
 ### F0: combined proof
 
-The mixed source/bootstrap, non-query transformer, query and capture-consumer
+The mixed source/bootstrap, other continuous model, query and capture-subscriber
 proof is [CW-82](computation-graph-remaining-work.md#cw-82). It depends on the
 implemented reusable non-query scheduling contract. The remaining mixed ownership, rollback,
 clock and real-process failure checks qualify that new combined profile; they

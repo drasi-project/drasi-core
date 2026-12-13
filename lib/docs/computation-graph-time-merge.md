@@ -1,13 +1,13 @@
 # Merge sources by source-change time
 
-`SourceTimeMergeTransformer` is an opt-in transformer under
+`SourceTimeMergeModel` is an opt-in continuous model under
 `drasi_lib::graph`. It combines declared source streams into one
 nondecreasing source-time stream, including reordering events from the same
 source. It is available without a feature flag.
 
 ```mermaid
 flowchart LR
-    A[Orders source] --> M[SourceTimeMergeTransformer]
+    A[Orders source] --> M[SourceTimeMergeModel]
     B[Payments source] --> M
     M -->|out: ordered source events| Q[Native query or reaction]
     M -.->|late: optional separate output| L[Late-event handler]
@@ -69,11 +69,11 @@ let definition = SourceTimeMergeDefinition {
     max_buffered_bytes: NonZeroUsize::new(16 * 1024 * 1024).expect("positive limit"),
     late_policy: LateEventPolicy::FailAndRetain,
 };
-let merger = SourceTimeMergeTransformer::new(definition, GraphChangeCodec::schema())?;
+let merger = SourceTimeMergeModel::new(definition, GraphChangeCodec::schema())?;
 let observations = merger.subscribe();
 ```
 
-Supply the instance using the graph builder's `.transformer(Box::new(merger))`
+Supply the instance using the graph builder's `.continuous_model(Box::new(merger))`
 or a component batch. Connect each declared producer output to the
 merger's `in` port. Bind `out` to `definition.output_stream` and connect it to the
 next component's input. With routing enabled, bind and connect `late` too.
@@ -111,7 +111,7 @@ if let Some(stream) = &definition.late_output_stream {
 let handle = core.add_component(addition).await?;
 ```
 
-Connect the declared producer streams to `in` and the outputs to their consumers.
+Connect the declared producer streams to `in` and the outputs to their subscribers.
 The factory checks the actual incoming bindings, rather than deriving source
 membership from component names. `wait_created()` reports construction failures;
 missing connections and resources remain visible dependency waits.
@@ -256,7 +256,7 @@ For deduplication across a crash between acceptance and confirmation, use
 separate-store `QosChannel` journals with `QosRecoveryOptions::Replay`.
 Their actual tracked destination membership stays pinned while any buffered,
 held or unconfirmed work remains. Durable pipes without replay receipts may
-redeliver duplicates; this transformer does not claim exactly-once external
+redeliver duplicates; this continuous model does not claim exactly-once external
 effects. Input loss before admission still requires upstream retention.
 
 Each source retains the exact latest admitted retry receipt. The same logical

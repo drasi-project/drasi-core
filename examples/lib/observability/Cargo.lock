@@ -598,6 +598,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-continuous-arithmetic"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-continuous-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
@@ -981,14 +1012,14 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum 0.7.9",
+ "drasi-continuous-arithmetic",
+ "drasi-continuous-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-lib",
  "drasi-network-common",
  "drasi-source-http",
  "drasi-source-postgres",
- "drasi-transformer-arithmetic",
- "drasi-transformer-query",
  "metrics-exporter-prometheus",
  "opentelemetry",
  "opentelemetry-otlp",
@@ -1009,37 +1040,6 @@ dependencies = [
  "handlebars",
  "serde_json",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "drasi-transformer-arithmetic"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-core",
- "drasi-middleware",
- "drasi-plugin-sdk",
- "drasi-query-common",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

@@ -5,7 +5,7 @@
 //! passes the changes of the elements whose ID is `k<n>` with
 //! `n mod modulus = remainder`, relabels them with `label` and multiplies
 //! their `value` property by `scale`. Elements keep their identity. It keeps
-//! no state and supplies no starting state to its readers.
+//! no state and supplies no starting state to its subscribers.
 //!
 //! | Setting | Plan |
 //! |---|---|

@@ -14,8 +14,8 @@
 //! `admission`, each step is admitted to the source's journal under the
 //! source's own producer, with the position as the producer sequence and the
 //! state committed in the same transaction, so a crash neither loses nor
-//! repeats a step; readers start from the journal. Without `admission` the
-//! host pulls each step, and a reader's starting state comes from the
+//! repeats a step; subscribers start from the journal. Without `admission` the
+//! host pulls each step, and a subscriber's starting state comes from the
 //! bootstrap provider, which serves the rows of the source's last emitted
 //! step.
 

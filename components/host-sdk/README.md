@@ -41,7 +41,7 @@ Managed updates require a registered factory recipe whose author implements
 update planning. The host asks that factory whether to retain the object,
 restart it, reconstruct it, or reject the change, and whether state can be
 preserved or must be rebuilt from a bootstrap. A plan is not permission to
-discard unconfirmed output, shared history, or another consumer's data. The
+discard unconfirmed output, shared history, or another subscriber's data. The
 configuration owner records the accepted operation identity before execution
 and confirms completion before processing resumes. Configuration durability
 does not itself provide durable processing state.
@@ -170,8 +170,8 @@ resolver a program binds directly.
 
 Factories declaring `HostServices::activation_credentials` or
 `HostServices::credentials` accept an optional `identity` dependency of
-concrete type `plugins::IdentityResource`, for sources, transformers,
-reactions and consumers alike. Static callers can also use
+concrete type `plugins::IdentityResource`, for sources, continuous models,
+reactions and subscribers alike. Static callers can also use
 `PluginComponentFactory::create_component_with_services` with
 `PluginServices { identity: Some(resource), .. }`.
 No provider object crosses the boundary; in-process providers are
@@ -219,7 +219,7 @@ under `delivery`. Actual constructed storage must meet the requested guarantee.
 
 ## Handled input progress and position policy
 
-Standalone transformers and ordinary **Handled** reactions may
+Standalone continuous models and ordinary **Handled** reactions may
 additionally bind an optional `input_progress` dependency. It is a `Checkpoint`
 resource containing `QuerySourceProgressResource` for that exact graph/component.
 The Host attaches `ComponentRecovery::with_volatile_input_progress`; the graph,
@@ -227,7 +227,7 @@ not the proxy or plugin, publishes completed input after handling and output
 completion. The owner remains volatile (`persistent=false`) and implies neither
 restart durability nor a remote transaction. Accepted reactions, sources, services,
 transaction participants and delivery-reaction wrapper factories cannot opt into this
-tracker. A transformer factory may also support transaction participation; that
+tracker. A continuous model factory may also support transaction participation; that
 capability does not prevent tracking its separately constructed standalone
 instances. An instance with this tracker cannot be converted into a transaction
 participant. Omitting it preserves the ordinary fast path.
@@ -238,15 +238,15 @@ construction. `input_progress` never reaches the plugin.
 
 A producer's optional immutable cursor comparator (the `position_policy`
 table) is read once at construction and attached to its recovery contract
-with `with_consumer_positions`. DrasiLib binds it into each subscriber's input
+with `with_subscriber_positions`. DrasiLib binds it into each subscriber's input
 progress when that subscriber's edge is installed, and uses it to drop repeated
 positions on volatile edges. It interprets bounded source positions, not a
-generic minimum scalar, and can run while source/transformer processing is
+generic minimum scalar, and can run while source or continuous model processing is
 pending. Its opaque handle remains producer-owned; no Rust comparator or storage
 pointer crosses the ABI.
 
 A query binds its own `sourceProgress` resource to `source_progress`; an
-eligible transformer/handled reaction binds it to `input_progress`. Matching names
+eligible continuous model or handled reaction binds it to `input_progress`. Matching names
 alone do not establish ownership. A source never binds a subscriber's progress:
 for any factory that declares `source_progress`, the Host creates the source's
 own port view (`QuerySourceProgress::port_view`), which the graph keeps from
@@ -272,7 +272,7 @@ transport V3 ownership or changing their completion/durability semantics.
 
 Build the actual SDK fixture before qualification:
 `make build-telemetry-fixtures`; the
-`plugin_handled_branch_latency` test then exercises a transformer retaining
+`plugin_handled_branch_latency` test then exercises a continuous model retaining
 input across a continuation and the final source-to-reaction histogram without OTel.
 
 Secret-bearing configuration uses canonical component specifications with
@@ -334,19 +334,19 @@ plugin SDK's "Optional per-port format selection".
 Each loaded bootstrap factory is registered as a graph component factory,
 `PluginBootstrapNodeFactory`, with the `BootstrapProvider` role. A provider node
 has one `snapshot` bootstrap output and no live ports. Connect it to a source's
-`bootstrap` input, or directly to a query's or transformer's `bootstrap` input
+`bootstrap` input, or directly to a query's or continuous model's `bootstrap` input
 as a local provider. `PluginRegistry` exposes `bootstrap_factories()`
 and `bootstrap_metadata()` from the already loaded libraries.
 
 A provider node serves one provider instance per bootstrap session, created for
-the consumer named in the session request. Its specification carries the
+the subscriber named in the session request. Its specification carries the
 factory's `configurationVersion` and `configuration`; configuration references
 declare their `SecretStore` dependencies and remain references in persisted
 definitions. Optional dependencies:
 
 | Slot | Role | Use |
 |---|---|---|
-| `source_progress` | `Checkpoint` | One or more query progress owners. A session uses the owner whose query matches the request's origin consumer; durable factories require it. |
+| `source_progress` | `Checkpoint` | One or more query progress owners. A session uses the owner whose query matches the request's origin subscriber; durable factories require it. |
 
 A source-paired factory takes no extra slot: it must be connected to the
 `bootstrap` input of a coordination-capable source and uses that
@@ -357,13 +357,13 @@ configured `stream` is not one the connected source publishes.
 A provider node accepts bootstrap requests that arrive before it starts and
 serves them once it is running; requests fail only after it is disposed.
 
-A durable session forwards the consumer's persisted bootstrap state to the
-provider and returns the provider's state markers to the consumer. A consumer
+A durable session forwards the subscriber's persisted bootstrap state to the
+provider and returns the provider's state markers to the subscriber. A subscriber
 with completed progress does not bootstrap again after restart. Stopping the
 node stops in-flight sessions and awaits provider cleanup.
 
 Sources relay bootstrap sessions from their connected provider to the
-requesting consumer and add the source's handover boundary. Every session,
+requesting subscriber and add the source's handover boundary. Every session,
 including one for a subscriber added later, gets its own snapshot and
 boundary; the subscriber skips live changes its snapshot covers. Only a
 source's very first start, when its port view has no saved position or
@@ -371,11 +371,11 @@ completed bootstrap, holds the live stream until the first boundary; START then
 carries `fresh_start: true` (`StartContext::fresh_start()`). Restarts and late
 subscribers never pause the live stream.
 
-Transformers that declare `quiescent_bootstrap` or `durable_bootstrap`
+Continuous models that declare `quiescent_bootstrap` or `durable_bootstrap`
 bootstrap over their `bootstrap` input edges when any are connected.
-Transformers that publish output snapshots (such as the continuous
-query) expose a `snapshot` bootstrap output served from their committed output
-snapshot, so downstream queries and transformers bootstrap from them over an
+Continuous models that publish output snapshots (such as the Continuous
+Query) expose a `snapshot` bootstrap output served from their committed output
+snapshot, so downstream queries and continuous models bootstrap from them over an
 edge.
 
 ## Source bootstrap coordination
@@ -390,7 +390,7 @@ instance, graph and component. Registrations are scoped to the running graph, so
 parallel runtimes that reuse instance and component IDs never share a
 coordinator. A paired provider node finds the coordinator of the source its
 `snapshot` output is connected to in its own graph, and serves each session with
-the actual progress owner of the requesting consumer, as the graph found it on
+the actual progress owner of the requesting subscriber, as the graph found it on
 the source's edges. The host passes that owner to the coordinator when it opens
 the session (the coordinator's `open` takes the subscriber's
 `SourceProgress`), so one coordinator serves every subscriber of its source.
@@ -489,7 +489,7 @@ Shared domains can change after successful instance stop and a graph-held proof
 that producer output, required journal cursors and scheduled work have drained.
 Storage gates and restart protection remain held through durable acceptance.
 Initialized standalone query/transaction owners, persistent QoS journals and
-consumers also support verified drain. Consumers use completed-ledger
+subscribers also support verified drain. Subscribers use completed-ledger
 evidence only after successful storage cleanup; bootstrap providers hold their
 own stopped lifecycle. Unsupported owners and unresolved obligations still
 reject ordinary changes. Explicit revision-bound loss authorization only permits
@@ -534,13 +534,13 @@ configuration selects the same declared resource scope; it does not restore an
 earlier processing position.
 
 The `{"kind":"sourceProgress","component":"query","indexes":"query-indexes"}`
-entry creates a checkpoint resource for the named consumer in the current graph.
+entry creates a checkpoint resource for the named subscriber in the current graph.
 Declare the query's own index resource (`indexes`) as its only dependency: the
 query commits its checkpoints there, so the progress resource declares exactly
 the durability that index resource declares, and the query refuses a progress
-binding that declares a different one. Bind that resource ID to the consumer
+binding that declares a different one. Bind that resource ID to the subscriber
 using `source_progress`; its replayable source reads it through its own port
-view, without a binding of its own. The consumer publishes its
+view, without a binding of its own. The subscriber publishes its
 actual recovered state; the entry cannot supply checkpoints, readiness or
 durability claims. Resolution creates a separate owner per instance,
 not a global cache keyed by component names. Sources across the boundary
@@ -602,8 +602,8 @@ its plugin's exact package and version and stores the plugin's full descriptor.
 ## Fast-path measurement
 
 `examples/plugin_fast_path.rs` runs a graph with bounded host input/output and a
-separately loaded standard arithmetic transformer, on Tokio current-thread.
-No admission, progress, transactions, durable pipes or consumer recovery are
+separately loaded standard Continuous Arithmetic, on Tokio current-thread.
+No admission, progress, transactions, durable pipes or subscriber recovery are
 enabled. Each output is checked; 2,048 warmup events precede measurement.
 
 ```sh
@@ -695,7 +695,7 @@ if let Some(plugin) = plugins::try_load(path)? {
     plugin.register_factories(&mut factories)?;
     // Serializable plugin/factory/schema/capability discovery.
     let metadata = plugin.metadata();
-    // Optional explicit participants for a TransactionalTransformerRegistry:
+    // Optional explicit participants for a TransactionalContinuousModelRegistry:
     let participants = plugin.transactional_factories();
 } else {
     // The library does not export the plugin ABI.
@@ -717,7 +717,7 @@ APIs are graph component building blocks and return `anyhow::Result`:
 factories, proxies, management resources, and the `PluginRegistry` methods
 that build them from registered plugins (`query_factory`, `factory_registry`,
 `bootstrap_factories`, `provider_registry`, `provider_configuration_schema`,
-`transactional_transformer_registry`).
+`transactional_continuous_model_registry`).
 
 A query factory is registered once, under its own kind (`drasi.query/indexed`),
 and accepts declared queries and their graph resources, including the result
@@ -739,10 +739,10 @@ v1 envelope definition. Both representations preserve event-local controls,
 annotations and lineage.
 
 `PluginComponentFactory` implements the existing `ComponentFactory` and, for explicitly
-opted-in factories, `TransactionalTransformerFactory`. Its `specification(id,
+opted-in factories, `TransactionalContinuousModelFactory`. Its `specification(id,
 configuration)` helper builds an exact graph recipe with plugin provenance;
 `create_component` is configuration-only. Proxies implement the real
-source/transformer/reaction/service interfaces. `configuration()` reads the actual
+source, continuous model, reaction and service interfaces. `configuration()` reads the actual
 component, not a second mutable registry. The graph publishes configuration at
 construction and successful update boundaries rather than invoking getters
 during in-flight data. Managed changes require explicit factory planning and
@@ -765,7 +765,7 @@ Verification/allowlisting must happen before this call.
 
 `PluginRegistry::register_plugin` retains factories under a
 family/version-qualified registration identity. The graph factory registry and
-optional transactional transformer registry can then be obtained from that
+optional transactional continuous model registry can then be obtained from that
 same host registry. Metadata exposes each factory's role, ports, schemas,
 configuration version and actual capabilities.
 

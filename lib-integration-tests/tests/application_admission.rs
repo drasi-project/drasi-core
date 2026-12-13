@@ -807,9 +807,9 @@ fn application_erasing_removal_deletes_its_graph_owned_journal() -> Result<()> {
 /// stopped subscriber commits without waiting for the subscriber, and erases
 /// the subscriber's cursor and the obligation it held (7.2): nothing in the
 /// borrowed journal is kept for them.
-async fn removed_reader_contract() -> Result<()> {
+async fn removed_subscriber_contract() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let instance = "application-removed-reader";
+    let instance = "application-removed-subscriber";
     let channel = instance_channel(directory.path(), instance).await?;
     let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
     let source = ApplicationSource::durable(
@@ -933,8 +933,9 @@ async fn removed_reader_contract() -> Result<()> {
 }
 
 #[test]
-fn application_removal_with_its_stopped_reader_erases_the_reader_obligation() -> Result<()> {
-    both_runtimes(removed_reader_contract)
+fn application_removal_with_its_stopped_subscriber_erases_the_subscriber_obligation() -> Result<()>
+{
+    both_runtimes(removed_subscriber_contract)
 }
 
 const QUERY: &str = "bcabe476-8ac6-5d54-8fe4-8f803b96ab96";

@@ -402,7 +402,7 @@ pub fn applicable_directives(
 /// The bridge source at the other end of the bridge reaction `id` of
 /// `desired`, when DrasiLib generated both for an input that crosses an
 /// isolation boundary (4.6); none for any other component. A rebuild of
-/// the reaction's producer reaches the source's reader through the pair.
+/// the reaction's producer reaches the source's subscriber through the pair.
 pub(crate) fn bridge_partner(desired: &DesiredInstance, id: &ComponentId) -> Option<ComponentId> {
     desired
         .configuration

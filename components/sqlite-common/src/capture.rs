@@ -66,7 +66,7 @@ pub enum SqliteProgress {
 /// journal replays from cursors kept in the bound progress, so the source
 /// then provides `persistence` and requires it of its `source_progress` slot
 /// (the graph refuses a volatile binding), and its output is restartable: a
-/// reader that kept its position resumes exactly after it. The journal
+/// subscriber that kept its position resumes exactly after it. The journal
 /// tables are bound to the source's ID, so a journal also requires stable
 /// component IDs. Without a journal the source keeps no progress and claims
 /// nothing.

@@ -7,15 +7,15 @@ uses; there is no standard or network bundle.
 Each dynamic library owns its configuration, factory, implementation and export.
 Shared crates contain helpers, not additional registered components. The one
 exception is [drasi-test-components](testing): the deterministic test source,
-transformers and reactions are one family for tests only, driven together
+continuous models and reactions are one family for tests only, driven together
 through one in-process control.
 
 The dynamic plugins depend on `drasi-plugin-sdk` alone and reach the
 lightweight `drasi-contracts` and `drasi-core-types` packages through its
-`contracts` and `types` re-exports, not `drasi-lib`. Only the query transformer depends
+`contracts` and `types` re-exports, not `drasi-lib`. Only the Continuous Query depends
 on the query engine and parsers. The SDK exposes
 only supported plugin operations and borrowed host services. Reactions accept the standard graph-change schema from any source,
-transformer or query ([reaction input contract](reactions/REACTION-INPUT.md)); a query-result
+continuous model or query ([reaction input contract](reactions/REACTION-INPUT.md)); a query-result
 message does not require query execution. `make check-plugin-dependencies`
 checks every plugin library independently, including its build dependencies.
 
@@ -36,13 +36,13 @@ checks every plugin library independently, including its build dependencies.
 | Source | [drasi-source-postgres](sources/postgres) | `drasi.postgres/transactions`, `drasi.postgres/changes` | Dynamic or Rust SDK |
 | Source | [drasi-source-sqlite](sources/sqlite) | `drasi.sqlite/changes`, `drasi.sqlite/transactions`, `drasi.sqlite/replay-transactions` | Dynamic or Rust SDK |
 | Source | [drasi-source-bridge](sources/bridge) | `drasi.bridge/source` | Static Rust factory |
-| Transformer | [drasi-continuous-middleware](continuous-models/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |
-| Transformer | [drasi-continuous-view](continuous-models/view) | `drasi.standard/view` | Dynamic or Rust SDK; maintained view on the shared stateful transformer runtime |
-| Transformer | [drasi-continuous-arithmetic](continuous-models/arithmetic) | `drasi.standard/arithmetic` | Dynamic or Rust SDK |
-| Transformer | [drasi-continuous-query](continuous-models/query) | `drasi.query/indexed` | Dynamic or Rust SDK; explicit query factory adapter through Host |
-| Transformer | [drasi-continuous-policy](continuous-models/policy) | `drasi.standard/policy` | Dynamic or Rust SDK; configured Rego decisions per input record, managed policy/data updates |
-| Transformer | [drasi-continuous-optimizer](continuous-models/optimizer) | `drasi.standard/optimization` | Dynamic or Rust SDK; configured mixed-integer/linear model and what-if scenarios, solved in the background |
-| Transformer | [drasi-continuous-geometry](continuous-models/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
+| Continuous model | [drasi-continuous-middleware](continuous-models/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |
+| Continuous model | [drasi-continuous-view](continuous-models/view) | `drasi.standard/view` | Dynamic or Rust SDK; maintained view on the shared stateful continuous model runtime |
+| Continuous model | [drasi-continuous-arithmetic](continuous-models/arithmetic) | `drasi.standard/arithmetic` | Dynamic or Rust SDK |
+| Continuous model | [drasi-continuous-query](continuous-models/query) | `drasi.query/indexed` | Dynamic or Rust SDK; explicit query factory adapter through Host |
+| Continuous model | [drasi-continuous-policy](continuous-models/policy) | `drasi.standard/policy` | Dynamic or Rust SDK; configured Rego decisions per input record, managed policy/data updates |
+| Continuous model | [drasi-continuous-optimizer](continuous-models/optimizer) | `drasi.standard/optimization` | Dynamic or Rust SDK; configured mixed-integer/linear model and what-if scenarios, solved in the background |
+| Continuous model | [drasi-continuous-geometry](continuous-models/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
 | Reaction | [drasi-reaction-capture](reactions/capture) | `drasi.standard/capture` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-http](reactions/http) | `drasi.network/http-reaction`, `drasi.network/http-delivery` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-grpc](reactions/grpc) | `drasi.network/grpc-reaction`, `drasi.network/grpc-delivery` | Dynamic or Rust SDK |
@@ -55,14 +55,14 @@ checks every plugin library independently, including its build dependencies.
 | Reaction | [drasi-reaction-bridge](reactions/bridge) | `drasi.bridge/reaction` | Static Rust factory |
 | Secret store provider | [drasi-secret-store-file](secret_stores/file) | `drasi.file/secret-store` | Dynamic or Rust SDK |
 | Identity provider | [drasi-identity-test-fixture](identity/test-fixture) | `drasi.test/identity` | Dynamic or Rust SDK; tests only |
-| Source, bootstrap, transformers and reactions | [drasi-test-components](testing) | `drasi.test/sequence`, `drasi.test/sequence-bootstrap`, `drasi.test/keyed-total`, `drasi.test/map-filter`, `drasi.test/recorder`, `drasi.test/delivery-recorder` | Dynamic or Rust SDK; deterministic, tests only |
+| Source, bootstrap, continuous models and reactions | [drasi-test-components](testing) | `drasi.test/sequence`, `drasi.test/sequence-bootstrap`, `drasi.test/keyed-total`, `drasi.test/map-filter`, `drasi.test/recorder`, `drasi.test/delivery-recorder` | Dynamic or Rust SDK; deterministic, tests only |
 | Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`provider::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
 Production components follow the
 [source standard](sources/SOURCE-GUIDE.md), the
 [reaction standard](reactions/REACTION-GUIDE.md), the
 [bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md)
-and the [transformer standard](continuous-models/CONTINUOUS-MODEL-GUIDE.md).
+and the [continuous model standard](continuous-models/CONTINUOUS-MODEL-GUIDE.md).
 
 Registration is not qualification. The selected MySQL and SQLite scopes have
 real-library and Server qualification; SQL Server remains explicitly incomplete
@@ -134,7 +134,7 @@ minor are rejected.
   in their own endpoint crates.
 - [middleware-common](middleware-common) is the one middleware pipeline, declared
   kind list and `stream`/`middleware`/`pipeline` configuration shared by the
-  middleware and view transformers; it exports no factories.
+  Continuous Middleware and Continuous View plugins; it exports no factories.
 - [STANDARD.md](STANDARD-COMPONENTS.md) documents the counter/middleware/capture pipeline and
   arithmetic transaction contract.
 - [NETWORK.md](network-common/NETWORK.md) documents the HTTP/gRPC wire, admission and completion
@@ -173,7 +173,7 @@ paired provider answers from the source's history (`open_catch_up`), or a
 source that re-reads its live stream declares `reread_check`. The
 [source standard](sources/SOURCE-GUIDE.md#declared-services) and the
 [bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md#catch-up)
-give the rules. Standalone transformers and
+give the rules. Standalone continuous models and
 handled reactions may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.
 The [Host resource guide](host-sdk/README.md#handled-input-progress-and-position-policy)

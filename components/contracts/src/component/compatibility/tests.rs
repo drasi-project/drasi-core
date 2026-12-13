@@ -136,7 +136,7 @@ fn a_requirement_at_another_input_is_not_asked_of_this_connection() {
 }
 
 #[test]
-fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_channel() {
+fn the_connection_law_restarts_a_persistent_subscriber_only_through_a_lossless_channel() {
     use PipeCapability::*;
     let lossless = PipeCapabilities::try_new(
         [
@@ -149,9 +149,9 @@ fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_chann
     )
     .unwrap();
     let lossy = PipeCapabilities::try_new([DurableAcceptance, Replay], None).unwrap();
-    let persistent_reader = subscriber(Capability::RestartableOutput);
+    let persistent_subscriber = subscriber(Capability::RestartableOutput);
     // A counter-like producer numbers its changes again in each process: a
-    // persistent reader can restart only through a persistent lossless
+    // persistent subscriber can restart only through a persistent lossless
     // channel.
     let counter = InstanceClaims::new();
     let through = |pipe: &PipeCapabilities| {
@@ -159,7 +159,7 @@ fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_chann
             &counter,
             &port("out"),
             &crate::connection_provides(&counter, &port("out"), pipe),
-            &persistent_reader,
+            &persistent_subscriber,
             &port("in"),
         )
     };
@@ -172,7 +172,7 @@ fn the_connection_law_restarts_a_persistent_reader_only_through_a_lossless_chann
                 &counter,
                 &port("out"),
                 pipe,
-                &persistent_reader,
+                &persistent_subscriber,
                 &port("in")
             )
             .is_ok(),
@@ -272,8 +272,8 @@ fn wait(waiter: &str, awaited: &str, wait: Wait, explicit: bool) -> WaitEdge<Str
 
 #[test]
 fn the_activation_wait_graph_refuses_a_cycle_at_the_setting_that_closes_it() {
-    // A reader that waits for its producer to run, of a producer that
-    // starts only after its readers: neither ever starts (finding 6).
+    // A subscriber that waits for its producer to run, of a producer that
+    // starts only after its subscribers: neither ever starts (finding 6).
     let edges = vec![
         wait("reader", "source", Wait::RequiresRunning, true),
         wait("source", "reader", Wait::StartsAfterSubscribers, false),

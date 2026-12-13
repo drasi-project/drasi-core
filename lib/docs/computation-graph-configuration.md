@@ -115,7 +115,7 @@ let source = core
     .create_source(ComponentName::try_new("orders")?, false, |id| make_source(id))
     .await?;
 let reaction = core.create_reaction(
-    ComponentName::try_new("consumer")?,
+    ComponentName::try_new("subscriber")?,
     vec![ComponentReference::by_name(ComponentName::try_new("view")?)],
     true,
     |id, inputs| make_reaction(id, inputs),
@@ -192,8 +192,8 @@ than replacing it automatically, and its later stop uses `StopMode::Abort`. An
 interrupted or cancelled apply is never retried on the same object. Replacement
 uses the factory with an owner-issued
 `ComponentUpdateDirective`. There is no opaque-object or replacement-callback
-update API. Graph component definitions use `apply_configuration`; queries use
-`update_query_by_name`/`update_query_by_id`. Memory-only constructor callbacks
+update API. Graph component definitions use `apply_configuration`; continuous models, such as queries,
+use `update_continuous_model_by_name`/`update_continuous_model_by_id`. Memory-only constructor callbacks
 remain creation inputs.
 
 The request's configuration change (`AcceptanceReceipt.change`;
@@ -267,9 +267,8 @@ YAML plugin kinds itself.
 | `with_allow_external_component_ids(allow)` | `false` | Immutable opt-in for caller-chosen UUIDs and preconstructed objects; does not waive reconstruction requirements |
 | `with_component_batch_factory(declare)` | No initial batch | Scope UUID allocation for deferred factories; accepted atomically with builder declarations in memory-only instances |
 | `with_priority_queue_capacity(n)` | 10,000 when no override is set | Default query input-queue capacity |
-| `with_default_recovery_policy(policy)` | `RecoveryPolicy::Strict` | Query recovery default when the query has no override |
-| `with_activation_timeout_secs(seconds)` | 300 | Positive per-component deadline covering input binding, startup and output binding |
-| `with_startup_timeout_secs(seconds)` | 600 | Overall `start()` budget, including lifecycle-lock admission and managed reconciliation |
+| `with_activation_timeout_ms(ms)` | 300000 | Positive per-component deadline covering input binding, startup and output binding |
+| `with_startup_timeout_ms(ms)` | 600000 | Overall `start()` budget, including lifecycle-lock admission and managed reconciliation |
 | `with_shutdown_timeout_secs(seconds)` | 60 | Overall `stop()` / `shutdown()` budget, including lock admission and cleanup phases |
 | `with_construction_timeout_secs(seconds)` | 5 | One budget for configuration resolution, construction and initialization, or an accepted update |
 | `with_resource_construction_timeout_secs(seconds)` | 30 | Per-resource construction budget |
@@ -310,12 +309,11 @@ filesystem's filename limit.
 Example settings, before adding your source/query/reaction objects:
 
 ```rust,ignore
-use drasi_lib::{DrasiLib, RecoveryPolicy};
+use drasi_lib::DrasiLib;
 
 let builder = DrasiLib::builder()
     .with_id("orders-app")
-    .with_priority_queue_capacity(10_000)
-    .with_default_recovery_policy(RecoveryPolicy::Strict);
+    .with_priority_queue_capacity(10_000);
 ```
 
 ## Query settings
@@ -430,9 +428,9 @@ send. Use positive queue capacities.
 
 The **source's** dispatch mode determines admission into that input queue:
 Channel waits for capacity; Broadcast drops new arrivals when full.
-The **query's** dispatch mode controls result delivery to its consumers, not its
+The **query's** dispatch mode controls result delivery to its subscribers, not its
 input ordering. Increasing a buffer can absorb a burst, but does not fix a slow
-consumer and increases memory use.
+subscriber and increases memory use.
 
 ## Storage and recovery choices
 
@@ -454,14 +452,14 @@ checkpoint and output writes can share one transaction. A configuration flag
 cannot make an unsupported provider atomic.
 
 See the [middleware guide](computation-graph-middleware.md#durable-state-and-delivery)
-for persistent transformer storage and connection requirements. Durable middleware
+for persistent continuous model storage and connection requirements. Durable middleware
 uses replay-only source subscriptions; it is not a replacement for query bootstrap.
 
 For a [transactional sequence](computation-graph-transactions.md), configure
-`TransactionTransformerDefinition.steps` and supply one atomic persistent index
+`TransactionModelDefinition.steps` and supply one atomic persistent index
 provider for the whole container. Step IDs select separate storage areas within
 that provider's transaction. Register implementations through
-`TransactionalTransformerRegistry`; ordinary transformer factories are not
+`TransactionalContinuousModelRegistry`; ordinary continuous model factories are not
 implicitly eligible.
 
 | Policy | Query source recovery |
@@ -509,7 +507,7 @@ owner, separately from the overall shutdown budget. Interrupted activation
 retains cleanup ownership rather than allowing immediate reuse of damaged state.
 Component batches carry definitions and bindings, not a separate execution
 policy; they use the owning instance's deadlines.
-For DrasiLib, use `with_activation_timeout_secs`; its configuration snapshot
+For DrasiLib, use `with_activation_timeout_ms`; its configuration snapshot
 retains `activation_timeout_secs`. Server exposes the same setting as
 `instances[].activationTimeoutSecs`, including environment references, and on
 instance creation. Set it high enough for the intended full bootstrap workload;

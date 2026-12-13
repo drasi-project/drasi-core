@@ -116,7 +116,7 @@ so a write-back keeps them without turning an allocated ID into an authored
 one. An input the author wrote with `initialState: true` is written back with
 it under every option: the configuration record keeps it
 (`ComponentRecord::authored_initial_state`), because a connection without a
-state lane does not, and a later change that keeps the reader matches it
+state lane does not, and a later change that keeps the subscriber matches it
 against its producer then (M1.d). A state that holds
 what a definition cannot say (a custom resource entry, a resource with no
 recorded origin, an external pipe, an object the program supplied) is refused
@@ -239,10 +239,10 @@ For recipe changes affecting constructed component users, the provider's
 `ManagementResourceResolver::plan_update` must assess the explicit change.
 The supported plan is `Recreate` (the Replace boundary) with `Preserve`, retaining the graph-owned
 resource's ID, role and binding interface. The default assessment rejects live
-changes. Consumers do not reconfigure their injected provider or approve its
+changes. Subscribers do not reconfigure their injected provider or approve its
 configuration: their unchanged recipes are reconstructed as dependency effects.
 Their registered factories must still support the reconstruction's safety
-contract. Concurrent changes to a consumer's own configuration require its
+contract. Concurrent changes to a subscriber's own configuration require its
 ordinary factory assessment and a compatible `Recreate`/`Preserve` plan.
 
 Acceptance persists the desired provider recipe and original request receipt
@@ -311,7 +311,7 @@ In persistent mode, preconstructed builder components and ordinary imperative
 configuration mutations are rejected with guidance to use `apply_desired_state`;
 a builder definition is the supported way to seed such an instance.
 They cannot be promised automatic reconstruction. Use factory specifications for
-sources, queries, transformers and reactions. Controller operations also reject
+sources, queries, continuous models and reactions. Controller operations also reject
 configuration writes to managed members that bypass this API. Read-only inspection, data processing
 and runtime start/stop remain available.
 
@@ -331,7 +331,7 @@ and wrappers must forward it. Missing live resources never mean empty storage.
 
 Verified drain supports constructed shared-storage domains, standalone persistent
 QoS journals, initialized built-in queries/transaction sequences, and
-consumers with validated completed ledgers and successful storage cleanup.
+delivery reactions with validated completed ledgers and successful storage cleanup.
 Bootstrap providers must supply their own positively stopped retirement gate;
 source-progress resources must match their actual processing owner.
 Quiesce producers and stop the instance after handling its outstanding output,
@@ -376,7 +376,7 @@ permission.
 The same actual storage gates and graph freeze remain mandatory. Permission
 relaxes pending-work checks and permits a previously failed processing operation
 on an actually stopped component, never failed cleanup or unhealthy transaction
-owners. A consumer may abandon partial/unknown completion only after its
+owners. A subscriber may abandon partial/unknown completion only after its
 actual delivery storage has successfully closed. Bootstrap stop and actual
 provider/progress identity requirements are unchanged.
 

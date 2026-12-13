@@ -106,9 +106,9 @@ writers must remain quiescent until both queries finish loading.
 
 A [`drasi.query/indexed`](../../continuous-models/query/README.md#durable-provider-bootstrap)
 query configured with `bootstrap: true`, or the standard
-`drasi.standard/middleware` transformer (which accepts only quiescent
+`drasi.standard/middleware` continuous model (which accepts only quiescent
 providers), can bootstrap from the same provider node connected to its
-`bootstrap` input. The consumer drives the provider's real
+`bootstrap` input. The subscriber drives the provider's real
 prepare/stream/complete/stop lifecycle over the bootstrap edge; writers must
 remain quiescent until initialization completes.
 

@@ -59,7 +59,7 @@ A Rust constant holding a kind is named after the kind: the family and name
 in upper snake case (`drasi.postgres/transactions` is `POSTGRES_TRANSACTIONS`,
 `drasi.network/http-source` is `NETWORK_HTTP_SOURCE`,
 `drasi.standard/capture` is `STANDARD_CAPTURE`, `drasi.lib/middleware`
-is `LIB_MIDDLEWARE_TRANSFORMER`). Every built-in kind has one such constant,
+is `LIB_MIDDLEWARE`). Every built-in kind has one such constant,
 and code uses it instead of repeating the string.
 
 A plugin's factory type is named after the same kind, so the crate, the kind
@@ -70,8 +70,10 @@ and the factory type say one name:
   `drasi.mssql/snapshot` is `MsSqlSnapshotFactory`);
 - every other plugin crate `drasi-<role>-<name>` names its factory
   `<Name><Role>Factory` (`drasi-reaction-capture`, `drasi.standard/capture`,
-  `CaptureReactionFactory`; `drasi-continuous-view`, `drasi.standard/view`,
-  `ViewTransformerFactory`), and a second kind in the same crate uses its own
+  `CaptureReactionFactory`), a continuous model crate
+  `drasi-continuous-<name>` names it `Continuous<Name>Factory` after the
+  derived name (`drasi-continuous-view`, `drasi.standard/view`,
+  `ContinuousViewFactory`), and a second kind in the same crate uses its own
   name (`drasi.network/http-delivery` is `HttpDeliveryReactionFactory`).
 
 A host refuses a kind it does not know. Renamed kinds have no aliases.
@@ -133,7 +135,7 @@ changes, because changing the string changes stored data or stable hashes:
 | `/v<N>` | `drasi.internal.change-envelope/v1`, `drasi.computation.schema/v1`, `drasi.computation.context-root/v1`, `drasi-current-state/v1` |
 | `-v<N>` or a bare number | `drasi-element-msgpack-v2`, `drasi-query-row-bincode1`, `drasi-config-v1` |
 | `computation:<topic>:v<N>` metadata and checkpoint keys (internal keys start with a NUL byte) | `computation:delivery:v1`, `computation:middleware-output:v1`, `\0computation:pending-output:v1`, `\0computation:processing-input:v1:`, `\0computation:scheduled-work:v1`, `\0computation:query-bootstrap-state:v1` |
-| other stored keys and scopes | `computation-reset-v1` (a query's reset marker), `computation-processing-reset-v1` (a stateful transformer's reset marker), `computation-pipe-consumer`, `computation:input-owner:` (a prefix), the index storage scope `computation` |
+| other stored keys and scopes | `computation-reset-v1` (a query's reset marker), `computation-processing-reset-v1` (a stateful continuous model's reset marker), `computation-pipe-subscriber`, `computation:input-owner:` (a prefix), the index storage scope `computation` |
 
 These are format versions, not code namespaces: the "computation" and "v1"
 in them are part of the stored format and stay when code names change.

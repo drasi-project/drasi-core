@@ -31,7 +31,11 @@ use crate::laws::{tier_two, UNRUNNABLE_TELEMETRY};
 use crate::run::Run;
 
 /// How many shards the documents are split into, one test each.
-const SHARDS: usize = 10;
+const SHARDS: usize = 30;
+
+/// Documents that take a shard's whole time budget on their own; each runs
+/// in its own test, outside the numbered shards.
+const ALONE: &[&str] = &["drasi-server/examples/gpu-cluster-lab/embedded.yaml"];
 
 /// Documents whose transitions need an external database.
 const NEEDS_ITS_DATABASE: &[&str] = &[
@@ -488,10 +492,24 @@ async fn document(document: &Document, tally: &mut Tally) -> anyhow::Result<()> 
 async fn shard(shard: usize) {
     let documents: Vec<Document> = tier_two()
         .into_iter()
+        .filter(|document| !ALONE.contains(&document.name.as_str()))
         .enumerate()
         .filter(|(index, _)| index % SHARDS == shard)
         .map(|(_, document)| document)
         .collect();
+    walk(&format!("shard {shard}"), documents).await;
+}
+
+async fn alone(name: &str) {
+    let documents: Vec<Document> = tier_two()
+        .into_iter()
+        .filter(|document| document.name == name)
+        .collect();
+    assert_eq!(documents.len(), 1, "{name} is not a tier-two document");
+    walk(name, documents).await;
+}
+
+async fn walk(label: &str, documents: Vec<Document>) {
     let mut tally = Tally::default();
     for document in &documents {
         let started = std::time::Instant::now();
@@ -507,7 +525,7 @@ async fn shard(shard: usize) {
     tally.seconds.reverse();
     tally.seconds.truncate(3);
     let failures = std::mem::take(&mut tally.failures);
-    eprintln!("shard {shard}: {tally:#?}");
+    eprintln!("{label}: {tally:#?}");
     assert!(
         failures.is_empty(),
         "{} of {} documents:\n{}",
@@ -567,14 +585,119 @@ async fn every_variant_there_and_back_shard_9() {
     shard(9).await;
 }
 
+#[tokio::test]
+async fn every_variant_there_and_back_shard_10() {
+    shard(10).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_11() {
+    shard(11).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_12() {
+    shard(12).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_13() {
+    shard(13).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_14() {
+    shard(14).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_15() {
+    shard(15).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_16() {
+    shard(16).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_17() {
+    shard(17).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_18() {
+    shard(18).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_19() {
+    shard(19).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_20() {
+    shard(20).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_21() {
+    shard(21).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_22() {
+    shard(22).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_23() {
+    shard(23).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_24() {
+    shard(24).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_25() {
+    shard(25).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_26() {
+    shard(26).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_27() {
+    shard(27).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_28() {
+    shard(28).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_29() {
+    shard(29).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_gpu_cluster_lab() {
+    alone(ALONE[0]).await;
+}
+
 /// A subscriber of a producer whose own inputs failed to bind is neither
 /// connected nor built, at seeding and when a change replaces it, whatever
 /// the timing: in `coverage/components.yaml` the query `late-orders` cannot
 /// catch up with its inputs, so the reaction `dashboard` reading it stays
 /// blocked, and renaming the query with its ID and back is accepted.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reader_of_a_producer_whose_inputs_failed_to_bind_is_not_connected() -> anyhow::Result<()>
-{
+async fn a_subscriber_of_a_producer_whose_inputs_failed_to_bind_is_not_connected(
+) -> anyhow::Result<()> {
     use drasi_lib::graph::{ComponentName, RealizationState};
     let run = Run::new("coverage/components.yaml");
     let definition = run.definition.clone();

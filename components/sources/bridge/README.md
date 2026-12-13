@@ -28,7 +28,7 @@ lane (`BridgeEndpointControl`).
 
 Its output declares a snapshot (`output_snapshots`): on a volatile link, the
 producer's current contents the link carries, at the position of its last
-output, which its readers take as their starting state; a durable link's
+output, which its subscribers take as their starting state; a durable link's
 snapshot is refused (see [Starting state](../../bridge-common/README.md#starting-state)).
 
 The [shared bridge contract](../../bridge-common) covers configuration, volatile

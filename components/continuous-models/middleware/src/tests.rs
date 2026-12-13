@@ -20,7 +20,7 @@ fn base() -> Value {
     })
 }
 
-/// Without an event map, the stateless middleware gives a new reader its
+/// Without an event map, the stateless middleware gives a new subscriber its
 /// input's current state, transformed on read: it relays its input's
 /// starting state. With one, it gives none.
 #[test]

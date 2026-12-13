@@ -16,14 +16,32 @@ answers addressed bootstrap requests per session. Its role is
 `ComponentRole::BootstrapProvider`; its plugins are `drasi-bootstrap-*` crates
 in `components/bootstrap/`. Not "bootstrapper" or "initial-data provider".
 
-**Transformer.** A component that reads changes on its inputs and writes
-changes on its outputs (`ComponentRole::Transformer`): middleware, views,
-policies, and continuous queries. Its plugins are `drasi-transformer-*`
-crates in `components/continuous-models/`.
+**Continuous Model.** A component that keeps its state up to date from the
+changes on its inputs and writes changes on its outputs when that state
+changes (`ComponentRole::ContinuousModel`, role string `continuousModel`). A
+graph definition lists them under `continuousModels`; their plugins are
+`drasi-continuous-*` crates in `components/continuous-models/`. Write "a
+continuous model" in running text and "Continuous Model" in titles and when
+naming the concept. Not "transformer".
 
-**Query.** A continuous query: a transformer that evaluates a Cypher or GQL
-query and emits result changes. It executes as `ComponentRole::Transformer`
-and declares `ComponentSemanticKind::Query`. DrasiLib's query API manages it.
+**Derived names.** A specific kind of continuous model takes a derived name:
+**Continuous Query** (`drasi.query/indexed`), **Continuous Policy**
+(`drasi.standard/policy`), **Continuous Optimizer**
+(`drasi.standard/optimization`), **Continuous View** (`drasi.standard/view`),
+**Continuous Arithmetic** (`drasi.standard/arithmetic`), **Continuous
+Geometry** (`drasi.standard/geometry`) and **Continuous Middleware**
+(`drasi.standard/middleware`, `drasi.standard/stateful-middleware`). Text about
+one kind uses its derived name, or the short form ("query", "policy"); only
+text about the role in general says "continuous model". The built-in models
+(`drasi.lib/transaction`, `drasi.lib/middleware`, source time merge) are named
+by what they do: the transaction model, the middleware model, the source time
+merge model.
+
+**Continuous Query.** A continuous model that evaluates a Cypher or GQL query
+and emits result changes. It executes as `ComponentRole::ContinuousModel` and
+declares `ComponentSemanticKind::ContinuousQuery`. "Query" alone means a
+Continuous Query. DrasiLib manages it through the same continuous-model API as
+every other kind (`add_continuous_model` with a `QueryConfig`).
 
 **Reaction.** A component that delivers its inputs to something outside the
 graph (an HTTP endpoint, a database procedure, a log) and has no outputs. Its
@@ -42,15 +60,21 @@ Every other reaction acknowledges its own inputs.
 
 **Subscriber.** A component that receives another component's output
 through a connection, together with the producer's view of it: its input
-progress, catch-up and bootstrap session. A query subscribes to sources; a
-reaction subscribes to the components it reads; a bootstrap provider serves
-one subscriber per session. Use "subscriber" for this, not "reader" or
-"consumer" (decided 9 December 2026).
+progress, catch-up and bootstrap session (`ConnectionKey.subscriber`,
+`waitForSubscribers`). A query subscribes to sources; a reaction subscribes to
+the components it reads; a bootstrap provider serves one subscriber per
+session. Use "subscriber" for this, not "reader" or "consumer".
+
+**Reader.** Something that reads a snapshot: a bounded, point-in-time read of
+retained state or output, such as a reaction's `SnapshotReader` or a snapshot
+service's reader (`snapshots.maxReaders`). A reader does not subscribe and has
+no input progress. Use "reader" only for snapshot reads.
 
 **Component kind.** The one public category DrasiLib reports in events, logs,
-inspection and its graph view: `ComponentSemanticKind` (source, transformer,
-query, reaction, service, bootstrap provider). It is the descriptor's declared
-kind, otherwise its execution role's. Not to be confused with a **factory
+inspection and its graph view: `ComponentSemanticKind` (`source`,
+`continuousModel`, `continuousQuery`, `reaction`, `service`,
+`bootstrapProvider`). It is the descriptor's declared kind, otherwise its
+execution role's. Not to be confused with a **factory
 kind**, the implementation identifier `drasi.<family>/<name>`
 ([identifier grammar](identifiers.md)).
 
@@ -68,7 +92,7 @@ progress to resume and to prune history (`SourceProgressSnapshot`); a
 delivery reaction's progress is kept by the Host's `DeliveryRunner`.
 
 **Checkpoint.** An index-store commit point: the processing state of a query
-or transformer committed together with the input position it reflects
+or continuous model committed together with the input position it reflects
 (`SourceCheckpoint`, `QueryPublicationCheckpoint`). Recovery resumes from the
 last checkpoint.
 
@@ -80,8 +104,7 @@ reactions' "destination cursor" (`drasi_storedproc_common::cursor`, its
 `CursorRow` and `Position`) is delivery progress kept in the destination
 database;
 MySQL's `drasi_mysql_common::capture::connection::Cursor` and SQL Server's
-`drasi_mssql_common::capture::cursor::Cursor` are positions;
-`ConsumerCheckpoint` is a reaction's progress.
+`drasi_mssql_common::capture::cursor::Cursor` are positions.
 
 ## Failures
 
@@ -102,8 +125,7 @@ incomplete bootstrap. A failure that needs one has the kind `resetRequired`
 (`SourceFailure::{SchemaChanged, PositionUnavailable}`,
 `QueryRecoveryError::{SourceResetRequired, ConfigurationChanged,
 IncompleteBootstrap, IncompleteReset}`); a bootstrap provider reports it as
-`BootstrapPreparation::ResetRequired` and a consumer as
-`ConsumerRecoveryError::ResetRequired`. A reset is explicit: an operator or
+`BootstrapPreparation::ResetRequired`. A reset is explicit: an operator or
 the component's recovery policy authorizes it.
 
 **Recovery.** Resuming retained state after an interruption, without

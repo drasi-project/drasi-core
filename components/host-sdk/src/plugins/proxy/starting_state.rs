@@ -30,7 +30,7 @@ impl PluginComponentProxy {
     }
 
     /// The stream the changes of `origin` arrive on at `port`: a snapshot
-    /// read from an output reaches the reader on a session stream of its
+    /// read from an output reaches the subscriber on a session stream of its
     /// own.
     fn live_stream(
         &self,

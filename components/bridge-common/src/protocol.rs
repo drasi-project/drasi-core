@@ -139,7 +139,7 @@ pub struct DataRequest {
 
 /// The producer's current contents, which a volatile sender sends at the
 /// start of each session, before any change: the starting state of the
-/// receiver's readers.
+/// receiver's subscribers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum StateFrame {
@@ -147,7 +147,7 @@ pub enum StateFrame {
     /// begins the contents and the last completes them; until then the
     /// receiver keeps the contents it had.
     Contents { first: bool, last: bool },
-    /// The producer gives no starting state: readers start empty.
+    /// The producer gives no starting state: subscribers start empty.
     Absent,
 }
 

@@ -712,7 +712,7 @@ impl Compiler<'_, '_> {
             let supplies = requested && lane;
             // The default activation waits for a producer that supplies
             // starting state, unless the producer starts only after its
-            // readers; that is known once its slots are bound
+            // subscribers; that is known once its slots are bound
             // (`activations`).
             let requires_running = supplies;
             let initial_state = (lane || !requested).then_some(requested);
@@ -1056,7 +1056,7 @@ impl Compiler<'_, '_> {
                     &location.key(key),
                     format!(
                         "this input sets `{key}` on its pipe from `{source}` [R5]; `{source}` has \
-                         `admission` and offers only its journal, whose readers set only \
+                         `admission` and offers only its journal, whose subscribers set only \
                          `subscriber` and `start`: remove `{key}`, or remove `admission` from \
                          `{source}`"
                     ),
@@ -1679,7 +1679,7 @@ impl Compiler<'_, '_> {
     }
 }
 
-/// A source's admission journal: the one channel every reader reads.
+/// A source's admission journal: the one channel every subscriber reads.
 #[derive(Clone)]
 pub(super) struct Journal {
     pub(super) resource: g::ResourceId,

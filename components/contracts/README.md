@@ -6,7 +6,7 @@ use the same definitions and encoding implementations.
 
 There is no graph executor, query evaluator, language parser or storage backend
 in this package. Sources, continuous models and query outputs share the graph-change
-contract; query-specific metadata is optional for generic graph consumers.
+contract; query-specific metadata is optional for generic graph subscribers.
 Shared graph values and the canonical `ComponentId`/`ComponentName` types come
 from `drasi-core-types`.
 `QueryJoinConfig` and `QueryJoinKeyConfig`, their validation, and semantic-order

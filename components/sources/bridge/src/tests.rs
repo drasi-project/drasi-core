@@ -94,7 +94,7 @@ fn plugin_definition_is_valid() {
 }
 
 /// A volatile link (no admission) publishes under a new volatile identity
-/// and serves its readers' starting state; a durable link (admission)
+/// and serves its subscribers' starting state; a durable link (admission)
 /// publishes under its journal's durable identity with replay, requires
 /// `persistence` of that journal and serves no starting state. Together
 /// they make every claim of the kind's lists.

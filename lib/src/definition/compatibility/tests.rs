@@ -75,13 +75,13 @@ const STORES: &str = "storage:\n  main: {kind: test/indexes, config: {path: /dat
 
 // --- (a) Connection ------------------------------------------------------
 
-/// M1.a; finding 1: a reader that keeps its state in a persistent store
+/// M1.a; finding 1: a subscriber that keeps its state in a persistent store
 /// cannot restart from a producer that numbers its changes again in each
 /// process.
 #[test]
 fn finding_01_persistent_reader_of_a_process_local_source() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, inputs: [counter]}}\n"
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  q: {{kind: test/durable-subscriber, storage: main, inputs: [counter]}}\n"
     );
     let message = refused(&text, &host(), "continuousModels.q.inputs[0].from", "M1.a");
     assert!(
@@ -92,17 +92,17 @@ fn finding_01_persistent_reader_of_a_process_local_source() {
         message.contains("keep `q` on a volatile store"),
         "{message}"
     );
-    // A restartable producer, or the reader on a volatile store, is accepted.
+    // A restartable producer, or the subscriber on a volatile store, is accepted.
     accepted(&text.replace("test/feed", "test/restartable"), &host());
     accepted(&text.replace(", storage: main", ""), &host());
 }
 
 /// M1.a through a persistent lossless channel: a `qos` pipe on a store that
-/// provides `persistence` restarts a reader of any producer.
+/// provides `persistence` restarts a subscriber of any producer.
 #[test]
 fn a_persistent_lossless_channel_restarts_a_persistent_reader() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, inputs: [{{from: counter, pipe: {{kind: qos, storage: main, capacity: 8}}}}]}}\n"
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  q: {{kind: test/durable-subscriber, storage: main, inputs: [{{from: counter, pipe: {{kind: qos, storage: main, capacity: 8}}}}]}}\n"
     );
     accepted(&text, &host());
     // A channel that drops its oldest entries is lossy.
@@ -121,7 +121,7 @@ fn a_keyed_input_requires_an_output_identity() {
     let message = refused(text, &host(), "reactions.r.inputs[0].from", "M1.b");
     assert!(message.contains("no output identity"), "{message}");
     accepted(
-        "version: 1\ncontinuousModels:\n  q: {kind: test/durable-reader}\nreactions:\n  r: {kind: test/keyed-reaction, inputs: [q]}\n",
+        "version: 1\ncontinuousModels:\n  q: {kind: test/durable-subscriber}\nreactions:\n  r: {kind: test/keyed-reaction, inputs: [q]}\n",
         &host(),
     );
 }
@@ -130,7 +130,7 @@ fn a_keyed_input_requires_an_output_identity() {
 #[test]
 fn finding_13_exactly_once_behind_a_volatile_producer() {
     let text = format!(
-        "version: 1\n{STORES}continuousModels:\n  q: {{kind: test/durable-reader}}\nreactions:\n  r: {{kind: test/keyed-reaction, config: {{exactlyOnce: true}}, inputs: [q]}}\n"
+        "version: 1\n{STORES}continuousModels:\n  q: {{kind: test/durable-subscriber}}\nreactions:\n  r: {{kind: test/keyed-reaction, config: {{exactlyOnce: true}}, inputs: [q]}}\n"
     );
     let message = refused(&text, &host(), "reactions.r.inputs[0].from", "M1.c");
     assert!(message.contains("`outputIdentity(durable)`"), "{message}");
@@ -142,8 +142,8 @@ fn finding_13_exactly_once_behind_a_volatile_producer() {
     // and replays.
     accepted(
         &text.replace(
-            "test/durable-reader}",
-            "test/durable-reader, storage: main}",
+            "test/durable-subscriber}",
+            "test/durable-subscriber, storage: main}",
         ),
         &host(),
     );
@@ -173,7 +173,7 @@ fn finding_20_initial_state_with_no_lane() {
 
 /// M1.d through a relay: a stateless continuous model that relays its input's
 /// starting state gives it only when its input's producer does, over any
-/// number of relays; whether or not the reader's input is a state lane
+/// number of relays; whether or not the subscriber's input is a state lane
 /// (matched when the state is matched, or when its inputs are compiled).
 #[test]
 fn a_relay_gives_starting_state_only_when_its_input_does() {
@@ -202,7 +202,7 @@ fn a_relay_gives_starting_state_only_when_its_input_does() {
         let relays = |producer: &str, hops: usize| relays(producer, relay, hops);
         // A source with a state lane gives starting state through each relay.
         let desired = accepted(&relays("test/source", hops), &host());
-        // A relay with a state lane hands it to its reader on the lane.
+        // A relay with a state lane hands it to its subscriber on the lane.
         assert_eq!(
             crate::definition::fixtures::relationship(&desired, "last", "t")
                 .policy
@@ -224,13 +224,13 @@ fn a_relay_gives_starting_state_only_when_its_input_does() {
             "{message}"
         );
     }
-    // The relay itself is not refused: only the reader that asks for
+    // The relay itself is not refused: only the subscriber that asks for
     // starting state is.
     let error = matched(&relays("test/feed", "test/relay", 2), &host()).expect_err("refused");
     assert_eq!(error.issues.len(), 1, "{error}");
 }
 
-/// The state of `relay` relays `last` and `r1` with a reader `t` that asks
+/// The state of `relay` relays `last` and `r1` with a subscriber `t` that asks
 /// `last` for starting state, `r1` reading `feed`, which gives it; `other`
 /// gives none.
 fn relayed_state(relay: &str) -> DesiredInstance {
@@ -263,7 +263,7 @@ fn merged(current: &DesiredInstance, text: &str) -> Result<DesiredInstance, Defi
     Ok(desired)
 }
 
-/// M1.d through a relay a merge keeps: the merge rewrites the reader and
+/// M1.d through a relay a merge keeps: the merge rewrites the subscriber and
 /// the relay's own producer `r1`, which now reads a producer that gives no
 /// starting state; `last`, which the merge keeps, is followed to it.
 #[test]
@@ -297,10 +297,10 @@ fn a_relay_a_merge_keeps_is_followed_to_its_changed_producer() {
     );
 }
 
-/// M1.d through a relay and a reader a merge both keeps, with or without a
+/// M1.d through a relay and a subscriber a merge both keeps, with or without a
 /// state lane: the merge changes only the relay's producer, and the whole
-/// resulting state is matched, so the kept reader is refused. Without a
-/// lane the connection does not say that the reader asks for starting
+/// resulting state is matched, so the kept subscriber is refused. Without a
+/// lane the connection does not say that the subscriber asks for starting
 /// state; its configuration record does.
 #[test]
 fn a_merge_that_breaks_a_kept_relay_refuses_its_kept_reader() {
@@ -315,7 +315,7 @@ fn a_merge_that_breaks_a_kept_relay_refuses_its_kept_reader() {
             &current,
             &format!("version: 1\ncontinuousModels:\n  r1: {{kind: {relay}, inputs: [other]}}\n"),
         )
-        .expect_err("the kept reader is refused");
+        .expect_err("the kept subscriber is refused");
         let issue = error
             .at("continuousModels.t.inputs[0].initialState")
             .unwrap_or_else(|| panic!("{relay}: {error}"));
@@ -327,10 +327,10 @@ fn a_merge_that_breaks_a_kept_relay_refuses_its_kept_reader() {
     }
 }
 
-/// M1.d of a reader a merge keeps whose input the author wrote with
+/// M1.d of a subscriber a merge keeps whose input the author wrote with
 /// `initialState: true` on a connection without a state lane: a merge that
 /// rewrites its producer as one that gives no starting state is refused at
-/// the reader's `initialState`; one that gives it is accepted, and a reader
+/// the subscriber's `initialState`; one that gives it is accepted, and a subscriber
 /// that did not write it is not asked.
 #[test]
 fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_initial_state() {
@@ -356,7 +356,7 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
         authored.configuration.components[t].authored_initial_state,
         [edge.definition.clone()].into()
     );
-    let error = merged(&authored, &producer(false)).expect_err("the kept reader is refused");
+    let error = merged(&authored, &producer(false)).expect_err("the kept subscriber is refused");
     assert_eq!(error.issues.len(), 1, "{error}");
     let issue = error
         .at("continuousModels.t.inputs[0].initialState")
@@ -383,7 +383,7 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
 #[test]
 fn committed_processing_requires_atomic_commit_along_the_path() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  m: {{kind: test/durable-reader, storage: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test/durable-reader, storage: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  m: {{kind: test/durable-subscriber, storage: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test/durable-subscriber, storage: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
     );
     let message = refused(&text, &host(), "continuousModels.t.inputs[0].from", "M1.e");
     assert!(message.contains("`m`"), "{message}");
@@ -391,13 +391,13 @@ fn committed_processing_requires_atomic_commit_along_the_path() {
 }
 
 /// R4 and the connection law: a producer that keeps its output until each
-/// reader acknowledges it is read through a persistent connection.
+/// subscriber acknowledges it is read through a persistent connection.
 #[test]
 fn an_acknowledged_persistent_output_needs_a_persistent_connection() {
-    // Applies only through declarations: `test/durable-reader`'s output
+    // Applies only through declarations: `test/durable-subscriber`'s output
     // asks for no acknowledgement, so any pipe reads it.
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  m: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test/plain-reaction, inputs: [m]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  m: {{kind: test/durable-subscriber, storage: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test/plain-reaction, inputs: [m]}}\n"
     );
     accepted(&text, &host());
 }
@@ -468,9 +468,9 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
             read("feed")
         )
     };
-    // A volatile producer: a reader without its store gives a volatile identity.
+    // A volatile producer: a subscriber without its store gives a volatile identity.
     let volatile = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  feed: {{kind: test/durable-reader, inputs: [counter]}}\n{}",
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  feed: {{kind: test/durable-subscriber, inputs: [counter]}}\n{}",
         read("feed")
     );
     for (text, provided) in [
@@ -502,7 +502,7 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
 #[test]
 fn persistent_data_needs_stable_component_ids() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  q: {{kind: test/durable-subscriber, storage: main, inputs: [feed]}}\n"
     );
     let memory = HostFacts::new();
     let message = refused(&text, &memory, "continuousModels.q.storage", "M1.i");
@@ -537,7 +537,7 @@ fn persistent_data_through_defaults_needs_stable_component_ids() {
         ),
     ] {
         let text = format!(
-            "version: 1\n{defaults}{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, inputs: [feed]}}\n"
+            "version: 1\n{defaults}{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  q: {{kind: test/durable-subscriber, inputs: [feed]}}\n"
         );
         let message = refused(&text, &memory, location, "M1.i");
         assert!(message.contains("`q` keeps data in `main`"), "{message}");
@@ -604,7 +604,7 @@ fn identity_is_asked_of_the_scope() {
 /// requires the instance's temporary directory.
 #[test]
 fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persistence() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test/feed}\ncontinuousModels:\n  q: {kind: test/durable-reader, storage: scratch, inputs: [feed]}\n";
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test/feed}\ncontinuousModels:\n  q: {kind: test/durable-subscriber, storage: scratch, inputs: [feed]}\n";
     refused(
         text,
         &HostFacts::new()
@@ -613,7 +613,7 @@ fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persist
         "storage.scratch.temporary",
         "M1.m",
     );
-    // With the directory it is accepted, and a persistent reader of a
+    // With the directory it is accepted, and a persistent subscriber of a
     // process-local source on it is not refused: it keeps no persistent
     // state.
     accepted(text, &host());
@@ -621,11 +621,11 @@ fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persist
 
 // --- Relational rules -------------------------------------------------------
 
-/// R1; finding 6: an explicit `requiresRunning` reader of a producer that
+/// R1; finding 6: an explicit `requiresRunning` subscriber of a producer that
 /// starts after its subscribers never starts.
 #[test]
 fn finding_06_activation_deadlocks() {
-    let text = "version: 1\nsources:\n  s: {kind: test/after-readers}\ncontinuousModels:\n  t: {kind: test/model, inputs: [{from: s, policy: {activation: requiresRunning}}]}\n";
+    let text = "version: 1\nsources:\n  s: {kind: test/after-subscribers}\ncontinuousModels:\n  t: {kind: test/model, inputs: [{from: s, policy: {activation: requiresRunning}}]}\n";
     let message = refused(
         text,
         &host(),
@@ -636,7 +636,7 @@ fn finding_06_activation_deadlocks() {
         message.contains("`t`") && message.contains("`s`"),
         "{message}"
     );
-    // The default activation follows the declaration: the reader does not
+    // The default activation follows the declaration: the subscriber does not
     // wait for the producer.
     let desired = accepted(
         &text.replace(", policy: {activation: requiresRunning}", ""),
@@ -650,8 +650,8 @@ fn finding_06_activation_deadlocks() {
     );
 }
 
-/// R1: a source with an attached paired provider starts after its readers
-/// (a graph fact DrasiLib derives), so its readers do not wait for it.
+/// R1: a source with an attached paired provider starts after its subscribers
+/// (a graph fact DrasiLib derives), so its subscribers do not wait for it.
 #[test]
 fn a_paired_provider_makes_its_source_start_after_its_readers() {
     let text = "version: 1\nsources:\n  s: {kind: test/coordinated-source, bootstrap: {provider: p}}\nbootstrapProviders:\n  p: {kind: test/paired-provider}\ncontinuousModels:\n  t: {kind: test/model, inputs: [s]}\n";
@@ -783,12 +783,12 @@ fn finding_15_duplicate_qos_subscriber() {
     );
 }
 
-/// Generated components are matched too: an isolated persistent reader of
+/// Generated components are matched too: an isolated persistent subscriber of
 /// a source reads it through a volatile bridge (M1.a; finding 12).
 #[test]
 fn finding_12_persistent_reader_across_isolation() {
     let text = format!(
-        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test/source}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, isolation: gpu, inputs: [feed]}}\n"
+        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test/source}}\ncontinuousModels:\n  q: {{kind: test/durable-subscriber, storage: main, isolation: gpu, inputs: [feed]}}\n"
     );
     let error = matched(&text, &host()).expect_err("refused");
     assert!(

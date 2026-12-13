@@ -5,7 +5,7 @@
 DrasiLib instances**. They are plugin-SDK plugins: a `PluginSource` and a
 `PluginReaction`, each exported by its own library (`export_plugin!`
 behind the `dynamic-plugin` feature) and linkable in process. They are not
-remote component-method execution, a transformer facade, or process
+remote component-method execution, a continuous model facade, or process
 supervision. A host links them statically through the host SDK:
 
 ```rust,ignore
@@ -99,7 +99,7 @@ is no attempt count: the old `retryAttempts` key is refused as unknown. All othe
 are required. Every link uses
 the **exact** standard graph schema descriptor, not just matching names or
 fingerprints. `delivery` is `events` or `completeTransactions`: it selects
-behavior, never a data schema. Source, query, transformer and source-transaction
+behavior, never a data schema. Source, query, continuous model and source-transaction
 data are all ordinary graph data; there is no separate query or transaction
 schema (`query-change`, `graph-change`, `source-transaction`, the old `schema`
 field and `queryPrefixes` reject as unknown values or fields, with no alias or
@@ -218,12 +218,12 @@ acceptance, **never** normal source exhaustion or evidence of rollback.
 
 ## Starting state
 
-A volatile link carries the producer's current contents, so a reader of the
+A volatile link carries the producer's current contents, so a subscriber of the
 bridge source starts from them as it would beside the producer (spec 4.6):
 
 - The reaction's input is a snapshot input (`Capabilities::snapshot_inputs`).
   At each start it receives the producer's current contents, and their end
-  (`SnapshotConsumer::complete_starting_state`); when it received none, the
+  (`SnapshotReader::complete_starting_state`); when it received none, the
   producer gives no starting state. It keeps the contents current with each
   change the receiver takes.
 - A session begins with them, before its first change: `StateFrame::Contents`
@@ -232,17 +232,17 @@ bridge source starts from them as it would beside the producer (spec 4.6):
   client sequence; a retried frame of contents already complete is answered
   as taken. A session that begins with a change carries no contents. The
   reaction sends them at once at each start and to a receiver that started
-  again (it checks an idle link every 250 ms), so a reader does not wait for
+  again (it checks an idle link every 250 ms), so a subscriber does not wait for
   a change.
 - The receiver keeps the contents current with every change it admits. When
   new contents complete while it held contents (the sender started again),
-  it emits their difference as one change, so its readers follow. Positions
+  it emits their difference as one change, so its subscribers follow. Positions
   count the source's outputs only, and continue after the source's last
   output when it starts again or is recreated (the output sequence floor of
   its start).
 - The source serves the contents as its output snapshot, at the position of
-  its last output: the starting state of each reader, with no gap and no
-  duplicate against the changes. A reader that asks before any session said
+  its last output: the starting state of each subscriber, with no gap and no
+  duplicate against the changes. A subscriber that asks before any session said
   what it carries waits; one that asks while the source is stopped is told
   it is not ready.
 
@@ -266,7 +266,7 @@ output dataset namespaces alike, because both are graph element namespaces. An
 entry ending in `/` is a prefix requiring at least one more character; any other
 entry is one exact namespace. Entries are limited to 256 bytes, with at most 16.
 
-A query, transformer or other derived output publishes elements in the dataset
+A query, continuous model or other derived output publishes elements in the dataset
 namespace `drasi.output/<SHA256(scope, graph, component, port)>`
 (`output_identity::dataset_namespace`), not its query ID. Callers compute the
 actual namespace for each exported output and list it **exactly**, next to the
@@ -284,7 +284,7 @@ Both peers negotiate and persist the exact namespace contract.
 
 Portable graph records (canonical full element images, element patches including
 property removals, and partial before-images) from sources, queries and
-transformers, and complete source transactions, are supported. Query output
+continuous models, and complete source transactions, are supported. Query output
 needs no query metadata to cross: a result node is an ordinary node of its
 dataset namespace, and the same canonical record validation applies to it as to
 any source record. Graph records carry shared values,

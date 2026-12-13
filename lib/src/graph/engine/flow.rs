@@ -128,7 +128,7 @@ impl Graph {
 /// identity uses the assignment only when it has none stored with its data.
 /// Any other output gets a new one above the highest the persistent
 /// channels it reaches recorded for it (`reached`), so a restarted
-/// producer's new numbering follows what they and their readers hold.
+/// producer's new numbering follows what they and their subscribers hold.
 pub(super) async fn assign_output_incarnations(
     node: &NodeSnapshot,
     declaration: Option<&drasi_contracts::InstanceDeclaration>,

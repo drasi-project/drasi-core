@@ -21,9 +21,9 @@ version 3.
 
 Wire 2 descriptors carry a port `kind` (`Data` or `Bootstrap`, serialized only
 for bootstrap ports). Bootstrap ports are optional graph connections that carry
-bootstrap sessions between providers, sources and consumers. Control
+bootstrap sessions between providers, sources and subscribers. Control
 notifications include a typed `BootstrapRequest` that addresses one bootstrap
-session to its consumer edge.
+session to its subscriber edge.
 
 Headers must match the family magic and major before reading any subsequent
 field. The ABI stays below 1.0 until it is released: before 1.0 every minor is
@@ -225,7 +225,7 @@ Absence is valid and does not imply any generic ordering.
 bounded snapshot streaming and borrowed initialization-state calls. The Host
 publishes each bootstrap factory as a graph component with the
 `BootstrapProvider` role; a provider instance serves one bootstrap session for
-the consumer named by the session request. Preparation,
+the subscriber named by the session request. Preparation,
 snapshot polling, completion and stop retain their provider/generation ownership.
 The query owns the final state/watermark commit; a stream end is not that commit.
 

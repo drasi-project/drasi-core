@@ -1,7 +1,7 @@
 # Reaction standard
 
 This guide states what a production reaction (`PluginComponent` +
-`PluginSink`, or a `DeliveryHandler` consumer) must do beyond compiling against
+`PluginReaction`, or a `DeliveryHandler` delivery reaction) must do beyond compiling against
 the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
 and log reactions are the reference implementations. The general rules in the
 [source standard](../sources/SOURCE-GUIDE.md) for management,
@@ -23,14 +23,14 @@ what is different for reactions.
 ## Declared services
 
 A reaction declares its Host services once, in `Capabilities::services`:
-`consumer` (the `Consumer/External` or transactional profile below),
+`delivery_reaction` (the `External` or `Transactional` mode below),
 `sink_batching` (Host-collected batches), `output_snapshot_reads`,
 `activation_credentials` (with `Factory::activation_credentials`) and
 `component_state` (durable key-value state kept by the Host in a `state`
 index-provider resource, erased by the Host on an erasing disposal; use it for
 application data such as remote task IDs, not for delivery progress, which
 the Host owns). Every bound
-service reaches `Factory::create` together in `ServiceBindings`. A consumer
+service reaches `Factory::create` together in `ServiceBindings`. A delivery reaction
 cannot also declare Host-owned batching; any other combination may be
 declared and bound together.
 
@@ -67,9 +67,9 @@ fingerprints as it says and agrees with the update planner.
 
 A reaction that keeps its inputs' current results (a view, a cache) lists
 those inputs in `Capabilities::snapshot_inputs` and returns a
-`SnapshotConsumer` for each from `PluginReaction::snapshot_consumer`. The graph
+`SnapshotReader` for each from `PluginReaction::snapshot_reader`. The graph
 then connects each such input to its producers' current contents like a
-transformer's bootstrap: at each start the Host hands the handler that
+continuous model's bootstrap: at each start the Host hands the handler that
 starting state and ends it (`complete_starting_state`, also when the
 producers gave none), then the changes after it, with no gap and no
 duplicate. A
@@ -88,7 +88,7 @@ loss windows in `DESIGN.md`, and tests it:
 |---|---|
 | `Accepted` | Accepted into a local volatile buffer (SSE). Nothing is retained for subscribers that are not connected. |
 | `Handled` | The destination completed the effect before `handle` returned. A crash before the host records completion can repeat the input, and a multi-change input can repeat its completed changes. |
-| `Consumer/External` | The host `DeliveryRunner` records the input first and advances only the completed operation prefix. Only the operation in flight can repeat. |
+| `DeliveryReactionMode::External` | The host `DeliveryRunner` records the input first and advances only the completed operation prefix. Only the operation in flight can repeat. |
 
 Never report completion on a weaker signal than the profile states. For
 example, an HTTP `202 Accepted` is not completion unless it is configured as
@@ -109,11 +109,11 @@ ABI with the error.
 | `DeliveryFailure::transient(e)` | The same input may be delivered later. | Connection refused, timeouts, HTTP 5xx/408/409/425/429, gRPC `UNAVAILABLE`/`RESOURCE_EXHAUSTED`/`ABORTED`, database deadlocks and lost connections. |
 | `DeliveryFailure::transient_after(e, delay)` | As above, not before `delay`. | HTTP `Retry-After`, gRPC `grpc-retry-pushback-ms`. |
 | `DeliveryFailure::permanent(e)` | This input can never be delivered. | Other HTTP 4xx, gRPC `INVALID_ARGUMENT` and other non-retryable codes, gRPC `success=false`, a template that fails to render (strictly), a change larger than the request limit, a procedure or cursor rejection. |
-| `DeliveryFailure::skipped(e)` | This operation can never be delivered and the consumer, declaring `skip`, has already recorded the skip with its own progress, atomically. | Only consumers whose progress the host's `DeliveryRunner` owns (see below). |
+| `DeliveryFailure::skipped(e)` | This operation can never be delivered and the delivery reaction, declaring `skip`, has already recorded the skip with its own progress, atomically. | Only delivery reactions whose progress the host's `DeliveryRunner` owns (see below). |
 
 An error without a `DeliveryFailure` is transient. Classify by status code,
 `tonic::Code`, SQLSTATE or error kind, never by message text. A reaction whose
-activation cannot deliver again until it is restarted (for example a consumer
+activation cannot deliver again until it is restarted (for example a delivery reaction
 with an uncertain transaction) returns a terminal `LifecycleError` instead;
 the graph then fails the node.
 
@@ -147,7 +147,7 @@ skipped. A network reaction that delivers each change of an input as its own
 request uses `retry::InputOutcome`: under `skip` it still delivers the input's
 other changes and then reports the input as permanently failed.
 
-A consumer whose progress the host's `DeliveryRunner` owns (the
+A delivery reaction whose progress the host's `DeliveryRunner` owns (the
 stored-procedure reactions, `http-delivery`, `grpc-delivery`) settles a skip
 itself, because the graph cannot advance that progress: under `skip` it
 records the undeliverable operation with its destination progress in one
@@ -158,10 +158,10 @@ and returns `DeliveryFailure::skipped`. The runner then records the operation
 as completed, delivers the input's other operations, and reports the input as
 permanently failed (`DeliveryError::Skipped`), so the graph acknowledges it
 and counts the skip; a replay repeats nothing. The host enforces the
-declaration: a settled skip from a consumer that declares `stall`, or an
+declaration: a settled skip from a delivery reaction that declares `stall`, or an
 unsettled permanent failure of an operation under `skip` (for example a
 destination cursor rejection), fails the node instead. A transactional
-consumer supports only `stall`.
+delivery reaction supports only `stall`.
 
 If the runner's own storage fails a commit (its outcome then unknown), the
 runner is fenced and the delivery fails transiently, so the graph keeps the

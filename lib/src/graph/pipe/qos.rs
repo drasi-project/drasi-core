@@ -560,7 +560,7 @@ mod foundation_tests {
         channel.shutdown().await.expect("shutdown");
     }
 
-    /// A reader rebuilt from its inputs reads the retained history again.
+    /// A subscriber rebuilt from its inputs reads the retained history again.
     #[tokio::test]
     async fn a_rewound_subscriber_reads_the_retained_history_again() {
         let channel = QosChannel::volatile(definition()).expect("channel");
@@ -721,8 +721,8 @@ mod foundation_tests {
 }
 
 /// Whether the journals stored in `indexes` hold admitted writes that their
-/// reader has not completed: a journal with admission whose head is ahead of
-/// a reader that still reads, or that no reader reads. Erasing such a
+/// subscriber has not completed: a journal with admission whose head is ahead of
+/// a subscriber that still reads, or that no subscriber reads. Erasing such a
 /// journal would drop accepted data, so pruning keeps it.
 pub(crate) async fn holds_unread_admission(indexes: &IndexBundle) -> anyhow::Result<bool> {
     let Some(checkpoints) = indexes.checkpoint_store() else {
@@ -756,7 +756,7 @@ pub(crate) async fn holds_unread_admission(indexes: &IndexBundle) -> anyhow::Res
     Ok(false)
 }
 
-/// Stores the metadata of an admission journal at `head` whose reader, if
+/// Stores the metadata of an admission journal at `head` whose subscriber, if
 /// any, has completed up to `read`, as a journal of a removed source leaves
 /// it.
 #[cfg(test)]

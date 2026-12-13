@@ -73,7 +73,7 @@ fn compile_isolated(
     compile(&definition, &context).map(|desired| desired.normalized().unwrap())
 }
 
-/// The bridge components generated for the input of `reader`: its source
+/// The bridge components generated for the input of `subscriber`: its source
 /// and its reaction.
 fn bridges<'d>(
     desired: &'d DesiredInstance,
@@ -158,7 +158,7 @@ fn a_connection_across_an_isolation_boundary_reads_through_a_generated_bridge_pa
         .iter()
         .any(|edge| edge.from.component == orders && edge.to.component == heavy));
     // The bridge reaction asks for the producer's current contents as the
-    // reader asks for them, so starting state crosses the boundary.
+    // subscriber asks for them, so starting state crosses the boundary.
     let policy = |from: &ComponentId, to: &ComponentId| {
         desired
             .topology
@@ -175,7 +175,7 @@ fn a_connection_across_an_isolation_boundary_reads_through_a_generated_bridge_pa
     assert_eq!(carried.initial_state, read.initial_state);
     assert_eq!(carried.activation, read.activation);
     assert_ne!(read.initial_state, Some(false));
-    // The reader's derived settings name the bridge it reads.
+    // The subscriber's derived settings name the bridge it reads.
     assert_eq!(
         configuration(&desired, "heavy")["inputs"],
         literal(json!([{"component": source_id.to_string(), "port": "out"}]))

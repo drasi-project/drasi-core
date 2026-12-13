@@ -1,9 +1,9 @@
-# Middleware transformers
+# Continuous Middleware
 
 The middleware kinds (`decoder`, `map`, `parseJson`, `promote`, `relabel`)
 run through the pipeline in
 [`drasi-middleware-common`](../../middleware-common), the same
-implementation the [view transformer](../view) uses, built on the
+implementation the [Continuous View](../view) uses, built on the
 `drasi-middleware` `StatelessMiddleware` implementations the query middleware
 also uses. Neither factory needs a query evaluator or query index.
 
@@ -31,8 +31,8 @@ constrain `kind` to `decoder`, `map`, `parseJson`, `promote` and `relabel`,
 so the graph rejects a definition naming any other kind when it binds the
 component, and the list does not depend on how the library was built. `unwind`
 reads stored element images and is available only in the
-[query transformer](../query); `jq` needs the system libjq and is available
-only in query transformer builds with `middleware-jq`. Middleware names must be
+[Continuous Query](../query); `jq` needs the system libjq and is available
+only in Continuous Query builds with `middleware-jq`. Middleware names must be
 unique and every pipeline step must name a declaration. Construction is pure.
 A step that fails latches the component until it is reconstructed.
 
@@ -41,7 +41,7 @@ A step that fails latches the component until it is reconstructed.
 `drasi.standard/middleware` stores no rows. A `current_state` read of `out`
 applies its read-only pipeline to the current state of the single producer on
 `in`; it does not call `transform` or publish to live subscribers. A
-pass-through or `relabel` pipeline also supports a connected consumer's
+pass-through or `relabel` pipeline also supports a connected subscriber's
 bootstrap when the upstream provides a logical cut: the mapper emits one
 envelope per input and stamps both the cut and live output in an epoch
 specific to that mapper and upstream producer. An upstream datastore read
@@ -51,9 +51,9 @@ current state for a pipeline with a `map` step; use the stateful middleware.
 
 ## Stateful middleware
 
-`drasi.standard/stateful-middleware` is a stateful transformer: it runs on the
-same runtime as the [query transformer](../query), described in the
-[transformer guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-transformers).
+`drasi.standard/stateful-middleware` is a stateful continuous model: it runs on the
+same runtime as the [Continuous Query](../query), described in the
+[continuous model guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models).
 Its output is the transformed current state of its input, maintained from the
 pipeline's output changes: inserts and replacements set a row, patches merge
 into it, and deletes remove it. Because the state is its own, every pipeline

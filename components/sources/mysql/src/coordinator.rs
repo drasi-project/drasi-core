@@ -66,7 +66,7 @@ pub fn offer(config: &MySqlSourceConfig) -> Option<BootstrapCoordination> {
 ///
 /// A source that requires its paired provider (`startFrom: snapshot`)
 /// starts from the boundary that provider hands over, so it starts only
-/// after its readers have started (`startsAfterSubscribers`).
+/// after its subscribers have started (`startsAfterSubscribers`).
 pub(crate) fn declare(
     mode: Mode,
     request: &drasi_plugin_sdk::wire::DeclareRequest,

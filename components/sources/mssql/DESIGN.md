@@ -179,7 +179,7 @@ The optional `source_progress` binding names the IndexBackend resource that
 keeps the view. Either binding is accepted. On a resource that provides
 `persistence` the source provides `persistence` and `restartableOutput` on
 `out`; on any other it claims neither, which satisfies no downstream
-requirement, and it starts after its readers (`startsAfterReaders`), because
+requirement, and it starts after its subscribers (`startsAfterSubscribers`), because
 its view is ready only once each subscriber has recovered its progress. With a
 `barrierTable` it owns markers named after its ID, so it requires
 `stableComponentIds`. The source does not check durability at start. It

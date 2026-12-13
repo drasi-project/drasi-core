@@ -146,7 +146,7 @@ impl Operations {
 
     /// A quiescing producer can stay blocked on a subscriber that no longer
     /// processes, such as a query stopped before shutdown. A stop waits only
-    /// for readers that are processing: a send to a reader that is not, or
+    /// for subscribers that are processing: a send to a subscriber that is not, or
     /// that waits on an observer that is not reading (an application that
     /// stopped reading its channel), is abandoned, and the component
     /// publishes it again when it starts.
@@ -258,7 +258,7 @@ impl Operations {
             return;
         };
         if self.draining[position].waiting.remove(&index).is_none() {
-            // A drain abandoned for a stalled reader (advance_drains).
+            // A drain abandoned for a stalled subscriber (advance_drains).
             return;
         }
         match completion.result {
@@ -403,7 +403,7 @@ impl Operations {
                     if !group.pending.contains(&index) {
                         continue;
                     }
-                    // A stop does not wait for a reader that is not reading:
+                    // A stop does not wait for a subscriber that is not reading:
                     // it stops at once, and what it has not handled stays
                     // unconfirmed for its next start.
                     if matches!(group.reply, DrainReply::Stop(_))

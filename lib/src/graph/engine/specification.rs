@@ -970,7 +970,7 @@ pub trait ComponentFactory: Send + Sync {
     /// Whether this bootstrap provider factory is paired with the source it
     /// serves: it reads the source's own settings and hands the source its
     /// coordinated starting state. A graph definition does not make a
-    /// reader of such a source wait for it to run. The default is no.
+    /// subscriber of such a source wait for it to run. The default is no.
     fn pairs_with_source(&self) -> bool {
         false
     }

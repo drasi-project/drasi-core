@@ -651,7 +651,7 @@ continuousModels:
         None
     );
     // The record keeps the inputs the author wrote it on, with a state lane
-    // (`a`) or without one (`r`), and nothing for a reader that did not.
+    // (`a`) or without one (`r`), and nothing for a subscriber that did not.
     let stored = host.seed(&GraphDefinition::from_yaml(text).unwrap());
     let id = |name: &str| {
         stored

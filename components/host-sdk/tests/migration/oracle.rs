@@ -53,7 +53,7 @@ impl std::fmt::Display for Change {
     }
 }
 
-/// An element as a reader holds it.
+/// An element as a subscriber holds it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Image {
     pub labels: Vec<String>,
@@ -185,7 +185,7 @@ impl Model {
     }
 
     fn deliver(&mut self, producer: &str, change: &Change) {
-        for reader in self.spec.readers_of(producer) {
+        for reader in self.spec.subscribers_of(producer) {
             if self.spec.views.contains_key(&reader) {
                 continue;
             }
@@ -288,7 +288,7 @@ impl Model {
         outputs
     }
 
-    /// The changes that give a new reader of `producer` its starting state:
+    /// The changes that give a new subscriber of `producer` its starting state:
     /// a source's rows (from its provider, or its journal's history with a
     /// durable store), a total's groups. A map-filter supplies none.
     pub fn starting_state(&self, producer: &str) -> Vec<Change> {
@@ -345,14 +345,14 @@ impl Model {
         )
     }
 
-    /// Whether a new reader of `producer` reads its journal from its start:
+    /// Whether a new subscriber of `producer` reads its journal from its start:
     /// `producer` is a source on a durable store.
     pub fn journaled(&self, producer: &str) -> bool {
         self.spec.store == Store::Durable && self.sources.contains_key(producer)
     }
 
     /// The recorder `name` (already in the spec) is added beside a producer
-    /// that already ran: a reader of a durable source's journal reads it
+    /// that already ran: a subscriber of a durable source's journal reads it
     /// from its start; a recorder has no other starting state.
     pub fn attach_recorder(&mut self, name: &str) {
         self.start_recorder(name);
@@ -365,10 +365,10 @@ impl Model {
     }
 
     /// The total `name` (already in the spec) is added beside a source that
-    /// already ran, with its readers: a reader of a durable source's journal
-    /// reads it from its start, so the total's readers receive each output
+    /// already ran, with its subscribers: a subscriber of a durable source's journal
+    /// reads it from its start, so the total's subscribers receive each output
     /// it makes on the way; otherwise it starts from the source's starting
-    /// state and its readers receive nothing for it.
+    /// state and its subscribers receive nothing for it.
     pub fn attach_total(&mut self, name: &str) {
         let input = self.spec.totals[name].input.clone();
         if !self.journaled(&input) {

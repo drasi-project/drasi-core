@@ -1257,7 +1257,7 @@ mod tests {
             1,
         )
         .unwrap();
-        for (input, reader_persistent, journaled, accepted) in [
+        for (input, subscriber_persistent, journaled, accepted) in [
             (&volatile, true, false, false),
             (&volatile, true, true, true),
             (&volatile, false, false, true),
@@ -1266,11 +1266,11 @@ mod tests {
             (&durable, true, false, true),
         ] {
             let progress = GraphInputProgress::from_envelope(input).unwrap();
-            let result = progress.validate_durability(reader_persistent, journaled);
+            let result = progress.validate_durability(subscriber_persistent, journaled);
             assert_eq!(
                 result.is_ok(),
                 accepted,
-                "persistent={reader_persistent} journaled={journaled}: {result:?}"
+                "persistent={subscriber_persistent} journaled={journaled}: {result:?}"
             );
             if let Err(error) = result {
                 assert!(error.to_string().contains("[M1.a]"), "{error:#}");

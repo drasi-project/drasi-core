@@ -103,7 +103,7 @@ impl QueryIndexProviderResource {
 /// The declaration of a query whose state and outputs follow what its index
 /// provider provides, the same claims as the query plugin's own form
 /// (`drasi_plugin_sdk::continuous_model::declare`): its output always gives a new
-/// reader its current results (`startingState`); on a provider with
+/// subscriber its current results (`startingState`); on a provider with
 /// `persistence`, it provides `persistence` and its outputs a durable
 /// identity with `replay` (and `atomicCommit` under `atomic` publication),
 /// and it requires `restartableOutput` of each producer it reads and

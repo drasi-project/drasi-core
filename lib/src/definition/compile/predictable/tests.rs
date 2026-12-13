@@ -82,7 +82,7 @@ fn a_predictable_id_changes_with_what_makes_the_component_the_same() {
         assert!(BASE.contains(from), "the base has no `{from}`");
         ids(&compiled(&BASE.replacen(from, to, 1), &host(true)))
     };
-    // A state setting of `upper` changes its ID, and so its reader's.
+    // A state setting of `upper` changes its ID, and so its subscriber's.
     let state = changed(
         "inputs: [feed]\n    config: {state: 1",
         "inputs: [feed]\n    config: {state: 2",

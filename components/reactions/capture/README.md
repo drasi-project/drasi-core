@@ -23,4 +23,4 @@ before anything else is written, so the graph's in-place retry of the same
 input never follows a partial frame. Write failures are transient. Replay can
 append duplicates.
 See the [capture contract](../../STANDARD-COMPONENTS.md#volatile-example-pipeline).
-No source or transformer component is loaded.
+No source or continuous model component is loaded.

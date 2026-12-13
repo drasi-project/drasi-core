@@ -504,7 +504,7 @@ pub enum Rule {
     /// components connected to it), whose endpoints are built, is still to
     /// be bound.
     StartAfterBinds,
-    /// A reader starts before its producer, unless its connection requires
+    /// A subscriber starts before its producer, unless its connection requires
     /// the producer to be running first (`requiresRunning`), or it waits for
     /// another producer it requires running.
     ReadersStartFirst,
@@ -731,7 +731,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
 
     // Remove: in each commit, the connections of the components it removes
     // or replaces are unbound first, then those components are retired
-    // readers before producers.
+    // subscribers before producers.
     for (position_in, (at, plan)) in commits.iter().enumerate() {
         let previous = position_in
             .checked_sub(1)
@@ -791,7 +791,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
     }
 
     // Start: nothing starts while one of its connections is still to be
-    // bound, and readers start before their producers.
+    // bound, and subscribers start before their producers.
     let starts = |id: &ComponentId| {
         positions(
             steps,
@@ -904,8 +904,8 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
             {
                 continue;
             }
-            // The reader waited for another producer it requires running,
-            // started while the reader was not running.
+            // The subscriber waited for another producer it requires running,
+            // started while the subscriber was not running.
             let down = halts(reader)
                 .into_iter()
                 .rfind(|halt| *halt < p)
@@ -920,7 +920,9 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
             if !waited {
                 violate(
                     Rule::ReadersStartFirst,
-                    format!("producer {producer} started at {p} before its reader {reader} at {r}"),
+                    format!(
+                        "producer {producer} started at {p} before its subscriber {reader} at {r}"
+                    ),
                 );
             }
         }

@@ -900,7 +900,7 @@ impl ContinuousModel for Relay {
 }
 
 /// Check point 3 follows a relay as configuration and a start do (M1.d): a
-/// reader that requires starting state of a relay gets it only when every
+/// subscriber that requires starting state of a relay gets it only when every
 /// producer along the relay gives it, over any number of relays.
 async fn binding_follows_the_relay_of_starting_state() {
     for (gives, relays) in [(true, 1), (true, 2), (false, 1), (false, 2)] {

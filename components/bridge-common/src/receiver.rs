@@ -796,7 +796,7 @@ impl Receiver {
     /// Takes one frame of the producer's current contents, which a session
     /// sends before its first change. Complete contents replace those the
     /// source holds; when the source already held contents (the sender
-    /// started again), it emits the difference, so its readers follow.
+    /// started again), it emits the difference, so its subscribers follow.
     async fn admit_state(&self, request: &DataRequest, frame: StateFrame) -> Result<()> {
         let _data = self.admission_gate.lock().await;
         if self.sealed.load(Ordering::Acquire) {

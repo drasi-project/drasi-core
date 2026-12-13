@@ -43,7 +43,7 @@ from the same checkout; the complete example above already does so.
 
 Register the plugins' factories, including the query plugin's, and seed the
 instance from a graph definition that declares the sources, the queries
-(transformers of the query plugin's kind, `drasi.query/indexed`) and the
+(continuous models of the query plugin's kind, `drasi.query/indexed`) and the
 reactions, wired by name. This excerpt assumes `factories` (a
 `FactoryRegistry` with the plugins registered, for example through
 `PluginLibrary::register_factories`) and `resources` (the Host SDK's
@@ -65,7 +65,7 @@ sources:
   prices:
     kind: drasi.network/http-source
     config: {host: 0.0.0.0, port: 9000}
-transformers:
+continuousModels:
   all-prices:
     kind: drasi.query/indexed
     inputs: [prices]
@@ -155,17 +155,17 @@ let query_id = drasi
     .component_by_name(&ComponentName::try_new("order-names")?)?
     .id()
     .clone();
-let metrics = drasi.get_query_output_metrics_by_id(&query_id).await?;
+let metrics = drasi.get_continuous_model_output_metrics_by_id(&query_id).await?;
 ```
 
 The [application reaction guide](application-components.md#application-reaction)
 shows the exact result shape and the receive APIs. Take its receiver only once;
-create separate reactions if you need separate consumers.
+create separate reactions if you need separate subscribers.
 
 Queries assembled with `pipeline()` and an explicitly registered
 query factory, or with a supported query-authoring factory recipe, are listed by
-`list_queries()` and expose configuration, status, metrics, logs and events
-through the query APIs. These readers use the graph-owned query's existing
+`list_continuous_models()` and expose configuration, status, metrics, logs and
+events through the continuous-model APIs. These readers use the graph-owned query's existing
 state; reading does not construct a second evaluator. A stopped query remains
 discoverable.
 
@@ -186,7 +186,7 @@ update-capable factory, explicitly disconnect dependencies, remove the old
 component, create the replacement and reconnect using its new UUID. There is no
 automatic remove/recreate fallback.
 
-Removal rejects dependent consumers, stops the query's dedicated helpers,
+Removal rejects dependent subscribers, stops the query's dedicated helpers,
 erases its owned processing state and removes unused resource declarations.
 Ordinary stop and instance shutdown retain processing state. Custom
 components erase their owned state inside `dispose` when its context carries
@@ -197,7 +197,7 @@ Arbitrary factory/input rewiring still uses explicit computation operations.
 initialization failure with `StateIntent::Preserve`, which is not authorization
 to delete persistent state.
 Neither manual replacement nor an accepted state-preserving update overrides
-consumer recovery policy. A strict consumer rejects incompatible progress
+subscriber recovery policy. A strict subscriber rejects incompatible progress
 rather than silently abandoning it; inspect failed or pending reconciliation.
 
 Factory-created declarations retain their configuration when construction
@@ -218,14 +218,14 @@ Start with the component's status and error, then inspect its instance graph:
 
 ```rust,ignore
 let query = drasi.component_by_name(&ComponentName::try_new("order-names")?)?;
-let status = drasi.get_query_status_by_id(query.id()).await?;
-let graph = drasi.inspect_query_graph_by_id(query.id()).await?;
+let status = drasi.get_continuous_model_status_by_id(query.id()).await?;
+let graph = drasi.inspect_graph()?;
 let inventory = drasi.inspect_inventory().await?;
 ```
 
 The inventory contains the instance's one ComputationGraph, including ordinary
-queries and their helpers. `inspect_query_graph_by_id` validates the query
-and returns that same graph's inspector; it does not create or expose a private query graph.
+queries and their helpers. `inspect_graph` returns that same graph's
+inspector; there is no private query graph.
 Logs and metrics use the DrasiLib APIs. Failure objects may
 contain configuration or provider details; do not publish them as sanitized
 error messages without checking them.
@@ -260,18 +260,18 @@ advanced operations described in the
 
 ## Build a custom graph
 
-You can connect sources, transformers and reactions directly; a continuous query is
+You can connect sources, continuous models and reactions directly; a continuous query is
 not mandatory. Components declare input/output ports and the data they accept.
 The graph validates the connections before starting them.
 
-Use the [middleware transformer](computation-graph-middleware.md) to run an ordered
+Use the [middleware model](computation-graph-middleware.md) to run an ordered
 sequence of existing middleware on graph changes from one or more components.
 It does not require a Continuous Query.
 
-Use a [transaction transformer](computation-graph-transactions.md) when a linear
-sequence of participating transformers must commit together. The sequence is
+Use a [transaction model](computation-graph-transactions.md) when a linear
+sequence of participating continuous models must commit together. The sequence is
 configured inside one component; there are no internal pipes. Ordinary
-transformers remain independently usable and are not automatically participants.
+continuous models remain independently usable and are not automatically participants.
 
 From the drasi-core repository root:
 
@@ -295,12 +295,12 @@ use drasi_lib::graph::{ComponentBatch, ComponentName};
 
 let batch = ComponentBatch::builder()
     .source(ComponentName::try_new("orders")?, source)
-    .transformer(ComponentName::try_new("enrich")?, transformer)
+    .continuous_model(ComponentName::try_new("enrich")?, model)
     .reaction(ComponentName::try_new("audit")?, reaction)
     .bind_stream(source_output, source_stream)
-    .bind_stream(transformer_output, transformer_stream)
-    .connect(source_to_transformer, input_pipe)
-    .connect(transformer_to_reaction, output_pipe)
+    .bind_stream(model_output, model_stream)
+    .connect(source_to_model, input_pipe)
+    .connect(model_to_reaction, output_pipe)
     .build()?;
 let report = drasi.add_components(batch).await?;
 ```

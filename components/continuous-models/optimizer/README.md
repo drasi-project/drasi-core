@@ -1,7 +1,7 @@
 # drasi-continuous-optimizer
 
-ComputationGraph transformer `drasi.standard/optimization`: a declarative
-mixed-integer/linear model over the transformer's current input dataset. The model
+The Continuous Optimizer `drasi.standard/optimization`: a declarative
+mixed-integer/linear model over its current input dataset. The model
 is re-solved in the background whenever inputs change. Solution, status and
 scenario rows are maintained incrementally on a volatile output stream.
 
@@ -150,7 +150,7 @@ In ids, `%` is escaped as `%25` and `/` as `%2F`.
   limit was reached) or `error`.
 - **Solution rows.** These exist only while the latest status is `optimal`. Every
   other status retracts them.
-- **`provenance`.** Present only when configured. Consumers use it to check
+- **`provenance`.** Present only when configured. Subscribers use it to check
   that a result was solved from the inputs they currently see, for example a
   single `Context` record carrying a version, because the inputs can arrive
   through several upstream queries at different times.

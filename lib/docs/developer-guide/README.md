@@ -307,7 +307,7 @@ valid file snapshots and turns product changes into graph messages. The query
 updates its answer, and `Alerts` maintains and prints the resulting view.
 Bounded graph pipes connect the components.
 
-A **source** produces changes; a **query** or **transformer** processes them;
+A **source** produces changes; a **query** or **continuous model** processes them;
 a **reaction** receives them and acts on them. A component that receives
 another component's output is that component's **subscriber**. **Ports** name a component's inputs and outputs,
 **edges** connect ports, and **pipes** implement transport and buffering.
@@ -715,11 +715,11 @@ A UUID-looking name is still a name. The typed APIs make the choice explicit:
 let name = ComponentName::try_new("low-stock")?;
 let handle = core.component_by_name(&name)?;
 let id = handle.id().clone();
-let before = core.get_query_status_by_name(&name).await?;
+let before = core.get_continuous_model_status_by_name(&name).await?;
 
 core.rename_component_by_id(&id, ComponentName::try_new("needs-reorder")?)
     .await?;
-let after = core.get_query_status_by_id(&id).await?;
+let after = core.get_continuous_model_status_by_id(&id).await?;
 ```
 
 The two calls can see different states if the query changes between them, but
@@ -821,7 +821,7 @@ timestamp, as Chapter 6 explains.
 never stored and never changes processing results. A source that receives
 trace headers, such as an HTTP request's `traceparent`, builds it with
 `ExecutionContext::from_w3c_headers`; the file source has no incoming trace, so
-it uses the default. Transformers pass their input's context on to their
+it uses the default. Continuous models pass their input's context on to their
 outputs, as `Audit` does in Chapter 5.
 [Chapter 8](#enable-observability-in-your-application) shows how to export traces.
 
@@ -1494,7 +1494,7 @@ product at quantity 3 and update it to 8. Each SSE data message contains
 first request produces an `ADD` with `after`; a `REPLACE` carries the changed
 row as `after` plus its `before`; the removal is a `DELETE` with `before`. There
 is no query ID or row signature, so the same shape serves a source or a
-transformer too. Heartbeat frames are transport liveness messages, not
+continuous model too. Heartbeat frames are transport liveness messages, not
 inventory changes.
 
 The HTTP response confirms volatile ingress acceptance. The SSE reaction is also
@@ -1669,7 +1669,7 @@ cargo run --locked -- audit
 ```
 
 Change quantity to 3 and save. The answer is unchanged, but the reaction also
-reports the annotation it received from an intermediate transformer:
+reports the annotation it received from an intermediate continuous model:
 
 ```text
 audit: checked-by=stockroom
@@ -1690,7 +1690,7 @@ context:
 <!-- excerpt: stockroom/src/main.rs#audit-transform -->
 ```rust
 #[async_trait]
-impl Transformer for Audit {
+impl ContinuousModel for Audit {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
         self.sequence = self.sequence.checked_add(1).context("sequence exhausted")?;
@@ -1714,9 +1714,9 @@ impl Transformer for Audit {
 }
 ```
 
-This is the companion's complete `Transformer` implementation for `Audit`.
+This is the companion's complete `ContinuousModel` implementation for `Audit`.
 The original graph records keep their identities. The new envelope has the
-transformer's emission identity and retains input context and lineage.
+continuous model's emission identity and retains input context and lineage.
 Appending an annotation affects this branch, not a sibling's envelope.
 Repeated annotation keys are history entries, not assignments that overwrite
 old entries.
@@ -1747,7 +1747,7 @@ carries no producer identity of its own. [Declare what a component
 guarantees](#declare-what-a-component-guarantees) explains claims. Chapter 7
 explains the six hooks and when to write them yourself.
 
-The batch replaces `inventory -> low-stock` with two edges, adds the transformer,
+The batch replaces `inventory -> low-stock` with two edges, adds the continuous model,
 and binds `audit/out`. It also verifies that the annotation reaches the query's
 output. This is ordinary composition within the same `DrasiLib`, not a nested
 runtime.
@@ -1763,14 +1763,14 @@ The graph supports five kinds of work:
 | Role | Processing contract |
 |---|---|
 | Source | `EnvelopeSource` produces envelopes |
-| Transformer | `Transformer` consumes an envelope and produces zero or more outputs |
-| Transformer used as a query | Maintains results; its descriptor identifies its semantic kind as Query |
+| Continuous model | `ContinuousModel` consumes an envelope and produces zero or more outputs |
+| Continuous model used as a query | Maintains results; its descriptor identifies its semantic kind as `ContinuousQuery` |
 | Reaction | `EnvelopeReaction` accepts or handles input without data outputs |
 | Service | `Service` runs an activity with no data ports |
 | Bootstrap provider | `BootstrapProvider` serves snapshots on bootstrap outputs and has no data ports; see [Chapter 10](#connect-a-bootstrap-provider) |
 
-These are the five execution roles of `ComponentRole`: Source, Transformer,
-Reaction, Service and BootstrapProvider. Query is a semantic kind of transformer,
+These are the five execution roles of `ComponentRole`: Source, ContinuousModel,
+Reaction, Service and BootstrapProvider. ContinuousQuery is a semantic kind of continuous model,
 not another role. All implement `Component` for description and
 lifecycle. Several complete pipelines can coexist in one instance. A pipeline can also
 contain no query at all: normalization, routing, and custom calculations do
@@ -1785,7 +1785,7 @@ authorize scheduling controls or snapshot/progress recovery frames everywhere.
 
 | Subscriber | Accepted contract |
 |---|---|
-| Reaction | Standard graph changes from any source, transformer or query bound to it; no query projection required |
+| Reaction | Standard graph changes from any source, continuous model or query bound to it; no query projection required |
 | Query input | Graph-change data, plus separately configured initialization/transaction protocols when requested |
 
 A custom schema connects directly to ports declaring the same complete schema,
@@ -1833,7 +1833,7 @@ A **producer identity** names the stream an output publishes, so that a
 subscriber can key what it has received on it. A durable identity, and positions
 within its stream, survive a restart; a volatile identity changes each time
 the producer is constructed. A producer that restarts with fresh numbering, such
-as an in-memory transformer, still numbers each output port above the last
+as an in-memory continuous model, still numbers each output port above the last
 change that port carried, so its subscribers never see a sequence repeat. The
 file source and `Audit` attach no producer progress to what they publish, so
 they claim no identity; a component that does, such as middleware, provides
@@ -1941,11 +1941,11 @@ adds a second query, `low-stock-count`, while `low-stock` is already running:
 <!-- excerpt: stockroom/src/main.rs#late-query -->
 ```rust
 async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result<()> {
-    // `add_query` constructs queries with the instance's registered query factory.
+    // `add_continuous_model` constructs queries with the instance's registered query factory.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
     let query = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             drasi_lib::Query::cypher(name.clone())
                 .query("MATCH (r:Result) RETURN count(r) AS items")
                 .with_input_by_name(ComponentName::try_new("low-stock")?)
@@ -1960,7 +1960,7 @@ async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result
 }
 ```
 
-`add_query` constructs a query with the instance's registered query factory.
+`add_continuous_model` constructs a query from the `Query` builder with the instance's registered query factory.
 Stockroom builds `low-stock` directly, so this lesson registers the reference
 factory first. `with_input_by_name` connects `low-stock`'s output to the new
 query's input. With bootstrap enabled, it also connects `low-stock`'s
@@ -2042,9 +2042,9 @@ from `DrasiLib`. A normalization component has this construction:
 
 <!-- excerpt: stockroom/src/main.rs#normalization -->
 ```rust
-fn normalization() -> anyhow::Result<MiddlewareTransformer> {
-    MiddlewareTransformer::new(
-        MiddlewareTransformerDefinition {
+fn normalization() -> anyhow::Result<MiddlewareModel> {
+    MiddlewareModel::new(
+        MiddlewareModelDefinition {
             id: component_id(760),
             output_stream: StreamId::try_new("normalize/out")?,
             middleware: serde_json::from_value(serde_json::json!([
@@ -2073,7 +2073,7 @@ fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> 
 }
 ```
 
-Add it as a transformer, bind `normalize/out`, and connect
+Add it as a continuous model, bind `normalize/out`, and connect
 `inventory/out -> normalize/in -> low-stock/in`. Keep `sku` and `minimum`
 in the input, or map them as well. A normalization pipeline cannot manufacture
 business fields it was never supplied.
@@ -2100,7 +2100,7 @@ drasi_lib::config::QueryInputConfig {
 }
 ```
 
-Use a separate transformer when several downstream subscribers need the same
+Use a separate continuous model when several downstream subscribers need the same
 normalized stream. Use query-local middleware when normalization belongs to
 that query's processing state. In either case, data connections still
 determine which input reaches the query.
@@ -2115,7 +2115,7 @@ by arbitrary record metadata. Direct evaluator calls without an explicit input
 scope retain namespace-based behavior.
 The `nodes` and `relations` lists describe input subscription interests; they are
 not a general-purpose filter installed on every pipe. Apply the query's
-`MATCH`/`WHERE` predicates or a deliberately chosen transformer for data selection,
+`MATCH`/`WHERE` predicates or a deliberately chosen continuous model for data selection,
 and do not confuse declaration metadata with maintained filtering semantics.
 
 #### Choose transformations by their data contract
@@ -2149,37 +2149,37 @@ Use an event mapper for
 reshaping each event. If you need a *maintained* derived dataset (retracting
 outputs that stop matching a filter, or re-keying outputs), that is a different,
 stateful component: the
-[view transformer](../../../components/continuous-models/view/README.md).
+[Continuous View](../../../components/continuous-models/view/README.md).
 Its `drasi.standard/view` factory reconstructs complete images, applies a
 pipeline of declared stateless middleware (decoder, map, parseJson, promote,
 relabel) and remembers the exact outputs to retract. Configure
 map insert rules that produce complete projected images, rather than event
-update/delete rules. It runs on the same stateful transformer runtime as the
+update/delete rules. It runs on the same stateful continuous model runtime as the
 query, so it can bootstrap from its input and, with a persistent processing
 provider, keeps its view across restarts.
 
 Unwind illustrates why apparently simple transformation can be stateful.
 When a bin disappears from a warehouse's array, the old child must be deleted.
-The transformer needs the previous parent and children to compute that change.
+The continuous model needs the previous parent and children to compute that change.
 An omitted selected array is an empty selection, not "leave old children
 unchanged." Later steps must preserve the identities and fields needed for the
 next update.
 
-`MiddlewareTransformer::new` keeps its state in memory. Its `new_durable`
+`MiddlewareModel::new` keeps its state in memory. Its `new_durable`
 constructor uses `DurableMiddlewareOptions` and an atomic persistent provider
 to save prior elements, input progress, and output together. Durable outgoing
 connections are required. A recoverable pipeline needs durable processing
-state in the transformer as well as retained input and output.
+state in the continuous model as well as retained input and output.
 
 The [middleware guide](../computation-graph-middleware.md) and
 [middleware configurations](../../../middleware/README.md) provide larger
 mapping examples and exact options.
 
-Some calculations are packaged as transformer plugins instead. Each
+Some calculations are packaged as continuous model plugins instead. Each
 reads and writes standard graph changes, so any source or query can feed it,
 and each is configured like the HTTP and SSE plugins earlier in this chapter:
 
-| Transformer | Factory | Maintains |
+| Continuous model | Factory | Maintains |
 |---|---|---|
 | [Arithmetic](../../../components/continuous-models/arithmetic/README.md) | `drasi.standard/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
 | [Policy](../../../components/continuous-models/policy/README.md) | `drasi.standard/policy` | One decision record per input element, evaluated by your Rego policy |
@@ -2193,7 +2193,7 @@ records.
 
 #### Bound expansion and scheduled work
 
-A transformer can emit no outputs to filter an input, or several to expand it.
+A continuous model can emit no outputs to filter an input, or several to expand it.
 Returning a huge vector keeps all those outputs in memory and can monopolize
 processing. For incremental output, keep a bounded pending queue:
 
@@ -2286,7 +2286,7 @@ unlimited hidden backlog in the graph pipes.
 
 A buffer absorbs a temporary imbalance. Sustained throughput remains limited
 by the slowest required stage. Count all buffering locations:
-application channels, graph pipes, a transformer's pending output, retained
+application channels, graph pipes, a continuous model's pending output, retained
 journals, and any destination client queues.
 
 Keep three different purposes separate:
@@ -2375,7 +2375,7 @@ processing stage explicit.
 
 #### Merge by source-change time
 
-Place `SourceTimeMergeTransformer` before the query:
+Place `SourceTimeMergeModel` before the query:
 
 ```mermaid
 flowchart LR
@@ -2389,7 +2389,7 @@ For example:
 
 <!-- illustration: time-merge -->
 ```rust
-let merger = SourceTimeMergeTransformer::new(
+let merger = SourceTimeMergeModel::new(
     SourceTimeMergeDefinition {
         graph_id: GRAPH.into(),
         id: component_id(771),
@@ -2606,7 +2606,7 @@ as a no-op:
 | Request | `dispose` receives |
 |---|---|
 | Omit the component from a desired definition | `Removal` with `Erase` |
-| `remove_source_by_name(name)`, `remove_reaction_by_name(name)` or `remove_query_by_name(name)` | `Removal` with `Erase` |
+| `remove_source_by_name(name)`, `remove_reaction_by_name(name)` or `remove_continuous_model_by_name(name)` | `Removal` with `Erase` |
 | `remove_component(id, ComponentRemoval { .. })` | `Removal` with `Erase` |
 | A `Recreate` update replaces the object | `Replacement` with `Preserve` |
 | `DrasiLib::shutdown` or a failed `initialize` | `Shutdown` or `InitializationFailure`, always with `Preserve` |
@@ -2628,7 +2628,7 @@ connection, are reported as retryable. Return
 could succeed.
 
 Errors from processing methods follow the same classification, with one
-exception. An error from a source's `next` or a transformer's `transform` fails
+exception. An error from a source's `next` or a continuous model's `transform` fails
 the component. An error from a reaction's `handle` is a delivery failure instead:
 the graph retries the input or applies the reaction's permanent-failure policy
 ([Chapter 5](#handle-delivery-failures)).
@@ -2671,7 +2671,7 @@ comparison state remain in the object between runs. The source saves no data,
 so `dispose` succeeds for both intents.
 
 A component with no lifecycle work at all, such as Chapter 5's `Audit`
-transformer, can write all six hooks with `passive_component_lifecycle!()`.
+continuous model, can write all six hooks with `passive_component_lifecycle!()`.
 The macro's hooks all succeed, its `dispose` with either intent: such a
 component saved nothing, so erasing it is a no-op. Its `pause`
 also succeeds immediately, so use it only for a component that runs no work of
@@ -2816,7 +2816,7 @@ that cannot undo an external action already performed.
 | `ComponentHandle::stop` or `DrasiLib::stop` | Stop processing and keep the initialized objects for a later start |
 | `DrasiLib::shutdown` | Stop and dispose every object with `DisposeReason::Shutdown`, preserving saved state; this instance cannot restart |
 | Standalone graph `dispose` | Release graph-owned resources after its run/cleanup boundary |
-| Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_query_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
+| Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_continuous_model_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
 
 An explicit stop is respected rather than waited out. A component whose
 producer was explicitly stopped waits for it: its start reports it as blocked,
@@ -3000,7 +3000,7 @@ process exits with status 1.
 | What is each component's current lifecycle, health, failure, and dependency wait? | `inspect_graph`, then `GraphInspector::snapshot` |
 | What changed, and in which order? | `GraphInspector::subscribe` for the latest state; `history` for up to the latest 256 publications |
 | Which components, resources, and shared dependencies exist? | `inspect_inventory` |
-| Which queries exist, and what state are they in? | `list_queries`, `get_query_status_by_name` |
+| Which queries exist, and what state are they in? | `list_continuous_models`, `get_continuous_model_status_by_name` |
 
 Each *publication* from the inspector is one consistent `GraphInspection`:
 a sequence number, the desired graph (what has been declared), and the observed
@@ -3225,7 +3225,7 @@ Your application can read the captured history.
 component's most recent messages, up to 100, together with a live receiver. Its
 first argument is the component's kind, a `ComponentSemanticKind`, or a
 `ComponentRole` whose kind it is. A continuous query's kind is
-`ComponentSemanticKind::Query`. In Stockroom, use `ComponentSemanticKind::Query`
+`ComponentSemanticKind::ContinuousQuery`. In Stockroom, use `ComponentSemanticKind::ContinuousQuery`
 for `low-stock` and `ComponentRole::Reaction` for `alerts`. A kind that does not
 match the component is rejected. The receiver buffers 256 messages; a receiver
 that falls further behind receives `RecvError::Lagged` from `recv()` and then
@@ -3330,7 +3330,7 @@ these measurements reports `drasi.queue.depth`, `drasi.queue.depth_max`,
 `drasi.queue.blocked_enqueues`, and `drasi.queue.drops`, and
 `drasi.queue.edge_info` names the graph edges the queue serves. Queries also
 keep in-process counters that need no exporter:
-`get_query_output_metrics_by_name`. Useful Stockroom signals include:
+`get_continuous_model_output_metrics_by_name`. Useful Stockroom signals include:
 
 | Signal | What to investigate |
 |---|---|
@@ -3340,7 +3340,7 @@ keep in-process counters that need no exporter:
 | Startup waits indefinitely | Missing readiness, a failed resource acquisition, or an unfinished bootstrap |
 | A replacement does not settle | Cleanup of the old object, stale handles, resource dependencies, or recovery obligations |
 
-`DrasiLib::query_progress_metrics()` reports, for each ready query, the
+`DrasiLib::continuous_model_progress_metrics()` reports, for each ready query, the
 input it has committed and the output it has produced. The call is synchronous
 and performs no storage or network I/O, so you can make it from an OpenTelemetry
 observable-instrument callback. It installs no exporter or meter provider.
@@ -3398,7 +3398,7 @@ description does not check incoming bytes, so keep validating records in code
 Two descriptor settings make inspection precise.
 `ComponentDescriptor::with_plugin_identity` records which plugin provided a
 component, and `with_semantic_kind` records what a component means, such as a
-query, when it runs in another execution role, such as a transformer. A host
+query, when it runs in another execution role, such as a continuous model. A host
 that reports the resources a component uses, with
 `GraphControl::observe_resources`, passes the provider handles themselves:
 Drasi never infers sharing from matching names or paths. Each report is
@@ -3619,7 +3619,13 @@ source.configuration.insert(
     },
 );
 // The source's progress is its own port view: the graph keeps it from
-// the progress its subscribers save, so it names no query here.
+// the progress its subscribers save, so it names no query here. The
+// view is persistent, so it also keeps the incarnation the graph
+// assigns the source's durable output.
+let view_id = ResourceId::try_new("inventory-view")?;
+source
+    .dependencies
+    .insert("source_progress".into(), vec![view_id.clone()]);
 let progress_id = ResourceId::try_new("inventory-progress")?;
 let bootstrap = bootstrap_factory
     .specification_from_config(component_id(760), serde_json::json!({}).into())?;
@@ -3913,7 +3919,7 @@ evidence.
 
 After assembling the relevant owners, add an explicit requirement:
 
-The requirement's `consumer` field names one boundary component and all inputs
+The requirement's `subscriber` field names one boundary component and all inputs
 contributing to it;
 it does not silently enroll unrelated branches as required subscribers.
 
@@ -3933,7 +3939,7 @@ the missing services.
 <!-- illustration: recovery-requirement -->
 ```rust
 let requirement = RecoveryRequirement {
-    consumer: component_id(757),
+    subscriber: component_id(757),
     scope: RecoveryScope::Failure(
         drasi_core::interface::FailureMode::ProcessRestart,
     ),
@@ -4008,7 +4014,7 @@ persistent SQLite lesson pairs a provider node with its source, described in
 
 A **bootstrap provider** is a component that serves snapshots and nothing else.
 It has its own execution role, `BootstrapProvider`, the fifth beside Source,
-Transformer, Reaction and Service; see
+ContinuousModel, Reaction and Service; see
 [Use component roles deliberately](#use-component-roles-deliberately). A
 provider has no data ports, so it never emits live changes.
 
@@ -4135,7 +4141,7 @@ on a first start, and await `live_released` before emitting live output.
 
 #### Subscribe, restart and catch up
 
-A producer serves any number of **subscribers**: the queries, transformers and
+A producer serves any number of **subscribers**: the queries, continuous models and
 reactions connected to its outputs. A component **subscribes** when its edge is
 added and **unsubscribes** when the edge is removed. Each subscriber has its own
 pipe and its own saved position, so subscribing, stopping, restarting or
@@ -4231,7 +4237,7 @@ source's `snapshot` output to the query, as in
 rather than attaching the paired provider to the query itself.
 
 **Subscribe on two paths.** A query can be reached by one producer directly and
-also through a pass-through transformer, such as middleware that only maps
+also through a pass-through continuous model, such as middleware that only maps
 changes. Each path keeps its own saved position, delivers each change once and
 advances at its own rate.
 
@@ -4316,8 +4322,10 @@ source, the SQLite plugin's `drasi.sqlite/replay-transactions` factory with
 source, which it asks for its initial state. The query saves its progress in
 its own `QuerySourceProgress` owner, its `source_progress` dependency. The
 source reads its own port view, which the graph keeps from the progress its
-subscribers save, so it names no query; its optional `source_progress`
-binding only names the index storage that keeps that view across a crash:
+subscribers save, so it names no query; its `source_progress` binding names
+the index storage that keeps that view across a crash, and with it the
+incarnation the graph assigns the source's durable output. A durable source
+without that binding fails to start:
 
 <!-- illustration: sqlite-bootstrap -->
 ```rust
@@ -5348,7 +5356,7 @@ an opaque external system's behavior.
 
 #### Alternative: track handled input without persistence
 
-A standalone transformer or `Handled` reaction can record the input it has
+A standalone continuous model or `Handled` reaction can record the input it has
 handled without becoming a query. Bind
 its own `QuerySourceProgress` using
 `ComponentRecovery::with_volatile_input_progress`; Host factories expose
@@ -5366,7 +5374,7 @@ its handled prefix, but replacement or process failure is not persistent
 recovery. It cannot satisfy a source that requires persistent subscribers, and
 it does not make external effects atomic. Accepted-only reactions, sources,
 services, transaction participants and delivery-reaction factories
-cannot use this tracker. A transformer factory may support transactions while
+cannot use this tracker. A continuous model factory may support transactions while
 also constructing a separate eligible standalone instance.
 
 **Summary.** In the durable path, completion records business progress at the
@@ -5465,24 +5473,24 @@ does not acquire this contract automatically.
 
 #### Run several processing steps in one transaction
 
-For a linear sequence of opt-in transformations, use `TransactionTransformer`:
+For a linear sequence of opt-in transformations, use `TransactionModel`:
 
 ```text
 input -> [ decode -> normalize -> update application state ] -> output
           one transaction owner; no internal pipes
 ```
 
-A `TransactionTransformerDefinition` gives the graph/component/output identity,
+A `TransactionModelDefinition` gives the graph/component/output identity,
 outbox capacity, and ordered `TransactionStepDefinition` values. Each step has
 a stable ID, implementation identity, configuration version, and configuration.
 
 For example, the decoder and parser from Chapter 5 can be registered through
-`TransactionalTransformerRegistry::standard` and configured as two
+`TransactionalContinuousModelRegistry::standard` and configured as two
 `drasi.lib/middleware` steps. Construction takes:
 
 <!-- illustration: transaction-container -->
 ```rust
-let transformer = TransactionTransformer::new(
+let model = TransactionModel::new(
     definition,
     registry,
     provider,
@@ -5491,13 +5499,13 @@ let transformer = TransactionTransformer::new(
 ```
 
 Here `definition` is the linear-step definition, `registry` is an
-`Arc<TransactionalTransformerRegistry>`, and `provider` is a complete persistent
+`Arc<TransactionalContinuousModelRegistry>`, and `provider` is a complete persistent
 index provider. The
 [transaction configuration example](../computation-graph-transactions.md#configure-a-sequence)
 contains the full two-step definition.
 
-Custom participants implement `TransactionalTransformer` through a
-`TransactionalTransformerFactory`. Their `transform_in_transaction` method
+Custom participants implement `TransactionalContinuousModel` through a
+`TransactionalContinuousModelFactory`. Their `transform_in_transaction` method
 receives a borrowed `TransactionContext` and returns one envelope. Filtering
 returns an empty change set; expansion adds operations within that envelope.
 Adjacent schemas must match exactly.
@@ -5528,7 +5536,7 @@ producer and its outgoing QoS journals sharing a proven Core transaction:
 flowchart LR
     Input --> Group
     subgraph Group["One storage transaction"]
-        Producer["Query, durable middleware, or linear transformer"]
+        Producer["Query, durable middleware, or linear transaction model"]
         Journal["Participating QoS journals"]
         Producer --> Journal
     end
@@ -6322,7 +6330,7 @@ sources:
   inventory:
     kind: stockroom/file
     config: {{path: {path}}}
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     storage: query-state
@@ -6350,7 +6358,7 @@ sources:
   inventory:
     kind: stockroom/file
     config: {path: "/home/you/stockroom/inventory.json"}
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     storage: query-state
@@ -6370,7 +6378,7 @@ reads. `storage` declares a named store, here an in-memory index store, and the
 query names it as the place for its state. The document names no ID, port,
 stream or connection: DrasiLib derives them from the factories, and fills in
 the settings a factory marks as derived, such as the file source's `stream`.
-A query is a transformer like any other: its kind is `drasi.query/indexed` and
+A query is a continuous model like any other: its kind is `drasi.query/indexed` and
 its settings are the query plugin's.
 
 A value can also be a reference that DrasiLib resolves at every start:
@@ -6458,7 +6466,7 @@ if let SeedOutcome::Stored { .. } = core.seed_outcome() {
             .components
             .iter()
             .find(|component| {
-                component.descriptor.semantic_kind() == Some(ComponentSemanticKind::Query)
+                component.descriptor.semantic_kind() == Some(ComponentSemanticKind::ContinuousQuery)
             })
             .context("saved Stockroom definition has no query")?;
         let ComponentConstruction::Factory(spec) = &saved.construction else {
@@ -6617,7 +6625,7 @@ source that keeps progress reads its own port view instead: the graph keeps it
 from the progress of every query it serves, and the source's optional
 `source_progress` binding names an IndexBackend resource that keeps the view
 across a crash.
-Eligible standalone transformers and Handled reactions instead use their own
+Eligible standalone continuous models and Handled reactions instead use their own
 `input_progress` slot.
 
 In Host SDK and Server definitions, bootstrap data travels over graph edges;
@@ -7297,7 +7305,7 @@ the trait for its role:
 | Role | Trait | Required processing methods |
 |---|---|---|
 | Source | `PluginSource` | `next`, which returns `None` only when the source is exhausted |
-| Transformer | `PluginTransformer` | `transform`, from one input envelope to zero or more output envelopes |
+| Continuous model | `PluginContinuousModel` | `transform`, from one input envelope to zero or more output envelopes |
 | Reaction | `PluginReaction` | `completion`, which returns `Handled` or `Accepted` ([Chapter 4](#4-maintain-an-application-view)), and `handle` |
 | Service | `PluginService` | `run` |
 
@@ -7305,7 +7313,7 @@ A reaction whose deliveries the host's `DeliveryRunner` records implements
 `PluginDeliveryReaction` in place of `PluginReaction`, or
 `PluginTransactionalDeliveryReaction` to complete each operation in the host's
 transaction
-([Chapter 12](#12-complete-business-work)). A transformer that joins the host's
+([Chapter 12](#12-complete-business-work)). A continuous model that joins the host's
 transaction implements `TransactionalComponent`
 ([Chapter 13](#13-preserve-transactions)). Bootstrap providers have their own
 factory trait, described in
@@ -7352,7 +7360,7 @@ SDK checks the lists when the library loads and each declaration when it is
 made. The SDK also computes the instance's configuration fingerprints from the
 schema's `Field::change` marks. The host passes the answer to the graph
 unchanged and never interprets the plugin's configuration. `DeclareRequest` has
-helpers for common cases, such as `volatile_transformer()`,
+helpers for common cases, such as `volatile_continuous_model()`,
 `unkeyed_reaction(policy)` and `delivery_reaction(guarantee, policy)`, and
 `wire::kind_lists` has the matching lists.
 
@@ -7401,7 +7409,7 @@ them together to `create` in `ServiceBindings`:
 |---|---|---|---|
 | `source_progress` | Source | `HostSourceProgress`, a read-only view of the source's port view: the oldest position its running subscribers saved, and its reserved change numbers. The optional binding names the IndexBackend resource that keeps it | Optional |
 | `source_admission` | Source with one output | `HostAdmission`, which admits input into the host's QoS channel | Optional |
-| `output_snapshot_reads` | Reaction or transformer | `HostOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
+| `output_snapshot_reads` | Reaction or continuous model | `HostOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
 | `delivery_reaction` | `Handled` reaction | Delivery through the host's `DeliveryRunner`, which records each completed operation | Required |
 | `reaction_batching` | Reaction | Batches of inputs that the host collects, through `PluginReaction::handle_batch` | — |
 | `component_state` | Source or reaction | Durable component-scoped key/value state, `ServiceBindings::state` | — |
@@ -7409,7 +7417,7 @@ them together to `create` in `ServiceBindings`:
 | `activation_credentials` | Any | Credentials from an identity resource on each start and on an erasing dispose ([Supply credentials to a component](#supply-credentials-to-a-component)) | Optional |
 | `credentials` | Any | `CredentialService`, which requests credentials from an identity resource with a bounded context during an activation | Optional |
 
-A transformer that uses the host's indexed processing declares
+A continuous model that uses the host's indexed processing declares
 `Capabilities::indexed_processing` and always receives
 `ServiceBindings::processing`. The SDK refuses a binding that the factory does
 not declare and a construction that lacks a required one.
@@ -7488,7 +7496,7 @@ The [plugin SDK guide](../../../components/plugin-sdk/README.md)
 contains export and factory examples, and the
 [source](../../../components/sources/SOURCE-GUIDE.md),
 [reaction](../../../components/reactions/REACTION-GUIDE.md) and
-[transformer](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md)
+[continuous model](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md)
 standards state what a production component must do. Exact ABI layouts and
 signatures belong to those references, not to the application data model.
 
@@ -7501,14 +7509,14 @@ bootstrap factory in a provider-node factory (`PluginBootstrapNodeFactory`), and
 `PluginLibrary::register_factories` registers those beside the library's
 component factories. A provider node's `snapshot` output connects over a
 bootstrap edge to a source's `bootstrap` input, which relays each session, or
-directly to one query or transformer as its local provider
+directly to one query or continuous model as its local provider
 ([Choose where a query's initial data comes from](#choose-where-a-querys-initial-data-comes-from)).
 
 The factory's required, pure `describe(&configuration)` declares the provider's
 completion, pairing and element namespace, and the graph checks that
 declaration against the receiving input when the edge binds. Each session gets
 its own provider, of one of two kinds, and every hook of each is required. The
-**subscriber** is the query or transformer whose `bootstrap` input requested the
+**subscriber** is the query or continuous model whose `bootstrap` input requested the
 session:
 
 | Provider | Trait | Contract |
@@ -7618,7 +7626,7 @@ returns `unsupported` from `pause` if it cannot hold them.
 #### Validate custom records
 
 Graph changes (including query results, which are ordinary nodes) use the standard codec. A custom binary
-transformer can instead define a `SchemaDescriptor` and executable
+continuous model can instead define a `SchemaDescriptor` and executable
 `RecordValidator`. Validate both identity and payload; image-less deletions
 still need identity validation.
 
@@ -7680,7 +7688,7 @@ transaction and progress owner it relies on.
 Durable producers bind their output destinations and confirm delivery.
 Confirmation follows acceptance by every outgoing branch, not downstream
 business handling. Retain unfinished output after failure or cancellation. A
-transformer declares `Capabilities::durable_output` and returns a
+continuous model declares `Capabilities::durable_output` and returns a
 `PluginDurableOutput` handler: `delivery_completed` trims output that every
 destination has accepted, and `resume_delivery` marks retained output for
 replay once the host has bound the destinations again.
@@ -7772,7 +7780,7 @@ processes again. A panic in a worker unwinds only that task and does not damage
 the object ([Keep background work owned](#keep-background-work-owned)). An
 abort or memory fault in native code can terminate the process.
 
-To select the loaded query implementation for the convenience query APIs,
+To select the loaded query implementation for DrasiLib's `Query` builder,
 register its authoring factory explicitly:
 
 <!-- illustration: query-plugin-host -->
@@ -7833,9 +7841,9 @@ works afterwards. `apply` requires the linked factory.
 The kit constructs components without host services, so it exercises a
 factory's standalone path. Test services, the external system, security
 boundaries and every recovery claim separately. There is no kit for
-transformers; the
-[transformer standard](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md#tests)
-lists what each transformer's tests cover. The
+continuous models; the
+[continuous model standard](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md#tests)
+lists what each continuous model's tests cover. The
 [source](../../../components/sources/SOURCE-GUIDE.md#tests)
 and [reaction](../../../components/reactions/REACTION-GUIDE.md#tests)
 standards show complete suites.
@@ -7850,7 +7858,7 @@ linked statically with `drasi_host_sdk::plugins::PluginLibrary::from_definition`
 which validates it like a loaded library. Choose a factory by its identity and
 supported mode, not by package name alone.
 
-Every reaction accepts standard graph changes from any source, transformer
+Every reaction accepts standard graph changes from any source, continuous model
 or query bound to it, without a query projection, and refuses scheduling
 controls and recovery frames
 ([reaction input contract](../../../components/reactions/REACTION-INPUT.md)).
@@ -7890,9 +7898,9 @@ replayed live changes. Connect a standalone provider node to a source's
 to the source it pairs with
 ([Choose where a query's initial data comes from](#choose-where-a-querys-initial-data-comes-from)).
 
-**Transformers**
+**Continuous models**
 
-| Transformer | Factory | Use | Recovery |
+| Continuous model | Factory | Use | Recovery |
 |---|---|---|---|
 | [Query](../../../components/continuous-models/query/README.md) | `drasi.query/indexed` | Cypher and GQL continuous queries, selected as in [Load trusted code at the host](#load-trusted-code-at-the-host) | Volatile with an in-memory index. With a persistent index, it commits indexes, results and retained output together by default, and replays unconfirmed output after a restart |
 | [Middleware](../../../components/continuous-models/middleware/README.md) | `drasi.standard/middleware` | `decoder`, `map`, `parseJson`, `promote` and `relabel` steps | Stateless; its current state is its input's, transformed on read |
@@ -8011,7 +8019,7 @@ sources:
   input:
     kind: drasi.standard/counter
     config: {count: 100000, intervalMs: 20}
-transformers:
+continuousModels:
   arithmetic:
     kind: drasi.standard/arithmetic
     isolation: gpu
@@ -8084,7 +8092,7 @@ rejection.
 
 Both peers must agree on link/endpoint identities, streams, schemas, limits,
 and namespace policy. The link carries one graph-change format, used for source,
-transformer and query data alike, plus complete source transactions. A query's
+continuous model and query data alike, plus complete source transactions. A query's
 result nodes cross as ordinary nodes. Arbitrary plugin schemas, scheduled
 signals (event-local controls), and query snapshot/progress recovery frames are
 not portable bridge input.
@@ -8138,9 +8146,9 @@ directory instead. The tests create their state directories under the
 checkout; when its path is long, set `DRASI_INSTANCE_HOST_TEST_ROOT` to a
 short directory so that the control socket's path stays within 100 bytes.
 The test starts the host with counter records in the parent, the arithmetic
-transformer in the `gpu` group's child, and a capture reaction in the parent,
+continuous model in the `gpu` group's child, and a capture reaction in the parent,
 and checks that every captured value is 10 more than its input. It then
-changes the transformer inside the group, moves it out of the group and into
+changes the continuous model inside the group, moves it out of the group and into
 another, and kills the child, checking after each step that the data keeps
 flowing.
 
@@ -8164,7 +8172,7 @@ action.
 |---|---|
 | Instance | One `DrasiLib` owner with its own application identity and runtime |
 | Graph | The authoritative owner of components, connections, resources, and lifecycle |
-| Component | A source, transformer, query, reaction, service, or bootstrap provider in that graph |
+| Component | A source, continuous model, query, reaction, service, or bootstrap provider in that graph |
 | Reaction | A component that receives changes and acts on them outside the graph; it has no data outputs |
 | Subscriber | A component that receives another component's output; see Subscriber / subscribe |
 | Component ID / name | Immutable UUID / exact editable name unique within an instance |
@@ -8190,7 +8198,7 @@ action.
 | Relay | A source that serves each downstream session from the provider on its `bootstrap` input and completes it with its own handover boundary |
 | Snapshot output | A bootstrap output, conventionally `snapshot`, on which a provider or relaying source answers sessions and a query serves its committed results |
 | Local provider | A provider connected directly to a query's `bootstrap` input; as the query's only bootstrap edge, the query's inputs are never asked |
-| Subscriber / subscribe | A query, transformer or reaction connected by an edge to a producer's output; it subscribes when the edge is added and unsubscribes when the edge is removed, without affecting the producer's other subscribers |
+| Subscriber / subscribe | A query, continuous model or reaction connected by an edge to a producer's output; it subscribes when the edge is added and unsubscribes when the edge is removed, without affecting the producer's other subscribers |
 | Late subscriber | A subscriber added while its producer runs; it gets its own session and handover boundary |
 | Catch-up | A returning persistent subscriber's request for the changes after its saved position, answered from the source's history or by a re-read |
 | Port view | The graph's record of a producer's subscribers' saved positions; the producer resumes from it and confirms its upstream history only up to the oldest position a running subscriber saved |
@@ -8256,8 +8264,8 @@ The book supplies the application path; the reference supplies the catalog.
 | Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/queries/query_test_control.rs) |
 | Select inputs through the query API | `Query::with_input_by_name`, `with_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
-| Normalize data | `MiddlewareTransformer`; [middleware guide](../computation-graph-middleware.md) |
-| Reorder source time | `SourceTimeMergeTransformer`; [time-merge guide](../computation-graph-time-merge.md) |
+| Normalize data | `MiddlewareModel`; [middleware guide](../computation-graph-middleware.md) |
+| Reorder source time | `SourceTimeMergeModel`; [time-merge guide](../computation-graph-time-merge.md) |
 | Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../computation-graph-qos.md) |
 | Share source recovery | `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#handled-input-progress-and-position-policy) |
 | Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/graph/bootstrap.rs) |
@@ -8268,17 +8276,17 @@ The book supplies the application path; the reference supplies the catalog.
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/recovery/input_progress.rs) |
 | Recover a result view | `drasi_lib::application::snapshot_input`; [recover a keyed view](#recover-a-keyed-view-at-every-start) |
 | Complete reaction work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
-| Preserve transactions | `SourceTransactionBuilder`, `TransactionTransformer`, `SharedStorageGroup`; [transaction guide](../computation-graph-transactions.md) |
+| Preserve transactions | `SourceTransactionBuilder`, `TransactionModel`, `SharedStorageGroup`; [transaction guide](../computation-graph-transactions.md) |
 | Supply state and credentials | Secret-store, identity and index provider plugins; `HostManagementResources::with_provider_instance`, `DrasiLibBuilder::with_index_provider`; [provider plugins](../../../components/host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers) |
 | Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `seed_outcome`, `apply_definition`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../managed-configuration.md) |
 | Inspect running state | `DrasiLib::inspect_graph`, `GraphInspector`, `graph_info`, `inspect_inventory`, `ComponentGraphView`; [health monitor](stockroom/src/cli.rs) |
 | Discover source data | `DrasiLib::get_source_schema_by_name`, `graph_schema`; [metadata](#expose-metadata-without-exposing-secrets) |
 | Configure logging and read component logs | `init_default_subscriber`, `ComponentLogRuntime`, `LogPolicy`, `DrasiLibBuilder::with_component_logging`, `DrasiLib::subscribe_component_logs_by_name`; [Set up logging](#set-up-logging) |
 | Export traces and metrics | `TelemetryOptions`, `TelemetrySettings`, `TelemetryProfile`, `MetricRegistrationContext`, `otel-context` feature; [setup steps](#enable-observability-in-your-application), [observability example](../../../examples/lib/observability/README.md), [telemetry reference](../../README.md#telemetry-foundations) |
-| Observe committed query progress | `DrasiLib::query_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](#configure-drasi-server-telemetry) |
+| Observe committed query progress | `DrasiLib::continuous_model_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](#configure-drasi-server-telemetry) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
-| Author and export a plugin | `PluginComponent`, `PluginSource`, `PluginTransformer`, `PluginReaction`, `PluginService`, `Factory`, `PluginDefinition`, `export_plugin!`; [plugin authoring](#author-dynamic-plugin-components) and the [plugin SDK guide](../../../components/plugin-sdk/README.md) |
+| Author and export a plugin | `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `Factory`, `PluginDefinition`, `export_plugin!`; [plugin authoring](#author-dynamic-plugin-components) and the [plugin SDK guide](../../../components/plugin-sdk/README.md) |
 | Declare host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
 | Serve bootstrap data from a plugin | `BootstrapFactory`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`; [plugin bootstrap providers](#serve-bootstrap-data-from-a-plugin) |
 | Own plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::runtime::workers`; [owned workers](#keep-background-work-owned) |

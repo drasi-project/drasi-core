@@ -144,7 +144,7 @@ Monitor `pg_replication_slots` (`active`, `wal_status`, `safe_wal_size`, and
 `pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)`) for every source
 slot: a stopped or stalled source retains WAL. A running source whose
 selected tables are quiet commits progress records (after 30 seconds without
-output), so its slot keeps up with a busy database once consumers commit
+output), so its slot keeps up with a busy database once subscribers commit
 them.
 
 ## Updates
@@ -155,7 +155,7 @@ completed pause; Restart changes are applied while stopped and take effect at
 the next start, which reopens replication at the committed cursor and refuses a
 different server or database through the binding check. Fields marked state are
 part of what the committed cursor is bound to: a change recreates the source as
-a new one is and rebuilds its readers. The source cannot rebuild its slot for
+a new one is and rebuilds its subscribers. The source cannot rebuild its slot for
 the new binding, so to drop the old slot remove the source with erase and add
 it again.
 

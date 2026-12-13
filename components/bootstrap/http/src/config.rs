@@ -138,7 +138,7 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
             // What is read: the endpoints and the labels kept.
             "settings" | "nodeLabels" | "relationLabels" => field,
             // Bounds, buffering and the transport: a provider is built again
-            // with them, and its readers' starting state still applies.
+            // with them, and its subscribers' starting state still applies.
             _ => field.change(ChangeClass::Runtime),
         }),
     )

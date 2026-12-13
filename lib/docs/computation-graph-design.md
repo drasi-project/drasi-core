@@ -28,13 +28,13 @@ Those APIs use ComputationGraph directly; there is no engine selector or fallbac
 query manager. Existing plugin contracts remain supported through adapters, not
 through a second execution engine.
 
-The graph can also run custom sources, transformers, reactions and services without
+The graph can also run custom sources, continuous models, reactions and services without
 a continuous query. A service is a component with background work but no data
 input or output ports.
 
 ```mermaid
 flowchart LR
-    S["Source: produces changes"] --> Q["Query or transformer: processes changes"]
+    S["Source: produces changes"] --> Q["Continuous model, such as a query: processes changes"]
     Q --> R["Reaction: handles results"]
     G["ComputationGraph: owns components and connections"] -. manages .-> S
     G -. manages .-> Q
@@ -49,7 +49,7 @@ or control execution.
 
 ## A node appears before initialization
 
-An accepted `add_source`, `add_query` or `add_reaction` call records the node
+An accepted `add_source`, `add_continuous_model` or `add_reaction` call records the node
 before its initialization and startup complete.
 
 ```mermaid
@@ -172,7 +172,7 @@ choice. Other source, output and reaction queues have their own limits.
 Custom graphs can use FIFO, broadcast or retained/replayable connections.
 The [QoS channel](computation-graph-qos.md) adds shared blocking or lossy
 multicast and durable multicast with separate subscriber progress.
-The selected connection and consumer must support the guarantees requested.
+The selected connection and subscriber must support the guarantees requested.
 Putting a result in a queue is not the same as finishing its handling.
 
 ## Readiness messages are separate from data
@@ -190,7 +190,7 @@ the application's readiness protocol.
 ## Storage and recovery
 
 Queries keep current result rows, source progress, output sequence numbers and
-recent output history. The recent history lets consumers recover missed results
+recent output history. The recent history lets subscribers recover missed results
 without always rebuilding from a full snapshot.
 
 The selected query component invokes the same `QueryEvaluator` as the standalone
@@ -209,23 +209,23 @@ work. The query transaction removes actual due work, reevaluates it using the
 existing logic and stages output atomically. Lost/duplicate hints cannot lose
 the stored work.
 
-Non-query transformers can use the negotiated `scheduled_processing`
+Continuous models other than Continuous Queries can use the negotiated `scheduled_processing`
 service to request, replace, cancel, claim and complete delayed work in their
 existing transaction. Its committed deadline observations share the query
 wakeup policy. The standalone qualified profile requires actual atomic
 persistent RocksDB storage; it does not turn a memory/non-atomic component into
 a recoverable scheduler or establish exactly-once external delivery.
 
-The middleware transformer also has a durable mode. It saves previous elements,
+The middleware continuous model also has a durable mode. It saves previous elements,
 input progress and pending transformed output together, then uses durable output
 connections. After a restart it resends unconfirmed output instead of running
 stateful middleware twice. A persistent query rejects known memory-only
-middleware output; query storage cannot repair lost transformer state.
+middleware output; query storage cannot repair lost continuous model state.
 
-The separate `drasi.standard/view` transformer maintains projected datasets
+The separate `drasi.standard/view` continuous model maintains projected datasets
 from complete reconstructed inputs, retaining exact output associations for
 filter, child and key retractions. It runs on the shared stateful
-transformer runtime: with a persistent processing provider its retained
+continuous model runtime: with a persistent processing provider its retained
 inputs, output associations and output are durable, and it can bootstrap from
 its input.
 
@@ -248,8 +248,8 @@ Reset and deletion preserve enough query identity to reject checkpoints from an
 unrelated earlier use of the same query ID.
 
 These guarantees do not automatically combine independent components into one
-transaction. A [TransactionTransformer](computation-graph-transactions.md) can
-explicitly group a linear sequence of opt-in transformers under one commit.
+transaction. A [TransactionModel](computation-graph-transactions.md) can
+explicitly group a linear sequence of opt-in continuous models under one commit.
 Its steps have isolated areas in the same transactional storage and exchange
 events directly, without pipes. Sources, reactions and external side effects
 remain outside that boundary.

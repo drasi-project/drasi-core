@@ -194,8 +194,8 @@ A reaction without a snapshot input receives only changes made after it starts.
 
 ### Query wiring
 
-Queries a graph definition declares (`drasi.query/indexed` transformers),
-`DrasiLib::add_query` declarations and explicit query pipelines all create query
+Queries a graph definition declares (`drasi.query/indexed` continuous models),
+`DrasiLib::add_continuous_model` declarations and explicit query pipelines all create query
 components in the instance graph with declared `out` ports.
 Connect using the actual query component ID and its port, not a private graph.
 The following example explicitly assembles a query pipeline on an
@@ -253,7 +253,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use drasi_core::models::SourceChange;
 use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::graph::{ContinuousQueryTransformer, StreamId};
+use drasi_lib::graph::{ContinuousQueryModel, StreamId};
 
 let stored = Arc::new(RwLock::new(Vec::<SourceChange>::new()));
 // Populate `stored` with the application's authoritative initial graph data.
@@ -263,7 +263,7 @@ let bootstrap = Arc::new(
         .with_node_labels(vec!["Person".into()])
         .with_relation_labels(vec!["KNOWS".into()]),
 );
-let query = ContinuousQueryTransformer::new(definition, indexes)
+let query = ContinuousQueryModel::new(definition, indexes)
     .await?
     .with_bootstrap(bootstrap);
 ```

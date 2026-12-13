@@ -85,9 +85,9 @@ fn declared(
 
 /// The untracked kinds start again where they are configured to in every
 /// process and claim nothing; the whole-transaction kind resumes from its
-/// readers' committed progress, so it provides `persistence` and a
+/// subscribers' committed progress, so it provides `persistence` and a
 /// restartable output and requires persistent progress. It requires its
-/// paired provider and starts after its readers only with `startFrom:
+/// paired provider and starts after its subscribers only with `startFrom:
 /// snapshot`. Each kind's lists are exactly what its instances claim.
 #[test]
 fn claims_and_relations_follow_the_kind_and_reach_the_lists() {

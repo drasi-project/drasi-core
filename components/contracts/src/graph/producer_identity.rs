@@ -154,7 +154,7 @@ pub const INCARNATION_BLOCK: u64 = 1024;
 /// The incarnation of a numbering that begins `now` (microseconds since the
 /// Unix epoch): `now`, or one above `floor` when the clock is not ahead of it.
 /// `floor` is the highest incarnation recorded for the output: by the graph
-/// in this process, by a persistent channel or by a reader.
+/// in this process, by a persistent channel or by a subscriber.
 pub fn next_incarnation(now: u64, floor: u64) -> u64 {
     now.max(floor.saturating_add(1))
 }
@@ -210,8 +210,8 @@ pub struct GraphProducerProgress {
     /// The graph stamped it on an output its producer did not mark: it states
     /// the output's own numbering (its transport sequence) and incarnation,
     /// beside whatever progress the output already carries. A producer's own
-    /// marker is its logical numbering and keys its readers' progress; a
-    /// stamp is a fact the readers order that progress by.
+    /// marker is its logical numbering and keys its subscribers' progress; a
+    /// stamp is a fact the subscribers order that progress by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stamped: bool,
 }
@@ -254,10 +254,10 @@ impl GraphProducerProgress {
 
     /// Attaches the graph's stamp of an output its producer did not mark:
     /// the output's own transport `sequence` in the numbering `identity`
-    /// began. Readers keep the progress the output already carries (source
+    /// began. Subscribers keep the progress the output already carries (source
     /// positions, a relay path's origin, a query's recovery identity) and
     /// order it by this incarnation; the stamp's numbering promises no
-    /// consecutive sequence to any one reader.
+    /// consecutive sequence to any one subscriber.
     ///
     /// # Errors
     ///
@@ -428,7 +428,7 @@ impl GraphProducerProgress {
 
     /// Returns the most recent marker, its producer's or the graph's stamp,
     /// of `stream` in the envelope's history: the output of the producer
-    /// whose numbering a reader follows, for example the origin of a relay
+    /// whose numbering a subscriber follows, for example the origin of a relay
     /// path.
     ///
     /// # Errors

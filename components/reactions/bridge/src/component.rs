@@ -260,7 +260,7 @@ impl Link {
 /// Checks an idle link every [`LINK_CHECK_INTERVAL`], and at once when the
 /// starting state is complete, until `stopping`: a receiver session that
 /// does not have the producer's current contents is sent them, so the
-/// source's readers can start without waiting for a change.
+/// source's subscribers can start without waiting for a change.
 async fn keep(
     link: Arc<Mutex<Option<Link>>>,
     paused: Arc<AtomicBool>,

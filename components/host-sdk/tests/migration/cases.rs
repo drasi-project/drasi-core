@@ -111,7 +111,7 @@ async fn total_recreated_with_its_state(store: Store) -> anyhow::Result<()> {
     let requested = run.during("rows", 10)?;
     let change = run.apply(Vec::new()).await?;
     // On a memory store the state lives in the object: a recreation
-    // rebuilds it, with its readers (7.2, 7.3).
+    // rebuilds it, with its subscribers (7.2, 7.3).
     let rebuilds = store == Store::Memory;
     ensure_plan(
         &change,
@@ -140,7 +140,7 @@ async fn total_rebuilt(store: Store) -> anyhow::Result<()> {
         .scale = 3;
     let change = run.apply(Vec::new()).await?;
     ensure_plan(&change, "totals", "Recreate/Rebootstrap")?;
-    // Its reader, which takes changes only, follows it from the rebuild.
+    // Its subscriber, which takes changes only, follows it from the rebuild.
     run.rebuilt("totals").await?;
     finish(run).await
 }
@@ -563,7 +563,7 @@ async fn stopped_instance_edited_twice(store: Store, rebuild: bool) -> anyhow::R
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_merge_adds_a_reader() -> anyhow::Result<()> {
+async fn a_merge_adds_a_subscriber() -> anyhow::Result<()> {
     both("a_merge_adds_a_reader", merge_adds_a_reader).await
 }
 
@@ -578,7 +578,7 @@ async fn a_merge_updates_an_entry() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_partial_edit_adds_a_reader() -> anyhow::Result<()> {
+async fn a_partial_edit_adds_a_subscriber() -> anyhow::Result<()> {
     both("a_partial_edit_adds_a_reader", partial_edit_adds_a_reader).await
 }
 
@@ -702,15 +702,15 @@ async fn delivered() -> anyhow::Result<()> {
 /// start the first receives what follows and the second the source's
 /// journal from its start.
 #[tokio::test(flavor = "multi_thread")]
-async fn readers_are_added_to_a_stopped_durable_graph() -> anyhow::Result<()> {
+async fn subscribers_are_added_to_a_stopped_durable_graph() -> anyhow::Result<()> {
     judge(
         "readers_are_added_to_a_stopped_durable_graph",
         Some(Store::Durable),
-        readers_added_while_stopped().await,
+        subscribers_added_while_stopped().await,
     )
 }
 
-async fn readers_added_while_stopped() -> anyhow::Result<()> {
+async fn subscribers_added_while_stopped() -> anyhow::Result<()> {
     let mut run = seeded(Store::Durable).await?;
     run.lab.stop().await?;
     run.model.spec = run
@@ -750,7 +750,7 @@ async fn a_store_change_on_a_stopped_durable_graph() -> anyhow::Result<()> {
 /// A total with `bootstrap: none` whose scale changes: a state change of a
 /// component that takes no starting state is a reset (7.3, P12). It is built
 /// as a new one is, its data erased: it starts empty, and reads a durable
-/// source's journal from its start as a new reader does; its reader follows
+/// source's journal from its start as a new subscriber does; its subscriber follows
 /// it from there.
 async fn total_reset(store: Store) -> anyhow::Result<()> {
     let mut spec = base(store);
@@ -767,8 +767,8 @@ async fn total_reset(store: Store) -> anyhow::Result<()> {
     let change = run.apply(Vec::new()).await?;
     ensure_plan(&change, "totals", "Recreate/Reset")?;
     if run.model.journaled("rows") {
-        // As a new reader of a durable source does, it reads the source's
-        // journal from its start, and its reader receives what it makes.
+        // As a new subscriber of a durable source does, it reads the source's
+        // journal from its start, and its subscriber receives what it makes.
         run.model.attach_total("totals");
     } else {
         run.rebuilt("totals").await?;
@@ -784,7 +784,7 @@ async fn a_total_without_a_starting_state_is_reset() -> anyhow::Result<()> {
 /// On a running durable instance, the total moves to a memory store and
 /// back. A component's store is part of its state fingerprint, so each move
 /// is a state change (7.3): the total is built again over the new store and
-/// rebuilds its state from its input, its reader following it, without
+/// rebuilds its state from its input, its subscriber following it, without
 /// `retire`. (`retire` is still needed to remove a recovery domain that has
 /// pending work, which no store change here does.)
 #[tokio::test(flavor = "multi_thread")]

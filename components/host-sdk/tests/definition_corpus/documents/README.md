@@ -91,7 +91,7 @@ references) change exactly the records each edit should.
 
 Application components with more than one port of a direction are not part
 of this version: an application source has the one output port `out`, an
-application transformer the ports `in` and `out`, and an application
+application continuous model the ports `in` and `out`, and an application
 reaction the one input port `in` (3.12). The GPU cluster lab's
 `diagnostic-envelopes`, an application reaction with two input ports
 (`graph` and `query`), is therefore left out of its document, with a note.

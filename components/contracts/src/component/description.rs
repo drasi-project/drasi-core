@@ -290,9 +290,9 @@ pub struct ComponentDescription {
     /// carry the live suffix, not an additional baseline from each producer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_seed: bool,
-    /// The producer starts only after its readers have started (a paired
+    /// The producer starts only after its subscribers have started (a paired
     /// provider that hands its source the coordinated starting state), so a
-    /// reader of it does not wait for it to run.
+    /// subscriber of it does not wait for it to run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub starts_after_subscribers: bool,
     /// The declared facts of each port; an absent port is undeclared.
@@ -355,7 +355,7 @@ impl ComponentDescription {
         self
     }
 
-    /// Declares that the producer starts only after its readers have started.
+    /// Declares that the producer starts only after its subscribers have started.
     pub fn with_starts_after_subscribers(mut self) -> Self {
         self.starts_after_subscribers = true;
         self

@@ -11,14 +11,14 @@ are `"1"` and configuration versions are `1`.
 |---|---|---|
 | `drasi.standard/counter` | `EnvelopeSource` | `stream` derived; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
 | `drasi.standard/mock` | `EnvelopeSource` | `stream` derived; `dataType={"type":"generic"}` (`counter`, `generic`, `sensorReading` with `sensorCount=5`, `mesh=false`), `intervalMs=5000` |
-| `drasi.standard/middleware` | `Transformer` | Required `middleware`, `pipeline`; `stream` derived; declared stateless kinds `decoder`, `map`, `parseJson`, `promote`, `relabel` (the schema rejects others at binding) |
-| `drasi.standard/stateful-middleware` | `Transformer` | The same pipeline configuration and kinds, plus the stateful transformer options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
-| `drasi.standard/view` | `Transformer` | Required `middleware`, `pipeline`; `stream` derived; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful transformer |
+| `drasi.standard/middleware` | `ContinuousModel` | Required `middleware`, `pipeline`; `stream` derived; declared stateless kinds `decoder`, `map`, `parseJson`, `promote`, `relabel` (the schema rejects others at binding) |
+| `drasi.standard/stateful-middleware` | `ContinuousModel` | The same pipeline configuration and kinds, plus the stateful continuous model options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
+| `drasi.standard/view` | `ContinuousModel` | Required `middleware`, `pipeline`; `stream` derived; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful continuous model |
 | `drasi.standard/capture` | `EnvelopeReaction` | `path` required; `append=false` |
-| `drasi.standard/arithmetic` | `Transformer`, optional transaction participant | `stream` derived; `field="value"`, `add=0`, `multiply=1`, `counterProperty="batch_count"` |
+| `drasi.standard/arithmetic` | `ContinuousModel`, optional transaction participant | `stream` derived; `field="value"`, `add=0`, `multiply=1`, `counterProperty="batch_count"` |
 
 Every data port uses `GraphChangeCodec::schema()`. Sources expose `out`, reactions
-expose `in`, and transformers expose both. A derived `stream` is the stream of
+expose `in`, and continuous models expose both. A derived `stream` is the stream of
 the `out` port: in a graph definition DrasiLib fills it (`<component id>/out`
 unless the definition's `streams` field names one) and refuses a definition
 that writes it; a host building a configuration by hand supplies it.
@@ -44,7 +44,7 @@ output stream. It rejects negative counts and ranges overflowing `i64`.
 **The counter is a volatile example, not a persistent or replayable source.**
 Reconstruction resets its position. Its `drasi.standard.counter.volatile`
 annotation documents this but is not a recovery checkpoint or a persistent
-producer identity. Do not use it to feed durable consumers that require
+producer identity. Do not use it to feed durable subscribers that require
 restart-stable input. Durable tests instead supply exact host-owned input
 identities/sequences.
 
@@ -69,7 +69,7 @@ object does not repeat `initialize`; final `dispose` does not delete other
 components' state. Factory registration and an accepted factory-backed recipe
 are required for managed updates.
 
-The middleware factory reuses `MiddlewareTransformer`. For example:
+The middleware factory reuses `MiddlewareModel`. For example:
 
 ```json
 {
@@ -83,14 +83,14 @@ The middleware factory reuses `MiddlewareTransformer`. For example:
 }
 ```
 
-The selected middleware implementations are stateless. The surrounding transformer
+The selected middleware implementations are stateless. The surrounding continuous model
 owns volatile sequencing/element bookkeeping and marks its producer identity as
 nonpersistent. No jq feature or bundled jq build is required.
 
-Choose the separate [view transformer](continuous-models/view/README.md) when the
+Choose the separate [Continuous View](continuous-models/view/README.md) when the
 output must remain a projection of the current input dataset. It reconstructs
 patches, retracts filtered/removed children and replaces changed output keys.
-It runs on the same stateful transformer runtime as the query: with a persistent
+It runs on the same stateful continuous model runtime as the query: with a persistent
 processing provider its retained inputs, output associations and output
 survive restart, and it supports bootstrap, current-state, follow, replay and
 rebuild. With `volatile`, each initialization starts a new output epoch.
@@ -109,7 +109,7 @@ Arithmetic transforms integer properties as `(value + add) * multiply`, with
 checked overflow and explicit type errors. Standalone execution is volatile and
 requires complete numeric values on updates.
 
-Opted-in execution uses the existing host `TransactionTransformer`: each step
+Opted-in execution uses the existing host `TransactionModel`: each step
 borrows a transaction state capability. It stores `batches`, `last_value`
 and previous raw elements only in that step's transaction namespace. Patches can
 merge with previous raw element state; deletes remove that state. Each output
@@ -125,7 +125,7 @@ without rerunning either step.
 
 When that host container uses `SharedStorageGroup` and participating QoS pipes,
 both steps' state and the outgoing journal entries share its actual commit.
-Journal acknowledgements still follow consumer handling separately. Existing
+Journal acknowledgements still follow subscriber handling separately. Existing
 participants need no additional shared-storage capability for this host-owned
 arrangement, but must be built for the host's plugin ABI 0.1. It does not make
 standalone arithmetic persistent.

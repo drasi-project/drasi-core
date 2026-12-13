@@ -3,7 +3,7 @@
 
 //! What a reset erases (7.3): a state change of a kind that cannot rebuild
 //! its state erases the component's own state and keeps what the graph holds
-//! for it, so its reader follows its output numbering on.
+//! for it, so its subscriber follows its output numbering on.
 
 use std::{
     collections::BTreeMap,
@@ -255,7 +255,7 @@ impl ContinuousModel for Counter {
     }
 }
 
-/// One output of the counter, as its reader receives it.
+/// One output of the counter, as its subscriber receives it.
 #[derive(Debug, PartialEq, Eq)]
 struct Received {
     sequence: u64,
@@ -349,7 +349,7 @@ fn counter_plan(change: &drasi_contracts::configuration_change::ConfigurationCha
 /// A counter keeps its count by its component ID and cannot rebuild it.
 /// A change of its state setting is planned as a reset, which the preview
 /// shows; applied, it erases the count, so the counter starts from none of
-/// it, while its reader follows its output numbering on without a
+/// it, while its subscriber follows its output numbering on without a
 /// duplicate or a gap and the counter reads its input on from where it was.
 #[tokio::test]
 async fn a_reset_erases_the_components_own_state_and_its_reader_follows_on() -> anyhow::Result<()> {
@@ -410,7 +410,7 @@ async fn a_reset_erases_the_components_own_state_and_its_reader_follows_on() -> 
         .collect();
     assert!(
         sequences.windows(2).all(|pair| pair[1] == pair[0] + 1),
-        "the reader follows the counter's numbering on, without a duplicate or a gap: {sequences:?}"
+        "the subscriber follows the counter's numbering on, without a duplicate or a gap: {sequences:?}"
     );
     let reads: Vec<i64> = before.iter().chain(&after).map(|each| each.read).collect();
     assert!(
@@ -454,7 +454,7 @@ async fn a_kind_that_rebuilds_its_state_keeps_it_through_its_replacement() -> an
 }
 
 /// A reset applied while the instance is stopped erases the component's own
-/// state too: after the start it counts from none of it, and its reader
+/// state too: after the start it counts from none of it, and its subscriber
 /// follows its numbering on.
 #[tokio::test]
 async fn a_reset_of_a_stopped_instance_erases_the_state_before_the_start() -> anyhow::Result<()> {

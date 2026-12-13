@@ -399,7 +399,7 @@ continuousModels:
             refused_at(&error, &format!("continuousModels.a.inputs[0].pipe.{key}")),
             format!(
                 "this input sets `{key}` on its pipe from `api` [R5]; `api` has `admission` and \
-                 offers only its journal, whose readers set only `subscriber` and `start`: \
+                 offers only its journal, whose subscribers set only `subscriber` and `start`: \
                  remove `{key}`, or remove `admission` from `api`"
             )
         );

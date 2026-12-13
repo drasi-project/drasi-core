@@ -565,10 +565,17 @@ impl drasi_lib::graph::ConfigurationResolver for NoSecrets {
     }
 }
 
-#[tokio::test]
-async fn law_4_applying_the_export_of_an_instance_changes_nothing() {
+/// How many shards law 4's documents are split into, one test each.
+const LAW_4_SHARDS: usize = 4;
+
+async fn law_4(shard: usize) {
     use drasi_lib::management::{ApplyMode, ApplyOptions};
-    let documents = tier_two();
+    let documents: Vec<Document> = tier_two()
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| index % LAW_4_SHARDS == shard)
+        .map(|(_, document)| document)
+        .collect();
     let mut failures = Vec::new();
     for document in &documents {
         let definition = document.load();
@@ -621,7 +628,27 @@ async fn law_4_applying_the_export_of_an_instance_changes_nothing() {
             Err(error) => failures.push(format!("{}: {error:#}", document.name)),
         }
     }
-    report("law 4", documents.len(), failures);
+    report(&format!("law 4, shard {shard}"), documents.len(), failures);
+}
+
+#[tokio::test]
+async fn law_4_applying_the_export_of_an_instance_changes_nothing_shard_0() {
+    law_4(0).await;
+}
+
+#[tokio::test]
+async fn law_4_applying_the_export_of_an_instance_changes_nothing_shard_1() {
+    law_4(1).await;
+}
+
+#[tokio::test]
+async fn law_4_applying_the_export_of_an_instance_changes_nothing_shard_2() {
+    law_4(2).await;
+}
+
+#[tokio::test]
+async fn law_4_applying_the_export_of_an_instance_changes_nothing_shard_3() {
+    law_4(3).await;
 }
 
 /// A reaction whose factory binds its own inputs cannot change its inputs

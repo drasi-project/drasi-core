@@ -8,7 +8,7 @@ every setting and the template reference.
 
 The reaction is for development, demos and operational tracing. It accepts the
 standard graph-change schema on its `in` port, so it works directly behind a
-source, a transformer or a continuous query. For each change it either renders
+source, a continuous model or a continuous query. For each change it either renders
 a Handlebars template chosen by output and operation, or formats the change as
 JSON or as a compact one-line form. It then sends the line to the host's
 logger (through the `log` facade), stdout or stderr.

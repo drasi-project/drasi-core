@@ -3,7 +3,7 @@
 `drasi-reaction-grpc` provides `drasi.network/grpc-reaction`
 (implementation `1`, configuration version `1`, plugin ABI 0.1). Its `in` port
 consumes standard graph-change envelopes from any producer (a source, a
-transformer or a query) and calls the receiver's
+continuous model or a query) and calls the receiver's
 `drasi.v1.ChangeService/ProcessChanges` with ordered, typed changes. The
 protocol is defined in `drasi-grpc-common`.
 

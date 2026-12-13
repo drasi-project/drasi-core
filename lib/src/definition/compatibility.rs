@@ -1094,7 +1094,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 ));
             }
             let connection = self.connection(relationship, &producer);
-            // A producer that keeps its output until each reader acknowledges
+            // A producer that keeps its output until each subscriber acknowledges
             // it, in persistent state, is read through a persistent
             // connection (R4 and the connection law).
             if self.keeps_output(&edge.from, &producer)
@@ -1106,7 +1106,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 refused.push((
                     location.key("pipe"),
                     format!(
-                        "`{producer_name}` keeps its output in persistent state until each reader \
+                        "`{producer_name}` keeps its output in persistent state until each subscriber \
                          acknowledges it, and requires `persistence` of this connection [R4]; \
                          the connection provides none: read it through a `qos` pipe on a store \
                          that provides `persistence`, with `retention: backpressure`"
@@ -1170,7 +1170,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
     }
 
     /// Whether the producer of `from` keeps that output in persistent state
-    /// until each reader acknowledges it: it provides `persistence` and the
+    /// until each subscriber acknowledges it: it provides `persistence` and the
     /// port requires `explicitAcknowledgement` of its connections.
     fn keeps_output(&self, from: &g::Endpoint, producer: &InstanceClaims) -> bool {
         let Some(known) = self.known.get(&from.component) else {

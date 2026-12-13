@@ -478,6 +478,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-continuous-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
@@ -834,26 +854,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "drasi-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-core",
- "drasi-middleware",
- "drasi-plugin-sdk",
- "drasi-query-common",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -2551,6 +2551,7 @@ dependencies = [
  "bytes",
  "drasi-bootstrap-sqlite",
  "drasi-config-store-redb",
+ "drasi-continuous-query",
  "drasi-contracts",
  "drasi-core",
  "drasi-host-sdk",
@@ -2560,7 +2561,6 @@ dependencies = [
  "drasi-plugin-sdk",
  "drasi-secret-store-file",
  "drasi-source-sqlite",
- "drasi-transformer-query",
  "rand",
  "reqwest",
  "serde",

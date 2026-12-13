@@ -29,7 +29,7 @@ and suggested improvements across Core and its consumers, with priorities,
 scope and completion criteria.
 
 [Glossary](./glossary.md): the words for components and their roles (source,
-bootstrap provider, transformer, query, reaction, delivery reaction,
+bootstrap provider, continuous model, query, reaction, delivery reaction,
 subscriber) and for position, progress, checkpoint and cursor.
 
 [Identifier grammar](./identifiers.md): the form of factory kinds, protocol

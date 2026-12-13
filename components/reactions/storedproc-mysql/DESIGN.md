@@ -2,7 +2,7 @@
 
 `drasi.mysql/storedproc` (crate `drasi-reaction-storedproc-mysql`,
 implementation `1`, configuration version `1`, plugin ABI 0.1) calls MySQL
-stored procedures for standard graph changes from any source, transformer or
+stored procedures for standard graph changes from any source, continuous model or
 query. It is an **external delivery reaction** of the host `DeliveryRunner`
 (`DeliveryReactionMode::External`) with a **destination cursor**: each operation's
 procedure effect and its receipt commit in one MySQL transaction.

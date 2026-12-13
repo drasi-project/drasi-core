@@ -2,7 +2,7 @@
 
 `drasi-instance-host` is a reusable hosting library and thin executable. Every
 instance, including a parent, child or grandchild, embeds the **same normal
-DrasiLib**. There is no child evaluator, remote transformer, `next` RPC, or
+DrasiLib**. There is no child evaluator, remote continuous model, `next` RPC, or
 cross-process Rust resource interface.
 
 A component that names an isolation group (`isolation: <group>`, spec 4.6)
@@ -110,9 +110,9 @@ control (spec 4.6):
 - It compiles the whole definition, assigns every name and ID, stores one
   configuration and journals one change. Connections across an isolation
   boundary are generated bridge pairs (a bridge reaction beside the
-  producer, a bridge source beside the reader); they are never authored or
+  producer, a bridge source beside the subscriber); they are never authored or
   exported. A pair carries the producer's current contents as well as its
-  changes, so a reader starts from them as it would beside the producer.
+  changes, so a subscriber starts from them as it would beside the producer.
   The parent's graph runs only its own share.
 - Each group's child is this executable, launched with a manifest the parent
   derives from its own: ID `<parent>.<group>`, state directory
@@ -137,7 +137,7 @@ control (spec 4.6):
   share again; meanwhile its components are reported failed in the parent's
   status. A volatile generated bridge carries on after either end starts
   again (see the [bridge contract](../bridge-common/README.md)); what was in
-  flight is lost, and the readers that start again start from the
+  flight is lost, and the subscribers that start again start from the
   producer's contents as they are then.
 
 Generated bridges are volatile Unix-socket links under the parent's
@@ -244,7 +244,7 @@ For inter-instance data, ordered cuts can be described and validated:
 Stages name components of this instance's definition by name; the host
 resolves each name to its component ID from the stored configuration when it
 stops, and refuses a name that is no component. In this example the first
-stage quiesces the external input, the outgoing transformer and the bridge
+stage quiesces the external input, the outgoing continuous model and the bridge
 reaction to the child; the second stops the child instance of isolation
 group `child`; the third quiesces the bridge source from the child and the
 result reaction. A quiesce stage that names only isolated components is the

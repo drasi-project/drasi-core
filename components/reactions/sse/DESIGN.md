@@ -9,7 +9,7 @@ Implementation `drasi.network/sse-reaction`, version `1`, configuration version
 The reaction serves graph changes to browsers over
 [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html).
 It accepts the standard graph-change schema on its `in` port from any output:
-a source, a transformer or a query. It turns each input into one or more SSE
+a source, a continuous model or a query. It turns each input into one or more SSE
 data frames on one or more HTTP paths. It can also serve a point-in-time
 snapshot of a bound output (`GET /snapshot/:alias`), so a client can load the
 current state and then apply live frames.

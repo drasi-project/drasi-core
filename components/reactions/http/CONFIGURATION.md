@@ -199,7 +199,7 @@ The `http-delivery` reaction uses the same classification and supports only
   (with `Retry-After` on 429/503 to pace retries) and other 4xx for permanent
   ones. Deduplicate on `x-drasi-delivery-id` if repeats matter.
 - **Confirming endpoint (delivery reaction):** derive the batch identity from the
-  envelope and your configured consumer scope, run all operations, then answer
+  envelope and your configured delivery scope, run all operations, then answer
   `200` with the identity. The reference implementation is
   `delivery::HttpDeliveryEndpoint` (feature `delivery-receiver`), served at
   `/drasi/delivery/v1`. See

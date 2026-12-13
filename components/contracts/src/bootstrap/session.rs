@@ -7,7 +7,7 @@
 //! sent upstream over the control plane. The producer answers on the bootstrap
 //! edge to that subscriber only: a `bootstrap/begin` marker, the snapshot records
 //! tagged `bootstrap/record`, then the provider's handover or the output
-//! reader's committed cut. On an output replay request the reply carries the
+//! subscriber's committed cut. On an output replay request the reply carries the
 //! original retained envelopes and their head, or a typed recovery failure.
 //! On a catch-up request ([`SourceCatchUp`]) a returning subscriber asks a
 //! source's paired provider for the source's changes after its saved

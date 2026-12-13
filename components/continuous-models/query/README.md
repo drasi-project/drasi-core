@@ -1,4 +1,4 @@
-# Query transformer
+# Continuous Query
 
 Run the Cargo commands below from the Core repository root. Before testing
 loaded plugins, run `make build-test-plugins` to prepare matching staged libraries.
@@ -26,11 +26,11 @@ the loaded library. Archive queries use the actual provider's archive index.
 same factory also accepts declared queries (`QueryConfig`) and their graph
 resources, including the result catalog.
 
-A query is a stateful transformer. The component is the SDK's
-[stateful transformer runtime](../CONTINUOUS-MODEL-GUIDE.md#stateful-transformers)
+A query is a stateful continuous model. The component is the SDK's
+[stateful continuous model runtime](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models)
 running the query's logic: the runtime owns storage, bootstrap, recovery,
 restart replay, rebuild and the materialized output and its readers, exactly
-as for every other stateful transformer; the query supplies evaluation with
+as for every other stateful continuous model; the query supplies evaluation with
 the Core evaluator and its indexes, result projection, scheduled futures and
 its query read API. It uses the query definition and Core builder
 configuration in `drasi-query-common`.
@@ -41,7 +41,7 @@ test clocks, snapshots, retained history, subscriptions and reactions.
 Persistent non-atomic publication uses the existing pending-publication and
 reset protocol, without claiming atomicity for independent writers.
 Output gauges, logical sequence counters and operation timings use the existing
-library metrics. Recovery consumers can read the canonical state after completed
+library metrics. Recovery subscribers can read the canonical state after completed
 stop, without restarting the evaluator or reopening ordinary read services.
 
 ## Registering the query factory
@@ -138,13 +138,13 @@ Recovery views remain readable after both plugin stop and actual Host resource
 cleanup complete. Incomplete/cancelled cleanup and uncertain query state remain
 unreadable. Ordinary snapshots, history reads and live leases stay fenced while
 stopped. Restart cancels earlier transfers, and replacement or deletion retires
-old readers. Waiting consumers use publication/lifecycle notifications, not a
+old readers. Waiting subscribers use publication/lifecycle notifications, not a
 polling task or a Host-side row mirror.
 
 Use `cargo test --locked -p drasi-host-sdk --test query_plugin retained_recovery::`
 for these boundaries, and
 `cargo test --locked -p drasi-lib --test recovery consumer_recovery::` for the
-consumer-policy preservation baseline.
+subscriber-policy preservation baseline.
 
 ## Evaluator lifetime
 
@@ -346,7 +346,7 @@ It reuses the shared typed recovery classification and ownership checks; an I/O
 failure or unidentified state is not permission to clear storage. It preserves
 unfinished provider intent, advances the output epoch and retains the logical
 and transport high-water marks separately. A persisted reset baseline allows
-healthy restart before any new output and prevents consumer checkpoint regression.
+healthy restart before any new output and prevents subscriber checkpoint regression.
 Unconfirmed output, bound durable destinations and foreign ownership block
 reset. Provider-specific retirement requirements still apply. Recovery policy
 itself does not change the query's stored identity.
@@ -428,7 +428,7 @@ provided.
 
 The Host persists actual receipt-tracked output destinations and their
 fingerprint with delivery progress. Pending output cannot be redirected by
-changing a consumer, port, subscriber or journal UUID. Matching names do not
+changing a subscriber, port or journal UUID. Matching names do not
 authorize a replacement journal. After restart the actual destinations must be
 rebound before processing/replay. Normal graph binding does this automatically.
 
@@ -553,7 +553,7 @@ retained input replay before buffered live input. Covered logical positions are
 not evaluated twice; AutoReset can recover a history gap with a fresh snapshot.
 These are per-input cuts, not a globally atomic distributed snapshot.
 
-The standard middleware transformer also accepts optional quiescent
+The standard Continuous Middleware also accepts optional quiescent
 bootstrap. Its initial and live records pass through the same middleware
 pipeline before it exposes them as its output snapshot.
 
@@ -568,7 +568,7 @@ cargo test --locked -p drasi-host-sdk --features test-support --test query_plugi
 
 Use the `durable::bootstrap::` Cargo test filter for the real file-provider
 initialization cases, and `bootstrap::provider::middleware::` for the standard
-middleware transformer's quiescent file bootstrap with live SQLite capture.
+Continuous Middleware's quiescent file bootstrap with live SQLite capture.
 
 Use the `durable::` filter for the indexed restart,
 process-exit, persistent snapshot and atomic state-boundary cases. Its process
@@ -585,5 +585,5 @@ progress and its storage/publication lifecycle cases.
 Use Cargo's normal package, target and substring filters for focused work.
 Existing built-in query regression groups do not prove plugin parity.
 
-The [library/plugin completion plan](../../../lib/docs/computation-graph-query-transformer-design.md)
+The [library/plugin completion plan](../../../lib/docs/computation-graph-query-plugin-design.md)
 records the concrete gaps, implementation order and required preservation gates.

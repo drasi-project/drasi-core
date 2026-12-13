@@ -12,8 +12,8 @@ in-process control (`control`) and computes what it expects from one script
 |---|---|---|
 | `drasi.test/sequence` | source | Emits a scripted sequence of row inserts, updates and deletes, one step at a time when a test asks |
 | `drasi.test/sequence-bootstrap` | bootstrap provider | Serves the rows of its source's last emitted step |
-| `drasi.test/keyed-total` | transformer | A per-group running total on the SDK's stateful transformer runtime |
-| `drasi.test/map-filter` | transformer | A stateless filter and map |
+| `drasi.test/keyed-total` | continuous model | A per-group running total on the SDK's stateful continuous model runtime |
+| `drasi.test/map-filter` | continuous model | A stateless filter and map |
 | `drasi.test/recorder` | reaction | Records every change it receives, then completes it (`handled`) |
 | `drasi.test/delivery-recorder` | reaction | The same, with the host's delivery tracking (`delivery`) |
 | `drasi.test/results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents |
@@ -26,7 +26,7 @@ plan tables below are the change marks its fingerprints follow.
 | Kind | Provides | Requires |
 |---|---|---|
 | `drasi.test/sequence` | `outputIdentity(volatile)` on `out`; with its state on a store with `persistence`, also `persistence`; through a persistent `admission` journal instead `persistence` and `outputIdentity(durable)` and `replay` on `out` | — |
-| `drasi.test/keyed-total` | the SDK stateful transformer's (`transformer::declare`): on persistent processing `persistence`, `outputIdentity(durable)`, `replay`; on volatile processing `outputIdentity(volatile)` | — |
+| `drasi.test/keyed-total` | the SDK stateful continuous model's (`continuous_model::declare`): on persistent processing `persistence`, `outputIdentity(durable)`, `replay`; on volatile processing `outputIdentity(volatile)` | — |
 | `drasi.test/map-filter` | `outputIdentity(volatile)` on `out` | — |
 | `drasi.test/recorder`, `drasi.test/results-view` | — | — (a results view takes its producers' contents when they have them) |
 | `drasi.test/delivery-recorder` | — (its progress is in the resource bound to `delivery`) | `exactlyOnceDelivery` on `in` |
@@ -67,13 +67,13 @@ Each step is one envelope; its record namespace is its component ID.
   position and rows in its component state; when that state does not survive
   (a memory store), a recreated source resumes at the position it last
   published, as a live reader resumes at its external system's head. A
-  reader's starting state comes from `drasi.test/sequence-bootstrap`, named
+  subscriber's starting state comes from `drasi.test/sequence-bootstrap`, named
   as the source's `bootstrap` provider, which serves the rows of the last
   emitted step.
 - With `admission`, a worker admits each step to the source's journal under
   the source's own producer, with the position as the producer sequence and
   the state in the same transaction, so a crash neither loses nor repeats a
-  step. Readers read the journal from its start.
+  step. Subscribers read the journal from its start.
 
 | Setting | Update |
 |---|---|
@@ -125,7 +125,7 @@ a test can read what a process that crashed received
 
 Declares its input `in` a snapshot input (`Capabilities::snapshot_inputs`),
 so the graph connects it to its producers' current contents like a
-transformer's bootstrap: at each start it receives each producer's current
+continuous model's bootstrap: at each start it receives each producer's current
 contents as its starting state, then the changes after them, with no gap and
 no duplicate. `bootstrap: none` (or an input's `initialState: false`) makes it
 start empty and follow changes. It keeps each input's results by stream, each

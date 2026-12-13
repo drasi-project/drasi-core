@@ -164,7 +164,7 @@ pub trait QueryConfigurationSource {
     fn execution_settings(&self) -> Result<QueryExecutionSettings>;
 }
 
-/// Returns the identity of the query-owned reader of a source.
+/// Returns the identity of the query-owned subscriber of a source.
 ///
 /// Editable component names are not valid inputs or part of the helper identity.
 ///

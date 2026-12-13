@@ -11,7 +11,7 @@ operate the reaction.
 | `drasi.postgres/storedproc` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` plus a destination cursor |
 
 It consumes the standard `GraphChangeCodec` schema on its `in` port from any
-producer: a source, a transformer or a query
+producer: a source, a continuous model or a query
 ([reaction input contract](../REACTION-INPUT.md)).
 
 ## Purpose and scope

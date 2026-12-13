@@ -206,7 +206,7 @@ fn application_components_take_no_version_and_need_a_constructor() {
 
 /// A setting keyed by input label (`x-drasi-keys`) is refused at a key that
 /// selects no input, fully or by its last dotted segment: a producer renamed
-/// under a reader whose routes still name it is refused before anything is
+/// under a subscriber whose routes still name it is refused before anything is
 /// committed.
 #[test]
 fn keys_that_select_no_input() {

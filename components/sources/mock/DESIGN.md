@@ -76,7 +76,7 @@ Changes are emitted in generation order; injected changes go before
 generated ones not yet queued. The source claims nothing: its output
 carries no producer identity and is not restartable. Reconstruction (a new
 object) restarts element IDs, sensors and sequence numbers, so downstream
-state can see `counter_1` again; a persistent consumer, which requires a
+state can see `counter_1` again; a persistent subscriber, which requires a
 restartable input, is refused. `dataType` is a `state` field and `intervalMs`
 a `live` one.
 

@@ -9,7 +9,7 @@ every other ABI version and any unknown wire version.
 ## Authoring
 
 A plugin exports configuration-only factories for this SDK's `PluginSource`,
-`PluginTransformer`, `PluginReaction` and `PluginService` interfaces. A plugin
+`PluginContinuousModel`, `PluginReaction` and `PluginService` interfaces. A plugin
 depends on this SDK alone: shared messages, schemas and codecs are
 `drasi_plugin_sdk::contracts` (the `drasi-contracts` crate), and graph and
 result values are `drasi_plugin_sdk::types` (`drasi-core-types`). Each item
@@ -27,7 +27,7 @@ evaluator or query parsers.
    configuration versions, the published contract of its configuration, fixed port/schema descriptors, reaction
    completion and explicit `Capabilities`, including `Capabilities::services`:
    the Host services its components are constructed with (see "Host services"
-   below). `FactoryMetadata::source`, `::reaction` and `::transformer` declare
+   below). `FactoryMetadata::source`, `::reaction` and `::continuous_model` declare
    version `1` of the implementation and its configuration with the
    conventional graph-change ports (`in`, `out`); `with_capabilities` and
    `with_ports` replace the defaults (`BootstrapFactoryMetadata::new` does the
@@ -59,7 +59,7 @@ evaluator or query parsers.
    `FactoryVtable::declare`) and the graph matches claims when it binds edges
    and resources. `DeclareRequest` helpers cover the common cases
    (`source_declaration`, `progress_source_declaration`, `volatile_outputs`,
-   `volatile_transformer`, `unkeyed_reaction`, `delivery_reaction`).
+   `volatile_continuous_model`, `unkeyed_reaction`, `delivery_reaction`).
    A delivery reaction must declare its keyed inputs; one that offers `atLeastOnce`
    reads its own `deliveryGuarantee` configuration.
    Every claim must lie within the four lists the kind publishes with
@@ -94,14 +94,14 @@ evaluator or query parsers.
    `bootstrap_coordination`) present exactly when its capability is declared. A library that claims a capability it does not
    implement is refused at load, never at first construction.
    A reaction that can replace its state from a snapshot returns a
-   `SnapshotConsumer` from `PluginReaction::snapshot_consumer(port)` for each such
+   `SnapshotReader` from `PluginReaction::snapshot_reader(port)` for each such
    input (no I/O, fixed at construction) and lists exactly those ports in
    `Capabilities::snapshot_inputs`. Export rejects duplicate, unknown,
    output-direction or non-reaction claims, and any construction whose handlers
    differ from the list; snapshots on an input without a handler fail.
    Each such input also gets a bootstrap input (`FactoryMetadata::bootstrap_ports`),
    so the graph connects it to its producers' current contents exactly as it
-   does a transformer's bootstrap (`bootstrap` and an input's `initialState`
+   does a continuous model's bootstrap (`bootstrap` and an input's `initialState`
    decide whether it asks). At each start, before any change, the Host hands
    the handler each producer's current contents as that producer's snapshot
    envelopes, on the stream its changes arrive on: the first of a stream in an
@@ -109,7 +109,7 @@ evaluator or query parsers.
    a producer whose contents are empty gives one envelope with no operations,
    and a producer with no state gives none. Then, still before any change, the
    Host ends each snapshot input's starting state
-   (`SnapshotConsumer::complete_starting_state`, ABI `SNAPSHOT_COMPLETE`),
+   (`SnapshotReader::complete_starting_state`, ABI `SNAPSHOT_COMPLETE`),
    also when it handed over none. The changes the snapshot already covered
    are not delivered.
 4. Export only behind the plugin's `dynamic-plugin` feature:
@@ -123,7 +123,7 @@ fn definition() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         "example/native",
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(MySourceFactory), Arc::new(MyTransformerFactory)],
+        vec![Arc::new(MySourceFactory), Arc::new(MyContinuousModelFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -144,7 +144,7 @@ Replace runtime-only imports with `contracts` data types and
 the SDK's `PluginComponent`/processing traits. A source receives only a
 `SourceProgressView`, not the host's `QuerySourceProgress` owner. It declares
 `replay_retention()` separately when needed; the SDK still verifies the exact
-negotiated reader and consumer identity. Bootstrap factories describe their
+negotiated reader and subscriber identity. Bootstrap factories describe their
 output (`BootstrapFactory::describe`) and return a `PluginBootstrapProvider`:
 a `QuiescentBootstrapProvider` or a `DurableBootstrapProvider`, every hook
 required. Graph-local control handlers, admission owners,
@@ -280,7 +280,7 @@ plugin ABI table set: execution-context operations, the shared telemetry
 scope, handled-time timing and query observation. Contextual creation and
 operation capsules contain unchanged base payload bytes and separate bounded
 context records. Batch operation context is distinct from every input context.
-Admission and handled-consumer callbacks use the same context frames. The
+Admission and delivery reaction callbacks use the same context frames. The
 table's `capabilities` advertise context, span, log, metric, timing and query
 observation support. A malformed table is refused.
 
@@ -317,7 +317,7 @@ Query instrumentation uses the telemetry table's query callbacks. Its separate H
 allowlisted query boundaries to the host's existing query span and metric
 machinery; it cannot register framework metrics. `query_telemetry::QueryTelemetry`
 captures the current binding and exposes `enabled`, `begin`, and `event`.
-An instrumented semantic-query transformer must explicitly override
+An instrumented Continuous Query must explicitly override
 `Factory::supports_query_instrumentation() -> bool`; exporting the SDK's
 telemetry table alone does not claim evaluator or phase-hook coverage. The host queries
 this opt-in on each validated factory handle before construction.
@@ -386,7 +386,7 @@ factory returns one of:
 
 ```rust,ignore
 Component::Source(Box::new(source)).into()
-Component::Transformer(Box::new(transformer)).into()
+Component::ContinuousModel(Box::new(model)).into()
 Component::Reaction(Box::new(reaction)).into()
 Component::Service(Box::new(service)).into()
 ```
@@ -401,14 +401,14 @@ domain-specific constraints. Secret fields require host-side unresolved referenc
 
 Use the execution interface that matches the data ports. For example, a Source
 that consumes an upstream input, or a Reaction that publishes a receipt stream,
-implements `PluginTransformer` and sets `Capabilities::semantic_kind` to
+implements `PluginContinuousModel` and sets `Capabilities::semantic_kind` to
 `Source` or `Reaction`. Its input bindings and output readers work just as for
-other transformers. A Reaction that only performs an action uses `PluginReaction`
+other continuous models. A Reaction that only performs an action uses `PluginReaction`
 and need not offer a snapshot. Reading an output must not repeat the action.
 
 `Capabilities::output_progress` describes whether all outputs originate their
 own replay progress or relay their inputs' progress. Sources default to an origin
-and transformers to a relay. This declaration is independent of semantic labels
+and continuous models to a relay. This declaration is independent of semantic labels
 and does not itself establish durability or validate a producer identity.
 
 ### Object lifetime, activation and temporary pauses
@@ -460,8 +460,8 @@ context and services are bound at construction, independently of these hooks.
 `activation_scope()` creates an `ActivationScope` whose `PauseGate` workers can
 observe pause. Its `output_sequence_floors()` gives the last sequence each
 output port has carried in this process; a component that restarts its
-numbering, such as a memory transformer opening a new epoch, emits above it, so
-each port's sequences keep increasing across restarts. The SDK's transformer
+numbering, such as a memory continuous model opening a new epoch, emits above it, so
+each port's sequences keep increasing across restarts. The SDK's continuous model
 engine does this itself. `StopContext::mode()` is `Drain` or `Abort`.
 `ActivationScope::pause(&ctx)` and `stop(&ctx)` take the hook's context and
 observe its deadline and cancellation. If the deadline passes first, both return
@@ -538,8 +538,8 @@ Host services its components are constructed with:
 |---|---|---|---|
 | `source_progress` | the source's own port view: the oldest position its running subscribers saved, and its reserved change numbers (source) | `ServiceBindings::source_progress` | optional |
 | `source_admission` | Host-owned admission channel (single-output source) | `ServiceBindings::admission` | optional |
-| `output_snapshot_reads` | committed snapshots of graph outputs (reaction, transformer) | `ServiceBindings::output_snapshots` | optional |
-| `Capabilities::indexed_processing` | Host-owned indexed processing (transformer) | `ServiceBindings::processing` | required |
+| `output_snapshot_reads` | committed snapshots of graph outputs (reaction, continuous model) | `ServiceBindings::output_snapshots` | optional |
+| `Capabilities::indexed_processing` | Host-owned indexed processing (continuous model) | `ServiceBindings::processing` | required |
 | `delivery_reaction` | Host-owned deliveries (handled reaction) | the SDK's delivery-reaction wrapper | required |
 | `reaction_batching` | Host-collected input batches (reaction) | `PluginReaction::batching` | — |
 | `bootstrap_coordination` | source/bootstrap coordinator (source) | `Factory::bootstrap_coordination` | — |
@@ -725,27 +725,27 @@ derives the bootstrap ports from a factory's role and capabilities, and
 
 | Factory | Bootstrap ports |
 |---|---|
-| Source | optional `bootstrap` input from one provider; `snapshot` output to consumers |
-| Transformer with `Capabilities::provider_bootstrap()` | optional `bootstrap` input |
+| Source | optional `bootstrap` input from one provider; `snapshot` output to subscribers |
+| Continuous model with `Capabilities::provider_bootstrap()` | optional `bootstrap` input |
 
 Plugins must not declare bootstrap ports themselves; validation rejects them.
 A component instance may describe itself with or without the derived bootstrap
 ports, and the Host always exposes the full descriptor.
 
-A source relays bootstrap sessions. When a consumer sends a
+A source relays bootstrap sessions. When a subscriber sends a
 `ControlNotification::BootstrapRequest`, the source forwards the request to its
 connected provider, relays records and state markers back to the requesting
-consumer only, and adds its handover boundary to the completion. Without a
+subscriber only, and adds its handover boundary to the completion. Without a
 connected provider it completes an empty session with its handover boundary.
 
 A plugin publishes provider components through the bootstrap extension
 (`BootstrapFactory`). The Host registers each one as a graph factory with the
 `BootstrapProvider` role. A provider node has one `snapshot` output and no live
-ports; it serves one provider instance per session for the consumer named in
+ports; it serves one provider instance per session for the subscriber named in
 the request. Provider nodes accept a `source_progress` dependency for durable
 bootstrap. The node's description is the bootstrap factory's pure `describe` answer
 (completion, pairing protocol, element namespace, identity), forwarded
-unchanged, and the node claims nothing; the graph checks the provider's edge against the consumer's
+unchanged, and the node claims nothing; the graph checks the provider's edge against the subscriber's
 bootstrap input and the source's declared coordination and identities when it
 binds. Source-paired providers (`BootstrapFactoryMetadata::pairing`, usually
 `PairedBootstrapFactory`) reach the coordinator their connected source
@@ -755,29 +755,29 @@ labels and, for a provider serving a source's namespace, the served source
 and stream from the graph relation (`BootstrapSession`). See the
 [bootstrap provider standard](../bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
 
-A consumer bootstraps either from its inputs' `snapshot` outputs or from one
+A subscriber bootstraps either from its inputs' `snapshot` outputs or from one
 local provider connected directly to its `bootstrap` input. With a local
 provider it never asks its inputs.
 
-## Quiescent provider-driven transformer initialization
+## Quiescent provider-driven continuous model initialization
 
-A transformer can declare `Capabilities::quiescent_bootstrap = Some(input_port)`.
-Its `PluginTransformer::bootstrap_input()` returns
+A continuous model can declare `Capabilities::quiescent_bootstrap = Some(input_port)`.
+Its `PluginContinuousModel::bootstrap_input()` returns
 `BootstrapInput::Quiescent(handler)`, a `PluginBootstrapInput` whose
 `bootstrap_status`, `bootstrap` and `bootstrap_completed` are all required; the
-input port comes from the declaration. A transformer declaring no bootstrap
+input port comes from the declaration. A continuous model declaring no bootstrap
 returns `None`, and the exporter refuses a construction whose handler differs
 from the declaration.
 The profile is explicitly non-indexed and non-transaction-participant; it does
 not claim durable or coordinated bootstrap.
 
-`bootstrap_optional` lets a quiescent or bounded transformer use `bootstrap_status()` to
+`bootstrap_optional` lets a quiescent or bounded continuous model use `bootstrap_status()` to
 declare whether its configuration requests a provider. The Host checks that
 choice before activation. Without a connected bootstrap edge it completes the
 initialization barrier without loading records.
 
 `start()` prepares private initialization state. The Host SDK then requests a
-bootstrap session over the transformer's connected `bootstrap` input edges:
+bootstrap session over the continuous model's connected `bootstrap` input edges:
 prepare, stream snapshot envelopes, complete the snapshot and await provider
 stop. Each envelope reaches `PluginBootstrapInput::bootstrap(InputEnvelope)`.
 Only after that succeeds does `bootstrap_completed(completion)` publish initialized
@@ -796,11 +796,11 @@ does not invent positions from row ordinals. Writers must remain quiescent
 through startup. Source-paired/coordinated providers use the separate
 `durable_bootstrap` binding described below.
 
-Provider cleanup precedes transformer cleanup on failure/stop. The Host retains
+Provider cleanup precedes continuous model cleanup on failure/stop. The Host retains
 accepted provider cleanup across waiter cancellation and reports cleanup errors;
 dropping an owner is not proof of completed asynchronous cleanup.
 
-### Bounded (volatile) transformer initialization
+### Bounded (volatile) continuous model initialization
 
 Declare `bounded_bootstrap = Some(input_port)` and return
 `BootstrapInput::Bounded`, implementing `PluginBootstrapInput<BoundedBootstrapCuts>`.
@@ -820,7 +820,7 @@ The immutable cuts compare the immediate producer's full identity and logical
 sequence; a mismatch on a cut stream fails closed. They do not deduplicate
 post-cut delivery. A component with this profile has no recoverable progress
 or replay promise. A downstream query that rebuilds can consume its volatile
-snapshot; a consumer requiring persistent upstream replay cannot.
+snapshot; a subscriber requiring persistent upstream replay cannot.
 
 ## Optional activation credentials
 
@@ -931,7 +931,7 @@ that holds
 the namespace of a producer's records uses `namespace_reference()`
 (`x-drasi-ref: namespace`). `nested_steps()` and `nested_definition()` mark
 positions holding step entries or another instance's whole definition
-(`x-drasi-nested`). The stateful transformer runtime's `bootstrap`, `volatile`
+(`x-drasi-nested`). The stateful continuous model runtime's `bootstrap`, `volatile`
 and `publication` settings are derived. A store plugin marks the string setting
 that holds its location with `.location()` (`x-drasi-location`): DrasiLib fills
 it with a private directory for a `temporary` store, where an author never
@@ -1057,7 +1057,7 @@ transport sequence, and retains matching query scope, configuration and reset
 generation. The Host validates those fields as well as the actual producer epoch.
 
 `query_observations` additionally negotiates metadata-only canonical row/outbox
-counts for a single query output on a Transformer. A cold observation initializes
+counts for a single query output on a continuous model. A cold observation initializes
 the Host's existing gauges; successful query-output replies include updated
 metadata. No-op and replay processing cannot fabricate logical sequence advances.
 This capability is validated against the actual query provider, not inferred from
@@ -1066,7 +1066,7 @@ its descriptive Query label.
 `query_recovery_views` requires those observations and an actual recovery-view
 implementation. It adds recovery observation/view operations using the same
 bounded query-view pages. `QueryViewProvider::recovery_reader()` supplies the
-read-only `QueryRecoveryReader` contract to recovery consumers. Recovery heads
+read-only `QueryRecoveryReader` contract to recovery subscribers. Recovery heads
 contain no rows; full views capture canonical rows and history together.
 
 Query results leave the graph only through reactions; there is no
@@ -1116,10 +1116,10 @@ detects epoch change, lag and expiry within the lease's bounds only.
 
 ## Read-only output snapshots
 
-A reaction or transformer factory declares `HostServices::output_snapshot_reads`; the
+A reaction or continuous model factory declares `HostServices::output_snapshot_reads`; the
 host supplies an optional `HostOutputSnapshots` capability in
 `ServiceBindings::output_snapshots`, limited to an explicit
-allow-list of output endpoints (component and port) of sources, transformers or
+allow-list of output endpoints (component and port) of sources, continuous models or
 queries. The plugin cannot register outputs, obtain graph ownership or mutate
 state through this capability.
 
@@ -1143,12 +1143,12 @@ catalogue or graph control crosses the ABI. This read service is distinct from
 incoming recovery snapshot envelopes and does not provide an atomic
 snapshot/live subscription.
 
-This is not the full bootstrap-consumer protocol, and the read service does not
+This is not the full bootstrap-subscriber protocol, and the read service does not
 itself retain the live suffix or order component activation.
 
 ## Declared input bindings
 
-A reaction or transformer that needs to know where its data comes from sets
+A reaction or continuous model that needs to know where its data comes from sets
 `Capabilities::binds_inputs`. The host then fills `CreateRequest::inputs` with
 one `InputBinding { input_port, output: OutputEndpoint { component, port },
 stream }` per validated, declared incoming edge, ordered by input port and
@@ -1166,7 +1166,7 @@ reaction needing several outputs per producer names them by alias (see the
 construction outside a graph passes the bindings to
 `PluginComponentFactory::create_component_with_inputs`.
 
-Alternatively, a reaction or transformer can set
+Alternatively, a reaction or continuous model can set
 `Capabilities::input_binding_updates`, implement `PluginInputBindings::bind_inputs`
 and return the handler from `PluginComponent::input_bindings()`. The graph
 calls the hook before start and before processing with the current validated
@@ -1223,7 +1223,7 @@ A reaction classifies a failed delivery by carrying a `DeliveryFailure`
 restores the typed `DeliveryFailure`. The graph retries a transient (or
 unclassified) failure in place with bounded backoff and applies the reaction's
 declared `onPermanentFailure` to a permanent one; see
-`reactions/REACTION-GUIDE.md`. Consumers use the same
+`reactions/REACTION-GUIDE.md`. Subscribers use the same
 classification: the `DeliveryRunner` makes one attempt per delivery and never
 retries by itself.
 
@@ -1392,8 +1392,8 @@ control interface. The component must report the same readiness requirement.
 
 ## Optional transaction participants
 
-`TransactionalComponent: Transformer` is explicit opt-in, not a capability flag
-that upgrades an arbitrary transformer. Return `Component::Transactional`, declare
+`TransactionalComponent: PluginContinuousModel` is explicit opt-in, not a capability flag
+that upgrades an arbitrary continuous model. Return `Component::Transactional`, declare
 exactly one input/output, and set `capabilities.transactional`. Implement:
 
 ```rust,ignore
@@ -1408,7 +1408,7 @@ The non-cloneable context exposes `step_id()` and asynchronous `get`, `put`,
 `remove`, `get_element`, `put_element`, `remove_element` and `derive`. It contains
 no commit method. All mutable business state belongs in this context, not on
 `self`; external effects, workers, independent control, wakeups and continuations
-are forbidden. The existing host `TransactionTransformer` owns the transaction,
+are forbidden. The existing host `TransactionModel` owns the transaction,
 isolation, recovery, outbox and commit.
 
 The host keeps only a revocable RPC mailbox in the retained C context, never an
@@ -1422,21 +1422,21 @@ and shared QoS outputs. Its state, the container's input progress/retained outpu
 and the selected journal appends then commit together. The host reserves pipe
 capacity before invoking the participant. No new ABI interface or storage handle
 crosses the boundary: ABI 0.1 transaction participants use their existing
-revocable mailbox. This does not give standalone transformers output
+revocable mailbox. This does not give standalone continuous models output
 tracking, make separate stores atomic, or deduplicate external effects.
 
-## Stateful transformers
+## Stateful continuous models
 
-`transformer::StatefulTransformer` is the component for any
-transformer that maintains state, a Continuous Query included. It implements
+`continuous_model::StatefulContinuousModel` is the component for any
+continuous model that maintains state, a Continuous Query included. It implements
 lifecycle, durable output, durable bootstrap, recovery, rebuild, continuations,
 scheduling and the output readers over host-owned indexed processing; the
-plugin supplies only a `transformer::TransformerLogic`. See the
-[transformer guide](../continuous-models/CONTINUOUS-MODEL-GUIDE.md#stateful-transformers).
+plugin supplies only a `continuous_model::ContinuousModelLogic`. See the
+[continuous model guide](../continuous-models/CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models).
 
 ## Optional host-owned indexed processing
 
-An ordinary transformer may declare `capabilities.indexed_processing` and
+An ordinary continuous model may declare `capabilities.indexed_processing` and
 receive `HostProcessing` in `ServiceBindings::processing`, always bound when
 declared. The
 graph must bind a host `PluginProcessingResource::new(provider)` as its
@@ -1474,7 +1474,7 @@ Staged metadata, outbox and live-row changes commit or roll back with index
 mutations. The plugin cannot commit independently. The owner's bounded
 `BootstrapState` service also persists provider intent.
 
-An indexed transformer may declare `committed_input_progress` with one declared
+An indexed continuous model may declare `committed_input_progress` with one declared
 input port. It then uses `read_input_checkpoint`, `stage_input_checkpoint` and
 `recover_input_progress` in its existing processing operations. The Host owns
 the reserved checkpoint encoding and derives recovery from the actual committed
@@ -1536,10 +1536,10 @@ views or matching names are not accepted as ownership.
 fingerprints, actual group handles and the preflight publication used by graph
 reconciliation/retirement. Generic checkpoint writes cannot replace these
 records. The component returns a `PluginDurableOutput` from
-`PluginTransformer::durable_output()`: its required `delivery_completed` trims
+`PluginContinuousModel::durable_output()`: its required `delivery_completed` trims
 delivered output and its required `resume_delivery` reschedules pending output
 after an unchanged binding. Construction is refused when the handler differs
-from the declaration, so a durable transformer cannot fall back to the
+from the declaration, so a durable continuous model cannot fall back to the
 notification-only default that retains nothing.
 
 Use `HostProcessing::run_output` for work that may append a retained output;
@@ -1588,11 +1588,11 @@ delivery position together; it cannot acknowledge live output, skip pending
 delivery, survive into another operation, or follow permanent resource deletion. Ordinary
 sequence advancement and delivery validation remain unchanged.
 
-An ordinary transformer with `continuations` may additionally declare
+An ordinary continuous model with `continuations` may additionally declare
 `startup_continuation`. After successful startup the host schedules one
 `continue_transform` call before admitting input, allowing recovered output to
 be replayed without waiting for another source event. Return an empty batch with
-no pending work when there is nothing to replay. Ordinary transformers that do
+no pending work when there is nothing to replay. Ordinary continuous models that do
 not opt in acquire no extra startup work.
 
 Index failures retain their `IndexError` category across the boundary;
@@ -1614,11 +1614,11 @@ shared publication/reset protocol.
 
 ## Transaction-owned scheduled work
 
-A non-query transformer can declare `scheduled_processing`, alongside
+A continuous model other than a Continuous Query can declare `scheduled_processing`, alongside
 `indexed_processing`, `committed_input_progress` and `wakeups`. Its
 `ServiceBindings::processing` carries the same `HostProcessing` owner as other
-indexed transformers. `processing.scheduling()` returns the negotiated
-`HostScheduling` observer; return its `wakeup_source()` from the transformer's
+indexed continuous models. `processing.scheduling()` returns the negotiated
+`HostScheduling` observer; return its `wakeup_source()` from the continuous model's
 normal wakeup hook. No plugin scheduler task, private graph or second
 transaction/session is needed.
 
@@ -1690,7 +1690,7 @@ unsupported extension versions. Transaction requests still use the same
 revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts
 and envelope wire version 1 are unchanged.
 
-The stateful delayed-emission transformer in
+The stateful delayed-emission continuous model in
 [`host-sdk/tests/fixtures/scheduling_fixture.rs`](../host-sdk/tests/fixtures/scheduling_fixture.rs)
 exercises this contract without a query evaluator. The standalone
 [`scheduling`](../host-sdk/tests/scheduling/main.rs) tests use actual
@@ -1724,7 +1724,7 @@ provider handle crosses the ABI. Requested failure survival is checked against
 the constructed indexes, not a backend name. Server recipes are a separate layer.
 
 Each batch transfers its complete envelope once. The SDK independently derives
-and compares its content/consumer identity before any effects, then retains one
+and compares its content/subscriber identity before any effects, then retains one
 bounded batch. Subsequent calls contain only generation, operation index and
 stable operation key (at most 4096 bytes). Keys exclude retry transport identity
 and replacement configuration. A stale generation cannot handle or release a
@@ -1805,7 +1805,7 @@ any subscriber of the source with that subscriber's own progress
 (`SourceProgressView::serves`). Call `reader()` to pass the same external reader to a source.
 The SDK requires the source's `recovery_reader()` to return that actual reader,
 not a same-named substitute or a locally fabricated owner. A declared replay
-retention boundary must name its consumer. A reader without guaranteed retention
+retention boundary must name its subscriber. A reader without guaranteed retention
 is allowed, but does not establish replay guarantees.
 
 The view's snapshot reports the oldest position its running subscribers saved;
@@ -1921,7 +1921,7 @@ The Host SDK exposes the negotiated `PluginLibrary::bootstrap_factories()`.
 Plugin-side factories return `PluginBootstrapProvider`; only the host-side
 `PluginBootstrapFactory::create_provider` returns a real
 `SubscriberBootstrapProvider`. Factories only configure providers: preparation
-and snapshot work remain consumer-owned sessions.
+and snapshot work remain subscriber-owned sessions.
 
 A factory declares whether it requires source progress. Both SDK and Host reject
 missing, undeclared or wrong-graph bindings. The provider's `recovery_reader()`
@@ -2042,5 +2042,5 @@ implemented. Reconfiguration uses the graph's actual replacement/lifecycle
 contract; it must not swap a running component's resources behind its owner.
 Source injection is limited to the negotiated admission and progress bindings.
 Unsupported capabilities/interfaces are rejected. Query semantic metadata and
-query-row **data schemas** may be used by ordinary transformers/reactions, but they
+query-row **data schemas** may be used by other continuous models and reactions, but they
 do not themselves provide a recoverable query engine.

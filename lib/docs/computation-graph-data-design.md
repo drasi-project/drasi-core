@@ -27,7 +27,7 @@ determines which data is read and processed after an interruption.
 3. [Records, change sets and envelopes](#3-records-change-sets-and-envelopes)
 4. [Pipes and delivery](#4-pipes-and-delivery)
 5. [Identity, sequence, time and context](#5-identity-sequence-time-and-context)
-6. [Transformers and schema changes](#6-transformers-and-schema-changes)
+6. [Continuous models and schema changes](#6-continuous-models-and-schema-changes)
 7. [Fan-out and fan-in](#7-fan-out-and-fan-in)
 8. [Graph data and a query example](#8-graph-data-and-a-query-example)
 9. [Incremental evaluation and result nodes](#9-incremental-evaluation-and-result-nodes)
@@ -44,7 +44,7 @@ determines which data is read and processed after an interruption.
 Sections 1–7 establish the generic data path. Sections 8–15 follow one query's
 data through evaluation, publication, reading and recovery. Section 16 is a
 second pass over optional services and integration details; its mechanisms are
-not prerequisites for a plain source/query/consumer path.
+not prerequisites for a plain source/query/subscriber path.
 
 ## 1. Source and reaction
 
@@ -349,7 +349,7 @@ The same source and reaction can use different transport behavior:
 | `BoundedPipe` | Volatile FIFO queue | Waits for capacity; no persistent replay or handling acknowledgement |
 | Byte-bounded pipe | Volatile FIFO with envelope-count and byte reservations | Waits for capacity under both bounds |
 | `BroadcastPipe` | Bounded volatile history | Does not wait for a slow receiver; missing history is reported or explicitly skipped with notification |
-| `RetainedPipe` | Journal plus consumer handled position | Retains unacknowledged data; backpressures or explicitly prunes according to its retention policy |
+| `RetainedPipe` | Journal plus subscriber handled position | Retains unacknowledged data; backpressures or explicitly prunes according to its retention policy |
 
 A retained store can be in memory or persistent. **Retention is not the same
 as crash durability.** Retained history in memory can support another read while
@@ -434,7 +434,7 @@ require an intervening transformation.
 | `EnvelopeId` | Which emitted event is it? |
 | `StreamId` plus emission sequence | Where does it occur on this source output? |
 | Pipe journal position | Where did the pipe store it? |
-| Consumer handled position | How much of that stored data has the reaction finished? |
+| Subscriber handled position | How much of that stored data has the reaction finished? |
 
 `RecordId`, `ChangeSetId` and `EnvelopeId` contain a namespace and nonempty opaque
 `Bytes`. They are supplied identities, not content hashes. Named IDs such as
@@ -488,34 +488,34 @@ Two further `SystemMetadata` fields travel with an event:
 
 | Field | Meaning at this boundary |
 |---|---|
-| `ordering: ChangeOrdering` | The policy a data-processing consumer uses to decide whether a mutation is newer than its stored state |
+| `ordering: ChangeOrdering` | The policy a data-processing subscriber uses to decide whether a mutation is newer than its stored state |
 | `control: Option<ControlMessage>` | An instruction about this event, with a checked kind and opaque payload |
 
 Neither field changes a pipe's FIFO behavior. A control is not a record or a
-context annotation; a consumer must understand an instruction it processes.
+context annotation; a subscriber must understand an instruction it processes.
 For now, these are fields the direct source/reaction connection preserves.
 The query-specific staleness policies need the graph-element and producer
 identity models, so they are explained in
 [section 11](#11-time-ordering-and-mutation-admission). Derivation's treatment
 of these fields is explained next to
-[transformers](#63-derivation-preserves-provenance-not-mutable-input).
+[continuous models](#63-derivation-preserves-provenance-not-mutable-input).
 
 Sources: [identity types][records], [metadata, controls and context][envelopes].
 
-## 6. Transformers and schema changes
+## 6. Continuous models and schema changes
 
-A **transformer** is a component between source and reaction. It consumes input
+A **continuous model** is a component between source and reaction. It consumes input
 envelopes and produces output envelopes.
 
 ```mermaid
 flowchart LR
-    source["Source"] -->|"Schema A through a pipe"| transform["Transformer"]
+    source["Source"] -->|"Schema A through a pipe"| transform["Continuous model"]
     transform -->|"Schema B through a pipe"| reaction["Reaction"]
 ```
 
 All boxes are components and all arrows carry data through pipes. Schema A and
-schema B can be different. The source output must match the transformer's
-input; the transformer's output must separately match the reaction's input.
+schema B can be different. The source output must match the continuous model's
+input; the continuous model's output must separately match the reaction's input.
 The pipe on neither side performs the conversion.
 
 ### 6.1 Each side has its own data contract
@@ -524,16 +524,16 @@ For example, an application might define:
 
 | Boundary | Illustrative schema | Record payload |
 |---|---|---|
-| Source output / transformer input | `example.reading-text` | A measurement encoded as text |
-| Transformer output / reaction input | `example.reading-number` | A validated numeric representation |
+| Source output / continuous model input | `example.reading-text` | A measurement encoded as text |
+| Continuous model output / reaction input | `example.reading-number` | A validated numeric representation |
 
-These example names are not built-in Drasi schemas. The transformer decodes
+These example names are not built-in Drasi schemas. The continuous model decodes
 according to the first schema, converts and validates the value, then constructs
 a record using the second schema. It can preserve the record's business identity
 if that identity is valid under the output schema, but it must emit a new event
 describing the transformed data.
 
-A transformer can also keep the same schema. Filtering, normalization and
+A continuous model can also keep the same schema. Filtering, normalization and
 expansion need not change the representation contract.
 
 An **event filter** decides what to emit for the current change; it does not
@@ -548,18 +548,18 @@ limits are described in [section 16.5](#165-graph-change-middleware).
 
 ### 6.2 Zero, one or many outputs
 
-`Transformer::transform(InputEnvelope)` returns `Vec<OutputEnvelope>`.
+`ContinuousModel::transform(InputEnvelope)` returns `Vec<OutputEnvelope>`.
 The input-port name identifies where data arrived; each output names its
-destination port within the transformer.
+destination port within the continuous model.
 
-A transformer can:
+A continuous model can:
 
 - Produce no output because it filtered the input.
 - Produce one transformed envelope.
 - Expand the input into multiple ordered operations or multiple envelopes.
 - Retain input for later output, if its processing contract supports that.
 
-Output events use the transformer's own stream and increasing emission
+Output events use the continuous model's own stream and increasing emission
 sequences. Reusing an input's sequence for several new emissions is not valid.
 An empty output change set can explicitly carry progress when filtering removes
 all records; no output at all and an empty progress-bearing envelope are different.
@@ -571,7 +571,7 @@ filter must manufacture a progress message.
 
 ### 6.3 Derivation preserves provenance, not mutable input
 
-`ChangeEnvelope::derive` creates a new event with the transformer's output
+`ChangeEnvelope::derive` creates a new event with the continuous model's output
 identity, schema-consistent change set and system metadata. It shares the
 existing context and adds the input's identity/system metadata to lineage.
 The input's event-local control and ordering policy are not copied into the new
@@ -594,14 +594,14 @@ the infallible in-memory `derive` remains available, but an oversized result
 cannot be published or encoded. Encoding-size calculation enforces the same
 limit. Shared ancestry is released iteratively, including after rejected decode
 or publication, and diagnostic formatting does not recursively traverse it.
-The transformer cannot mutate an input record merely because it received an
+The continuous model cannot mutate an input record merely because it received an
 owned envelope value: the underlying data is immutable and may be shared.
 
 For recoverable stateful transformations, `GraphProducerIdentity` and
 `GraphProducerProgress` identify logical output separately from transport
 emissions. Replaying already committed output can assign a new emission number
 without making that output new business work. Inherited source metadata is
-provenance, not automatically this transformer's own checkpoint.
+provenance, not automatically this continuous model's own checkpoint.
 
 ### 6.4 When is the input considered handled?
 
@@ -615,7 +615,7 @@ With one downstream reaction, the graph:
 6. Confirms applicable handled-input progress and completes the input's
    acknowledgement.
 
-**Continuations** are further bounded processing/output steps the transformer
+**Continuations** are further bounded processing/output steps the continuous model
 has retained for this input instead of returning all work in one output vector.
 They finish before the graph starts the next input. The graph retains the
 input's acknowledgement through those steps; returning one vector is not alone
@@ -632,18 +632,18 @@ does not establish that those pieces committed together;
 [section 12](#12-query-publication-and-transaction-boundaries) explains the
 transaction boundaries and distinguishes committed progress from pipe acknowledgement.
 
-Sources: [transformer contract][component-dataflow], [derivation][envelopes],
+Sources: [continuous model contract][component-dataflow], [derivation][envelopes],
 [producer identities][producer-progress], [forwarding][graph-routing].
 
 ## 7. Fan-out and fan-in
 
 The previous rules apply to every connection when there is more than one
-producer or consumer. Multiple connections do not introduce a different
+producer or subscriber. Multiple connections do not introduce a different
 envelope format.
 The processing graph allows branching and merging, but data paths cannot
 contain cycles.
 
-### 7.1 Fan-out: one output, several consumers
+### 7.1 Fan-out: one output, several subscribers
 
 ```mermaid
 flowchart LR
@@ -653,7 +653,7 @@ flowchart LR
 
 When these branches use the same source output port, both reactions must accept
 its schema. The graph forwards the emitted envelope to each required branch.
-A transformer output can fan out in exactly the same way.
+A continuous model output can fan out in exactly the same way.
 
 Envelope clones share the immutable event, records and payload bytes. Each
 branch can append its own context without modifying its sibling's context.
@@ -672,28 +672,28 @@ producer can always ignore the slowest one.
 ### 7.2 Shared retained fan-out
 
 `QosChannel` stores one producer stream with independent named subscriber
-cursors. `QosPipe` connects one of those subscribers to a consumer.
+cursors. `QosPipe` connects one of those channel subscribers to its receiving component.
 The graph recognizes branches using that same channel and appends once rather
-than store one copy per reader.
+than store one copy per subscriber.
 
 Each subscriber has an independent position and acknowledgement. A stopped
 required subscriber retains its obligation. Safe reclamation follows the
 required subscribers' progress, not the fastest one.
 Here, **required** means a subscriber whose read position participates in the
 retention obligation, not every transient observer. Subscribers come from the
-edges: adding an edge subscribes its consumer and creates its read position;
+edges: adding an edge subscribes its receiving component and creates its read position;
 removing the edge unsubscribes it and retires that position. A temporary
 transport disconnection does neither.
 
-`SubscriptionStart` defines a new reader's initial cut: earliest retained data,
+`SubscriptionStart` defines a new subscriber's initial cut: earliest retained data,
 latest, or after a position. Reopening an existing subscriber retains its saved
 cursor instead of silently applying a new start point.
 
 For independent byte-bounded pipes, each branch charges the complete envelope
 even when its Rust allocations are shared. A shared journal has its own
-single-copy accounting and per-reader progress.
+single-copy accounting and per-subscriber progress.
 
-### 7.3 Fan-in: several outputs, one consumer
+### 7.3 Fan-in: several outputs, one subscriber
 
 ```mermaid
 flowchart LR
@@ -706,7 +706,7 @@ port's schema and delivery requirements. Each output retains its own stream
 identity and order.
 
 If the sources use different schemas, they cannot both feed that one
-single-schema input. The consumer needs separate appropriately typed input
+single-schema input. The subscriber needs separate appropriately typed input
 ports, or explicit transformations that bring the data into a common schema.
 
 Fan-in does not automatically combine records by key or produce a relationship
@@ -723,7 +723,7 @@ The [timed/untimed example](#111-three-different-ordering-decisions) shows that
 selection explicitly and gives the buffered merger's release rules.
 
 This is not proof that an earlier timestamp cannot arrive later. A
-`SourceTimeMergeTransformer` supplies explicit bounded reordering:
+`SourceTimeMergeModel` supplies explicit bounded reordering:
 
 - It retains data, orders buffered events by source time and emits them on its
   own output stream.
@@ -745,7 +745,7 @@ Sources: [forwarding][graph-routing], [shared envelopes][envelopes],
 
 ## 8. Graph data and a query example
 
-A continuous query specializes the transformer model: it consumes changes to
+A continuous query specializes the continuous model: it consumes changes to
 elements, maintains indexed state, and publishes its answer as changes to
 result nodes.
 
@@ -756,7 +756,7 @@ flowchart LR
     query -->|"drasi.graph-change"| next["Another query"]
 ```
 
-On this standard query path, source, transformer and query outputs use the
+On this standard query path, source, continuous model and query outputs use the
 **same canonical graph-change schema**. Custom schemas remain valid on other
 matching ports. A query's result row is an ordinary node, so a
 reaction that understands graph changes, a middleware stage or a second query can
@@ -856,7 +856,7 @@ rich properties through `ElementValue::Typed`. A malformed value or failed
 validation is reported with the property's name, not silently substituted.
 This error reporting does not mean valid rich variants are omitted from the
 element model. `Awaiting` is an evaluator marker, carried opaquely here; a data
-consumer does not need to implement its evaluator behavior to preserve it.
+subscriber does not need to implement its evaluator behavior to preserve it.
 
 ### 8.3 Source mutation semantics
 
@@ -892,7 +892,7 @@ continuous-query data:
 
 | Schema ID | Version | Record encoding | Record meaning |
 |---|---:|---|---|
-| `drasi.graph-change` | 2 | `drasi-element-msgpack-v2` | Canonical element images, element patches and before-images, from sources, transformers, query results **and complete source transactions** |
+| `drasi.graph-change` | 2 | `drasi-element-msgpack-v2` | Canonical element images, element patches and before-images, from sources, continuous models, query results **and complete source transactions** |
 
 `SourceTransactionCodec::schema()` returns this same descriptor; there is no
 separate transaction data schema.
@@ -908,10 +908,10 @@ remains `drasi.graph-change`.
 
 Custom schemas use the same record/envelope/pipe machinery. Ports whose complete
 schema descriptors match connect directly, including a custom schema that a
-factory explicitly declares and implements for both producer and consumer; the
+factory explicitly declares and implements for both producer and subscriber; the
 pipe neither converts nor needs to. Only formats that genuinely differ (for
 example a custom record and the standard graph-change schema) need an
-intentional conversion transformer. Optional format selection is described in
+intentional conversion continuous model. Optional format selection is described in
 the [integration reference](#166-wire-and-port-format-selection);
 it is not a prerequisite for connecting matching schemas.
 
@@ -920,7 +920,7 @@ There are three separate contracts:
 1. **Record representation:** the complete schema descriptor at the ports.
 2. **Event meaning:** ordinary data, a query projection, a complete transaction,
    a replace-all snapshot, a recovery skip or a scheduling control.
-3. **Consumer capability:** which of those meanings the receiver implements.
+3. **Subscriber capability:** which of those meanings the receiver implements.
 
 Matching schema descriptors permits representation-compatible connections; it
 does not erase event-level checks. The same record schema supports these cases:
@@ -932,9 +932,9 @@ does not erase event-level checks. The same record schema supports these cases:
 | Complete source transaction | A validated, current completeness annotation; a transaction-mode query rejects an unmarked batch |
 | Replace-all recovery snapshot | A snapshot marker and scope/cursor; the receiving input must support state replacement |
 | Progress-only recovery | An explicit recovery decision, not “an empty batch means handled” |
-| Scheduled reevaluation | An event-local control understood by the processing consumer |
+| Scheduled reevaluation | An event-local control understood by the processing subscriber |
 
-HTTP/gRPC/SSE **graph-data** notification reactions handle source, transformer
+HTTP/gRPC/SSE **graph-data** notification reactions handle source, continuous model
 and query data through their common network path; they do not require a current
 query projection. That graph-data path rejects scheduling controls and
 snapshot/progress recovery frames. The **application reaction** and result
@@ -980,7 +980,7 @@ is a complete record when no base is supplied.
 
 The evaluator's “create when absent” policy uses that constructible element.
 An `Element` value is not itself an authoritative `RecordImage::Full`: a
-transformer lacking the prior image cannot assert that its known properties
+continuous model lacking the prior image cannot assert that its known properties
 represent every property at the source. This separates local state construction
 from the producer's full-image promise.
 
@@ -1001,8 +1001,8 @@ interpreted as a patch, a delete followed by an insert, or an `Insert`.
 The query evaluator treats `Insert` and `Replace` alike as a full-row upsert
 that retracts the prior contribution.
 
-Consumers that apply `ElementPatch` directly (`ElementPatch::apply_to`) and
-consumers that work through `SourceChange` therefore see the same removals and
+Subscribers that apply `ElementPatch` directly (`ElementPatch::apply_to`) and
+subscribers that work through `SourceChange` therefore see the same removals and
 replacements.
 
 An identity-only delete is permitted. When no delete metadata supplies its time,
@@ -1070,7 +1070,7 @@ transport sequence 15 does not replace that source position.
 The evaluator reads the old element, applies the patch and compares old/new
 MATCH contributions. Quantity 12 did not satisfy the filter; quantity 8 does.
 It produces an `Adding` difference for a row identity, say `R`. That identity
-belongs to the matching row, not the visible string `P-7`; consumers must not
+belongs to the matching row, not the visible string `P-7`; subscribers must not
 recompute it from returned columns.
 
 The result projector constructs an ordinary full graph node:
@@ -1159,7 +1159,7 @@ default/current transition. In the terminal `RETURN sum(...)` form, deleting a
 zero-valued contributor leaves the existing zero row and suppresses a visible
 0-to-0 update. Internal state transitions still matter even when numeric values
 are equal. Grouped queries apply the same bookkeeping per grouping identity.
-Consumers should apply the projected graph operations, not reinterpret these
+Subscribers should apply the projected graph operations, not reinterpret these
 internal flags as their own row-lifecycle algorithm.
 
 ### 9.2 Query working indexes
@@ -1212,7 +1212,7 @@ node
 
 The properties are exactly the columns of the `RETURN` clause, keyed by alias.
 Nothing else is written into the node: no query ID, signature, row kind or
-grouping flag. A generic graph consumer, including another query, needs nothing
+grouping flag. A generic graph subscriber, including another query, needs nothing
 from the query codec. `MATCH (r:Result) RETURN r.total AS total` reads another
 query's `total` column directly.
 
@@ -1293,7 +1293,7 @@ and API presentation:
 | Result projection | `ResultNodeProjector`, `QueryProjection`, `ResultOperationMetadata`, `DecodedQueryRow` | Result-node construction and query-aware reading |
 | Result state | `QueryResultSnapshot`, `QueryRecoveryView` | Current result nodes and retained change history |
 | Configured query exchange | `ResultDiff`, `QueryResult` | Result presentation to the application reaction |
-| Recovery progress | `SourceCheckpoint`, `SourceProgressSnapshot`, `ConsumerCheckpoint`, `DeliveryProgress` | Distinct input, output and completed-consumer positions |
+| Recovery progress | `SourceCheckpoint`, `SourceProgressSnapshot`, `DeliveryProgress` | Distinct input, output and completed-subscriber positions |
 
 Model types are in `drasi-core-types`; shared envelope types/codecs are in
 `drasi-contracts`, re-exported through `drasi_lib::computation::v1`.
@@ -1315,7 +1315,7 @@ Query row signatures are `u64` values produced by the evaluator:
 The opaque row identity written into the node's `element_id` is the signature's
 eight big-endian bytes, in lowercase hex. It is the evaluator's identity for the
 row, supplied by the query, and not inferred from a returned column. The identity
-bytes are opaque to consumers: they must not parse them or recompute them from
+bytes are opaque to subscribers: they must not parse them or recompute them from
 values. Two rows with equal projected values can have different identities and
 remain **separate rows**. Comparing only the visible column values loses that
 distinction. Conversely, changing a value under one identity updates that row
@@ -1402,7 +1402,7 @@ event-local metadata (ordering and control).
 For query output, the logical output position is retained in
 `drasi.query-output-sequence.v1`. For stateful graph-change producers,
 `GraphProducerProgress` carries a producer identity and logical sequence.
-Consumers that perform durable deduplication use this identity and logical
+Subscribers that perform durable deduplication use this identity and logical
 sequence, not whichever transport number was assigned to the retry.
 
 For example, logical query output 8 can travel first as emission 21 and then as
@@ -1416,8 +1416,8 @@ and the output-stream sequence. The original source sequence, position and
 timestamp are preserved in the `drasi.source-change.v1` annotation
 (`SourceChangeMetadata`).
 
-After a transformer creates a new logical output, inherited source metadata is
-provenance. It is **not automatically the transformer's own recovery cursor**.
+After a continuous model creates a new logical output, inherited source metadata is
+provenance. It is **not automatically the continuous model's own recovery cursor**.
 Progress resolution considers the immediate producer marker and any validated
 identity-preserving path before using an ancestor's position.
 
@@ -1468,7 +1468,7 @@ Use the codec/producer helpers to establish this ordering; appending metadata
 before a new projection would leave it on the inherited side of that boundary.
 
 `GraphChangeCodec::derive_changes` preserves the input ordering policy. A
-transformer deriving a new output from producer-sequenced input must therefore
+continuous model deriving a new output from producer-sequenced input must therefore
 stamp its own `GraphProducerProgress`, not reuse an upstream marker. Volatile
 components retain their publication incarnation while retaining that object;
 reconstruction or a reset can change the output epoch as described in
@@ -1491,7 +1491,7 @@ preserves their history; schema-specific readers establish their meaning.
 | `GraphProducerIdentity` + logical sequence | A producer's stable output across transport replay |
 | `QueryRecoveryIdentity` + output generation + query output sequence | A particular query result history |
 | Pipe journal position | Where the pipe stored an accepted envelope |
-| Consumer checkpoint or delivery-ledger position | What that consumer actually finished |
+| Subscriber checkpoint or delivery-ledger position | What that subscriber actually finished |
 
 The general identities retain the meanings established for Source/Reaction.
 Queries add input checkpoints, opaque result-node identities and an
@@ -1515,7 +1515,7 @@ Only the timed heads before the first untimed boundary compete by timestamp.
 Within A, a later emission cannot overtake its earlier admitted head even if
 its timestamp is smaller.
 
-`SourceTimeMergeTransformer` goes further by retaining input and deliberately
+`SourceTimeMergeModel` goes further by retaining input and deliberately
 waiting. Its earliest buffered key is ordered by source time, declared source
 rank and logical sequence. Before a residence deadline expires, release requires
 every active source to have an observed maximum time and the earliest time to
@@ -1592,7 +1592,7 @@ Sources: [graph codec][graph-codec], [element image][element-image],
 
 The selected query component uses `ComputationQuery` and the existing
 `QueryEvaluator`. The plugin and explicit linked
-`ContinuousQueryTransformer` reference share query configuration, execution and
+`ContinuousQueryModel` reference share query configuration, execution and
 publication logic in `drasi-query-common`. The component manages input/output
 progress through the actual Host/Core resource owner; the evaluator works
 against its supplied query indexes. A **processing owner** is the actual
@@ -1607,7 +1607,7 @@ in the envelope.
 | Query live-result store | What rows currently make up the answer? |
 | Query outbox | Which produced result batches can be read or handed off again? |
 | Pipe journal and subscriber cursors | Which accepted envelopes still have transport/handling obligations? |
-| Consumer checkpoint or delivery ledger | Which outputs or individual operations did this consumer complete? |
+| Subscriber checkpoint or delivery ledger | Which outputs or individual operations did this subscriber complete? |
 
 A generic byte store is not automatically a transaction spanning these objects.
 Saving input progress before independently saving the work it claims would let
@@ -1696,12 +1696,12 @@ view and **QuerySourceProgress**. The graph then performs the remaining handoff:
 
 | Boundary, in order | What is established | What is not established |
 |---|---|---|
-| Query transaction commits | Its input checkpoint, working state and output are committed together on the atomic path | Outgoing acceptance or consumer effects |
+| Query transaction commits | Its input checkpoint, working state and output are committed together on the atomic path | Outgoing acceptance or subscriber effects |
 | Query publishes rows and committed input progress | Readers can observe the committed answer/progress | All pending replay, outgoing work or queues drained |
 | Graph forwards every output batch | Each required outgoing branch accepts its batch | Downstream business handling |
-| Graph awaits `delivery_completed` | Transformer handoff confirmation; the query confirms its tracked delivery | A remote destination's effect |
+| Graph awaits `delivery_completed` | Continuous model handoff confirmation; the query confirms its tracked delivery | A remote destination's effect |
 | Graph drains bounded continuations for the same input | Further retained emissions finish before another input | A global transaction across the chain |
-| Graph confirms optional handled-input progress and completes upstream `Handled` acknowledgement | The graph's processing/handoff obligation for that input is complete | Every downstream consumer's later handling |
+| Graph confirms optional handled-input progress and completes upstream `Handled` acknowledgement | The graph's processing/handoff obligation for that input is complete | Every downstream subscriber's later handling |
 
 Thus **committed query progress can precede outgoing handoff, but the upstream
 delivery acknowledgement does not**. The two progress publications have different
@@ -1741,7 +1741,7 @@ can include journal handoff, not the entire graph.
 
 Sources: [resource/transaction bundle][indexes], [transaction owner][transactions],
 [query publication][query], [forwarding][graph-routing],
-[transformer contract][component-dataflow], [durability types][durability].
+[continuous model contract][component-dataflow], [durability types][durability].
 
 <a id="10-result-snapshots-retained-output-and-readers"></a>
 
@@ -1800,7 +1800,7 @@ Choose the boundary before choosing a recovery mechanism:
 
 These services are not interchangeable. A browser view does not need durable
 effect bookkeeping merely to display current rows. A volatile follow lease is
-not a durable consumer checkpoint. Initializing another query uses the bootstrap
+not a durable subscriber checkpoint. Initializing another query uses the bootstrap
 protocol in [section 14](#14-initial-data-and-the-live-data-boundary), not an
 assumption that attaching a live pipe replays current state.
 
@@ -1812,7 +1812,7 @@ state is read from the same query state; it does not evaluate the query again.
 At the ordinary boundary, typed result nodes become `ResultDiff` and
 `QueryResult`. The row signature accompanies the projected JSON data.
 
-The JSON projection is deferred to this boundary where possible. A consumer
+The JSON projection is deferred to this boundary where possible. A subscriber
 reading records need not construct an ordinary `QueryResult`; it can
 decode the nodes with `GraphChangeCodec::decode_element` or
 `QueryChangeCodec::decode_row`.
@@ -1836,7 +1836,7 @@ cannot be interpreted as the continuation of an old sequence space. If a live
 broadcast reader lags, retained history can fill the gap; unavailable history is
 an explicit error.
 
-This subscription is connection-local. It is not itself a durable consumer
+This subscription is connection-local. It is not itself a durable subscriber
 checkpoint.
 
 ### 13.5 Recovery envelopes and replacement capability
@@ -1850,13 +1850,13 @@ Recovery-aware query-output paths distinguish:
 - **Progress-only recovery envelope:** an explicit authorized skip decision,
   without claiming to replace rows or execute missing operations.
 
-A consumer must not identify a snapshot simply by seeing many additions, or a
+A subscriber must not identify a snapshot simply by seeing many additions, or a
 skip by seeing an empty batch. The markers and recovery decision establish the
 meaning.
 
 Snapshot consumption is optional and **per input port**. An `EnvelopeSink`
-returns a `SnapshotConsumer` (whose required method is `replace_snapshot`) from
-`snapshot_consumer(port)` for each input that can really replace its state, and
+returns a `SnapshotReader` (whose required method is `replace_snapshot`) from
+`snapshot_reader(port)` for each input that can really replace its state, and
 returns `None` for the others; a snapshot sent to a port without one is rejected,
 never silently accepted. For a plugin, the factory metadata
 must describe the actual handlers
@@ -1887,7 +1887,7 @@ Each lease has count, full-envelope byte and non-renewing time limits. A slow
 reader receives `Gap` on overflow or `LeaseExpired` on expiry; it does not stall
 the query. Stop/reset retires its leases. Cancellation of a pending read does
 not consume an event, and dropping a lease releases retention synchronously.
-The consumer must install the snapshot and its cursor together before applying
+The subscriber must install the snapshot and its cursor together before applying
 the tail. A volatile lease is not a durable checkpoint or historical replay.
 
 The generic component contract does not require every component to maintain
@@ -1959,17 +1959,17 @@ completed starting view.
 
 ### 14.3 Refresh, durable resume and readiness
 
-Ordinary `inputs` can select source, query or transformer outputs. Generic
+Ordinary `inputs` can select source, query or continuous model outputs. Generic
 bootstrap waits for upstream initialization and uses the actual registered
 providers; source-driver and generic initializers share the composite owner.
 
-| Consumer state | Initialization/recovery behavior |
+| Subscriber state | Initialization/recovery behavior |
 |---|---|
-| Fresh consumer | Load a current snapshot and commit its cut before normal live evaluation |
+| Fresh subscriber | Load a current snapshot and commit its cut before normal live evaluation |
 | Completed volatile state being refreshed | `RefreshVolatile` rebuilds the input view while stopped, including removal of stale rows; this volatile refresh is possible under Strict |
 | Durable resume | Check saved producer identity and request `ReplayProvider`'s suffix after the committed cursor, rather than scan a fresh snapshot |
 | Durable Gap/EpochChanged under Strict | Surface the typed error; do not silently reset |
-| Durable Gap/EpochChanged with AutoReset | Permission to reset the **consumer query** and bootstrap again, subject to actual bootstrap availability and reset safety |
+| Durable Gap/EpochChanged with AutoReset | Permission to reset the **subscriber query** and bootstrap again, subject to actual bootstrap availability and reset safety |
 
 AutoReset is not an upstream reset or a catch-all for storage failures. It
 requires a bootstrap provider and refuses reset of persistent output with bound
@@ -1980,7 +1980,7 @@ not treated as bootstrap rows.
 **Ready is not caught up.** Query startup initializes recovery/bootstrap and
 prepares pending delivery/input replay before publishing ready state. Pending
 replay can still remain. `QueryResults::wait_ready` permits reading the shared
-result view; it does not prove all current input, outgoing handoffs or consumer
+result view; it does not prove all current input, outgoing handoffs or subscriber
 effects completed. Likewise, graph creation/activation observations describe
 that component generation, not drained queues. Completion needs the explicit
 boundaries in [section 17](#17-reading-progress-correctly).
@@ -2024,13 +2024,13 @@ subscriber's recovery policy, never a silent jump to live input
 ([QoS](computation-graph-qos.md)).
 
 This journal replay is separate from reconstructing arbitrary undrained
-persistent input-pipe frames. Having saved consumer checkpoints
+persistent input-pipe frames. Having saved subscriber checkpoints
 alone is not a universal description of every queued transport frame.
 
 The admission QoS, retained-input and shared-journal implementations have
 separate [process-crash coverage](../../lib-integration-tests/tests/input_crash_recovery.rs).
 Twenty-eight SIGKILL cases cover eager/paged RocksDB storage on both Tokio
-runtimes, including input beyond a committed consumer cursor, pre/post-query
+runtimes, including input beyond a committed subscriber cursor, pre/post-query
 commit and a committed admission whose reply never reached its caller. Fresh
 processes compare receipts, producer identities, payloads, input progress,
 outbox, projection and output against an uninterrupted reference.
@@ -2081,7 +2081,7 @@ conflicting data or an expired receipt fails. This output-replay mode is
 different from client admission receipts and does not redefine original source
 identity.
 
-### 15.4 Consumer completion inside Drasi
+### 15.4 Subscriber completion inside Drasi
 
 For a `Handled` reaction, successful handling states that its declared processing
 boundary finished. An `Accepted` reaction only states that it queued/accepted work.
@@ -2096,7 +2096,7 @@ acknowledger.
 4. Advance the completed prefix only after the actual operation succeeds.
 5. Retain the batch until every operation finishes.
 
-`DeliveryId` combines consumer scope/port, producer identity, logical sequence
+`DeliveryId` combines delivery scope/port, producer identity, logical sequence
 and operation ordinal. It does not depend on retry transport identity.
 The ledger also stores a content digest to reject different data presented as
 the same logical operation.
@@ -2113,7 +2113,7 @@ does not remove that uncertainty by itself.
 
 A reset/removal of processing state is represented with an explicit generation
 and an in-progress marker. Recovery must reject partly cleared state.
-Completed reconstruction has a newer output generation so old consumer
+Completed reconstruction has a newer output generation so old subscriber
 positions cannot match a fresh sequence space accidentally.
 
 This document does not prescribe when to reset. At the data level, the important
@@ -2162,9 +2162,9 @@ If the process fails after output 8 commits but before its handoff is confirmed:
 - A receipt-aware destination compares logical identity and content, not the
   new envelope ID, to recognize a previous acceptance.
 
-If a consumer previously completed the effect but its completion write was
+If a subscriber previously completed the effect but its completion write was
 uncertain, the operation may be retried with the same delivery ID. The query
-transaction cannot decide that consumer's outcome.
+transaction cannot decide that subscriber's outcome.
 
 For two receipt-aware branches, consider A accepting output 8 before B fails.
 A's acceptance is not rolled back. Output 8 remains a pending handoff obligation;
@@ -2239,14 +2239,14 @@ common commit. This closes the gap between processing commit and persistent
 outgoing handoff, not the gap between handoff and downstream business effects.
 Unrelated stores or another query's later evaluation do not join the transaction.
 
-`TransactionTransformer` instead contains an ordered **linear** set of
-`TransactionalTransformer` steps using a borrowed `TransactionContext`.
+`TransactionModel` instead contains an ordered **linear** set of
+`TransactionalContinuousModel` steps using a borrowed `TransactionContext`.
 Each step returns one envelope: filtering gives an empty change set, expansion
 adds ordered operations. Intermediate results remain inside the container;
 the common transaction commits the steps' state and final output.
 
 All mutable business state must use that borrowed transaction. An ordinary
-transformer making independent writes does not become transactional by being
+continuous model making independent writes does not become transactional by being
 placed between these steps. This container groups internal processing steps;
 a complete source transaction preserves a grouped input boundary. Neither is
 a transaction over the entire computation graph.
@@ -2313,7 +2313,7 @@ input position therefore does not prove all future work has finished.
 
 ### 16.5 Graph-change middleware
 
-`MiddlewareTransformer` decodes graph changes to `SourceChange`, runs the
+`MiddlewareModel` decodes graph changes to `SourceChange`, runs the
 selected `SourceMiddlewarePipeline`, and reencodes with `derive_changes`.
 It can filter, rewrite or expand changes. Each new processed input produces
 one logical output batch, including an empty batch when fully filtered; its
@@ -2339,14 +2339,14 @@ maintained views in [section 6.1](#61-each-side-has-its-own-data-contract):
   configured processing failures remain errors.
 - `Future` changes pass through unmapped so scheduling is preserved.
 
-The [maintained view transformer](../../components/continuous-models/view/README.md)
+The [maintained Continuous View](../../components/continuous-models/view/README.md)
 retains full input images and actual output associations to retract filtered
 rows, delete one-to-many children and remove old mapped identities. It applies
 its declared stateless middleware to reconstructed complete images, not historical events. It is not
-a `map`/`jq` mode. It runs on the shared stateful transformer runtime: with a
+a `map`/`jq` mode. It runs on the shared stateful continuous model runtime: with a
 persistent processing provider its retained inputs, output associations and
 output are durable, and it bootstraps, follows, replays and rebuilds like any
-stateful transformer. It does not participate in transactions. A rejected
+stateful continuous model. It does not participate in transactions. A rejected
 envelope leaves its state unchanged.
 
 Query-local middleware runs inside the evaluator input pipeline. The runtime
@@ -2378,12 +2378,12 @@ and specification ports must equal resolved ports. Standard factories declare
 no alternatives. Matching schemas do not otherwise require this resolver.
 
 For a plugin's snapshot-capable reaction inputs, factory metadata
-`snapshot_inputs` must list exactly the ports with actual `SnapshotConsumer`
+`snapshot_inputs` must list exactly the ports with actual `SnapshotReader`
 handlers. It is not a boolean promise. Schema selection alone cannot create a
 replace-all handler or authorize interpreting a recovery frame as ordinary data.
 
 Sources: [source transactions][source-transactions], [shared storage][shared-storage],
-[linear transformations][transaction-transformer], [admission handle][admission],
+[linear transformations][transaction-model], [admission handle][admission],
 [session/receipt types][admission-data], [scheduled inputs][scheduling],
 [middleware][middleware], [ports][ports], [binary frames][binary-codec].
 
@@ -2391,7 +2391,7 @@ Sources: [source transactions][source-transactions], [shared storage][shared-sto
 
 ## 17. Reading progress correctly
 
-`DrasiLib::get_query_progress_metrics` reads actual query input/output
+`DrasiLib::continuous_model_progress_metrics` reads actual query input/output
 publications without storage or network I/O. It returns source/stream input
 sequences, output sequence, persistence information and component/output
 identity. Missing/unready observations are not fabricated zeros.
@@ -2416,14 +2416,14 @@ completion procedure is:
    frontier as the next input boundary. Wait for its actual committed input and
    read its resulting stable output frontier. Repeat over the required acyclic
    paths; keep independent source/branch owners separate.
-4. Wait for each required consumer's **actual handling** progress through its
+4. Wait for each required subscriber's **actual handling** progress through its
    applicable frontier, including pending handoff obligations. Enqueue receipts
    alone cannot establish business completion.
 5. Read final state while those quiescence and identity conditions still hold.
 
 For example, source input 43 may be the final input to query A but leave A's
 output at 8 because it changes no result. Query B must commit A's logical output
-through 8, not source 43. B's output may independently remain at 3; its consumers
+through 8, not source 43. B's output may independently remain at 3; its subscribers
 must finish B through 3. These are observed owner-specific frontiers, not a
 formula translating 43 into 8 into 3.
 
@@ -2449,7 +2449,7 @@ Useful invariants when reading the implementation:
 - Committed input may advance without output.
 - An acceptance receipt is not a handling acknowledgement.
 - Successful query commit does not imply successful destination work.
-- Retention must account for every required consumer, not only the fastest one.
+- Retention must account for every required subscriber, not only the fastest one.
 - Missing or uncertain data must not become an empty, apparently complete view.
 
 <a id="15-implementation-map"></a>
@@ -2478,10 +2478,10 @@ or plugin-authoring structure.
 | Initial data and scheduled data | [bootstrap.rs][bootstrap-data], [query_recovery.rs][query-recovery], [query_scheduling.rs][scheduling] |
 | Current rows, output history and read access | [query_state.rs][query-state], [query_catalog.rs][catalog], [native_query.rs][native-query] |
 | Logical producer and input identities | [producer_identity.rs][producer-progress], [producer_progress.rs][input-progress], [query_identity.rs][query-identity], [output_identity.rs][output-identity] |
-| Input/consumer progress | [source_progress.rs][source-progress], [input_position.rs][position-policy] |
+| Input/subscriber progress | [source_progress.rs][source-progress], [input_position.rs][position-policy] |
 | Query handoff, consumer recovery and operation completion | [query_delivery.rs][query-delivery], [consumer_recovery.rs][consumer-recovery], [delivery.rs][delivery-runner] |
 | Durable source admission and replay | [admission journal ingress][source-admission] |
-| Shared transaction state | [transaction.rs][transactions], [shared_storage.rs][shared-storage], [transaction_transformer.rs][transaction-transformer] |
+| Shared transaction state | [transaction.rs][transactions], [shared_storage.rs][shared-storage], [continuous_models/transaction.rs][transaction-model] |
 
 [elements]: ../../core-types/src/models/element.rs
 [element-values]: ../../core-types/src/models/element_value.rs
@@ -2530,7 +2530,7 @@ or plugin-authoring structure.
 [indexes]: ../../core/src/computation/indexes.rs
 [transactions]: ../../core/src/computation/transaction.rs
 [shared-storage]: ../src/computation/v1/shared_storage.rs
-[transaction-transformer]: ../src/computation/v1/transaction_transformer.rs
+[transaction-model]: ../src/graph/continuous_models/transaction.rs
 [durability]: ../../core-types/src/interface/durability.rs
 [producer-progress]: ../../components/contracts/src/producer_identity.rs
 [input-progress]: ../src/computation/v1/producer_progress.rs

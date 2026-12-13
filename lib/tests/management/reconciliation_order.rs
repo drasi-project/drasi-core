@@ -903,7 +903,7 @@ async fn the_catalogue_on_a_stopped_instance() -> anyhow::Result<()> {
 /// each subscriber before its producer, so neither ID nor storage order can
 /// produce the order of 7.7: removing a query reading a running source and
 /// a second query reading the first, and a source with two such queries,
-/// unbinds their connections first, then disposes readers before their
+/// unbinds their connections first, then disposes subscribers before their
 /// producers; adding them again creates each producer first, binds the
 /// upstream connections first and starts nothing until every connection is
 /// bound.
@@ -1036,7 +1036,7 @@ continuousModels:
             .all(|(index, step)| !step.starts_with("start") || index > last_bind),
         "{added:?}"
     );
-    // Unbound first, then disposed readers before their producers.
+    // Unbound first, then disposed subscribers before their producers.
     assert!(
         at(&removed, "dispose later") < at(&removed, "dispose late"),
         "{removed:?}"

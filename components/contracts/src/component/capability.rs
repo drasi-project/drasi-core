@@ -54,7 +54,7 @@ impl fmt::Display for IdentityGrade {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Capability {
-    /// After a restart, a reader that kept its position gets exactly what
+    /// After a restart, a subscriber that kept its position gets exactly what
     /// follows it.
     RestartableOutput,
     /// The output carries a producer identity of this grade.
@@ -62,7 +62,7 @@ pub enum Capability {
     /// The output, or its connection, can publish again from a committed
     /// position.
     Replay,
-    /// The output can give a new reader its current contents.
+    /// The output can give a new subscriber its current contents.
     StartingState,
     /// The output is published in the same commit as the producer's state and
     /// input progress.

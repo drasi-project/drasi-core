@@ -20,7 +20,7 @@
 //! configuration no longer has is an orphan. A store that cannot list what
 //! it holds is reported and nothing in it is pruned.
 //!
-//! **What is never erased.** A journal with admitted writes its reader has
+//! **What is never erased.** A journal with admitted writes its subscriber has
 //! not completed, and delivery progress with a delivery not fully
 //! confirmed, are kept and reported each start; accepted data is never
 //! dropped quietly (spec 7.5: an operator removes them with `retire`).
@@ -233,7 +233,7 @@ pub enum OrphanOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum KeptReason {
-    /// A journal holds admitted writes its reader has not completed.
+    /// A journal holds admitted writes its subscriber has not completed.
     UnreadAdmission,
     /// Delivery progress records a delivery not fully confirmed.
     UnconfirmedDelivery,

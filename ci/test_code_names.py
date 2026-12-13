@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from check_code_names import checked, files, violations
+from check_code_names import checked, files, retired_role_violations, violations
 
 
 def words(path, text):
@@ -148,6 +148,45 @@ class CodeNameTests(unittest.TestCase):
             [(0, "lib-integration-tests/tests/computation_qos.rs")],
         )
         self.assertEqual(violations("lib/docs/computation-graph-usage.md", ""), [])
+
+    def test_consumer_in_rust_identifiers_is_found(self):
+        text = "let consumer = edge.consumer; struct ConsumerKey; fn consumers() {}"
+        self.assertEqual(words("src/lib.rs", text),
+                         ["consumer", "consumer", "ConsumerKey", "consumers"])
+        self.assertEqual(violations("src/consumer.rs", ""), [(0, "src/consumer.rs")])
+
+    def test_reviewed_consumers_and_prose_are_allowed(self):
+        text = "\n".join([
+            "/// A Kafka consumer.",
+            'let message = "the consumer group";',
+            "fn f(q: Arc<dyn FutureQueueConsumer>) { set_future_consumer(q); }",
+        ])
+        self.assertEqual(words("src/lib.rs", text), [])
+        self.assertEqual(words("core/src/query/continuous_query.rs", "let consumer = 1;"), [])
+        self.assertEqual(violations("core/src/query/auto_future_queue_consumer.rs", ""), [])
+
+    def test_transformer_is_found_in_every_file(self):
+        self.assertEqual(
+            retired_role_violations("docs/a.md", "A transformer.\nkind: x\n"),
+            [(1, "transformer")],
+        )
+        self.assertEqual(
+            retired_role_violations("src/lib.rs", "// Transformers\nstruct PluginTransformer;"),
+            [(1, "Transformers"), (2, "PluginTransformer")],
+        )
+        self.assertEqual(
+            retired_role_violations("a/Cargo.lock", 'name = "drasi-transformer-query"'),
+            [(1, "drasi-transformer-query")],
+        )
+        self.assertEqual(retired_role_violations("lib/src/transformer.rs", ""),
+                         [(0, "lib/src/transformer.rs")])
+
+    def test_reviewed_transformers_are_allowed(self):
+        self.assertEqual(retired_role_violations("docs/glossary.md", 'Not "transformer".'), [])
+        self.assertEqual(retired_role_violations("docs/a.md", 'Not "transformer".'),
+                         [(1, "transformer")])
+        self.assertEqual(
+            retired_role_violations("docs/a.md", "`components/legacy/x/src/transformer.rs:3`"), [])
 
     def test_checked_files(self):
         self.assertTrue(checked("Makefile"))

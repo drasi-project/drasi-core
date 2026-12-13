@@ -105,8 +105,8 @@ keys retain their own namespaces.
 | Execution role | Ports | Processing method |
 |---|---|---|
 | Source | Data outputs only, at least one; optional bootstrap input and outputs | `EnvelopeSource::next()` |
-| Transformer | At least one data input and output; optional bootstrap input and outputs | `Transformer::transform()` |
-| Query | Transformer-shaped, with optional `bootstrap` input and `snapshot` output | Query transformer with evaluation and recovery |
+| Continuous model | At least one data input and output; optional bootstrap input and outputs | `ContinuousModel::transform()` |
+| Query | Shaped like any continuous model, with optional `bootstrap` input and `snapshot` output | Continuous Query with evaluation and recovery |
 | Reaction | Data inputs only, at least one; optional bootstrap input | `EnvelopeReaction::handle()` |
 | Service | No ports | `Service::run()` |
 | BootstrapProvider | Bootstrap outputs only, at least one | Serves bootstrap sessions requested over the control plane |
@@ -126,15 +126,15 @@ kind (`Data` or `Bootstrap`), schema and connection requirements. Every data
 port must be connected; bootstrap ports may stay unconnected.
 
 Bootstrap edges connect a bootstrap output to a bootstrap input through an
-ordinary point-to-point pipe. A consumer's bootstrap input connects either to
+ordinary point-to-point pipe. A subscriber's bootstrap input connects either to
 the bootstrap outputs of producers whose data it consumes, or to exactly one
 local `BootstrapProvider` node, never both; with a local provider the
-consumer's inputs are never asked. The consumer opens one session per edge by
+subscriber's inputs are never asked. The subscriber opens one session per edge by
 sending a `BootstrapRequest` upstream over the control plane, and the producer
 replies only on that edge with `bootstrap/begin`, records and
 `bootstrap/complete` (watermarks and optional completion state) or
 `bootstrap/failed` (reason). A source relays each session from its local
-provider and completes it with its own handover watermarks, so each consumer,
+provider and completes it with its own handover watermarks, so each subscriber,
 including one that subscribes later, gets its own snapshot while the live stream
 continues. Bootstrap nodes and edges appear in snapshots and inspection like
 any other component and relationship. Pipeline-managed queries still receive
@@ -142,7 +142,7 @@ their initial data from bootstrap resources. A factory specification adds implem
 identity, configuration version, configuration fields and named dependencies.
 Secret fields require unresolved references, not resolved credentials.
 
-`MiddlewareTransformer` is a graph-change-to-graph-change component that reuses
+`MiddlewareModel` is a graph-change-to-graph-change component that reuses
 the existing query middleware runner and registry. It has one input/output port,
 supports multiple incoming connections and keeps previous emitted elements for
 state-dependent middleware. Choose memory-only state with `new` or atomic
@@ -150,7 +150,7 @@ persistent state and saved output with `new_durable`. See the
 [middleware guide](computation-graph-middleware.md) for configuration, batching
 and recovery limits.
 
-`SourceTimeMergeTransformer` buffers multiple declared source streams and emits
+`SourceTimeMergeModel` buffers multiple declared source streams and emits
 one source-change-time-ordered stream, including reordering within a source.
 Source timestamps are mandatory. Count/byte limits, a reorder allowance,
 maximum residence wait, optional idle timeout and explicit late-event policies
@@ -159,8 +159,8 @@ durable outputs require lossless persistent handoff. See the
 [source-time merge guide](computation-graph-time-merge.md) for assembly,
 monitoring, held-event resolution and recovery limits.
 
-`TransactionTransformer` owns either a configured linear sequence whose
-implementations also implement `TransactionalTransformer`, or a query body using
+`TransactionModel` owns either a configured linear sequence whose
+implementations also implement `TransactionalContinuousModel`, or a query body using
 the shared core evaluator. It owns the processing transaction and saved output;
 linear steps receive a borrowed `TransactionContext` with isolated state. It
 does not create a nested graph or schedule child nodes. See the
@@ -180,7 +180,7 @@ binding; `provide_resource` supplies the actual object separately.
 Strict graph builds reject cycles, duplicate identities, unconnected mandatory
 ports, missing output streams and schema/capability mismatches. Incremental adds
 can retain incomplete nodes, but eventual connections must satisfy these rules.
-One producer output cannot feed several input ports on the same consumer:
+One producer output cannot feed several input ports on the same subscriber:
 separate queues would not preserve ordering for that stream.
 
 `GraphSnapshot` also records unresolved relationships, host subscriptions,
@@ -585,15 +585,15 @@ cleared. Stop/restart without reset preserves it. It is separate from
 `ComponentGeneration`.
 
 `QuerySourceProgressResource` reports its actual owning component's handled input,
-not adapter receipt. A query or durable transformer publishes its own committed
-position. An ordinary transformer or handled reaction can explicitly opt into
+not adapter receipt. A query or durable continuous model publishes its own committed
+position. An ordinary continuous model or handled reaction can explicitly opt into
 `ComponentRecovery::with_volatile_input_progress`; the graph then publishes after
 handling, all outgoing acceptances and every continuation/completion callback.
 This owner is always volatile. Failed/cancelled work and incomplete cleanup fence
 it; a replacement instance cannot reuse the stopped instance's handled prefix.
 It cannot substitute for component-owned atomic progress, and acceptance-only
 reactions cannot opt in. Query snapshot/skip decisions still use their explicit
-checkpointed-consumer recovery protocol, not this ordinary-input tracker.
+checkpointed-subscriber recovery protocol, not this ordinary-input tracker.
 The graph supplies the actual upstream role when interpreting input positions.
 Query metadata inherited through an ordinary transform is causal history, not
 that transform's output counter; distinct emissions must not be discarded as
@@ -612,13 +612,13 @@ through a stateless relay keeps one position per path; see the maintainers
 guide's [producer port views](computation-graph-maintainers-guide.md#producer-port-views)
 and [catch-up requests](computation-graph-maintainers-guide.md#catch-up-requests).
 A source-specific `InputPositionPolicy`, attached with
-`ComponentRecovery::with_consumer_positions`, can compare positions without
+`ComponentRecovery::with_subscriber_positions`, can compare positions without
 confusing independent bootstrap counters with physical source order. Validated
 relay paths preserve original logical producer identity and both transport
 positions; arbitrary inherited provenance does not.
 
 Durable middleware saves its element state, input position and transformed output
-together. The driver calls `Transformer::delivery_completed` only after every
+together. The driver calls `ContinuousModel::delivery_completed` only after every
 outgoing branch accepts the output; this also applies to wakeups and
 continuations. Durable middleware requires durable, replayable output connections
 and cannot discard unconfirmed output when its retention limit is reached.
@@ -640,7 +640,7 @@ Fresh trigger reactions capture the subscription-time query head.
 
 Reaction snapshot streams retain a consistent view. They first validate encoded
 rows one at a time, without keeping a converted copy of the whole snapshot, then
-produce JSON rows as the consumer requests them. A capped consumer therefore
+produce JSON rows as the subscriber requests them. A capped subscriber therefore
 avoids a complete JSON conversion, although validation still scans the snapshot.
 The non-streaming snapshot API can still allocate the complete requested snapshot.
 
@@ -671,7 +671,7 @@ Disk replay can therefore lack completion times.
 
 | Integration type | Role and limits |
 |---|---|
-| `drasi-plugin-sdk` factories | Configuration-only construction of sources, bootstrap providers, transformers, reactions and services, with retained unresolved configuration recipes |
+| `drasi-plugin-sdk` factories | Configuration-only construction of sources, bootstrap providers, continuous models, reactions and services, with retained unresolved configuration recipes |
 | Provider factories | Secret stores and identity providers (static or dynamic) and index providers (static only) as graph resources |
 | `IndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
 
@@ -687,7 +687,7 @@ Retain original recipes and re-supply external bindings on import.
 ## Dynamic plugins
 
 The [plugin ABI](../../components/plugin-abi/src/lib.rs) (0.1) and the
-[plugin SDK](../../components/plugin-sdk/README.md) load sources, transformers,
+[plugin SDK](../../components/plugin-sdk/README.md) load sources, continuous models,
 reactions and services directly into graph proxies.
 
 Use `drasi_host_sdk::plugins::load` to load one library, or `PluginLoader`
@@ -732,7 +732,7 @@ The [network components](../../components/network-common/NETWORK.md)
 provides HTTP and gRPC sources and query-result reactions for standard Server
 performance workloads. It reuses the existing external wire contracts. Sources mark their nonpersistent streams with
 `GraphProducerIdentity::volatile` and `GraphProducerProgress::annotate`;
-persistent consumers still reject an unrecoverable upstream. Reactions use
+persistent subscribers still reject an unrecoverable upstream. Reactions use
 `QueryChangeCodec::row_values_to_json` for the established outward JSON
 projection without manufacturing query results.
 
@@ -919,4 +919,4 @@ Some expectations intentionally differ from main and are asserted explicitly:
 Clean restart without an actual replacement snapshot is not a reset: rows,
 sequence, generation and Strict reaction progress must remain unchanged. A real
 volatile snapshot refresh does advance the generation and must fence a Strict
-consumer's obsolete checkpoint.
+subscriber's obsolete checkpoint.

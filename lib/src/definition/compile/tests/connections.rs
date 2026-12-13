@@ -273,7 +273,7 @@ reactions:
 
 /// An input that supplies starting state waits for its producer to run,
 /// unless the producer is a source whose starting state comes from a
-/// provider paired with it: that source hands its readers their starting
+/// provider paired with it: that source hands its subscribers their starting
 /// state as part of its own start. An authored `activation` wins.
 #[test]
 fn an_input_from_a_source_with_a_paired_provider_does_not_wait_for_it() {

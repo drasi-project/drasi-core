@@ -68,7 +68,7 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
-/// The current solution `out` gives a new reader.
+/// The current solution `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
     drasi_plugin_sdk::contracts::Claim::output(
         drasi_plugin_sdk::contracts::Capability::StartingState,
@@ -85,7 +85,7 @@ impl ContinuousOptimizerFactory {
 
 impl Factory for ContinuousOptimizerFactory {
     /// Declares a volatile continuous model: outputs carry a new producer
-    /// identity on every construction, and give a new reader the current
+    /// identity on every construction, and give a new subscriber the current
     /// solution.
     fn declare(
         &self,

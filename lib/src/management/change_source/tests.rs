@@ -128,7 +128,7 @@ async fn a_reader_starts_from_the_state_at_a_revision_or_the_journal_after_one()
     let mut source = self::source(&journal);
     let output = source.output.clone();
     // The output of a memory journal has no incarnation until the graph
-    // assigns one at start, so a reader cannot take its starting state
+    // assigns one at start, so a subscriber cannot take its starting state
     // before then.
     let refused = output.snapshot().await.unwrap_err();
     assert!(refused.to_string().contains("no incarnation"), "{refused}");
@@ -184,7 +184,7 @@ async fn a_reader_starts_from_the_state_at_a_revision_or_the_journal_after_one()
 
 /// A durable store keeps the revisions and, beside them, the incarnation the
 /// graph assigned the output at its first start: a source built again after a
-/// restart keeps it and replays from a reader's revision. A store that lost
+/// restart keeps it and replays from a subscriber's revision. A store that lost
 /// its journal gives the output a new one; a memory store's source starts a
 /// new one with each object.
 #[tokio::test]

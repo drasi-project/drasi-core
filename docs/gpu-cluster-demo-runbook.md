@@ -20,7 +20,7 @@ not the current deployment procedure.
 | 7 | Regional recovery inside a data boundary | Healthy spare GPUs cannot override a customer's processing-location policy | 3 minutes |
 | 8 | A running placement becomes prohibited | Policy edits trigger acknowledged fencing, even without replacement capacity | 2 minutes |
 
-Decision explanations are demonstrated throughout; they are not a disconnected extra screen. For a shorter infrastructure presentation use 1-4; for an infrastructure/security audience use 1, 2, 7, and 8. The original scripts remain valid. All presets use the same application, database schema, policy transformer, queries, solver, and UI. Show one sentence of technical explanation per transition, not a tour of every field.
+Decision explanations are demonstrated throughout; they are not a disconnected extra screen. For a shorter infrastructure presentation use 1-4; for an infrastructure/security audience use 1, 2, 7, and 8. The original scripts remain valid. All presets use the same application, database schema, Continuous Policy, queries, solver, and UI. Show one sentence of technical explanation per transition, not a tour of every field.
 
 ## Preparation and reset
 

@@ -46,6 +46,13 @@ test-group = "redis-containers"
 filter = "binary(definition_corpus) & (test(the_builder_example_runs) | test(the_rocksdb_example_runs))"
 test-group = "definition-corpus-port-9000"
 
+# The GPU cluster lab document alone takes about 160 s to walk on a loaded
+# machine (hundreds of dependent replacements), so it runs in its own test
+# with twice the default budget.
+[[profile.default.overrides]]
+filter = "binary(definition_corpus) & test(every_variant_there_and_back_gpu_cluster_lab)"
+slow-timeout = { period = "60s", terminate-after = 10 }
+
 [profile.ci]
 # CI does not retry tests: a test that fails intermittently is a bug to fix,
 # not a pass. Add a retry override only with its symptom and a backlog entry.

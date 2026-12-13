@@ -4,7 +4,7 @@
 and plugin export for **one** component: `drasi.network/sse-reaction`
 (implementation `"1"`, configuration `1`, plugin ABI 0.1).
 
-It serves graph changes from any output (source, transformer or query) to
+It serves graph changes from any output (source, continuous model or query) to
 browsers over Server-Sent Events, and can serve a point-in-time snapshot of a
 bound output at `GET /snapshot/:alias`. Delivery is volatile (`Accepted`):
 subscribers receive only what is broadcast while they are connected.

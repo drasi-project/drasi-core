@@ -325,8 +325,8 @@ impl Driver {
     }
 }
 
-/// The connections `change` deletes whose reader stays and is not running:
-/// what the reader has not read on them is erased with them (7.2).
+/// The connections `change` deletes whose subscriber stays and is not running:
+/// what the subscriber has not read on them is erased with them (7.2).
 fn erased_unread(
     change: &ConfigurationChange,
     observed: &ObservedGraph,

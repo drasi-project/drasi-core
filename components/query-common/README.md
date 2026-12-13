@@ -1,6 +1,6 @@
 # Shared query implementation
 
-Query-specific behavior shared by DrasiLib and the query transformer belongs
+Query-specific behavior shared by DrasiLib and the Continuous Query belongs
 here. It is not a second query engine.
 
 The shared implementation provides the existing query definition and semantic

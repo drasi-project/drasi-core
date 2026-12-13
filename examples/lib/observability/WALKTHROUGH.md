@@ -41,8 +41,8 @@ by Drasi. The [incoming-trace commands](README.md#continue-an-upstream-trace)
 also show a copyable curl request for an already-running main demo.
 
 The existing main demo includes a
-[real arithmetic transformer](README.md#transformer-trace-demo) that doubles each integer
-`value` and shows `transformer.process` for `http-transform` alongside
+[real Continuous Arithmetic](README.md#continuous-model-trace-demo) that doubles each integer
+`value` and shows `continuous_model.process` for `http-transform` alongside
 `query.process` for `http-query`, with separate component identities and timings.
 
 The runner automatically sends an HTTP seed event, verifies its trace and
@@ -59,14 +59,14 @@ counts, and allow time for a completed trace to reach Jaeger.
 **Show:** **Connected pipeline**.
 
 ```text
-HTTP source -> Arithmetic transformer -> Continuous query -> Application reaction
-   http           http-transform           http-query           http-output
+HTTP source -> Continuous Arithmetic -> Continuous Query -> Application reaction
+http           http-transform         http-query          http-output
 ```
 
 | Component | Responsibility |
 |---|---|
 | HTTP source | Receives real insert/update/delete events from the dashboard. |
-| Arithmetic transformer | Doubles the integer `value` property before evaluation; uses the production arithmetic component. |
+| Continuous Arithmetic | Doubles the integer `value` property before evaluation; uses the production arithmetic component. |
 | Continuous query | Evaluates the change and produces result-row differences. |
 | Application reaction | Handles results through an in-process callback and reports completion. |
 
@@ -88,7 +88,7 @@ effect durable.
 
 **Say:**
 
-> This source-transformer-query-reaction pipeline observes real input,
+> This source, continuous model, query and reaction pipeline observes real input,
 > real transformation, real evaluation, and actual completion of the application callback.
 
 ## 2. Send one change
@@ -102,7 +102,7 @@ effect durable.
 For this simple insert, the measurements since reset should increase by:
 
 - One query input envelope.
-- One transformer input and one transformer output envelope.
+- One continuous model input and one continuous model output envelope.
 - One newly emitted result-row change.
 - One successfully handled output envelope and row.
 
@@ -116,8 +116,8 @@ path:
 ```text
 source.publish                    (http)
   pipe.send                       (http)
-  transformer.process             (http-transform)
-    transformer.confirm_outputs   (http-transform)
+  continuous_model.process             (http-transform)
+    continuous_model.confirm_outputs   (http-transform)
   pipe.send                       (http-transform)
   query.process                   (http-query)
     query.prepare_input
@@ -133,7 +133,7 @@ source.publish                    (http)
 **Point out:**
 
 - `source.publish`: framework publication of the available source envelope.
-- `transformer.process`: the arithmetic transformer's actual processing callback;
+- `continuous_model.process`: the Continuous Arithmetic's actual processing callback;
   its `implementation=drasi.standard/arithmetic` attribute identifies the type.
 - `query.process`: the query component's complete transformation callback.
 - `query.prepare_input`: progress validation, decoding and preparation/capacity waits.
@@ -142,7 +142,7 @@ source.publish                    (http)
 - `query.commit`: the query's commit operation.
 - `query.finalize`: post-commit bookkeeping and live result/output preparation.
 - `pipe.send`: downstream acceptance, distinct from handling.
-- `transformer.confirm_outputs` / `query.confirm_outputs`: the producing
+- `continuous_model.confirm_outputs` / `query.confirm_outputs`: the producing
   component's hook after outgoing acceptance, not downstream reaction completion.
 - `reaction.handle`: the actual application reaction.
 - Component identities, parentage, successful outcomes, and durations.
@@ -157,8 +157,8 @@ Click span details to compare `component_id=http-transform`, `component_id=http-
 
 The reaction inherits query-output context. Its nesting shows causality, not
 that later reaction handling contributes to the query's processing duration.
-The arithmetic transformer preserves input context on its output, so its
-`transformer.process` and the query's `query.process` are siblings under
+The Continuous Arithmetic preserves input context on its output, so its
+`continuous_model.process` and the query's `query.process` are siblings under
 `source.publish`. The data path and span-parent tree are not identical.
 The three Debug phase windows explain input, output and post-commit work that
 evaluation/commit alone did not cover. They include elapsed waits, not just CPU

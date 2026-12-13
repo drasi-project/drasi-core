@@ -54,11 +54,11 @@ fn declared(
 }
 
 /// The volatile kinds keep no progress and claim nothing. The journal kind
-/// resumes from its readers' committed progress, so it provides
+/// resumes from its subscribers' committed progress, so it provides
 /// `persistence` and a restartable output and requires persistent progress,
 /// and its journal is bound to its ID, so it requires stable component IDs;
 /// it re-reads its journal, and coordinated it requires its paired provider
-/// and starts after its readers. Each kind's lists are exactly its claims.
+/// and starts after its subscribers. Each kind's lists are exactly its claims.
 #[test]
 fn claims_and_relations_follow_the_kind_and_reach_the_lists() {
     let journal = InstanceClaims::new()

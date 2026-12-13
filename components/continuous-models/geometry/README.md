@@ -1,4 +1,4 @@
-# Planar geometry transformer
+# Continuous Geometry (planar)
 
 `drasi-continuous-geometry` provides `drasi.standard/geometry`
 (implementation `"1"`, configuration version `1`). It reads planar geometries
@@ -12,12 +12,12 @@ cargo build -p drasi-continuous-geometry --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
-`GeometryTransformerFactory` for plugin SDK registration. It depends only on the
+`ContinuousGeometryFactory` for plugin SDK registration. It depends only on the
 plugin SDK, the contracts and [`geo`](https://docs.rs/geo).
 
-Geometry is a stateful transformer. It runs on the same runtime as the
-[query transformer](../query), described in the
-[transformer guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-transformers),
+Geometry is a stateful continuous model. It runs on the same runtime as the
+[Continuous Query](../query), described in the
+[continuous model guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models),
 and requires host-owned processing.
 
 ## Configuration
@@ -170,22 +170,22 @@ Each pair that satisfies the relation becomes one node with the relation's
     state already exceeds the new limits, the update is assessed as a
     reconstruction instead.
   - Every other change, including changed input bindings, reconstructs the
-    transformer. A transformer can only emit in response to input, so it
+    continuous model. A continuous model can only emit in response to input, so it
     cannot emit the retractions a semantic change implies. With `bootstrap`
     it initializes from its input again; otherwise it starts empty.
 
 ## Storage, bootstrap and recovery
 
-The transformer retains the current full image of every set member's input in
+The continuous model retains the current full image of every set member's input in
 the host element index, and each input's memberships and every emitted record
 in private tables. When it starts, it rebuilds its members, their shapes and
 the pair index from them; it never re-evaluates relations to recover records
 it already emitted. Arrival order decides which input owns a duplicated key,
 so memberships are stored rather than derived again. Retained state must fit
-the configured `limits` when the transformer starts.
+the configured `limits` when the continuous model starts.
 
 With a persistent processing provider this state survives restart and
-reconstruction. The transformer replays unconfirmed output and continues from
+reconstruction. The continuous model replays unconfirmed output and continues from
 its committed input position. With `volatile` or an in-memory provider, state
 is held in memory and each initialization publishes a new output epoch.
 
@@ -205,7 +205,7 @@ the component's owned resources erases its retained state.
 
 The configuration above reproduces the move-a-wall demo's geometry component.
 Two upstream continuous queries flatten the scene into footprint rows, and the
-transformer's output feeds the existing `obstructions` query (`MATCH
+continuous model's output feeds the existing `obstructions` query (`MATCH
 (o:Obstruction)`) unchanged.
 
 ```yaml

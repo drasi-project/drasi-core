@@ -1527,13 +1527,13 @@ fn wait_captured(path: &Path, name: &str, value: i64, refused: &[i64]) -> Result
     }
 }
 
-/// Readers in an isolation group start from the current contents of a
+/// Subscribers in an isolation group start from the current contents of a
 /// source in the parent, exactly as beside it, then follow its changes: a
 /// query, a total and a results view. After the child crashes they start
-/// again from the contents as they are then, and so does a reader that
+/// again from the contents as they are then, and so does a subscriber that
 /// restarts on its own.
 #[test]
-fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<()> {
+fn subscribers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<()> {
     let directory = Directory::new()?;
     let mut config = parent(&directory);
     let port = free_port()?;
@@ -1578,7 +1578,7 @@ fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<(
     let status = host.wait(|status| status.ready)?;
     assert_eq!(status.children[0].group, "gpu");
 
-    // Each reader starts from the three rows, then follows a change.
+    // Each subscriber starts from the three rows, then follows a change.
     let seen = wait_view_start(&journal, 0, &[1, 2, 3])?;
     insert_item(port, 4, "b", 40)?;
     wait_view_holds(&journal, seen, &[1, 2, 3, 4])?;
@@ -1586,7 +1586,7 @@ fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<(
     wait_captured(&summary, "total", 100, &[40])?;
     wait_captured(&totals, "total", 70, &[40])?;
 
-    // The child crashes and starts again: its readers start from the four
+    // The child crashes and starts again: its subscribers start from the four
     // rows the source holds now, and follow the next change.
     let old = host.status()?.children[0].clone();
     unsafe {
@@ -1615,11 +1615,11 @@ fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<(
     host.stop()
 }
 
-/// A source in an isolation group: readers in the parent start from its
+/// A source in an isolation group: subscribers in the parent start from its
 /// current contents and follow its changes, also after the child crashes
 /// and its side of the link starts again, with nothing lost or repeated.
 #[test]
-fn readers_in_the_parent_start_from_a_child_sources_current_contents() -> Result<()> {
+fn subscribers_in_the_parent_start_from_a_child_sources_current_contents() -> Result<()> {
     let directory = Directory::new()?;
     let mut config = parent(&directory);
     let port = free_port()?;
@@ -1654,7 +1654,7 @@ fn readers_in_the_parent_start_from_a_child_sources_current_contents() -> Result
     wait_captured(&summary, "count", 4, &[1])?;
 
     // The source's child crashes and starts again; its bridge reads the
-    // source's contents again, and the parent's readers keep theirs.
+    // source's contents again, and the parent's subscribers keep theirs.
     let old = host.status()?.children[0].clone();
     unsafe {
         libc::kill(old.pid.context("child process")? as i32, libc::SIGKILL);
@@ -1836,7 +1836,7 @@ fn wait_settled(host: &HostProcess) -> Result<()> {
 }
 
 /// A rebuild in the parent cascades into an isolation group (7.3, 4.6): a
-/// reader there that takes a starting state gets a new one, and a stateful
+/// subscriber there that takes a starting state gets a new one, and a stateful
 /// one is rebuilt from the rebuilt producer's new contents, which the
 /// bridge pair delivers, then both follow its changes; also when the
 /// producer is rebuilt while the child is down.
@@ -1860,7 +1860,7 @@ fn a_rebuild_in_the_parent_cascades_into_a_child() -> Result<()> {
     wait_totals_follow(&view, seen_view, &[("a", 60), ("b", 140)])?;
     wait_totals_follow(&sums, seen_sums, &[("a", 600), ("b", 1400)])?;
 
-    // The child is down while the producer is rebuilt: its readers start
+    // The child is down while the producer is rebuilt: its subscribers start
     // again from the new contents and follow them.
     let old = host.status()?.children[0].clone();
     unsafe {
@@ -1879,7 +1879,7 @@ fn a_rebuild_in_the_parent_cascades_into_a_child() -> Result<()> {
 }
 
 /// A rebuild in an isolation group cascades into the parent (7.3, 4.6): the
-/// parent's readers of the rebuilt producer take its new contents, then
+/// parent's subscribers of the rebuilt producer take its new contents, then
 /// follow its changes.
 #[test]
 fn a_rebuild_in_a_child_cascades_into_the_parent() -> Result<()> {

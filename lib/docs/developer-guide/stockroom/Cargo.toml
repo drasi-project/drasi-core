@@ -38,6 +38,8 @@ drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb"
 [dev-dependencies]
 bytes = "1"
 drasi-contracts = { path = "../drasi-core/components/contracts" }
+# Lifecycle contexts for tests that drive a component directly.
+drasi-lib = { path = "../drasi-core/lib", features = ["test-support"] }
 drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk" }
 drasi-secret-store-file = { path = "../drasi-core/components/secret_stores/file" }
 tempfile = "3.8"

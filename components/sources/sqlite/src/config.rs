@@ -630,7 +630,8 @@ fn change(name: &str) -> Option<drasi_plugin_sdk::contracts::ChangeClass> {
 }
 
 /// Returns the published configuration options for `mode`, with their
-/// change classes ([`change`]).
+/// change classes: the data the source captures and its journal binding are
+/// `state`, a second token is `live`, and everything else is `runtime`.
 pub fn options(mode: Mode) -> Vec<Field> {
     let mut options = vec![
         Field::new(STREAM, ValueType::String, true, "Output stream identifier carried by every emitted change.").derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),

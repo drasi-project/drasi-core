@@ -149,7 +149,7 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
         ),
         source,
     })?;
-    check_relay_readers(graph, edge, &mut BTreeSet::new())
+    check_relay_subscribers(graph, edge, &mut BTreeSet::new())
 }
 
 /// The constructed declaration of `id`; `None` before construction.
@@ -158,7 +158,7 @@ fn declared(graph: &Graph, id: &ComponentId) -> Option<drasi_contracts::Instance
     graph.components[index].declaration().ok().flatten()
 }
 
-/// The producer's claims as the readers of `output` see them: without
+/// The producer's claims as the subscribers of `output` see them: without
 /// `startingState` on that output when its relay is `broken`.
 fn relayed_claims(
     producer: &drasi_contracts::InstanceDeclaration,
@@ -206,7 +206,7 @@ fn with_requested_state(
 /// gives none: its input reads nothing, or a producer it reads gives none
 /// (the matcher's rule, 5.5). `None` when it gives it, relays nothing, or a
 /// producer along the relay is not constructed yet: binding that
-/// producer's edge checks the relay's readers ([`check_relay_readers`]).
+/// producer's edge checks the relay's subscribers ([`check_relay_subscribers`]).
 fn broken_relay(
     graph: &Graph,
     output: &super::super::Endpoint,
@@ -264,10 +264,10 @@ fn broken_relay(
 }
 
 /// When `edge` reaches an input whose starting state its subscriber relays,
-/// the readers along that relay that require starting state are matched
-/// again: an edge into a relay may bind after its readers' edges did, and
+/// the subscribers along that relay that require starting state are matched
+/// again: an edge into a relay may bind after its subscribers' edges did, and
 /// the relay then gives starting state only when this producer does.
-fn check_relay_readers(
+fn check_relay_subscribers(
     graph: &Graph,
     edge: &EdgeSnapshot,
     visited: &mut BTreeSet<ComponentId>,
@@ -325,7 +325,7 @@ fn check_relay_readers(
                 });
             }
         }
-        check_relay_readers(graph, downstream, visited)?;
+        check_relay_subscribers(graph, downstream, visited)?;
     }
     Ok(())
 }

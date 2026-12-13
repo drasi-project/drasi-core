@@ -3316,7 +3316,7 @@
       "type": "array"
     },
     "erasedUnread": {
-      "description": "The deleted connections whose reader stays and is not running, by\nreader and producer: the changes it has not read on them are erased\nwith the connection (7.2). A preview lists them; an accepted change\nlists none.",
+      "description": "The deleted connections whose subscriber stays and is not running, by\nsubscriber and producer: the changes it has not read on them are erased\nwith the connection (7.2). A preview lists them; an accepted change\nlists none.",
       "items": {
         "$ref": "#/definitions/ConnectionKey"
       },

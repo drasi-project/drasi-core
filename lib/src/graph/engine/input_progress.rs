@@ -197,7 +197,7 @@ impl InputProgress {
                 .map(InputOwner::Graph)
         };
         // A producer rebuilt from its inputs starts a new incarnation (7.3).
-        // A reader that took only its changes follows the new one from its
+        // A subscriber that took only its changes follows the new one from its
         // first change; one that took its starting state is rebuilt with it.
         let rebuilt = matches!(
             (owners.get(&progress.identity), &owner),
@@ -207,7 +207,7 @@ impl InputProgress {
             .checkpoints
             .get(&progress.identity)
             .filter(|_| !rebuilt);
-        // A reader that holds no progress of this producer (it took no
+        // A subscriber that holds no progress of this producer (it took no
         // starting state from it, or it was added, replaced or reopened
         // beside a producer that kept emitting) follows it from the first
         // change its connection delivers; later changes must follow on.
@@ -654,7 +654,7 @@ mod tests {
             tracker
                 .prepare(&change(&rebuilt, 1), crate::graph::ProducerBoundary::Origin)
                 .is_err(),
-            "a reader holding the old contents is rebuilt, not switched over"
+            "a subscriber holding the old contents is rebuilt, not switched over"
         );
         tracker.stopped().expect("stop");
     }

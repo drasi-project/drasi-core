@@ -387,7 +387,13 @@ impl PersistentStockroom {
             },
         );
         // The source's progress is its own port view: the graph keeps it from
-        // the progress its subscribers save, so it names no query here.
+        // the progress its subscribers save, so it names no query here. The
+        // view is persistent, so it also keeps the incarnation the graph
+        // assigns the source's durable output.
+        let view_id = ResourceId::try_new("inventory-view")?;
+        source
+            .dependencies
+            .insert("source_progress".into(), vec![view_id.clone()]);
         let progress_id = ResourceId::try_new("inventory-progress")?;
         let bootstrap = bootstrap_factory
             .specification_from_config(component_id(760), serde_json::json!({}).into())?;
@@ -478,6 +484,16 @@ impl PersistentStockroom {
                         HostConfigurationResolver::new().with_secret("inventory-token", token),
                     ))),
                 ),
+            )?
+            .declare_resource(ResourceSpecification {
+                id: view_id.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: "inventory-view".into(),
+            })?
+            .provide_resource(
+                view_id,
+                QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
             )?
             .declare_resource(ResourceSpecification {
                 id: progress_id.clone(),

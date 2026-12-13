@@ -11,7 +11,7 @@ lists every setting and how to operate them.
 
 Both have implementation version `1`, configuration version `1` and plugin
 ABI 0.1, and both consume the standard `GraphChangeCodec` schema on their `in`
-port from any producer: a source, a transformer or a query
+port from any producer: a source, a continuous model or a query
 ([reaction input contract](../REACTION-INPUT.md)). The HTTP reaction is the plugin's first
 factory.
 
@@ -243,7 +243,7 @@ resource, not its own `persistence`, and since the receiver closes the
 duplicate window, it does not provide `exactlyOnceDelivery` to its
 destination. The HTTP reaction claims nothing. The
 receiver contract, including how `HttpDeliveryEndpoint` derives the identity
-again from its configured consumer scope, is described in
+again from its configured delivery scope, is described in
 [NETWORK.md](../../network-common/NETWORK.md#opt-in-http-completion-service).
 
 ## Owned and borrowed state

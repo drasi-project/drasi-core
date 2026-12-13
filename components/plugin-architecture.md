@@ -17,8 +17,8 @@ from them when a definition needs one.
 |---|---|---|---|
 | Source | Components that publish graph changes from an external system | `drasi-source-<x>` | Static or dynamic |
 | Bootstrap provider | Components that supply initial data to a source's subscribers | `drasi-bootstrap-<x>` | Static or dynamic |
-| Transformer | Components that turn input into output; the continuous query is the query transformer | `drasi-transformer-<x>` | Static or dynamic |
-| Reaction | Reactions and handled consumers that act on graph changes or query results | `drasi-reaction-<x>` | Static or dynamic |
+| Continuous model | Components that turn input into output; the continuous query is the Continuous Query | `drasi-continuous-<x>` | Static or dynamic |
+| Reaction | Reactions and delivery reactions that act on graph changes or query results | `drasi-reaction-<x>` | Static or dynamic |
 | Secret store | Provider resources that resolve secret references | `drasi-secret-store-<x>` | Static or dynamic |
 | Identity provider | Provider resources that issue credentials to components | `drasi-identity-<x>` | Static or dynamic |
 | Index provider | Query and journal storage (`ComputationIndexProvider`) | `drasi-index-<x>` | Static only |
@@ -56,7 +56,7 @@ not bring their own storage:
 - component state: sources and reactions keep their own resume or deduplication
   state with `HostServices::component_state`, committed atomically and, for a
   source with admission, together with an admitted event;
-- subscriber progress: a reaction's delivery position is stored by the graph in the
+- delivery progress: a reaction's delivery position is stored by the graph in the
   query's index provider, atomically with the output it acknowledges;
 - query storage: a query names an index provider instance registered on its
   DrasiLib instance.
@@ -78,7 +78,7 @@ flowchart TD
     Host --> Query
     Graph --> BuiltIn
     Graph -->|"Host proxy, bounded operations"| Plugin
-    Graph -->|"Same transformer contract"| Query
+    Graph -->|"Same continuous model contract"| Query
     Query --> Engine
     Graph --> Providers
 ```
@@ -111,13 +111,13 @@ retired crates kept in `components/legacy/`.
 
 ### Components
 
-A plugin exposes factories for `PluginSource`, `PluginTransformer`, `PluginSink`
+A plugin exposes factories for `PluginSource`, `PluginContinuousModel`, `PluginReaction`
 and `PluginService`; each component also implements `PluginComponent`. The
 factory describes its configuration, ports, schemas, completion behaviour and
 the capabilities it actually implements. Construction is configuration-only;
 activation and I/O belong to lifecycle operations.
 
-Reactions and transformers may opt into input-binding updates: the graph then
+Reactions and continuous models may opt into input-binding updates: the graph then
 supplies the actual producer endpoints and streams before startup and at
 processing boundaries, including after rebinding. Snapshot replacement is
 declared per reaction input port and must match the handlers the reaction registers.
@@ -125,7 +125,7 @@ declared per reaction input port and must match the handlers the reaction regist
 Start with the [plugin SDK guide](plugin-sdk/README.md) and the guide for the
 component's type: [sources](sources/SOURCE-GUIDE.md),
 [bootstrap providers](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md),
-[transformers](continuous-models/CONTINUOUS-MODEL-GUIDE.md) and
+[continuous models](continuous-models/CONTINUOUS-MODEL-GUIDE.md) and
 [reactions](reactions/REACTION-GUIDE.md). Network plugins share the
 [network contract and limits](network-common/NETWORK.md).
 
@@ -136,7 +136,7 @@ Bootstrap providers are negotiated through the bootstrap extension
 connected to its subscribers' `bootstrap` inputs; a paired provider is opened by
 its source's coordinator so that the snapshot and the change stream meet
 without a gap. The coordinator serves every subscriber of its source, and can
-also catch a returning subscriber up from the source's history. Handled-consumer factories use the consumer extension. An
+also catch a returning subscriber up from the source's history. Delivery reaction factories use the `delivery_reaction` extension. An
 interface being available in the SDK does not mean every connector supports it.
 
 ### Secret stores, identity providers and index providers
@@ -190,7 +190,7 @@ A plugin library exports `drasi_computation_plugin_metadata` and
 `drasi_computation_plugin_entry`, plus optional extensions negotiated
 separately: configuration, plugin information (`info_v1`: presentation and
 build provenance), providers, logging, management, activation credentials,
-recovery, position policy, bootstrap, bootstrap coordination, consumer,
+recovery, position policy, bootstrap, bootstrap coordination, delivery reaction,
 batching, source schema, output reads, output follow and telemetry. Host
 services such as admission, component state and credentials are bound at
 construction (`ServiceBindings`). The [plugin ABI guide](plugin-abi/README.md)
@@ -275,7 +275,7 @@ storage owners. A factory declares the services it needs once in
 | Source and bootstrap coordination | One source-owned initialization engine, query-scoped bootstrap handles and catch-up for returning subscribers | Application SQL access or a process-global registry |
 | Source data schema | Bounded reads of the active source's catalogue | SQL access or substitution of configuration metadata |
 | Output snapshot, replay and follow | Per-output providers over the component's own state, bounded answers and leases that end on stop, restart and release | A shared row store or unbounded streaming |
-| Handled consumers | The Host's delivery runner, retries and completion state; borrowed transactional state when selected | An independent plugin commit or atomic remote effects |
+| Delivery reactions | The Host's delivery runner, retries and completion state; borrowed transactional state when selected | An independent plugin commit or atomic remote effects |
 | Telemetry V1 and V2 | Operation context, completed spans and logs, metric registration and host sampling | Plugin-owned exporters or Rust layouts across FFI |
 | On-demand credentials | Bounded credential requests to the bound identity resource during an activation or an erasing dispose | Provider objects, cached credentials, or requests outside the activation |
 

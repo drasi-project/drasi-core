@@ -16,7 +16,7 @@ pub enum Store {
     /// through a bootstrap provider.
     Memory,
     /// A durable (RocksDB) store, the default store of every component:
-    /// sources admit their steps to a journal that their readers read from
+    /// sources admit their steps to a journal that their subscribers read from
     /// the start.
     Durable,
 }
@@ -191,7 +191,7 @@ impl Spec {
         self
     }
 
-    /// The producer `name` reads, if it is a reader.
+    /// The producer `name` reads, if it is a subscriber.
     pub fn input_of(&self, name: &str) -> Option<&str> {
         self.totals
             .get(name)
@@ -205,8 +205,8 @@ impl Spec {
             .or_else(|| self.views.get(name).map(|view| view.input.as_str()))
     }
 
-    /// The readers of `producer`, in name order.
-    pub fn readers_of(&self, producer: &str) -> Vec<String> {
+    /// The subscribers of `producer`, in name order.
+    pub fn subscribers_of(&self, producer: &str) -> Vec<String> {
         self.totals
             .keys()
             .chain(self.filters.keys())
@@ -358,7 +358,7 @@ impl Spec {
             .unwrap_or_else(|error| panic!("the spec's definition: {error}\n{}", self.to_json()))
     }
 
-    /// Renames component `from` to `to`, keeping its readers on it.
+    /// Renames component `from` to `to`, keeping its subscribers on it.
     pub fn rename(&mut self, from: &str, to: &str, id: Option<String>) {
         if let Some(mut source) = self.sources.remove(from) {
             source.id = id.clone();

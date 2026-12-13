@@ -30,12 +30,12 @@ graph keeps from its subscribers' saved progress; the declared dependency
 persistent or coordinated change sources require `persistence` of that
 storage, so the graph refuses wiring them to volatile (or undeclared) storage
 as an `Incompatible` binding before the source exists; they provide
-`persistence` and `restartableOutput` on `out`: a reader that kept its
+`persistence` and `restartableOutput` on `out`: a subscriber that kept its
 position resumes exactly after it. Volatile change sources claim neither and
 accept any resource. A managed slot is named after the instance, the graph
 and the source's ID, so it requires `stableComponentIds`. A coordinated source, and a volatile
 change source whose progress is on no persistent store, start after their
-readers (`startsAfterReaders`). The source does not check durability itself at
+subscribers (`startsAfterSubscribers`). The source does not check durability itself at
 start or feedback. The in-process wrapper in `drasi-source-postgres` declares
 the same description (`declaration`).
 
@@ -135,7 +135,7 @@ kinds.
 
 ### Progress records
 
-A progress record is an output without changes that consumers commit as this
+A progress record is an output without changes that subscribers commit as this
 source's cursor: a `ChangePosition` without an offset and with a logical
 sequence for change outputs (`GraphChangeCodec::encode_source_progress`), an
 empty committed transaction for whole-transaction outputs. The source emits
@@ -149,7 +149,7 @@ one at a position proven to hold no unhandled change:
   record at its commit LSN, and a primary keepalive becomes a record at its
   WAL end minus one. Every commit before a keepalive's WAL end has already
   been sent, and every later commit is at or after it, so nothing is
-  skipped. Other empty commits are dropped. Consumers commit the record and
+  skipped. Other empty commits are dropped. Subscribers commit the record and
   feedback, and the slot, follow.
 - **Streamed transactions.** The commit of a transaction that outgrew the
   buffering limits (change outputs).
@@ -273,7 +273,7 @@ only lower the boundary within that class, and `apply` checks it again.
 [CONFIGURATION.md](CONFIGURATION.md#settings)). InPlace (`reconnectBudgetMs`)
 applies to the running worker after a completed pause. Restart fields apply
 while stopped. Fields the cursor is bound to are `state` fields: a change builds
-the source again as a new one is and rebuilds its readers, but this source
+the source again as a new one is and rebuilds its subscribers, but this source
 cannot rebuild its slot for the new binding, so remove it (with erase) and add a
 new one instead. A `startLsn` change is a Restart only while the live object sees no
 committed cursor (the assessment's fingerprint names that fact, and apply

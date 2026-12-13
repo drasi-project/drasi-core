@@ -8,7 +8,7 @@ drasi-lib = { workspace = true, features = ["test-support"] }
 ```
 
 `drasi_lib::test_support::QueryTestControl` supplies an independent physical
-eligibility clock for a configured query added with `DrasiLib::add_query`.
+eligibility clock for a configured query added with `DrasiLib::add_continuous_model`.
 Attach it, by the query's name, before building:
 
 ```rust,ignore
@@ -20,8 +20,8 @@ let lib = DrasiLib::builder()
     .with_query_test_control_by_name(ComponentName::try_new("check")?, check.clone())
     .with_query_test_control_by_name(ComponentName::try_new("deadline")?, deadline.clone())
     .build().await?;
-lib.add_query(check_query).await?;
-lib.add_query(deadline_query).await?;
+lib.add_continuous_model(check_query).await?;
+lib.add_continuous_model(deadline_query).await?;
 ```
 
 After awaiting query readiness and establishing **query-applied input** ordering:

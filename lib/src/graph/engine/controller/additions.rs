@@ -269,7 +269,7 @@ impl Operations {
             .map(|(index, intent)| (*index, intent.clone()))
             .collect();
         let guarded_indices: BTreeSet<_> = guarded.iter().map(|(index, _)| *index).collect();
-        // Readers start before their producers (7.7).
+        // Subscribers start before their producers (7.7).
         guarded.sort_by_key(|(index, _)| {
             std::cmp::Reverse(graph.order.iter().position(|ordered| ordered == index))
         });

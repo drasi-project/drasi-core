@@ -84,7 +84,7 @@ pub struct BridgeSource {
 }
 
 /// The source's output snapshot: the producer's current contents the link
-/// carries, the starting state of its readers. A durable link carries none.
+/// carries, the starting state of its subscribers. A durable link carries none.
 struct CurrentContents {
     starting: Arc<StartingState>,
     dataset: String,

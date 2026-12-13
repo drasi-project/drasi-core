@@ -86,7 +86,7 @@ pub fn plugin() -> Result<PluginDefinition> {
 /// owner is persistent: it then resumes after a process restart, otherwise
 /// it starts again at `startPosition`. Either binding is accepted. Progress
 /// on no persistent store is ready only once each subscriber has recovered
-/// its own, so the source then starts after its readers. The barrier markers
+/// its own, so the source then starts after its subscribers. The barrier markers
 /// a `barrierTable` holds are named after the source's ID, so they require
 /// stable component IDs.
 pub fn declaration(
@@ -399,7 +399,7 @@ mod tests {
 
     /// The source's progress is its owner's cursor, so it provides
     /// `persistence` and a restartable output exactly when the bound owner
-    /// is persistent, and otherwise starts after its readers; it accepts
+    /// is persistent, and otherwise starts after its subscribers; it accepts
     /// either binding, and outputs carry no producer identity. Owned barrier
     /// markers require stable component IDs. Together the variants make
     /// every claim of the kind's lists.

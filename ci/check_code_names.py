@@ -9,14 +9,21 @@ messages, scripts and CI) must not say "native", "legacy" or "ordinary".
 Rust identifiers and Rust file names must not say "computation", and Rust
 paths must not use a "v1" module namespace: one plugin model exists, so its
 modules have topic names. They must not say "sink" for the output role (it is
-"reaction") or "bootstrapper" (it is "bootstrap provider"); a few reviewed
-names use "sink" in its general sense. String literals keep persisted format identifiers
+"reaction"), "bootstrapper" (it is "bootstrap provider") or "consumer" (a
+component that receives another's output is a subscriber); a few reviewed
+names use "sink" or "consumer" in another sense. String literals keep persisted format identifiers
 (such as "drasi.computation.schema/v1"), and prose may name the
 ComputationGraph feature. Comments and documentation may use any of these
 words, while the transition is described. The retired crates under
 components/legacy/ are kept for reference only and are not checked. Only
 files tracked by git are checked, so untracked build output (such as
 target-* folders) is ignored.
+
+"transformer" is retired everywhere outside components/legacy/: the role is a
+continuous model (docs/glossary.md). It is refused, in any case, in the names
+and contents of every tracked text file: identifiers, serialized names,
+strings, comments and documents alike, except the reviewed occurrences in
+RETIRED_ROLE_ALLOWED.
 """
 
 import ast
@@ -60,6 +67,8 @@ TRANSITIONAL_PARTS = {
     "sinks",
     "bootstrapper",
     "bootstrappers",
+    "consumer",
+    "consumers",
 }
 # Reviewed Rust names that use "sink" in its general sense (a destination for
 # values), not as the output component role.
@@ -70,7 +79,27 @@ TRANSITIONAL_ALLOWED_IDENTIFIERS = {
     # The bootstrap session's reply-state channel.
     "ReplyStateSink",
     "state_sink",
+    # The query's future-queue consumer: the worker that takes due items off
+    # the future queue (a work-queue consumer, not a subscriber).
+    "FutureQueueConsumer",
+    "AutoFutureQueueConsumer",
+    "auto_future_queue_consumer",
+    "TestFutureConsumer",
+    "set_future_consumer",
+    "terminate_future_consumer",
+    "future_consumer_shutdown_request",
 }
+# Reviewed Rust names that are allowed only in one file.
+TRANSITIONAL_ALLOWED_IN_FILE = {
+    # OpenTelemetry's CONSUMER span kind.
+    ("components/sources/otel/src/config.rs", "Consumer"),
+    # The future-queue consumer passed to the query's timer loop.
+    ("core/src/query/continuous_query.rs", "consumer"),
+    # A fixture module that consumes re-exported types.
+    ("xtask/src/bin/runtime-architecture/report.rs", "consumer"),
+}
+# The future-queue consumer's module file.
+TRANSITIONAL_ALLOWED_FILES = {"core/src/query/auto_future_queue_consumer.rs"}
 # The standard library's discarding writer.
 SINK_ALLOWED = re.compile(r"\bio::sink\b")
 # A "v1" module path segment, as in `computation::v1::Graph` or `mod v1`.
@@ -253,14 +282,46 @@ def transitional_violations(path, code):
     for number, line in enumerate(code.splitlines(), 1):
         for match in IDENTIFIER.finditer(line):
             word = match.group(0)
-            if word in TRANSITIONAL_ALLOWED_IDENTIFIERS:
+            if (word in TRANSITIONAL_ALLOWED_IDENTIFIERS
+                    or (path, word) in TRANSITIONAL_ALLOWED_IN_FILE):
                 continue
             if any(part.group(0).lower() in TRANSITIONAL_PARTS
                    for part in PART.finditer(word)):
                 found.append((number, word))
         if path not in V1_ALLOWED_FILES and V1_SEGMENT.search(line):
             found.append((number, "v1"))
-    if any(part.lower() in TRANSITIONAL_PARTS for part in re.split(r"[/._-]", path)):
+    if path not in TRANSITIONAL_ALLOWED_FILES and any(
+            part.lower() in TRANSITIONAL_PARTS for part in re.split(r"[/._-]", path)):
+        found.insert(0, (0, path))
+    return found
+
+
+RETIRED_ROLE = re.compile(r"transformer", re.IGNORECASE)
+# Reviewed occurrences of "transformer", by file, each with its reason.
+RETIRED_ROLE_ALLOWED = {
+    # The glossary names the word it retires.
+    "docs/glossary.md": re.compile(r'Not "transformer"'),
+}
+# A path into the retired crates' reference directory, which keeps the word.
+LEGACY_PATH = re.compile(r"components/legacy/[\w./-]*")
+
+
+def retired_role_violations(path, text):
+    """The word "transformer" in a tracked file's name or contents."""
+    found = []
+    allowed = RETIRED_ROLE_ALLOWED.get(path)
+    for number, line in enumerate(text.splitlines(), 1):
+        line = LEGACY_PATH.sub(lambda m: " " * len(m.group(0)), line)
+        if allowed:
+            line = allowed.sub(lambda m: " " * len(m.group(0)), line)
+        for match in RETIRED_ROLE.finditer(line):
+            start, end = match.start(), match.end()
+            while start and re.match(r"[\w-]", line[start - 1]):
+                start -= 1
+            while end < len(line) and re.match(r"[\w-]", line[end]):
+                end += 1
+            found.append((number, line[start:end]))
+    if RETIRED_ROLE.search(path):
         found.insert(0, (0, path))
     return found
 
@@ -293,13 +354,28 @@ def violations(path, text):
     return sorted(found + transitional, key=lambda item: item[0])
 
 
-def files(root):
+def tracked(root):
     listed = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=root, check=True, capture_output=True,
     ).stdout.decode().split("\0")
-    return sorted(path for path in listed if path and checked(path)
-                  and (root / path).is_file())
+    return sorted(path for path in listed if path and (root / path).is_file())
+
+
+def files(root):
+    return [path for path in tracked(root) if checked(path)]
+
+
+def text_files(root):
+    """Every tracked text file outside the reference directory."""
+    found = []
+    for path in tracked(root):
+        if path.startswith(EXCLUDED_PREFIXES) or path in EXCLUDED_FILES:
+            continue
+        data = (root / path).read_bytes()
+        if b"\0" not in data:
+            found.append((path, data.decode("utf-8", errors="replace")))
+    return found
 
 
 def main(argv):
@@ -311,8 +387,13 @@ def main(argv):
             location = path if number == 0 else f"{path}:{number}"
             print(f"{location}: {word}")
             failures += 1
+    for path, text in text_files(root):
+        for number, word in retired_role_violations(path, text):
+            location = path if number == 0 else f"{path}:{number}"
+            print(f"{location}: {word}")
+            failures += 1
     if failures:
-        print(f"{failures} retired plugin-model or transitional name(s) in code; "
+        print(f"{failures} retired or transitional name(s); "
               "see ci/check_code_names.py", file=sys.stderr)
         return 1
     return 0

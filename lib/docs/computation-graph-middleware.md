@@ -1,25 +1,25 @@
-# Middleware transformer
+# Middleware model
 
 [Usage](computation-graph-usage.md) |
 [Configuration](computation-graph-configuration.md) |
 [Implementation reference](computation-graph-reference.md)
 
-`MiddlewareTransformer` runs the same middleware used by Continuous Queries,
+`MiddlewareModel` runs the same middleware used by Continuous Queries,
 without requiring a query. Its input and output are graph-node and relationship
 changes using `GraphChangeCodec`.
 
 ```text
 Producer A --\
-             >-- MiddlewareTransformer --> query, transformer or reaction
+             >-- MiddlewareModel --> query, continuous model or reaction
 Producer B --/
 ```
 
 Each producer must expose a graph-change output port. It can be a source or
-another transformer. Query-result rows and custom record formats are rejected
+another continuous model. Query-result rows and custom record formats are rejected
 as incompatible; they are not silently converted into graph nodes.
 
 Middleware can also be a step inside a
-[TransactionTransformer](computation-graph-transactions.md). In that mode its
+[TransactionModel](computation-graph-transactions.md). In that mode its
 previous-element state is supplied by the container, and its writes commit with
 all the other steps rather than in a separate middleware transaction.
 
@@ -40,17 +40,17 @@ Configuration follows the query middleware format:
 
 - `middleware` declares named middleware instances with `kind`, `name` and `config`.
 - `pipeline` lists those names in execution order.
-- Every connected producer uses this sequence. Use separate transformers if
+- Every connected producer uses this sequence. Use separate continuous models if
   different producers need different sequences.
 
 With an existing `drasi` instance:
 
 ```rust,ignore
 use drasi_lib::graph::{
-    ComponentId, MiddlewareTransformer, MiddlewareTransformerDefinition, StreamId,
+    ComponentId, MiddlewareModel, MiddlewareModelDefinition, StreamId,
 };
 
-let definition = MiddlewareTransformerDefinition {
+let definition = MiddlewareModelDefinition {
     id: ComponentId::generate(),
     output_stream: StreamId::try_new("normalize/out")?,
     middleware: serde_json::from_value(serde_json::json!([
@@ -86,8 +86,8 @@ let definition = MiddlewareTransformerDefinition {
     pipeline: vec!["decode".into(), "parse".into(), "extract".into()],
 };
 
-let transformer =
-    MiddlewareTransformer::new(definition, drasi.middleware_registry())?;
+let model =
+    MiddlewareModel::new(definition, drasi.middleware_registry())?;
 ```
 
 This constructor keeps state in memory. Use the durable constructor below when
@@ -105,14 +105,14 @@ and invalid middleware configurations return errors.
 
 ## Connect components
 
-The transformer has an input named `in` and an output named `out`.
+The continuous model has an input named `in` and an output named `out`.
 Multiple producers can connect to `in`. Bind `out` to the same stream ID used
 in its definition.
 
 The following example uses memory-only middleware and connections. Durable
 middleware has stronger connection requirements, described below.
 
-This graph fragment assumes `producer_a`, `producer_b` and `consumer` are already
+This graph fragment assumes `producer_a`, `producer_b` and `subscriber` are already
 constructed boxed graph components with matching ports and graph-change formats:
 
 ```rust,ignore
@@ -128,8 +128,8 @@ let endpoint = |component: &str, port: &str| -> anyhow::Result<Endpoint> {
 let mut graph = Graph::builder("normalization")
     .source(producer_a)
     .source(producer_b)
-    .transformer(Box::new(transformer))
-    .reaction(consumer)
+    .continuous_model(Box::new(model))
+    .reaction(subscriber)
     .bind_stream(endpoint("a", "out")?, StreamId::try_new("a/out")?)
     .bind_stream(endpoint("b", "out")?, StreamId::try_new("b/out")?)
     .bind_stream(endpoint("normalize", "out")?, StreamId::try_new("normalize/out")?)
@@ -142,7 +142,7 @@ let mut graph = Graph::builder("normalization")
         Box::new(BoundedPipeConfig { capacity: 128 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint("normalize", "out")?, endpoint("consumer", "in")?),
+        EdgeDefinition::new(endpoint("normalize", "out")?, endpoint("subscriber", "in")?),
         Box::new(BoundedPipeConfig { capacity: 128 }),
     )
     .build()?;
@@ -152,9 +152,9 @@ graph.dispose().await?;
 ```
 
 The finite-source version of this arrangement is covered by the
-[transformer tests](../tests/computation_middleware.rs).
+[continuous model tests](../tests/transactions/middleware.rs).
 For a running instance, the component can also be supplied to
-`add_transformer_with_handle`, with its ports connected through graph control.
+`add_continuous_model_with_handle`, with its ports connected through graph control.
 
 The standard DrasiLib source/query/reaction wrapper nodes are services without
 data ports. Connect the appropriate graph source adapter or a component exposing
@@ -179,7 +179,7 @@ All seven existing kinds operate on this graph-change format:
 ordered graph changes. `unwind` is not stateless: it reads previous parent
 elements to determine which child records must be deleted.
 
-The transformer therefore keeps previous emitted elements in an owned index:
+The continuous model therefore keeps previous emitted elements in an owned index:
 in memory with `new`, or in persistent storage with `new_durable`. Patch updates
 merge missing properties when updating this saved view, as the query does after
 middleware processing. Middleware-specific skip/fail settings and patch
@@ -210,7 +210,7 @@ Replace the earlier constructor with:
 use std::num::NonZeroUsize;
 use drasi_lib::graph::DurableMiddlewareOptions;
 
-let transformer = MiddlewareTransformer::new_durable(
+let model = MiddlewareModel::new_durable(
     definition,
     drasi.middleware_registry(),
     provider, // Arc<dyn IndexProvider> backed by persistent storage
@@ -266,14 +266,14 @@ downstream query's different positions. Configure these adapters with
 middleware bootstrap/reset API. A source that binds another component's
 progress instead of its own port view is refused.
 
-When calling the transformer directly instead of through the graph, drain
+When calling the continuous model directly instead of through the graph, drain
 `on_wakeup`/`continue_transform` output before new input and call
 `delivery_completed(&outputs)` only after **all** branches accept durably.
 The graph driver performs these steps automatically.
 
 The [durability tests](../../lib-integration-tests/tests/middleware_durability.rs)
 show real storage reopening and Unwind cleanup. The
-[recovery tests](../tests/computation_middleware_recovery.rs) include complete
+[recovery tests](../tests/transactions/middleware_recovery.rs) include complete
 durable graph construction, fanout, source replay and injected storage failures.
 
 ## Event behaviour and limits
@@ -286,7 +286,7 @@ durable graph construction, fanout, source replay and injected storage failures.
 - The input event is not modified. Its annotations, source metadata, profiling,
   event time and source position are preserved, along with the reference to
   the input event.
-- The output uses the transformer's own stream and increasing sequence number.
+- The output uses the continuous model's own stream and increasing sequence number.
   Multiple input streams do not imply a new global event-time order.
 - Graph full replacements become delete-then-insert changes at the existing
   SourceChange conversion boundary. When the old record is supplied, its labels
@@ -300,7 +300,7 @@ durable graph construction, fanout, source replay and injected storage failures.
   intend it to run a second time.
 
 Successful stop/start retains the index and output counter. Failed or cancelled
-processing can leave incomplete internal work, so that transformer instance
+processing can leave incomplete internal work, so that continuous model instance
 requires reconstruction rather than pretending it can safely continue.
 Use a middleware's supported skip policy when bad records should not stop processing.
 
@@ -315,7 +315,7 @@ expands a very large array can still allocate a large result batch.
 
 ## Declarative construction and checks
 
-`MiddlewareTransformerFactory` is in `FactoryRegistry::standard()`.
+`MiddlewareModelFactory` is in `FactoryRegistry::standard()`.
 `definition.specification(registry_resource_id)` creates its specification.
 Supply a `ResourceRole::Middleware` resource containing
 `MiddlewareRegistryResource(Arc<MiddlewareTypeRegistry>)`. This is also compatible
@@ -324,7 +324,7 @@ with the existing `QueryMiddlewareResource` name.
 Its settings are `middleware` (array), `pipeline` (array) and, when durable,
 `outboxCapacity`; `stream`, `graphId` and `volatile` are derived settings that
 a graph definition fills in (4.5 of the graph definition specification). The
-[factory test](../tests/computation_middleware_factory.rs) shows the complete
+[factory test](../tests/transactions/middleware_factory.rs) shows the complete
 resource declaration and graph.
 
 For durable mode, use
@@ -337,10 +337,7 @@ dependency containing a `QueryIndexProviderResource`. An optional
 From the drasi-core repository root:
 
 ```bash
-cargo test --locked -p drasi-lib --features test-support \
-  --test computation_middleware --test computation_middleware_factory
-
-cargo test --locked -p drasi-lib --test computation_middleware_recovery
+cargo test --locked -p drasi-lib --features test-support --test transactions middleware
 
 cargo test --locked -p lib-integration-tests \
   --test middleware_durability

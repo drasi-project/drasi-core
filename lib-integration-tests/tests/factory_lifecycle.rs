@@ -117,7 +117,7 @@ struct ItemLogSource {
 #[async_trait]
 impl Component for ItemLogSource {
     /// It numbers each item by its position in the log, the same in every
-    /// process, so a reader that kept its position restarts from it (M1.a).
+    /// process, so a subscriber that kept its position restarts from it (M1.a).
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
         drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::output(
             drasi_lib::graph::Capability::RestartableOutput,

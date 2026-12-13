@@ -13,7 +13,7 @@
 //! The compile runs twice. The first pass gives each new component a
 //! placeholder named after it, which every run gives alike, and learns its
 //! fingerprints and graph facts; the IDs are derived from those in
-//! dependency order, so a producer's new ID gives its readers new IDs; the
+//! dependency order, so a producer's new ID gives its subscribers new IDs; the
 //! second pass compiles with them.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -164,7 +164,7 @@ impl FedInputFactory {
 #[async_trait]
 impl ComponentFactory for FedInputFactory {
     /// The factory keeps the input's sequence across rebuilds in this
-    /// process, so a reader that kept its position after a restart gets
+    /// process, so a subscriber that kept its position after a restart gets
     /// exactly what follows it (`restartableOutput`).
     fn declare(
         &self,
@@ -674,10 +674,10 @@ async fn next_numbered(
 
 /// A durable query moved to a new store loses its state, so it begins a new
 /// numbering at a new, higher incarnation that the graph assigns. Its
-/// durable reader is rebuilt with it, so it takes the query's restarted
+/// durable subscriber is rebuilt with it, so it takes the query's restarted
 /// numbering as new output rather than as repeats of what it already read.
 #[tokio::test]
-async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_its_readers(
+async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_its_subscribers(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let store = Arc::new(RedbConfigurationStore::new(
@@ -794,7 +794,7 @@ async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_
         sequence <= 3,
         "the moved query kept its numbering ({sequence})"
     );
-    // Its rebuilt reader takes that numbering as new output.
+    // Its rebuilt subscriber takes that numbering as new output.
     assert_eq!(next_numbered(&mut query).await?.2, json!(4));
     core.shutdown().await?;
     Ok(())
@@ -1254,7 +1254,7 @@ async fn removing_a_durable_query_erases_everything_it_holds() -> Result<()> {
 /// Removing a durable query that reads its source through a durable `qos`
 /// journal releases its read position: the journal holds nothing back for
 /// it, so the source keeps writing past the journal's capacity and the
-/// other reader receives every change.
+/// other subscriber receives every change.
 #[tokio::test]
 async fn removing_a_journal_reader_releases_its_cursor() -> Result<()> {
     let directory = tempfile::tempdir()?;
@@ -3996,7 +3996,7 @@ reactions:
 
     /// Shutdown ends the process's memory pipes: the application keeps what
     /// its channel accepted, the changes still in the pipe go with it, and
-    /// the next instance's reaction, a new volatile reader without a
+    /// the next instance's reaction, a new volatile subscriber without a
     /// snapshot input, starts at the query's live position. Nothing arrives
     /// twice.
     #[tokio::test]

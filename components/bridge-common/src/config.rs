@@ -541,7 +541,7 @@ pub fn identifier(value: &str) -> Result<()> {
 /// `persistence`, under a restart-stable producer identity, and carries no
 /// starting state; a volatile profile publishes under a new volatile
 /// identity on every construction and serves the producer's current
-/// contents the link carries as its readers' starting state.
+/// contents the link carries as its subscribers' starting state.
 pub fn receiver_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     profile: Profile,

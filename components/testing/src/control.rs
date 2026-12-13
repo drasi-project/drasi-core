@@ -51,7 +51,7 @@ impl SourceControl {
 
     /// How many starting states the source's bootstrap provider has served.
     /// A served starting state holds the rows of the step the source had
-    /// emitted when it was read, with no cut: a reader takes it correctly
+    /// emitted when it was read, with no cut: a subscriber takes it correctly
     /// only while the source emits nothing, so a test waits for it before
     /// asking for more steps.
     pub fn served(&self) -> u64 {

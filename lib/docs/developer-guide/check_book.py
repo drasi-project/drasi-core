@@ -188,7 +188,7 @@ def compile_contexts(project):
         "journal-binding": f"journal: Arc<QosChannel>, {batch}",
         "external-handler": "items",
         "source-transaction": "items",
-        "transaction-container": f"definition: TransactionTransformerDefinition, registry: Arc<TransactionalTransformerRegistry>, {provider}",
+        "transaction-container": f"definition: TransactionModelDefinition, registry: Arc<TransactionalContinuousModelRegistry>, {provider}",
         "shared-pipe": "channel: Arc<QosChannel>, journal_resource_id: ResourceId, group_resource_id: ResourceId",
         "query-factory": "",
         "provider-resource": f"{provider}, {batch}, indexes: ResourceId, specification: ComponentSpecification, factory: Arc<dyn ComponentFactory>",

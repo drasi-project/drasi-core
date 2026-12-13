@@ -494,7 +494,7 @@ mod tests {
             ensure!(error.to_string().contains("managed configuration must be changed"));
             // The query plugin plans its own configuration updates.
             let mut next = core.export_definition(ExportOptions::default()).await?;
-            next.models
+            next.continuous_models
                 .get_mut("low-stock")
                 .context("exported definition omitted the query")?
                 .config

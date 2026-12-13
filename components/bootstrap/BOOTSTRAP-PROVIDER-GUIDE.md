@@ -10,7 +10,7 @@ for an unpaired provider.
 A bootstrap factory is a declared graph component like a source or reaction. The
 Host registers each factory as a `BootstrapProvider` node whose single
 bootstrap output (`snapshot`) is connected to a source's bootstrap input, or
-directly to a transformer's or query's bootstrap input. Compatibility between
+directly to a continuous model's or query's bootstrap input. Compatibility between
 the provider and what it is connected to is declared and checked when that
 edge binds, never inferred from configuration keys, plugin identities or a
 first session.
@@ -58,7 +58,7 @@ Sources declare the other side in the relational facts of their own
 
 The Host owns every bootstrap port and declares its facts: a source's
 bootstrap input relays sessions to the provider there (`sourceRelay`), and its
-bootstrap output completes as that provider does (`relayed`); a transformer's
+bootstrap output completes as that provider does (`relayed`); a continuous model's
 bootstrap input accepts quiescent or durable initialization per its
 `quiescent_bootstrap`/`durable_bootstrap` capability; a query's bootstrap
 input accepts durable initialization. Plugins never declare bootstrap port
@@ -169,7 +169,7 @@ every `BootstrapRequest` (`labels`), a source relay forwards them unchanged,
 and the Host passes them to the provider in `BootstrapSession::labels` (paired
 providers receive them through the coordinator's `open`). A query whose
 middleware or input pipelines can rename labels, or that matches a node or
-relation without a label, sends none, which means unrestricted. Transformers
+relation without a label, sends none, which means unrestricted. Continuous models
 send none: their own snapshot is not bounded by a downstream query's labels.
 
 Providers select at selection time, not by filtering records: a table,
@@ -184,7 +184,7 @@ configured.
 A provider serving a source's namespace never configures the source: the
 graph relation supplies it (`served_source` in drasi-lib). Connected to a
 source's bootstrap input, the provider serves that source and its single
-output stream; connected directly to a query's or transformer's bootstrap
+output stream; connected directly to a query's or continuous model's bootstrap
 input, it serves the single source that subscriber reads (the producer of its
 data inputs). The Host passes the result in `BootstrapSession::served`;
 `BootstrapSession::served()` fails if it is missing. A subscriber that reads no

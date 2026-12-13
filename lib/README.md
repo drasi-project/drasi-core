@@ -54,7 +54,7 @@ reference example does not need them.
 **ComputationGraph is the only runtime in this branch**, including builds with
 `--no-default-features`. It owns running components, keeps failed additions
 visible, supports dependency-aware changes and lets independent queries run in
-parallel. Sources, queries, transformers and reactions are graph components built
+parallel. Sources, queries, continuous models and reactions are graph components built
 by plugins (see [Plugin Architecture](#plugin-architecture)); there
 is no second execution engine.
 
@@ -85,15 +85,15 @@ Start with the guide for your task:
 | [drasi-lib developer book](docs/developer-guide/README.md) | A linear path from an application through queries, composition, recovery, deployment and operations |
 | [Maintainer's guide](docs/computation-graph-maintainers-guide.md) | Runtime ownership, execution and recovery design, ComponentGraph contrasts, and code navigation for engineers changing Drasi |
 | [Design](docs/computation-graph-design.md) | How components, execution, ordering, storage and cleanup fit together |
-| [Query transformer plugin design](docs/computation-graph-query-transformer-design.md) | Shared implementation, explicit factory integration, remaining parity gaps and no-loss query/bootstrap/recovery gates |
+| [Continuous Query plugin design](docs/computation-graph-query-plugin-design.md) | Shared implementation, explicit factory integration, remaining parity gaps and no-loss query/bootstrap/recovery gates |
 | [Schemas, ports, and pipes](docs/computation-graph-schemas-ports-pipes.md) | A layered explanation of data contracts, connections, pipe choices, guarantees, and limitations |
 | [Usage](docs/computation-graph-usage.md) | A runnable example, readiness, results and shutdown |
 | [Configuration](docs/computation-graph-configuration.md) | Exact settings, defaults, queue limits, source order and recovery choices |
-| [Middleware transformer](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
-| [Stateful view transformer](../components/continuous-models/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful transformer runtime |
+| [Middleware model](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
+| [Continuous View](../components/continuous-models/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful continuous model runtime |
 | [Source-time merging](docs/computation-graph-time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
 | [Plugin SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
-| [Transaction transformer](docs/computation-graph-transactions.md) | Run a linear transformer sequence with one commit and isolated per-step state |
+| [Transaction model](docs/computation-graph-transactions.md) | Run a linear continuous model sequence with one commit and isolated per-step state |
 | [Implementation reference](docs/computation-graph-reference.md) | API types, state transitions, custom components, connections and code locations |
 | [Runtime architecture review](docs/runtime-architecture.md) | Ownership diagrams, complete type inventory, cardinality matrix, namespace LOC heatmap and repeatable drift review |
 | [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin source and reaction work, with priorities, scope and completion criteria |
@@ -184,7 +184,7 @@ async fn main() -> anyhow::Result<()> {
         .with_components(components)
         .build()
         .await?;
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(ComponentName::try_new("high-temp")?)
             .query("MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id, s.temperature")
             .with_input_by_name(ComponentName::try_new("sensors")?)
@@ -289,7 +289,7 @@ preconstructed objects with their own UUIDs requires
 | `with_components(ComponentBatch)` | Graph components, resources and connections added at build (chainable) | — |
 | `with_component_batch_factory(...)` | A batch built from the identities DrasiLib assigns | — |
 | `with_allow_external_component_ids(bool)` | Permit caller-assigned UUIDs and preconstructed objects | `false` |
-| `with_definition_yaml(text)` / `with_definition_file(path)` | Seed the instance from a graph definition; a query is a `drasi.query/indexed` transformer | — |
+| `with_definition_yaml(text)` / `with_definition_file(path)` | Seed the instance from a graph definition; a query is a `drasi.query/indexed` continuous model | — |
 | `with_application_component(name, constructor)` | Constructor of a `kind: application` component of the definition | — |
 | `with_management_resources(Arc<dyn ManagementResourceResolver>)` | Resolves the resources the definition's components use | None |
 | `with_priority_queue_capacity(usize)` | Default event queue capacity | `10,000` |
@@ -331,7 +331,7 @@ let config = Query::gql(ComponentName::try_new("active-orders")?)
 | Method | Description | Default |
 |--------|-------------|---------|
 | `query(impl Into<String>)` | Cypher or GQL query string | **Required** |
-| `with_input_by_name(ComponentName)` | Consume an upstream component (a source, another query or a transformer) by name | **Required** (at least one input) |
+| `with_input_by_name(ComponentName)` | Consume an upstream component (a source, another query or a continuous model) by name | **Required** (at least one input) |
 | `with_input_by_id(ComponentId)` | Consume an upstream component by its UUID | — |
 | `with_input_port_by_name(ComponentName, PortId)` / `with_input_port_by_id(ComponentId, PortId)` | Consume a named output port of an upstream component | — |
 | `with_input_pipeline_by_name(ComponentName, Vec<String>)` / `with_input_pipeline_by_id(ComponentId, Vec<String>)` | Consume with a named middleware pipeline | — |
@@ -450,26 +450,26 @@ let source = ComponentName::try_new("my-source")?;
 let query = ComponentName::try_new("my-query")?;
 let reaction = ComponentName::try_new("my-reaction")?;
 
-// Add graph components (sources, transformers and reactions) with their
+// Add graph components (sources, continuous models and reactions) with their
 // connections; a component starts immediately when the instance is running
 // and its auto_start is true.
 core.add_components(batch).await?;
-core.add_query(query_config).await?;
+core.add_continuous_model(query_config).await?;
 
 // Remove. Removing a component erases everything it holds.
 core.remove_source_by_name(&source).await?;
-core.remove_query_by_name(&query).await?;
+core.remove_continuous_model_by_name(&query).await?;
 core.remove_reaction_by_name(&reaction).await?;
 
-// Update a query. The registered factory assesses the change; the UUID and
-// name stay.
-core.update_query_by_name(&query, new_query_config).await?;
+// Update a continuous model, such as a query. The registered factory assesses
+// the change; the UUID and name stay.
+core.update_continuous_model_by_name(&query, new_query_config).await?;
 
 // Start / stop individual components
 core.start_source_by_name(&source).await?;
 core.stop_source_by_name(&source).await?;
-core.start_query_by_name(&query).await?;
-core.stop_query_by_name(&query).await?;
+core.start_continuous_model_by_name(&query).await?;
+core.stop_continuous_model_by_name(&query).await?;
 core.start_reaction_by_name(&reaction).await?;
 core.stop_reaction_by_name(&reaction).await?;
 
@@ -486,14 +486,14 @@ as [managed configuration](docs/managed-configuration.md) describes. A
 preconstructed component cannot be updated in place; remove it and add its
 replacement.
 
-`stop_query_by_name()` and `stop_query_by_id()` also clean up queries in `Error`,
+`stop_continuous_model_by_name()` and `stop_continuous_model_by_id()` also clean up continuous models, such as queries, in `Error`,
 including failures during startup or bootstrap. They release active
 subscriptions and processing tasks before reporting `Stopped`, while preserving
 the query configuration and persisted state.
 Stopping acknowledges the failure; its details remain in the component events,
 and the next start retries the query, including a failed construction. A terminal
 construction failure stays in `Error` until the query is updated or removed.
-The managed `stop_query_by_*()` command rejects an already stopped query with an
+The managed `stop_continuous_model_by_*()` command rejects an already stopped query with an
 "already stopped" error. In contrast, calling a query runtime's `Query::stop()`
 directly is idempotent and returns `Ok(())` when already stopped.
 Updating or removing a failed query, and stopping the instance, also release its
@@ -509,7 +509,7 @@ is idempotent.
 ### Inspecting Components
 
 ```rust
-use drasi_lib::{AssignedQueryConfig, ComponentName, ComponentStatus, DrasiLibConfig};
+use drasi_lib::{AssignedContinuousModelConfig, ComponentName, ComponentStatus, DrasiLibConfig};
 
 let source = ComponentName::try_new("my-source")?;
 let query = ComponentName::try_new("my-query")?;
@@ -517,7 +517,7 @@ let reaction = ComponentName::try_new("my-reaction")?;
 
 // List components with their UUID, name and current status
 let sources = core.list_sources().await?;       // Vec<ComponentListEntry>
-let queries = core.list_queries().await?;
+let models = core.list_continuous_models().await?; // queries and other continuous models
 let reactions = core.list_reactions().await?;
 
 // Get status of a specific component
@@ -525,18 +525,19 @@ let status: ComponentStatus = core.get_source_status_by_name(&source).await?;
 
 // Get detailed info (type, status, configuration metadata)
 let info = core.get_source_info_by_name(&source).await?;     // -> SourceRuntime
-let info = core.get_query_info_by_name(&query).await?;       // -> QueryRuntime
+let info = core.get_continuous_model_info_by_name(&query).await?; // -> ContinuousModelRuntime
 let info = core.get_reaction_info_by_name(&reaction).await?; // -> ReactionRuntime
 
 // Use the typed identity variant when a ComponentId is already available
 let query_id = core.component_by_name(&query)?.id().clone();
-let status = core.get_query_status_by_id(&query_id).await?;
+let status = core.get_continuous_model_status_by_id(&query_id).await?;
 
 // Query results are not read from DrasiLib: they reach the application
 // through its reactions (see "Basic Example").
 
-// Get query configuration
-let config: AssignedQueryConfig = core.get_query_config_by_name(&query).await?;
+// Get a continuous model's configuration
+let config: AssignedContinuousModelConfig =
+    core.get_continuous_model_config_by_name(&query).await?;
 
 // Export full DrasiLib configuration
 let config: DrasiLibConfig = core.current_config().await?;
@@ -697,7 +698,7 @@ let core = DrasiLib::builder()
     .with_components(sensors)
     .build()
     .await?;
-core.add_query(
+core.add_continuous_model(
     Query::cypher(ComponentName::try_new("my-query")?)
         .query("MATCH (n:Sensor) RETURN n")
         .with_input_by_name(ComponentName::try_new("sensors")?)
@@ -831,7 +832,7 @@ pub struct LogMessage {
     pub message: String,
     pub instance_id: String,          // DrasiLib instance that owns the component
     pub component_id: ComponentId,    // The component's UUID
-    pub semantic_kind: ComponentSemanticKind, // Source, Transformer, Query, Reaction, ...
+    pub semantic_kind: ComponentSemanticKind, // Source, ContinuousModel, ContinuousQuery, Reaction, ...
     pub metadata: Option<LogMetadata>, // Native log details, when supplied
 }
 ```
@@ -859,19 +860,19 @@ Enabled profiles instrument the owning graph's actual operation boundaries:
 
 | Detail | Supported spans |
 |---|---|
-| Basic | Source publication, transformer/query processing, single/batch reaction handling, bootstrap, scheduled/replay attempts, start/stop/reconfigure, and control requests |
+| Basic | Source publication, continuous model processing, single/batch reaction handling, bootstrap, scheduled/replay attempts, start/stop/reconfigure, and control requests |
 | Debug | Query input/output preparation and finalization, inner evaluation, query-owned commits, pipe acceptance, output confirmation, and supported acknowledgements |
 
 Publication excludes idle `next()` waiting; batch handling excludes collection.
 Processing excludes later forwarding, confirmation, and acknowledgement. Reaction
 completion stays `accepted` or `handled` according to its declared contract.
 Query input processing and input-driven continuations use `query.process`;
-transformers use `transformer.process`, and bounded service work retains
+continuous models use `continuous_model.process`, and bounded service work retains
 `component.process`.
 `query.evaluate` measures the evaluator-only boundary, not the full query
 callback.
 Debug output confirmation similarly uses `query.confirm_outputs` or
-`transformer.confirm_outputs`, and `component.confirm_outputs` for
+`continuous_model.confirm_outputs`, and `component.confirm_outputs` for
 unclassified components.
 This is the producing component's hook after outgoing acceptance, not proof
 that downstream reactions have completed. The metric operation label remains
@@ -925,7 +926,7 @@ tracing. The `up` gauge follows lifecycle/readiness, not idle or backpressure.
 Queue observations use one graph-scoped identity per physical owner, including
 shared ranked queues and multicast. Volatile depth describes queued deliveries;
 QoS/retained depth describes unique retained records still owed to at least one
-non-retired consumer, including delivered-but-unacknowledged work. Completed
+non-retired subscriber, including delivered-but-unacknowledged work. Completed
 retained history is excluded. Disconnection does not retire an obligation.
 Only confirmed durable mutations update these observations; page-cache movement,
 staging and receipt lookups do not. Blocking counts once per waiting attempt;
@@ -1119,7 +1120,7 @@ fenced. `require_plugin_metrics()` is validated against the actual plugin
 capability before construction. See the [plugin SDK guide](../components/plugin-sdk/README.md#telemetry-registration-foundations)
 for API and compatibility details.
 
-For a runnable HTTP source -> arithmetic transformer -> query -> handled
+For a runnable HTTP source -> Continuous Arithmetic -> query -> handled
 callback trace, see the [observability demonstration](../examples/lib/observability/README.md).
 The current demo statically registers plugin SDK components and includes a live
 metrics/correlated-log dashboard, local Jaeger, and an exact trace-shape verifier.
@@ -1245,7 +1246,7 @@ drasi-continuous-query = { path = "../drasi-core/components/continuous-models/qu
 | `middleware-jq` | Transform | Apply jq expressions to incoming data |
 
 Hosts that construct graph middleware components themselves (for example the
-host-sdk `HostManagementResources` or the transactional transformer registry)
+host-sdk `HostManagementResources` or the transactional continuous model registry)
 take the registry from the plugin:
 `drasi_continuous_query::default_middleware_registry()`.
 
@@ -1282,7 +1283,7 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
 
 ## Plugin Architecture
 
-Sources, transformers (including the continuous query), reactions, bootstrap
+Sources, continuous models (including the continuous query), reactions, bootstrap
 providers and secret-store, identity and index providers are **plugins**. A plugin publishes factories with
 [`drasi-plugin-sdk`](../components/plugin-sdk/README.md);
 a host loads it as a shared library or links it statically
@@ -1290,7 +1291,7 @@ a host loads it as a shared library or links it statically
 [Host SDK](../components/host-sdk/README.md). Plugins in this repository are in
 the [`components`](../components/PLUGINS.md) type folders,
 with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),
-[transformers](../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md),
+[continuous models](../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md),
 [reactions](../components/reactions/REACTION-GUIDE.md) and
 [bootstrap providers](../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
 Built-in application components are described in
@@ -1316,11 +1317,11 @@ exactly-once delivery. Retention gaps follow the configured recovery policy.
 Query -> Outbox -> Delivery -> Reaction handler -> External effect
            ^                                      |
            | replay after saved position          | success
-           +------------- Consumer progress <-----+
+           +------------- Subscriber progress <-----+
 ```
 
 1. Each query retains its recent results in an **outbox** (configurable via `with_outbox_capacity`).
-2. A reaction records its **consumer progress** after successful handling, not merely after admission. The saved position includes the query configuration/output identity.
+2. A reaction records its **subscriber progress** after successful handling, not merely after admission. The saved position includes the query configuration/output identity.
 3. On restart, the runtime replays missed results from the outbox starting after that position.
 4. If the position falls behind the outbox (gap), the query's recovery policy and the reaction's declared recovery decide what happens.
 
@@ -1378,40 +1379,43 @@ shows a handler. Results are changes to rows, not just plain JSON rows.
 
 ## YAML Configuration
 
-Queries can be defined in YAML and loaded at startup. Graph components are
-declared programmatically or through [managed configuration](docs/managed-configuration.md).
+Continuous models, such as queries, can be defined in YAML and loaded at
+startup. Graph components are declared programmatically or through
+[managed configuration](docs/managed-configuration.md).
 
 ```yaml
 id: my-app
 priorityQueueCapacity: 50000
 
-queries:
-  - name: high-temp-alerts
-    query: |
-      MATCH (s:Sensor)
-      WHERE s.temperature > 75
-      RETURN s.id, s.temperature, s.location
-    queryLanguage: cypher
-    inputs:
-      - sensors
-    autoStart: true
-    enableBootstrap: true
+continuousModels:
+  - query:
+      name: high-temp-alerts
+      query: |
+        MATCH (s:Sensor)
+        WHERE s.temperature > 75
+        RETURN s.id, s.temperature, s.location
+      queryLanguage: cypher
+      inputs:
+        - sensors
+      autoStart: true
+      enableBootstrap: true
 
-  - name: cross-source
-    query: |
-      MATCH (o:Order)-[:PLACED_BY]->(c:Customer)
-      WHERE o.status = 'pending'
-      RETURN o.id, c.email, o.total
-    inputs:
-      - orders
-      - customers
-    joins:
-      - id: PLACED_BY
-        keys:
-          - label: Order
-            property: customer_id
-          - label: Customer
-            property: id
+  - query:
+      name: cross-source
+      query: |
+        MATCH (o:Order)-[:PLACED_BY]->(c:Customer)
+        WHERE o.status = 'pending'
+        RETURN o.id, c.email, o.total
+      inputs:
+        - orders
+        - customers
+      joins:
+        - id: PLACED_BY
+          keys:
+            - label: Order
+              property: customer_id
+            - label: Customer
+              property: id
 ```
 
 ### Loading YAML
@@ -1435,8 +1439,8 @@ if let Some(capacity) = config.priority_queue_capacity {
 // A batch with sources named "sensors", "orders" and "customers" and the
 // application's reactions.
 let core = builder.with_components(components).build().await?;
-for q in &config.queries {
-    core.add_query(q.clone()).await?;
+for model in &config.continuous_models {
+    core.add_continuous_model(model.clone()).await?;
 }
 ```
 
@@ -1462,7 +1466,7 @@ Keys are camelCase and unknown keys are refused. Durations are milliseconds.
 | `resource_construction_timeout_ms` | `resourceConstructionTimeoutMs` | `Option<u64>` | `30000` |
 | `cleanup_timeout_ms` | `cleanupTimeoutMs` | `Option<u64>` | `5000` |
 | `feedback_shutdown` | `feedbackShutdown` | `bool` | `false` |
-| `queries` | `queries` | `Vec<QueryConfig>` | `[]`; the builder does not read it (declare each with `add_query`); `current_config` reports the declared queries |
+| `continuous_models` | `continuousModels` | `Vec<ContinuousModelConfig>` | `[]`; each entry is `query` (a `QueryConfig`) or `entry` (a graph definition entry); the builder does not read it (declare each with `add_continuous_model`); `current_config` reports the declared continuous models |
 
 ### `QueryConfig` Fields
 

@@ -242,7 +242,7 @@ fn a_rename_with_id_updates_only_the_name() {
 /// A component that every other kind of stored fact names: inputs in
 /// derived settings and in the input order, a `snapshots` output, a control
 /// input, a component position in a plugin's `config`, and references
-/// written in its own entry and in a reader's input.
+/// written in its own entry and in a subscriber's input.
 const NAMED: &str = r#"
 version: 1
 parameters:

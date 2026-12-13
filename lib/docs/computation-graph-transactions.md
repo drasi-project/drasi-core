@@ -1,14 +1,14 @@
-# Transaction transformer
+# Transaction model
 
 [Design](computation-graph-design.md) |
 [Usage](computation-graph-usage.md) |
 [Middleware](computation-graph-middleware.md)
 
-`TransactionTransformer` owns a linear sequence of transactional steps.
+`TransactionModel` owns a linear sequence of transactional steps.
 It is one component in the graph, not a nested graph:
 
 ```text
-upstream --> TransactionTransformer [first --> second --> third] --> downstream
+upstream --> TransactionModel [first --> second --> third] --> downstream
 ```
 
 There are **no pipes, queues or independently scheduled tasks between the steps**.
@@ -47,7 +47,7 @@ result commit together. Notifications never destructively remove scheduled work.
 The query factory enables pending-output tracking and replay. A query is not an ordinary linear step and cannot be nested
 into a transaction container.
 
-Non-query transformers may negotiate `scheduled_processing` through
+Continuous models other than Continuous Queries may negotiate `scheduled_processing` through
 their existing indexed-processing resource. Request/replace/cancel and explicit
 claim/completion enlist in that actual transaction; deadline observations
 publish only after commit. Its qualified RocksDB profile requires persistent
@@ -100,7 +100,7 @@ hold the storage transaction while waiting. Journal appends and receipts join
 the existing producer commit; subsequent forwarding reuses the receipts.
 Transaction participants inside that host container use the same commit
 through their existing state mailbox; no ABI extension or plugin storage handle
-is needed. This does not upgrade standalone transformers or external reactions.
+is needed. This does not upgrade standalone continuous models or external reactions.
 See [construction and limits](computation-graph-qos.md#shared-produceroutput-commits).
 
 Quiesced producer stop preserves journal delivery. Aborting active storage
@@ -110,11 +110,11 @@ processors in a group or make external effects transactional. Ordinary
 separate-store configurations retain the forwarding confirmation described
 above. Plugin services and packaged Server configuration remain separate work.
 
-## Which transformers can participate
+## Which continuous models can participate
 
-Ordinary graph transformers still implement `Transformer` and run independently.
+Continuous models implement `ContinuousModel` and run independently.
 An implementor opts into participation by additionally implementing
-`TransactionalTransformer`.
+`TransactionalContinuousModel`.
 
 The additional trait declares executable input/output schemas and provides:
 
@@ -143,9 +143,9 @@ ports, and independently scheduled work. Sources and reactions are not members.
 The container itself does not implement the participation trait, so transaction
 containers cannot be nested.
 
-`MiddlewareTransformer` implements the new trait and is in the standard
+`MiddlewareModel` implements the new trait and is in the standard
 transactional registry. Its ordinary and independently durable modes remain
-available. Other transformers are **not automatically transactional participants**. Query
+available. Other continuous models are **not automatically transactional participants**. Query
 execution uses the dedicated body described above, not the linear participation
 trait.
 
@@ -185,12 +185,12 @@ ComputationGraph itself is always available. This example uses
 use std::{num::NonZeroUsize, sync::Arc};
 use drasi_lib::graph::*;
 
-let registry = Arc::new(TransactionalTransformerRegistry::standard(
+let registry = Arc::new(TransactionalContinuousModelRegistry::standard(
     drasi.middleware_registry(),
 ));
 
 let transaction_id = ComponentId::generate();
-let definition = TransactionTransformerDefinition {
+let definition = TransactionModelDefinition {
     graph_id: "processing".into(),
     id: transaction_id.clone(),
     output_stream: StreamId::try_new("decode-and-parse/out")?,
@@ -236,16 +236,16 @@ let definition = TransactionTransformerDefinition {
     ],
 };
 
-let transformer = TransactionTransformer::new(
+let model = TransactionModel::new(
     definition,
     registry,
     provider, // Arc<dyn IndexProvider>
 ).await?;
 ```
 
-Applications can register additional `TransactionalTransformerFactory`
-implementations. Such factories return `Box<dyn TransactionalTransformer>`;
-a boolean configuration flag cannot turn an ordinary transformer into one.
+Applications can register additional `TransactionalContinuousModelFactory`
+implementations. Such factories return `Box<dyn TransactionalContinuousModel>`;
+a boolean configuration flag cannot turn an ordinary continuous model into one.
 
 ## Storage, connections and recovery
 
@@ -273,7 +273,7 @@ For query-result inputs, the container checks the persistent query's identity,
 reset generation and result sequence rather than an inherited raw-source cursor
 or a replay delivery number. Volatile query results and snapshot/skip control
 batches are rejected. Generic producers must supply stable stream identities and
-sequences across restart. A preceding durable transformer instead supplies its
+sequences across restart. A preceding durable continuous model instead supplies its
 verified logical output position.
 
 Reopen with the same graph/component identity, ordered step IDs, implementations,
@@ -284,18 +284,18 @@ existing 64 MiB envelope encoding limit.
 
 ## Declarative graph construction
 
-`TransactionTransformerFactory` is registered in `FactoryRegistry::standard()`.
+`TransactionModelFactory` is registered in `FactoryRegistry::standard()`.
 Use:
 
 ```rust,ignore
 let specification = definition.specification(
     &registry,
-    ResourceId::try_new("transformer-registry")?,
+    ResourceId::try_new("transactional-registry")?,
     ResourceId::try_new("shared-storage")?,
 )?;
 ```
 
-Provide `TransactionalTransformerRegistryResource` with role `Component` and
+Provide `TransactionalContinuousModelRegistryResource` with role `Component` and
 `QueryIndexProviderResource` with role `IndexBackend`. The latter is the existing
 provider wrapper; no hidden query is created. An optional `source_progress`
 dependency can supply the container's `QuerySourceProgressResource`.
@@ -315,7 +315,7 @@ pretending they are independently running graph nodes.
 From the drasi-core repository root:
 
 ```bash
-cargo test --locked -p drasi-lib --test computation_transaction_transformer
+cargo test --locked -p drasi-lib --features test-support --test transactions transaction_model
 ```
 
 The tests cover one shared commit, isolated state, failure and cancellation

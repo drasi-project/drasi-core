@@ -99,7 +99,7 @@ also remain alongside corrected group-keyed rows.
 
 Reconstruct affected queries completely from authoritative source data,
 preferably into a new query/state namespace. Verify the new snapshot before
-switching consumers and coordinate downstream snapshots/checkpoints. Do not
+switching subscribers and coordinate downstream snapshots/checkpoints. Do not
 guess which old row to remove by matching its value, discard only output rows
 while retaining incompatible indexes/checkpoints, or silently reset stored data.
 

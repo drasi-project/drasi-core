@@ -1,7 +1,7 @@
 # Reaction input: standard graph changes from any producer
 
 Every reaction accepts the **default graph-change schema**
-(`GraphChangeCodec::schema()`) on its `in` port. A source, a transformer and a
+(`GraphChangeCodec::schema()`) on its `in` port. A source, a continuous model and a
 continuous query publish the same records, so the same reaction configuration,
 decoder and processing path serve all three. Connecting a PostgreSQL source
 directly to the HTTP reaction needs no query, no query annotation and no conversion
@@ -64,7 +64,7 @@ and an alias that selects no incoming edge fails.
 * The port comes from the graph's declared edge. A reaction never infers it from a
   stream name and never chooses a component's first port; an alias without a
   `port` selects the only incoming output of its component.
-* A component may be a source, a transformer or a query. An input whose stream
+* A component may be a source, a continuous model or a query. An input whose stream
   is not a declared incoming edge fails. When an incoming edge or stream changes
   the graph reconstructs the reaction with the new bindings; it never keeps serving
   stale ones.

@@ -1142,8 +1142,8 @@ impl Driver {
     /// Rebuilds cascade (7.3): a producer rebuilt from its inputs (a plan
     /// that rebuilds or resets its data, or a recreation or replacement of a
     /// component that keeps its state on a memory store, 7.2) has every
-    /// reader rebuilt with it, and so on down the graph, each planned in the
-    /// change. A reader that keeps state rebuilds it as it starts afresh
+    /// subscriber rebuilt with it, and so on down the graph, each planned in the
+    /// change. A subscriber that keeps state rebuilds it as it starts afresh
     /// (from its inputs' starting state, or empty without one); one that
     /// keeps none but takes a starting state from the producer is recreated
     /// and takes a new one; one that takes changes only has nothing to
@@ -1151,7 +1151,7 @@ impl Driver {
     ///
     /// The cascade crosses isolation boundaries (4.6): a generated bridge
     /// reaction that takes a new starting state has its bridge source in
-    /// the other instance recreated to serve it, and the readers there are
+    /// the other instance recreated to serve it, and the subscribers there are
     /// planned too. A component another instance runs is not observed here,
     /// so it is planned as built and holding state; that instance applies
     /// the plan only to what it built (`given`).
@@ -1190,7 +1190,7 @@ impl Driver {
         };
         // State on a memory store lives in the running object (7.2). The
         // stores of a component another instance runs are not built here, so
-        // its state counts as on a memory store: rebuilding its readers when
+        // its state counts as on a memory store: rebuilding its subscribers when
         // it kept its state rebuilds them from what they read already.
         let in_memory = |specification: &ComponentSpecification| {
             !specification
@@ -1564,7 +1564,7 @@ impl Driver {
                 *node = before.clone();
             }
         }
-        // Connections change between the components that stay: a reader
+        // Connections change between the components that stay: a subscriber
         // rewired, a pipe or a policy changed (7.3). The reconciliation
         // drains each changed connection before it changes it (7.7).
         unchanged.relationships = remaining.relationships.clone();

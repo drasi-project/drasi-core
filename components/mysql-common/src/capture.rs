@@ -50,7 +50,7 @@ pub enum MySqlProgress {
 /// progress, kept in the bound progress resource, so they claim no producer
 /// identity. A replaying source provides `persistence` and requires it of
 /// that resource, so the graph refuses binding it to volatile progress
-/// before anything starts, and its output is restartable: a reader that
+/// before anything starts, and its output is restartable: a subscriber that
 /// kept its position resumes exactly after it. A source without replay
 /// keeps no progress of its own, starts again where it is configured to in
 /// every process, and claims nothing.

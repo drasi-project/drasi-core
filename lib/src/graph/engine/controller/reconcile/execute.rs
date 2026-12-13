@@ -340,7 +340,7 @@ pub(super) async fn execute_reserved(
         .flat_map(|resource| resource_users(&plan.desired, resource))
         .collect();
     // Remove (7.7): the connections of the components retired here are
-    // unbound first, then those components are stopped and disposed readers
+    // unbound first, then those components are stopped and disposed subscribers
     // before their producers.
     match unbind_retiring(graph, controls, &plan) {
         Ok(unbound) => prepared.unbound = unbound,
@@ -627,7 +627,7 @@ pub(super) async fn execute_reserved(
     let settled = settle(graph, operations, controls, cancel, &affected, commands).await;
     let settled = record_committed(&mut report, FailurePhase::Activation, settled)?.is_some();
     // Producers paused for the commit are resumed even when the graph did not
-    // settle; leaving them paused would silently stall every downstream reader.
+    // settle; leaving them paused would silently stall every downstream subscriber.
     let resumed = resume(graph, operations, &plan.pause);
     record_committed(&mut report, FailurePhase::Activation, resumed)?;
     let mut start: BTreeSet<_> = plan

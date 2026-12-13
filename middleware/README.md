@@ -49,11 +49,11 @@ deletes only the names in `removed_properties`; omitted properties stay unchange
   property deletes the children it selected, and a child item that loses fields
   removes them. A replacement or a changed label also cleans the previous children.
 
-The separate [stateful view transformer](../components/continuous-models/view/README.md)
+The separate [Continuous View](../components/continuous-models/view/README.md)
 maintains a derived dataset, including retractions for filtered/removed outputs
 and changed keys. It reconstructs complete input images and reuses map/relabel
 processors while retaining actual output associations. It runs on the shared
-stateful transformer runtime, so it can bootstrap, follow, replay and rebuild,
+stateful continuous model runtime, so it can bootstrap, follow, replay and rebuild,
 and it is durable with a persistent processing provider. It is not a mode or
 replacement for the stateless event mappers.
 

@@ -3,16 +3,16 @@
 
 //! Isolated components (4.6): the `isolation` field of a component and the
 //! bridge pair generated for each connection between components that run in
-//! different instances. The reader reads the bridge source beside it; the
+//! different instances. The subscriber reads the bridge source beside it; the
 //! bridge reaction beside the producer reads the producer. Both are
-//! generated components with the reader as their origin, so they keep their
-//! IDs while the reader keeps the input, and an export never writes them.
+//! generated components with the subscriber as their origin, so they keep their
+//! IDs while the subscriber keeps the input, and an export never writes them.
 //!
 //! A bridge is volatile: a `qos` or `retained` pipe, or a source's admission
 //! journal, does not cross an isolation boundary, and neither do control
 //! inputs, a bootstrap provider or a snapshot reader. Starting state does:
 //! the bridge reaction's input asks for the producer's current contents as
-//! the reader's input does, and the bridge source serves them to the reader
+//! the subscriber's input does, and the bridge source serves them to the subscriber
 //! as its starting state.
 
 use std::collections::BTreeSet;
@@ -27,7 +27,7 @@ use crate::graph::{self as g, ConfigurationValue};
 pub(crate) const BRIDGE_SOURCE: &str = "drasi.bridge/source";
 /// The kind of the bridge reaction (4.6).
 pub(crate) const BRIDGE_REACTION: &str = "drasi.bridge/reaction";
-/// The field of the reader a bridge pair is generated for.
+/// The field of the subscriber a bridge pair is generated for.
 pub(crate) const BRIDGE_FIELD: &str = "inputs";
 
 /// How long a bridge reaction keeps trying to reach its source before it
@@ -56,11 +56,11 @@ pub(crate) fn valid_group(name: &str) -> bool {
 pub(super) struct Bridge {
     pub(super) source: g::ComponentId,
     pub(super) reaction: g::ComponentId,
-    /// The bridge source's output stream, which the reader reads.
+    /// The bridge source's output stream, which the subscriber reads.
     pub(super) stream: g::StreamId,
     source_name: String,
     reaction_name: String,
-    /// The input, in the reader's entry.
+    /// The input, in the subscriber's entry.
     location: Location,
 }
 
@@ -239,7 +239,7 @@ impl Compiler<'_, '_> {
             self.issue(
                 crossing.location,
                 format!(
-                    "{where_}; `{}` keeps what it accepts in its admission journal, which its readers read in its own instance",
+                    "{where_}; `{}` keeps what it accepts in its admission journal, which its subscribers read in its own instance",
                     producer.name
                 ),
             );
@@ -302,7 +302,7 @@ impl Compiler<'_, '_> {
             for input in &member.inputs {
                 if let Some(bridge) = &input.bridge {
                     let reader = &input.relationship.policy;
-                    // The producer's contents reach the reader as they would
+                    // The producer's contents reach the subscriber as they would
                     // without the boundary.
                     let policy = g::RelationshipPolicy {
                         initial_state: reader.initial_state,

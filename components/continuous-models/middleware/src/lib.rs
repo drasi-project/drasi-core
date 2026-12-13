@@ -40,7 +40,7 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the stateless Continuous Middleware.
 pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 
-/// The current state a continuous model's `out` gives a new reader.
+/// The current state a continuous model's `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
     drasi_plugin_sdk::contracts::Claim::output(
         drasi_plugin_sdk::contracts::Capability::StartingState,
@@ -80,7 +80,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 impl Factory for ContinuousMiddlewareFactory {
     /// Declares a volatile continuous model: outputs carry a new producer
     /// identity on every construction. A pipeline without an event map
-    /// gives a new reader the current state, which is its input's,
+    /// gives a new subscriber the current state, which is its input's,
     /// transformed on read: it relays its input's starting state, so it
     /// gives it only when its input's producer does.
     fn declare(

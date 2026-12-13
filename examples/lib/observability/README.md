@@ -1,9 +1,9 @@
 # Observability demo suite
 
-The main demo is **HTTP-only**: one source, a real arithmetic transformer,
+The main demo is **HTTP-only**: one source, a real Continuous Arithmetic,
 one continuous query, and one application reaction. Signal controls use the
 same pipeline. The latency lab keeps its direct query fan-out to two reactions
-without the transformer. PostgreSQL is a
+without the continuous model. PostgreSQL is a
 separate, optional CDC demo selected explicitly with a Make command.
 Both reuse the host, dashboard, and runner; they never
 silently start two source pipelines.
@@ -13,7 +13,7 @@ For a single-command presentation of tracing and metrics, use the
 
 | Scenario | Start command | Actions and visible outcome |
 |---|---|---|
-| Main: follow one HTTP change | `make observability-demo` | Dashboard buttons send real HTTP inserts, updates, and deletes through an arithmetic transformer, query, and reaction. |
+| Main: follow one HTTP change | `make observability-demo` | Dashboard buttons send real HTTP inserts, updates, and deletes through an Continuous Arithmetic, query, and reaction. |
 | Main: continue an upstream trace | `make observability-demo-incoming-trace` | Seed an HTTP event with W3C context; assert the supplied trace ID and remote parent survive through handled reaction completion. |
 | Main: signal controls | `make observability-demo-controls` | Compare the same HTTP workload under tracing, sampling, metrics, and logging policies. |
 | Main: latency/bottleneck lab | `make observability-demo-latency` | Pause the slow reaction, send up to four HTTP inputs, and release it; acceptance is not handling. |
@@ -92,7 +92,7 @@ Main-demo actions: `insert`, `update`, `delete`, `burst`, `reset`; latency also
 supports `prepare` (runner-managed once), `pause`, and `release`.
 `GET /scenario` reports callback observations and the cumulative-metric baseline.
 
-## Transformer trace demo
+## Continuous model trace demo
 
 ```sh
 make observability-demo
@@ -102,16 +102,16 @@ Wait for **"Demo is live"**, send an insert with the dashboard, and open the
 reaction's trace link. The actual data path is:
 
 ```text
-HTTP source -> arithmetic transformer -> continuous query -> application reaction
-http           http-transform           http-query          http-output
+HTTP source -> Continuous Arithmetic -> Continuous Query -> application reaction
+http           http-transform          http-query          http-output
 ```
 
 The statically registered
-[production arithmetic transformer](../../../components/continuous-models/arithmetic/README.md)
+[production Continuous Arithmetic](../../../components/continuous-models/arithmetic/README.md)
 multiplies the integer `value` property by two: the startup input value `7`
 becomes `14` before evaluation. Inserts, updates and deletes use the existing
 HTTP workload. No extra source, database, demo inspector or exporter is added.
-The dashboard shows the transformer topology and its actual framework
+The dashboard shows the continuous model topology and its actual framework
 input/output counters.
 
 The current Debug trace has **14 spans**:
@@ -119,8 +119,8 @@ The current Debug trace has **14 spans**:
 ```text
 source.publish                         (http)
   pipe.send                            (http)
-  transformer.process                  (http-transform)
-    transformer.confirm_outputs        (http-transform)
+  continuous_model.process                  (http-transform)
+    continuous_model.confirm_outputs        (http-transform)
   pipe.send                            (http-transform)
   query.process                        (http-query)
     query.prepare_input
@@ -133,21 +133,21 @@ source.publish                         (http)
     reaction.handle                        (http-output; completion=handled)
 ```
 
-The transformer explicitly preserves its **input execution context** on output.
+The continuous model explicitly preserves its **input execution context** on output.
 Its processing span and the query-processing span are therefore siblings under
-`source.publish`; query processing does not inherit the transformer's active
+`source.publish`; query processing does not inherit the continuous model's active
 operation span. The reaction still inherits the query-output context. The
 example/verifier shows this existing behavior rather than reparenting spans
 just for the demo. Component identities, operation timings and counts remain
 separate. Basic/Persistence have four spans, omitting Debug details.
 
-Click `transformer.process` to inspect `component_id=http-transform`,
-`component_kind=transformer` and `implementation=drasi.standard/arithmetic`.
-The operation name stays stable across transformer types; the host-owned
-registered implementation identifies which transformer ran without putting
+Click `continuous_model.process` to inspect `component_id=http-transform`,
+`component_kind=continuousModel` and `implementation=drasi.standard/arithmetic`.
+The operation name stays stable across continuous model types; the host-owned
+registered implementation identifies which continuous model ran without putting
 instance IDs, configuration or payloads into the span name.
 
-The existing incoming-context command uses this same transformer pipeline:
+The existing incoming-context command uses this same continuous model pipeline:
 
 ```sh
 make observability-demo-incoming-trace
@@ -315,7 +315,7 @@ That's all. The runner:
 
 1. Builds the source-query-reaction host (the first build can take a few minutes).
 2. Starts a disposable Jaeger container only.
-3. Starts one HTTP source, the arithmetic transformer, its query, an application reaction, and a telemetry dashboard.
+3. Starts one HTTP source, the Continuous Arithmetic, its query, an application reaction, and a telemetry dashboard.
 4. Sends one HTTP event.
 5. Verifies its fourteen-span trace, framework metrics, and correlated handling logs; exercises insert/update/delete and resets the experiment.
 
@@ -402,9 +402,9 @@ Each available event produces one connected trace through the selected source:
 ```text
 source.publish
   pipe.send (source)
-  transformer.process (arithmetic transformer)
-    transformer.confirm_outputs (transformer)
-  pipe.send (transformer)
+  continuous_model.process (Continuous Arithmetic)
+    continuous_model.confirm_outputs (Continuous Arithmetic)
+  pipe.send (Continuous Arithmetic)
   query.process (query)
     query.prepare_input
     query.evaluate
@@ -422,7 +422,7 @@ processing context directly to the application reaction, which remains connected
 even after the query's processing span has finished. A default trace has fourteen
 spans; Basic/Persistence omit Debug spans and have four. The unchanged direct
 latency pipeline has two reactions and thirteen Debug spans; optional PostgreSQL has
-eleven Debug spans and no arithmetic transformer.
+eleven Debug spans and no Continuous Arithmetic.
 
 This follows [graph_runtime](../../runtime/graph_runtime.rs), statically hosting
 the plugin SDK sources. There is no separately loaded demo inspector or synthetic
@@ -430,17 +430,13 @@ inspection work. The final application callback records actual handling and logs
 safe result-change counts.
 
 Query components use `query.process` for their complete input-processing
-callback; `query.evaluate` remains evaluator-only. Transformers use
-`transformer.process`; bounded service work retains `component.process`.
-Component identities, causal parentage, timing boundaries and metric
-names/labels are unchanged. Update query/transformer span-name filters or saved
-searches that used `component.process`; older traces keep their original names.
+callback; `query.evaluate` remains evaluator-only. Continuous models use
+`continuous_model.process`; bounded service work retains `component.process`.
 Debug output confirmation follows the producing component's semantic kind:
-`query.confirm_outputs` or `transformer.confirm_outputs`, retaining
-`component.confirm_outputs` only for unclassified components. Update saved
-confirmation-name filters too. These hooks run after outgoing acceptance, not
-after every downstream reaction finishes; the metric operation label remains
-`confirm_outputs`.
+`query.confirm_outputs` or `continuous_model.confirm_outputs`, retaining
+`component.confirm_outputs` only for unclassified components. These hooks run
+after outgoing acceptance, not after every downstream reaction finishes; the
+metric operation label remains `confirm_outputs`.
 
 Useful framework measurements:
 

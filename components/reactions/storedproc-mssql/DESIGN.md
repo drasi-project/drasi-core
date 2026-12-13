@@ -200,7 +200,7 @@ the procedure's current wait finishes. The next operation reconnects. No
 ## Idempotency key
 
 The template context carries `deliveryId`, the host's `DeliveryItem::id`. It
-is derived from the consumer scope, port, stream, producer and the change's
+is derived from the delivery scope, port, stream, producer and the change's
 ordinal, and excludes retry and configuration identity, so a procedure can
 record it for its own deduplication (for example when it cannot stay inside
 the reaction's transaction).

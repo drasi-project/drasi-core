@@ -705,7 +705,7 @@ fn snapshot_provider(source: &BridgeSource) -> Arc<dyn SnapshotProvider> {
 }
 
 /// A volatile link carries the producer's current contents. The source
-/// serves them, at the position of its last output, as its readers'
+/// serves them, at the position of its last output, as its subscribers'
 /// starting state, and keeps them current with each change; when the sender
 /// starts again with other contents it emits the difference; and when the
 /// source starts again, the running sender sends them without a change.
@@ -731,7 +731,7 @@ async fn a_volatile_link_carries_the_producers_current_contents() -> Result<()> 
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
     source.start(&mut contexts::start()).await?;
     let snapshot = snapshot_provider(&source);
-    // A reader waits until a session says what it carries.
+    // A subscriber waits until a session says what it carries.
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(50), snapshot.snapshot())
             .await
@@ -764,7 +764,7 @@ async fn a_volatile_link_carries_the_producers_current_contents() -> Result<()> 
     assert_eq!(second.cursor().sequence(), 1);
 
     // The sender starts again with other contents: the source emits the
-    // difference, and its readers start from the new contents.
+    // difference, and its subscribers start from the new contents.
     reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
     reaction.start(&mut contexts::start()).await?;

@@ -825,7 +825,7 @@ impl Operations {
                         // A rebuilt component, or a reset one whose factory
                         // rebuilds its state (and so its output), reads its
                         // input journals from their retained start again, as
-                        // a new reader does. One built as a new component
+                        // a new subscriber does. One built as a new component
                         // without such support keeps its output sequence and
                         // reads on.
                         if lease.pending_update.as_ref().is_some_and(|update| {

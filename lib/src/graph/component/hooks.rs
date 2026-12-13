@@ -253,7 +253,7 @@ impl StartContext {
     /// The producer output streams whose connection to this component
     /// provides `persistence` (a lossless `qos` or retained channel on a
     /// persistent store): their changes reach it from a journal, so a
-    /// persistent reader may take a volatile producer's output from them
+    /// persistent subscriber may take a volatile producer's output from them
     /// (M1.a), and a change at or below its recorded position from them is a
     /// resend, not a clock regression.
     pub fn persistent_connections(&self) -> &std::collections::BTreeSet<crate::graph::StreamId> {

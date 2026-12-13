@@ -211,7 +211,7 @@ impl Run {
                 move |context: ApplicationContext| {
                     // Each reaction completes an input once it has handled it.
                     let (sender, receiver) = mpsc::channel(64);
-                    // A reader the test no longer reads drops what it is sent.
+                    // A subscriber the test no longer reads drops what it is sent.
                     let component = ApplicationReaction::callback_for(&context, move |input| {
                         let _ = sender.try_send(input);
                         async { Ok(()) }

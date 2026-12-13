@@ -120,7 +120,7 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         .into_iter()
         .filter(|option| SHARED.contains(&option.name()))
         .collect();
-    // The selection decides what readers start from; bounds and deadlines
+    // The selection decides what subscribers start from; bounds and deadlines
     // only build the provider again. The shared options carry the marks of
     // `drasi_postgres_common`.
     let runtime = drasi_plugin_sdk::contracts::ChangeClass::Runtime;

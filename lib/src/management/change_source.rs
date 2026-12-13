@@ -11,7 +11,7 @@
 //! configuration owner adopts a committed revision and publishes the
 //! journaled changes after the last revision it published. Its output's
 //! current state is the committed configuration at a revision, and its
-//! retained history is the journal, so a reader starts from either and
+//! retained history is the journal, so a subscriber starts from either and
 //! then follows the live changes after that revision, missing and
 //! repeating none.
 
@@ -87,7 +87,7 @@ impl ConfigurationJournal {
 }
 
 /// The declaration of a configuration-changes source: its output gives a
-/// new reader the current configuration (`startingState`), and carries a
+/// new subscriber the current configuration (`startingState`), and carries a
 /// durable producer identity with `replay` when its journal is durable
 /// (it then provides `persistence`), a volatile one otherwise.
 fn declaration(
@@ -102,7 +102,7 @@ fn declaration(
     )
 }
 
-/// What a source and its readers share: the journal, the output's identity
+/// What a source and its subscribers share: the journal, the output's identity
 /// and the revision its live changes start after.
 struct Output {
     journal: ConfigurationJournal,
@@ -116,7 +116,7 @@ struct Output {
     stream: StreamId,
     /// The revision the live changes start after: the committed revision
     /// when the source started or its state was first read, whichever came
-    /// first, so no reader's starting state is newer than it.
+    /// first, so no subscriber's starting state is newer than it.
     origin: Mutex<Option<u64>>,
 }
 
@@ -380,7 +380,7 @@ impl EnvelopeSource for ConfigurationChangesSource {
 }
 
 /// A configuration-changes source's one typed graph output, and the state
-/// port its readers take their starting state from.
+/// port its subscribers take their starting state from.
 fn descriptor(id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
     let schema = GraphChangeCodec::schema().descriptor().clone();
     Ok(ComponentDescriptor::try_new(

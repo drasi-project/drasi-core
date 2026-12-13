@@ -37,11 +37,11 @@ from its subscribers' saved progress; the declared dependency
 undeclared) storage as an `Incompatible` binding failure on the source node,
 before the source starts, and provides `persistence` and `restartableOutput`
 on `out`. With `startFrom: snapshot` it requires its paired provider and
-starts after its readers (`startsAfterReaders`). The untracked factories
+starts after its subscribers (`startsAfterSubscribers`). The untracked factories
 (`changes`, `untracked-transactions`, `positional-changes`) keep no progress
 and claim nothing: after a restart they begin again at `startFrom`, so a
 persistent query they feed would keep its restored rows and miss changes made
-while the graph was stopped; such a reader requires `restartableOutput`,
+while the graph was stopped; such a subscriber requires `restartableOutput`,
 which they do not provide. The source does not check durability itself at
 start or while running. The in-process wrapper in `drasi-source-mysql`
 declares the same description (`drasi_mysql_common::capture::declaration`).

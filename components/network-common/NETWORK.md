@@ -25,7 +25,7 @@ Each implementation has version `"1"` and configuration version `1`.
 
 HTTP webhook/auth/mapping, REST bootstrap, HTTP/gRPC rendering and protocol
 helpers live in shared crates. The HTTP, gRPC and SSE reactions accept the standard graph-change
-schema from **any** producer — a source, a transformer or a query — through one
+schema from **any** producer — a source, a continuous model or a query — through one
 decoder (see [Reaction input](../reactions/REACTION-INPUT.md)). They project typed changes to the
 truthful change JSON at the actual network boundary (`operation`, canonical
 `identity`, only the images the record carries), using the same core JSON value
@@ -53,7 +53,7 @@ Use the producer's assigned UUID in `component`; `example-query` is only an
 output alias. No listener setting is required; the default host is `127.0.0.1`, with the other
 defaults shown above. A non-loopback host requires `authToken`, or an explicit
 `allowUnauthenticated: true` behind an authenticating proxy. Each input's stream selects the declared incoming output
-(a real component and output port of a source, transformer or query); a stream
+(a real component and output port of a source, continuous model or query); a stream
 that is not a declared edge fails. Connect every output to the reaction's `in` port. The untemplated data frame is
 `{"output":{"alias","component","port"},"sequence","publishedAt","changes":[…]}`
 where each change states its real `operation` (`ADD`, `REPLACE`, `PATCH`,
@@ -63,7 +63,7 @@ milliseconds, not an event time. Heartbeat frames are `{"type":"heartbeat","ts":
 Patches and identity-only deletes are transmitted as such: the reaction keeps no row
 cache, and the `@drasi/react` client owns applying them to its identity-keyed
 rows. The optional `output_snapshots` dependency exposes `/snapshot/:alias` for any
-bound output (source, transformer or query) as a JSON array of canonical `ADD`
+bound output (source, continuous model or query) as a JSON array of canonical `ADD`
 changes, read through the graph's output catalogue; an output without a snapshot
 provider, or a reaction without the capability, answers `501`. It adds no result
 cache or query executor. The Server query-results and snapshot-first
@@ -117,9 +117,9 @@ a bearer token.
 The reference endpoint exposes `POST /drasi/delivery/v1`. A JSON request contains
 `version: 1`, the input `port`, expected batch `identity` and the complete
 `EnvelopeCodec` JSON `envelope`. The receiver decodes/validates the actual envelope
-and derives the identity again using its **configured consumer scope** before
+and derives the identity again using its **configured delivery scope** before
 allowing any effects. Sender and receiver must represent the same logical
-consumer scope, graph and component ID. A supplied digest is never accepted as
+delivery scope, graph and component ID. A supplied digest is never accepted as
 proof of the request's content.
 
 One request carries the entire batch, not another full-envelope encoding for
@@ -381,7 +381,7 @@ is not a successful graceful drain or proof that the write rolled back.
 ```
 
 Supply `url` or `baseUrl`, and optionally `outputs` (aliases for incoming
-source, transformer or query outputs); `baseUrl` alone selects
+source, continuous model or query outputs); `baseUrl` alone selects
 `/changes/{alias}`, where an unaliased output is named after its component.
 Every request carries `x-drasi-component` and `x-drasi-port` naming the real
 producing output and a stable `x-drasi-delivery-id`; configuring any of them,
@@ -571,7 +571,7 @@ followed by live updates, template and metadata routing, real multi-item
 delivery, exact acknowledgements, byte splitting and snapshot cleanup.
 
 The durable cases also cover receipt conflicts/expiry, partial-batch prefixes,
-retirement, stopped consumers, abrupt process exit without a saved client receipt,
+retirement, stopped subscribers, abrupt process exit without a saved client receipt,
 and before/after-commit client timeout and forced cancellation for both transports.
 Separate cases prove graceful commit completion and deadline/retry behavior,
 including retry on both runtime flavors. Every interruption case retains exact

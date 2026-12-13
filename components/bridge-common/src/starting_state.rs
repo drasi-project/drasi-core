@@ -5,7 +5,7 @@
 //! sends them at the start of each session, before any change; the receiver
 //! keeps them current with every change it admits and serves them, at the
 //! position of its last output, as the starting state of the bridge source's
-//! readers. The rows and that position change together, so a reader that
+//! subscribers. The rows and that position change together, so a subscriber that
 //! starts from them skips exactly the outputs they cover.
 
 use std::sync::{
@@ -25,9 +25,9 @@ use crate::{BridgeError, PortableEnvelopeCodec};
 
 /// What the receiver holds of the producer's current contents.
 pub(crate) enum Contents {
-    /// No session has said yet: a reader waits.
+    /// No session has said yet: a subscriber waits.
     Waiting,
-    /// The producer gives no starting state: a reader starts empty.
+    /// The producer gives no starting state: a subscriber starts empty.
     Absent,
     /// The producer's current contents.
     Rows(Rows),
@@ -81,13 +81,13 @@ impl StartingState {
         });
     }
 
-    /// Ends the activation: a reader is told the source is not running.
+    /// Ends the activation: a subscriber is told the source is not running.
     pub fn end(&self) {
         self.update(|view| *view = None);
     }
 
     /// Runs `change` on the current activation's view and wakes waiting
-    /// readers.
+    /// subscribers.
     pub(crate) fn update<T>(&self, change: impl FnOnce(&mut Option<View>) -> T) -> T {
         let result = change(&mut self.view.lock_recover());
         self.changes

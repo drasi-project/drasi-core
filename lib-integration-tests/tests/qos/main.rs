@@ -641,7 +641,7 @@ struct FiniteSource {
 #[async_trait]
 impl Component for FiniteSource {
     /// The test numbers its changes the same way in every process, so a
-    /// reader that kept its position restarts from it (M1.a).
+    /// subscriber that kept its position restarts from it (M1.a).
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
         drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::any_output(
             drasi_lib::graph::Capability::RestartableOutput,
@@ -2191,7 +2191,7 @@ struct JournalIngress {
 #[async_trait]
 impl Component for JournalIngress {
     /// The test numbers its changes the same way in every process, so a
-    /// reader that kept its position restarts from it (M1.a).
+    /// subscriber that kept its position restarts from it (M1.a).
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
         drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::any_output(
             drasi_lib::graph::Capability::RestartableOutput,

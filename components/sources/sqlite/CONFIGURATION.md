@@ -240,7 +240,7 @@ journal-owned database".
 | `SchemaChanged: captured table '…' was dropped or renamed` or `the identity columns of captured table '…' changed` | Through the source: the DDL rolled back; leave the table and its keys as they are. At start: the file was altered while stopped; restore the table, or remove the source with erase and add it again (with `coordinatedSnapshot` if the tables have rows). |
 | `the journal records a capture identity this version cannot read` | The journal was written by another version. Remove the source with erase and add it again. |
 | `Incompatible … dependency 'source_progress' requires Durable resources` | A journal factory's port view was bound to volatile storage. Bind persistent index storage. |
-| `journal belongs to a different source, stream, consumer or table selection` | An identity field changed, or another source used the file. Remove with erase, or restore the configuration. |
+| `journal belongs to a different source, stream, subscriber or table selection` | An identity field changed, or another source used the file. Remove with erase, or restore the configuration. |
 | `replay cannot adopt existing rows without coordinated bootstrap` | Set `coordinatedSnapshot: true` and pair the bootstrap provider. |
 | `retained journal exceeds configured limits` | A journal limit was lowered externally; raise it back. |
 | Writes return 503 with `Retry-After` | The source is paused; retry after resume. |

@@ -40,8 +40,7 @@ describes ordinary Cargo and CI execution.
 
 Drasi Core has one plugin model (plugin ABI 0.1.0, an unreleased breaking
 change); the legacy plugin model and the linked query runtime are removed, with
-no compatibility shims and no migration of stored state. The
-[migration note](plugin-model-migration.md) maps old names to new ones.
+no compatibility shims and no migration of stored state.
 Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 [reactions without a plugin](#plugin-legacy-reactions). Resolved entries are
 listed under [Closed entries](#closed-entries).
@@ -50,8 +49,8 @@ listed under [Closed entries](#closed-entries).
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
 | Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
-| Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
-| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
+| Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
+| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
 | Reactions | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
@@ -85,8 +84,7 @@ them to existing entries without replacing those entries or their IDs.
 
 Drasi Core uses only the plugin model. The consumers below still use the removed
 APIs, recipe kinds and legacy plugins, so they do not build or run against
-current Core. Each moves to the plugin model in its own repository; the
-[migration note](plugin-model-migration.md) lists what changed.
+current Core. Each moves to the plugin model in its own repository.
 
 | Consumer | What has to move |
 |---|---|
@@ -151,7 +149,7 @@ report lists them by file; the main ones are: `drasi_lib::computation::v1` is
 `drasi_lib::graph` and `Computation*` types lose the prefix; the plugin
 export macro is `export_plugin!` and ABI symbols are `drasi_plugin_*`; "sink"
 is "reaction" everywhere, including factory kinds
-(`drasi.network/http-reaction` …) and packaging kinds; the consumer style is
+(`drasi.network/http-reaction` …) and packaging kinds; the Host-owned delivery style is
 `DeliveryReaction`; outlier plugin kinds follow `drasi.<family>/<name>`
 (`drasi.postgres/transactions`, `drasi.mssql/coordinated-bootstrap`,
 `drasi.sqlite/snapshot`); configuration enum values are camelCase and
@@ -334,7 +332,7 @@ subscribers of the re-reading producer too.
 **Kind:** Issue. **Area:** Core graph and the producer protocol.
 **Priority:** High: silent data loss, in a rare case. **Effort:** Medium.
 
-A pass-through transformer restarted before any change ever reached it loses
+A pass-through continuous model restarted before any change ever reached it loses
 the changes it skipped while it was stopped.
 
 **Scenario:**
@@ -460,8 +458,8 @@ recovery-domain ownership, that before discarding state:
    rest, never silently drops unconfirmed output, and persists the operation
    identity and boundaries so retries and restarts neither reset twice nor
    resume an unconfirmed operation.
-3. Coordinates affected downstream queries and stateful consumers, confirms they
-   resynchronized, and leaves shared history and other consumers' obligations
+3. Coordinates affected downstream queries and stateful subscribers, confirms they
+   resynchronized, and leaves shared history and other subscribers' obligations
    intact.
 
 Do not treat a factory's plan, the presence of a factory, or
@@ -479,11 +477,11 @@ persistent reset handling).
 **Done when:** Real query pipelines change output shape, and change
 semantics with unchanged columns. Independent result oracles verify the
 snapshot/live boundary, retained post-frontier changes, downstream query and
-stateful-consumer resynchronization, and that unaffected consumers are
+stateful-subscriber resynchronization, and that unaffected subscribers are
 untouched. Cancellation, cleanup failure and process exit before and after reset,
 bootstrap and completion either resume the same operation safely or leave it
 visibly blocked without losing ownership or data. Unsupported
-provider/consumer combinations are rejected before any destructive work.
+provider/subscriber combinations are rejected before any destructive work.
 
 <a id="cw-93"></a>
 
@@ -493,7 +491,7 @@ provider/consumer combinations are rejected before any destructive work.
 **Priority:** Medium. **Effort:** Medium.
 
 Graph edges name their endpoints by component UUID, and a UUID exists
-only after its component is declared. A graph consumer therefore cannot be
+only after its component is declared. A graph subscriber therefore cannot be
 declared in one request with an edge to a producer, identified by name, that
 will be declared in a later request.
 
@@ -522,7 +520,7 @@ must require the producer first or offer explicit two-step wiring.
 (`DesiredRelationship` keyed by `EdgeDefinition`; `boundary_relationships`),
 [configuration guide](computation-graph-configuration.md#configuration-ownership-and-definition-batches).
 
-**Done when:** Public-API tests cover consumer-before-producer in separate
+**Done when:** Public-API tests cover subscriber-before-producer in separate
 requests, missing and wrong ports, duplicate names, rename and name reuse,
 request retry and restart, and prove that a resolved binding never follows a
 different component.
@@ -621,7 +619,7 @@ version; `abi_version` and `wire_version` are checked separately.
 1. Allow one package version per plugin ID (Option B), and make provenance and
    accepted-update identity checks ignore the package version on the upgrade
    path only. Resource recipes (bootstrap, bootstrap coordination,
-   time merge) and the transactional-transformer registry also key on the full
+   time merge) and the transactional continuous model registry also key on the full
    identity and must be upgraded too.
 2. Replace `configuration_version` with a supported range
    (`minimum..=current`) and add a pure `migrate_configuration(from, config)`
@@ -712,15 +710,15 @@ and resources, recording a mismatch on the nodes. The engine matches only
 - Component progress persistence is declared but not yet compared along an
   edge: nothing refuses a `Volatile` source feeding a query with durable
   progress (see [MY-36](#my-36)).
-- The in-process graph does not refuse a consumer that keys delivery on
+- The in-process graph does not refuse a subscriber that keys delivery on
   producer identity without declaring a keyed input; only the Host SDK refuses
-  such consumers
+  such subscribers
   (`drasi-core/components/host-sdk/src/plugins/factory/requests.rs:402-405`). An
-  incompatible producer is then found only when the consumer's delivery
+  incompatible producer is then found only when the subscriber's delivery
   runner rejects a delivery. **Unverified:** whether that rejection reaches
   the graph unclassified, which the graph retries as transient.
 - Bootstrap edges do not compare output volatility with a persistent
-  consumer. A persistent query given a volatile upstream output snapshot is
+  subscriber. A persistent query given a volatile upstream output snapshot is
   accepted at binding (a `Durable` acceptance takes any completion) and fails
   only when the bootstrap runs ("persistent query cannot bootstrap from a
   volatile output",
@@ -774,14 +772,14 @@ using the system temporary directory, with a test for each.
 ### Declare a record namespace taken from a setting (CW-138)
 
 **Kind:** Improvement. **Area:** Core (`lib`), plugin SDK, Host SDK and
-transformers. **Priority:** Low. **Effort:** Small.
+continuous models. **Priority:** Low. **Effort:** Small.
 
 A factory declares, for each output port, the namespace its records carry:
 its own component ID, the port's output dataset, or the namespace each record
 arrives with (`Capabilities::record_namespaces`). A producer whose namespace
 is one of its own settings cannot declare it, so a position marked
 `x-drasi-ref: namespace` that names such a producer is refused. The
-optimization transformer (`drasi.standard/optimization`) is one: its output
+Continuous Optimizer (`drasi.standard/optimization`) is one: its output
 namespace is its `namespace` setting, else its component ID
 (`components/continuous-models/optimizer/src/component.rs`, `namespace`), and it
 declares none (decided 6 December 2026).
@@ -791,9 +789,9 @@ declares none (decided 6 December 2026).
 `drasi_contracts::definition::RecordNamespace`, the plugin metadata and the
 Host SDK factory's `record_namespace`; the compiler fills the position from
 the producer's stored value of X (refusing a reference there); the
-optimization transformer declares it.
+Continuous Optimizer declares it.
 
-**Done when:** a definition can name the optimization transformer's output at
+**Done when:** a definition can name the Continuous Optimizer's output at
 a namespace position, with and without its `namespace` setting, with a test.
 
 <a id="cw-139"></a>
@@ -890,7 +888,7 @@ test.
 
 Recreating a component inside a running isolated child instance (4.6) stops
 its output: the recreated component's first emission is refused with
-"output sequence must strictly increase", so its readers in the child and
+"output sequence must strictly increase", so its subscribers in the child and
 the parent receive nothing more from it. A change of an isolated component's
 own configuration is planned from its fingerprints as a recreation in the
 running child, so an ordinary configuration change hits it. It reproduces
@@ -935,15 +933,15 @@ points into state that no longer exists.
 (`erases_owned_state`), a Reset clears the saved resume positions and keeps
 the reserved output numbers, so the source restarts from its configured
 start position while its output sequence and incarnation continue. The
-confirmed position must ignore readers' saved positions taken before the
+confirmed position must ignore subscribers' saved positions taken before the
 reset. The rule is general, not per plugin.
 
 **Evidence:** `lib/src/graph/engine/port_progress.rs` (one record holds the
 resume position and the reserved output numbers; the confirmed position is
-taken from readers' saved positions).
+taken from subscribers' saved positions).
 
 **Done when:** a fixture source that keeps external state restarts from its
-configured start position after a Reset, its readers see the output
+configured start position after a Reset, its subscribers see the output
 numbering continue without duplicates or gaps, with tests.
 
 <a id="cw-145"></a>
@@ -1156,7 +1154,7 @@ shutdown during a retry reports a documented outcome consistent with
 **Kind:** Improvement. **Area:** Core public API. **Priority:** Low.
 **Effort:** Small.
 
-`ComponentBatchBuilder` adds constructed sources, transformers, reactions and
+`ComponentBatchBuilder` adds constructed sources, continuous models, reactions and
 services, but it has no method for a constructed bootstrap provider, the fifth
 component role. Within `DrasiLib` a provider node must come from a factory
 specification (`component`), although the standalone `GraphBuilder`
@@ -1557,7 +1555,7 @@ limits are distinct from the queue budgets below.
 **Kind:** Capacity improvement. **Area:** Core queues, retained state and providers.
 **Priority:** Medium. **Effort:** Large.
 
-Several places that hold data in memory have no byte limit, so a slow consumer
+Several places that hold data in memory have no byte limit, so a slow subscriber
 or a large result can grow memory until the process is killed. Each kind of
 buffer needs its own limit; no single existing limit bounds total memory.
 
@@ -1584,7 +1582,7 @@ caps, not result-memory limits. Splitting one oversized item is
 keeps accepting input; the journal's retained entries grow with no byte limit
 until the host runs out of memory.
 
-**Done when:** the selected limits hold through slow consumers, cancellation
+**Done when:** the selected limits hold through slow subscribers, cancellation
 and restart, and work that cannot be retained safely is refused instead of
 accepted.
 
@@ -1719,9 +1717,9 @@ Design rules:
 - Add identity to unpaired bootstrap creation (`BootstrapCreateRequest`) when
   a ported provider needs it, and a `recreateOnActivation` identity flag if a
   port needs per-activation provider construction.
-- Run a container-backed consumer (for example the MySQL stored-procedure
+- Run a container-backed delivery reaction (for example the MySQL stored-procedure
   reaction) end to end with a bound identity; current coverage binds identity to
-  the activation fixture reaction through a graph and the consumer creation path.
+  the activation fixture reaction through a graph and the delivery reaction creation path.
 - Optional: zeroize credential and secret buffers after use.
 
 **Done when:** the keyring, Azure Key Vault, AWS and Azure providers exist as
@@ -1761,7 +1759,7 @@ substitute for any defect fix. It is the last step of the
   `graph/recovery/` (about 3,900 lines) and `graph/engine/recovery.rs`, plus
   the middleware, time merge and QoS pipe recovery modules.
 - Decide whether the time merge (about 1,800 lines) and the transaction
-  transformer (about 1,000 lines) belong in DrasiLib or in plugins, and
+  continuous model (about 1,000 lines) belong in DrasiLib or in plugins, and
   whether observability (about 5,200 lines, much of it plugin span and
   telemetry bridging) can shrink.
 - Share one event/completion dispatch path between the main controller loop and
@@ -1900,7 +1898,7 @@ checkpoint, dedup, gap and recovery counters. Server exports them over OTLP.
 
 **What remains:**
 
-- Earliest-subscriber or per-consumer QoS lag. Queue depth and blocked
+- Earliest-subscriber or per-subscriber QoS lag. Queue depth and blocked
   enqueues show pressure but not which subscriber holds it back.
 - Connector-specific plugin metrics. The SDK facility exists
   (`ConstructionContext::plugin_metrics`,
@@ -2103,8 +2101,7 @@ match what is actually released.
 
 **What remains:**
 
-- Write one release migration guide covering removed/renamed APIs (Core's
-  are in the [plugin model migration note](plugin-model-migration.md)),
+- Write one release migration guide covering removed/renamed APIs,
   instance-scoped Server configuration and routes, query inputs and results,
   supported Server/plugin pairings, and explicit backup, reset and rebootstrap
   procedures for old state. Do not restore deprecated aliases or promise
@@ -2150,7 +2147,7 @@ are [CW-85](#cw-85).
 **Priority:** Measurement-led future work. **Effort:** Medium to large.
 
 Pipes currently limit how much data is queued (capacity) but not how fast it
-flows, and a consumer handles deliveries in order. Some workloads may benefit
+flows, and a subscriber handles deliveries in order. Some workloads may benefit
 from rate limits or from letting several deliveries complete independently.
 Only adopt either if measurements show a need.
 
@@ -2306,7 +2303,7 @@ handover from opaque session state. That state is not an output cursor.
 **Regression coverage:** [Session implementation](../src/graph/bootstrap/session.rs)
 and [loaded query-chain tests](../../components/host-sdk/tests/query_plugin/durable/bootstrap/coordinated/chain.rs).
 The `indexed_edge_restart_*` cases use the plain data connection without
-an application-supplied downstream provider. These consumer-restart cases
+an application-supplied downstream provider. These subscriber-restart cases
 are distinct from both the output-resource tests and the process-kill matrix.
 
 **Done when:** a process-kill test of a durable query-to-query chain over edges
@@ -2317,9 +2314,9 @@ matrix in [CW-111](#cw-111).
 
 <a id="cw-110"></a>
 
-### Bootstrap chains through transformers and into reactions (CW-110)
+### Bootstrap chains through continuous models and into reactions (CW-110)
 
-**Kind:** Unsupported capability. **Area:** Core, Host SDK, transformer plugins.
+**Kind:** Unsupported capability. **Area:** Core, Host SDK, continuous model plugins.
 **Priority:** Medium. **Effort:** Medium to large.
 
 Initial data reaches a component only when it has a compatible bootstrap input
@@ -2327,9 +2324,9 @@ connected to a compatible bootstrap output. Several realistic chains have no
 such path today (survey of 2026-11-20 at `4385703a`, rechecked against the
 current tree for the middleware facts):
 
-- `source → stateless transformer → query`: the query cannot bootstrap from the
+- `source → stateless continuous model → query`: the query cannot bootstrap from the
   source edge because it does not read the source's data directly, and a
-  stateless transformer may expose no bootstrap output.
+  stateless continuous model may expose no bootstrap output.
 - `query → middleware`: refused at binding, because the middleware accepts only
   a quiescent bootstrap (`quiescent_bootstrap`, optional) while a query's
   output snapshot completes durably.
@@ -2343,14 +2340,14 @@ current tree for the middleware facts):
 - `query → geometry`: supported in the same way as the view, through the
   same chain test; geometry also bootstraps from a SQLite provider
   (`components/host-sdk/tests/query_plugin/bootstrap/provider/middleware.rs`).
-- The optimization and policy transformers were not part of the survey; their
+- The Continuous Optimizer and Continuous Policy were not part of the survey; their
   bootstrap ports need the same review.
 
 **What remains:** decide per combination whether it should be supported
 (for example a quiescent re-serve of a durable snapshot for middleware, or a
-transformer relay that forwards a bootstrap through itself) or is inherently
+continuous model relay that forwards a bootstrap through itself) or is inherently
 unsupported, declare that in the component descriptions, and document the
-refusals in the transformer guide. Do not infer support from configuration.
+refusals in the continuous model guide. Do not infer support from configuration.
 
 **Evidence:** **Unverified** after the cleanup pass:
 `drasi-core/components/continuous-models/middleware/src/` (quiescent, optional
@@ -2454,8 +2451,8 @@ fixed.
 
 **What remains:**
 
-1. **Kits for every plugin type.** Transformers (including the query
-   transformer), bootstrap providers, index providers and configuration
+1. **Kits for every plugin type.** Continuous models (including the
+   Continuous Query), bootstrap providers, index providers and configuration
    stores have none; secret stores and identity providers have only the
    small provider kits.
 2. **Capability-driven tests.** Prove that each capability a plugin declares
@@ -2472,7 +2469,7 @@ fixed.
 5. **Missing scenarios:** stop timeout followed by a successful retry;
    refusal of a stale or forged update plan (the recheck exists only in the
    ABI export, and loaded `apply` is not driven by the kit); a paused
-   worker-driven source emitting nothing ([CW-96](#cw-96)); a crashed consumer for durable
+   worker-driven source emitting nothing ([CW-96](#cw-96)); a crashed subscriber for durable
    reactions; an oversized batch ([Sink X-06](#sink-x-06)); dispose while
    running. For dispose while running, 11 plugins refuse and 5 stop
    themselves. The cleanup pass adds one SDK guard with one message; the kit
@@ -2481,14 +2478,14 @@ fixed.
    both Tokio flavours. Not yet: the PostgreSQL, MySQL, counter and bridge
    sources; the bridge, profiler and PostgreSQL and SQL Server
    stored-procedure reactions (beyond the protocol table); the capture reaction
-   linked; and every bootstrap provider, transformer, index provider and
+   linked; and every bootstrap provider, continuous model, index provider and
    configuration store.
 7. **Publish** the kits and the loaded driver as a supported vendor surface,
    with documented steps. The Host pipeline suite hard-codes Core package
    names in `plugin_package`, so it cannot run a vendor plugin
    ([Source X-10](#source-x-10)).
 
-The wider ABI contract matrix is [CW-41](#cw-41); consumer reactions are
+The wider ABI contract matrix is [CW-41](#cw-41); delivery reactions are
 [SP-12](#sp-12) and the network reactions' loaded runs [NI-07](#ni-07).
 
 **Example:** the PostgreSQL source has never run a kit, linked or loaded, and
@@ -2529,7 +2526,7 @@ In place:
   The Host SDK's `ConfigurationReferences` converts the shorthand forms
   (`host-sdk/tests/configuration_references.rs`); object-valued secrets resolve
   per value or as one JSON secret.
-- Credentials (Sink X-09): sources, transformers, reactions and consumers bind an
+- Credentials (Sink X-09): sources, continuous models and reactions bind an
   `identity` resource when their factory declares activation or on-demand
   credentials ([CW-118](#cw-118)).
 - The semantics are documented in the SDK guide (`plugin-sdk/README.md`,
@@ -2674,7 +2671,7 @@ and errors are classified by type, not message text.
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
 Reactions use three delivery styles (host-driven `DeliveryRunner`, plugin-owned
-durable consumer, and best-effort) without one documented rule for choosing
+durable delivery, and best-effort) without one documented rule for choosing
 between them or for idempotency. Vendors writing a database reaction have to work
 out the delivery contract themselves.
 
@@ -2787,7 +2784,7 @@ another ABI major are rejected". Only some plugins have `DESIGN.md` and
 **What remains:**
 
 - Widen the check: accept the phrasings above, refuse the retired legacy ABI
-  outside `components/legacy/` and the migration note, and scan every document
+  outside `components/legacy/`, and scan every document
   that quotes a version, including the data-design doc.
 - Require both documents for every plugin (per-plugin READMEs are plugin
   work).
@@ -2883,13 +2880,13 @@ with published tools.
 
 <a id="cw-103"></a>
 
-### Review the initial-data providers and transformers (CW-103)
+### Review the initial-data providers and continuous models (CW-103)
 
 **Kind:** Investigation. **Area:** Plugins. **Priority:** Medium.
 **Effort:** Large.
 
 The production reviews covered the sources and reactions. The
-initial-data providers and transformers have not been reviewed, so their
+initial-data providers and continuous models have not been reviewed, so their
 lifecycle, erase, update planning, configuration, failure handling and
 documentation gaps are unknown and untracked.
 
@@ -2897,7 +2894,7 @@ documentation gaps are unknown and untracked.
   (`drasi-core/components/bootstrap/*`). The
   PostgreSQL provider was only changed to share its source's flat
   configuration and managed slot identity.
-- Transformers: `arithmetic`, `middleware`, `query` and `view`
+- Continuous models: `arithmetic`, `middleware`, `query` and `view`
   (`drasi-core/components/continuous-models/*`). `query`
   implements update planning; none of the four has `DESIGN.md` or
   `CONFIGURATION.md`.
@@ -2915,20 +2912,20 @@ binding; queries pass their labels and providers select tables and endpoints
 by them; `PluginBootstrapProvider` is split into required
 `QuiescentBootstrapProvider` and `DurableBootstrapProvider` hooks.
 
-The transformers now have a standard
+The continuous models now have a standard
 (`continuous-models/CONTINUOUS-MODEL-GUIDE.md`: ports, declared
 descriptions and keyed inputs, lifecycle, durable output with
 `delivery_completed`/`resume_delivery`, bootstrap relay and status,
-transactions, management). The middleware and view transformers share one
+transactions, management). The Continuous Middleware and Continuous View share one
 implementation (`middleware-common`: pipeline,
 configuration options and a constant kind list) instead of two copies, and
 declare their kinds (`decoder`, `map`, `parse_json`, `promote`, `relabel`; the
 first, third and fourth were previously missing from the path) as a
 constraint on `middleware[].kind` in the published configuration schema,
 checked when the graph binds the component. The view adds its insert-only map
-restriction to the same schema. The query transformer publishes its middleware
+restriction to the same schema. The Continuous Query publishes its middleware
 registry's kinds the same way (`ConfigurationConstraint::middleware_declarations`).
-The middleware transformer has unit tests for declared kinds, duplicate and
+The middleware continuous model has unit tests for declared kinds, duplicate and
 undeclared pipeline names, fan-out and failure latching.
 
 **What remains:** review each plugin against the reaction and source
@@ -2949,7 +2946,7 @@ bootstrap schemas are built from the same option lists as their sources
 (`drasi_{mssql,mysql,postgres}_common::…::definition::options`; MSA-6,
 MYA-10); the HTTP provider's hand-written key allow-list is gone and the
 `drasi_http_common` bootstrap types are camelCase with `deny_unknown_fields`
-at every level, refused at `declare` (HTA-12). The query transformer's keys
+at every level, refused at `declare` (HTA-12). The Continuous Query's keys
 are camelCase (`outboxCapacity`, `sourceTransactions`, `resetConfiguration`).
 
 **Example:** whether a SQLite initial-data provider stopped mid-snapshot
@@ -2957,7 +2954,7 @@ releases its read transaction within the stop deadline is not known.
 
 **Evidence:** no `DESIGN.md` or `CONFIGURATION.md` in any of these crates.
 
-**Done when:** each provider and transformer has been reviewed and its open
+**Done when:** each provider and continuous model has been reviewed and its open
 work is listed here.
 
 <a id="native-sources"></a>
@@ -3199,7 +3196,7 @@ The pager fails a group with more than two images or an unpaired before/after im
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small to medium.
 
-The engine sits behind a database seam with typed failures, but readiness, reconnect attempts and held consumers are only logged: the factory drops its `ControlSender`, and it emits no metrics.
+The engine sits behind a database seam with typed failures, but readiness, reconnect attempts and held subscribers are only logged: the factory drops its `ControlSender`, and it emits no metrics.
 
 **What remains:** readiness and reconnect status through the host; metrics ([CW-26](#cw-26), [Source X-07](#source-x-07)) such as poll lag and page sizes, through `plugin_metrics`.
 
@@ -3705,7 +3702,7 @@ Each `next()` sleeps the full interval after any time spent waiting, so emission
 
 **What remains:** use `tokio::time::interval` with `MissedTickBehavior::Delay`; document both pause concepts; handle a dropped control channel while paused; optionally set `effective_from` to wall-clock milliseconds instead of the sequence number. Unverified: whether a long interval delays host Pause or Stop.
 
-**Example:** with `intervalMs: 1000` and a slow consumer, events arrive more than one second apart and the gap accumulates.
+**Example:** with `intervalMs: 1000` and a slow subscriber, events arrive more than one second apart and the gap accumulates.
 
 **Evidence:** `drasi-core/components/sources/counter/src/component.rs:209-214,234`.
 
@@ -3878,18 +3875,18 @@ counted as a pass.
 
 `drasi-core/components/reactions/http` provides
 `drasi.network/http-reaction` (`Handled`, configurable `successStatusCodes`) and
-`drasi.network/http-delivery` (a DeliveryRunner consumer confirmed by
+`drasi.network/http-delivery` (a DeliveryRunner delivery reaction confirmed by
 `DeliveryBatchIdentity`); lifecycle, management, secrets, TLS and documentation
 are complete. Shared work is under [Shared network reaction runtime](#plugin-sink-network-runtime).
 
 <a id="http-delivery-qualification"></a>
 
-#### Qualify the delivery consumer through the Host DeliveryRunner (HS-30)
+#### Qualify the delivery reaction through the Host DeliveryRunner (HS-30)
 
 **Kind:** Qualification. **Priority:** Medium. **Effort:** Small to medium.
 
-The `drasi.network/http-delivery` consumer is tested only by calling the
-consumer directly. Its central claims (only the operation in flight repeats
+The `drasi.network/http-delivery` delivery reaction is tested only by calling the
+delivery reaction directly. Its central claims (only the operation in flight repeats
 after a crash, and erasing removal deletes its progress) depend on the Host
 DeliveryRunner and are untested.
 
@@ -3898,7 +3895,7 @@ DeliveryRunner and are untested.
 - A Host SDK test that crashes between the receiver's confirmation and the
   runner's progress commit, restarts, and checks that only the confirmed batch
   is resent with the same identity.
-- A test that removing the consumer with `StateIntent::Erase` deletes its
+- A test that removing the delivery reaction with `StateIntent::Erase` deletes its
   host-owned DeliveryRunner progress, and that a second erase succeeds
   ([CW-98](#cw-98)).
 - Tests for the reference receiver `HttpDeliveryEndpoint`
@@ -3929,7 +3926,7 @@ secrets, management and documentation are complete.
 <a id="gs-08"></a>
 <a id="ni-02"></a>
 
-#### Add a destination-confirmed consumer mode (GS-08, NI-02)
+#### Add a destination-confirmed delivery reaction mode (GS-08, NI-02)
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Medium.
 
@@ -3942,20 +3939,20 @@ avoids this with `drasi.network/http-delivery`; gRPC cannot, because
 
 - Add a delivery-batch identity field to the `drasi.v1` request and
   `ProcessResultsResponse` in `grpc-common`.
-- Add a consumer factory (for example `drasi.network/grpc-delivery`) on the
+- Add a delivery reaction factory (for example `drasi.network/grpc-delivery`) on the
   Host DeliveryRunner that completes only when the response echoes the exact
   `DeliveryBatchIdentity`, with explicit `retryable` classification.
 - Document the receiver contract and test crash/replay as for HTTP.
 
 **Example:** a receiver writes 500 changes, replies, and the Drasi process is
-killed before acknowledgement. Today all 500 are resent; in consumer mode only
+killed before acknowledgement. Today all 500 are resent; in delivery reaction mode only
 the unconfirmed batch is resent with the same identity.
 
 **Evidence:** `drasi-core/components/grpc-common/proto/reaction/drasi/v1/reaction.proto:40-64`,
 `drasi-core/components/reactions/grpc/DESIGN.md:266-271`,
 `drasi-core/components/reactions/http/src/delivery_reaction.rs`.
 
-**Done when:** a gRPC consumer factory exists, is documented, and passes a
+**Done when:** a gRPC delivery reaction factory exists, is documented, and passes a
 crash/replay test through the loaded library.
 
 <a id="grpc-retryinfo"></a>
@@ -4221,7 +4218,7 @@ report.
 
 The reaction declares the generic graph-change input, but `handle` calls
 `QueryChangeCodec::metadata(...)?`, which returns an error for any envelope
-that is not current query output. Wiring a source or transformer directly to
+that is not current query output. Wiring a source or continuous model directly to
 the profiler fails every input and stalls the pipe.
 
 **What remains:** skip and count envelopes without query profiling metadata
@@ -4340,7 +4337,7 @@ undecided whether it should publish through the SDK metric facility instead.
 
 The three stored-procedure reactions (`drasi.postgres/storedproc`,
 `drasi.mysql/storedproc`, `drasi.mssql/storedproc`) are production-ready
-External consumers. Each procedure call commits in one destination transaction
+External delivery reactions. Each procedure call commits in one destination transaction
 with its row in a per-reaction progress table (format 4, identical across the
 three, with a per-owner `maxStreams` limit and idempotent erase). The cursor
 protocol is implemented once (`drasi-core/components/storedproc-common`)
@@ -4359,27 +4356,27 @@ They share one parameter-only template rule
 (`drasi_template_common::ParameterTemplate`), keep one connection per activation,
 honour deadlines and Drain/Abort, plan updates field by field, and publish
 flat configuration with only credentials secret. Behaviour is in each reaction's `DESIGN.md` and
-`CONFIGURATION.md`. Decisions Sink D-3 (consumer plus destination cursor),
+`CONFIGURATION.md`. Decisions Sink D-3 (delivery reaction plus destination cursor),
 Sink D-10 (configurable, per-owner progress table) and Sink D-15 (Entra ID
 tokens) are implemented. The items below are what remains.
 
 <a id="sp-10"></a>
 
-#### Deliver activation credentials to consumer reactions (SP-10, Sink X-09)
+#### Deliver activation credentials to delivery reactions (SP-10, Sink X-09)
 
 **Kind:** Issue. **Area:** Host SDK. **Priority:** High. **Effort:** Medium.
 
 **Update (unified Host services):** a factory now declares every Host service
 once (`Capabilities::services`) and the Host binds any declared combination
-through one construction path, so a consumer declaring
+through one construction path, so a delivery reaction declaring
 `activation_credentials` receives its `identity` resource like any reaction:
-creation is sent with `activation_credentials_bound: true` and the consumer
+creation is sent with `activation_credentials_bound: true` and the delivery reaction
 proxy's start resolves credentials through the wrapped component. What remains
 below is end-to-end coverage and refresh semantics.
 
-Before that change the Host SDK never passed activation credentials to a consumer. The factory
+Before that change the Host SDK never passed activation credentials to a delivery reaction. The factory
 proxy accepted an `identity` dependency only when the component was not a
-consumer, and every consumer creation request was sent with
+delivery reaction, and every delivery reaction creation request was sent with
 `activation_credentials_bound: false`. All three stored-procedure reactions
 declare `HostServices::activation_credentials`, map username/password and token
 credentials, and keep the last activation's credentials in memory so erase can
@@ -4390,14 +4387,14 @@ worked.
 The legacy reactions used identity providers (PostgreSQL password, token and
 certificate; MySQL; SQL Server password), so the end-to-end coverage below is
 what shows the plugins match them. It also covers Entra ID for SQL Server
-(Sink D-15) and the HTTP `drasi.network/http-delivery` consumer.
+(Sink D-15) and the HTTP `drasi.network/http-delivery` delivery reaction.
 
 **What remains:**
 
-- Done: consumer factories declare activation credentials and bind an
-  `IdentityResource`, as plain reactions do; the consumer proxy's start
+- Done: delivery reaction factories declare activation credentials and bind an
+  `IdentityResource`, as plain reactions do; the delivery reaction proxy's start
   resolves them. Add an end-to-end test through a stored-procedure reaction.
-- Refresh credentials on restart; decide whether a running consumer reconnects
+- Refresh credentials on restart; decide whether a running delivery reaction reconnects
   with refreshed credentials.
 - Restore the credential-rotation live tests: the MySQL identity scenario was
   reduced to asserting this gap, and the SQL Server fixture records the host's
@@ -4412,56 +4409,56 @@ excluded consumers and `create_consumer_with_inputs` (now `create_consumer`) sen
 `drasi-core/components/host-sdk/tests/mssql_components/credentials.rs`;
 `drasi-core/components/host-sdk/tests/mysql_components/identity.rs`.
 
-**Done when:** a consumer reaction connects with provider-supplied credentials
+**Done when:** a delivery reaction connects with provider-supplied credentials
 through the loaded library, a test rotates them across a restart, and SQL
 Server authenticates with an Entra ID token.
 
 <a id="sp-11"></a>
 
-#### Let the HTTP consumer reaction opt in to at-least-once delivery (SP-11)
+#### Let the HTTP delivery reaction opt in to at-least-once delivery (SP-11)
 
 **Kind:** Improvement. **Area:** Reactions. **Priority:** Low.
 **Effort:** Small to medium.
 
 Compatibility is declared: each plugin's pure `declare` returns an
 `InstanceDeclaration`, and the graph matches the producer's output claims with
-the consumer's input claims when it binds the edge, recording a mismatch as a
-failed edge and a terminal binding failure on the consumer. The HTTP delivery
-consumer requires `exactlyOnceDelivery` of its inputs only, so an edge from a
+the delivery reaction's input claims when it binds the edge, recording a mismatch as a
+failed edge and a terminal binding failure on the delivery reaction. The HTTP delivery
+delivery reaction requires `exactlyOnceDelivery` of its inputs only, so an edge from a
 producer with a volatile identity (for example an in-memory query) always
 fails.
 
-**What remains:** decide whether the HTTP consumer should offer
+**What remains:** decide whether the HTTP delivery reaction should offer
 `AtLeastOnce` too. That needs a `deliveryGuarantee` configuration field read
 by its `declare` and by `DeliveryHandler::delivery_guarantee`, and
 receiver-side handling of the per-run `epoch` the at-least-once identity
 carries (the receiver deduplicates by delivery identity today).
 
-**Example:** an HTTP delivery consumer behind an in-memory query: the edge is
-`Failed` with `Incompatibility::ProducerOutput` on the consumer node.
+**Example:** an HTTP delivery reaction behind an in-memory query: the edge is
+`Failed` with `Incompatibility::ProducerOutput` on the delivery reaction node.
 
 **Evidence:** `drasi-core/components/reactions/http/src/lib.rs`
 (`HttpDeliveryReactionFactory::declare`);
 `drasi-core/components/contracts/src/component/description.rs:840`
 (`check_edge`).
 
-**Done when:** the HTTP consumer either supports `deliveryGuarantee:
+**Done when:** the HTTP delivery reaction either supports `deliveryGuarantee:
 atLeastOnce` with receiver deduplication tests, or its documentation states
 that it delivers exactly once only.
 
 <a id="sp-12"></a>
 
-#### Extend the reaction conformance kit to consumers (SP-12, Sink X-02)
+#### Extend the reaction conformance kit to delivery reactions (SP-12, Sink X-02)
 
 **Kind:** Qualification. **Area:** SDK, Host SDK. **Priority:** Medium.
 **Effort:** Medium.
 
 `drasi_plugin_sdk::testing::ReactionConformance` drives plain
-`PluginReaction`s only. The stored-procedure reactions, and the HTTP delivery consumer,
+`PluginReaction`s only. The stored-procedure reactions, and the HTTP delivery reaction,
 reuse only its `assess_matrix`; their lifecycle, erase and retry behaviour is
 proven by hand-written unit and live tests instead.
 
-**What remains:** add a consumer driver that runs lifecycle, erase twice,
+**What remains:** add a delivery reaction driver that runs lifecycle, erase twice,
 retry-after-failure without Stop/Start, cancellation, configuration round trip
 and the assess matrix through a `DeliveryRunner`, linked and through the
 loaded library, on both Tokio flavours.
@@ -4474,21 +4471,21 @@ supplying only a destination fixture.
 `drasi-core/components/reactions/storedproc-mysql/src/tests.rs`.
 
 **Done when:** the kit runs for all three stored-procedure reactions and the HTTP
-delivery consumer in CI.
+delivery reaction in CI.
 
 <a id="sp-13"></a>
 
-#### Report consumer delivery progress through management (SP-13, Sink X-04)
+#### Report delivery progress through management (SP-13, Sink X-04)
 
 **Kind:** Improvement. **Area:** SDK, Host SDK. **Priority:** Low.
 **Effort:** Small.
 
-Operators cannot read a consumer reaction's delivered position through
+Operators cannot read a delivery reaction's delivered position through
 management. There is no read capability for it: progress is visible only
-through the consumer proxy's `progress()` in tests, or by querying the
+through the delivery reaction proxy's `progress()` in tests, or by querying the
 destination progress table.
 
-**What remains:** add a read capability for consumer delivery progress and
+**What remains:** add a read capability for delivery progress and
 expose the runner ledger (and optionally the destination cursor) through it.
 
 **Example:** an operator investigating a stalled SQL Server reaction should see
@@ -4497,7 +4494,7 @@ which stream and operation it last completed without querying the database.
 **Evidence:** `drasi-core/components/host-sdk/src/plugins/proxy/delivery_reaction.rs:196`
 (`progress`).
 
-**Done when:** a consumer's delivery progress is readable through management
+**Done when:** a delivery reaction's delivery progress is readable through management
 for all three reactions.
 
 <a id="sp-14"></a>
@@ -5038,7 +5035,7 @@ retried send defeated FIFO deduplication.
 
 **What remains:**
 
-- Build a Consumer External reaction.
+- Build a delivery reaction (`DeliveryReactionMode::External`).
 - Derive the deduplication ID from the delivery ID.
 - Optionally use `SendMessageBatch` with per-entry results.
 - Template the body, attributes and `message_group_id`.
@@ -5063,7 +5060,7 @@ did not prove broker acceptance.
 
 **What remains:**
 
-- Build a Consumer External reaction with confirms.
+- Build a delivery reaction (`DeliveryReactionMode::External`) with confirms.
 - Set AMQP `message_id` from the delivery ID.
 - Support TLS.
 - Reconnect through the shared retry policy.
@@ -5113,7 +5110,7 @@ delivery identity.
 
 **What remains:**
 
-- Build a Consumer External reaction.
+- Build a delivery reaction (`DeliveryReactionMode::External`).
 - Support the CloudEvents and EventGrid schemas.
 - Support access key or Entra ID authentication.
 
@@ -5159,7 +5156,7 @@ component state (`HostServices::component_state`).
 **What remains:**
 
 - Decide where the state lives.
-- Build a Consumer External reaction using a deterministic message ID as the
+- Build a delivery reaction (`DeliveryReactionMode::External`) using a deterministic message ID as the
   idempotency key.
 
 **Example:** a one-shot activation that is retried must reuse its
@@ -5226,7 +5223,7 @@ placeholders; a port reports measured phases.
 **Kind:** Decision. **Priority:** Low. **Effort:** Medium if ported.
 
 The platform reaction was never published. The owner decides with the Drasi
-Platform roadmap ([Sink D-7](#sink-d-7)). If it is ported, it becomes a consumer
+Platform roadmap ([Sink D-7](#sink-d-7)). If it is ported, it becomes a delivery reaction
 using a Redis pipeline with control-event mapping.
 
 **Evidence:** `drasi-core/components/legacy/reactions/platform/`.
@@ -5560,7 +5557,7 @@ Left by review 3's Waves N and P1 (reports in the coordinator's
      identity test fixture (`components/identity/test-fixture`) stay where
      Wave L3 left them; moving either needs a new crate;
    - keep the thin crates, because a plugin is a crate, and fold
-     `middleware-common` into the query transformer only if nothing else uses
+     `middleware-common` into the Continuous Query only if nothing else uses
      it;
    - keep `core-types` beside `contracts`, so the engine does not depend on
      the codecs and schemas.
@@ -5579,7 +5576,7 @@ Left by review 3's Waves N and P1 (reports in the coordinator's
      form used today.
 
    Each database's driver, session, value decoding and parameter binding, and
-   the transformers' row diffing, stay separate.
+   the continuous models' row diffing, stay separate.
 
 **Done when:** each remaining item is consolidated or recorded as a
 deliberate difference, with the existing tests passing unchanged.
@@ -5776,7 +5773,7 @@ fixed or recorded as deliberate.
 ### Refresh the books and guides after the code work settles (CW-134)
 
 **Kind:** Documentation. **Area:** Maintainers guide, plugin, reaction and
-transformer guides, architecture documents.
+continuous model guides, architecture documents.
 **Priority:** Medium. **Effort:** Medium.
 
 The books and guides are refreshed once, after the code work in this
@@ -5788,7 +5785,7 @@ developer guide is current: its starter and compiled examples pass
 
 **What remains:**
 
-- Bring the maintainers guide, the plugin, reaction and transformer guides
+- Bring the maintainers guide, the plugin, reaction and continuous model guides
   and the architecture documents in line with the code.
 - Fold in the guide parts of [CW-73](#cw-73).
 - Known stale guide statements after the cleanup pass (the reports in the
@@ -5827,13 +5824,12 @@ developer guide is current: its starter and compiled examples pass
     `retryBudgetMs` (now `outcome::InputOutcome` and one attempt).
   - `lib/docs/computation-graph-middleware.md` and
     `computation-graph-transactions.md`: snake_case middleware keys and the
-    `parse_json` kind; `plugin-model-migration.md:129`:
-    `coordinated-row-bootstrap`.
+    `parse_json` kind.
   - `from_input_*` in the maintainers guide (:347, :360) and
     `computation-graph-usage.md` (:90, :182, :215-222).
   - `UsesComponent` (removed) in `computation-graph-reference.md:793`; old
     test targets (`computation_query_recovery`, `computation_time_merge`) in
-    the reference, maintainers, time-merge and query-transformer documents;
+    the reference, maintainers, time-merge and query plugin design documents;
     `position_policy_v1` in the maintainers guide; about 58 links to removed
     `computation/v1/*` files in `computation-graph-bootstrap-design.md`;
     `drasi_computation_plugin_providers_v1` in
@@ -5859,7 +5855,7 @@ developer guide is current: its starter and compiled examples pass
   publishes in `ConfigDefinition`. Generate the reference tables from
   `configuration_schema()` (an `xtask config-docs` command writing between
   markers), with a CI check that fails when a table is out of date. Prose
-  stays hand-written. Transformers and bootstrap providers get CONFIGURATION
+  stays hand-written. Continuous models and bootstrap providers get CONFIGURATION
   files too ([Source X-09](#source-x-09)).
 
 **Done when:** every guide matches the code and the book check passes.
@@ -6238,7 +6234,7 @@ three index backends: in-memory, RocksDB and Garnet. Nothing enforces this
 memory. A storage bug in, say, future-queue handling on RocksDB would not be
 caught by those scenarios.
 
-**What remains:** for each scenario below, wire it into the missing consumer(s)
+**What remains:** for each scenario below, wire it into the missing consumer site(s)
 or record why the backend does not apply (for example, a middleware-only test
 that never touches the index).
 
@@ -6330,9 +6326,9 @@ disagree, and they are not systematically tested.
 - Define what the compatibility graph view (`DrasiLib::get_graph`) shows versus
   full inspection. `ComponentKind` has only Instance, Source, Query,
   Reaction, BootstrapProvider and IdentityProvider, so a generic
-  transformer (for example a `drasi.standard/view` component) has no node kind.
+  continuous model (for example a `drasi.standard/view` component) has no node kind.
   Either represent it or mark the snapshot as a partial projection so it is not
-  presented as the complete graph. Unverified: whether transformers are
+  presented as the complete graph. Unverified: whether continuous models are
   currently mapped to some other node kind or simply omitted.
 - Cover these cross-entry conformance obligations:
   - [CW-22](#cw-22): the same classification, typed cause and operation context
@@ -6456,9 +6452,9 @@ admission path are not yet covered by a real process-kill test.
 | `drasi-core/lib-integration-tests/tests/input_crash_recovery.rs:1228-1325` | 28 cases through the query plugin: lossless admission QoS (including a lost admission reply), standalone retained input and a shared journal; eager and paged storage; kill before and after query commit. Compares outputs, identities, payloads and progress with an uninterrupted oracle run. |
 | `drasi-core/components/host-sdk/tests/network_loopback/durable_tests.rs:922-954` | HTTP and gRPC sources recover accepted input after process exit when the client never received its receipt. |
 | `drasi-core/components/host-sdk/tests/query_plugin/durable/destinations/shared.rs:473-551`, `durable/bootstrap/coordinated/crashes.rs:56-158` | Loaded query plugin: shared-journal exit before/after commit; SQLite bootstrap exit while partial and after completion. |
-| `drasi-core/components/host-sdk/tests/storedproc_crash.rs` (RCA-5, Podman, `make test-storedproc-crash`) | Loaded MySQL and PostgreSQL stored-procedure consumers: a child process exits after the destination committed an operation but before the host recorded its progress, and after the last progress commit but before acknowledgement, for `exactlyOnce` (rows == inputs; empty cursor epoch) and `atLeastOnce` (inputs plus at most the one in-flight batch for a restarted in-memory producer under a new epoch; a persistent producer keeps its epoch and repeats nothing). SQL Server needs its explicit fixture and is not in this matrix. |
+| `drasi-core/components/host-sdk/tests/storedproc_crash.rs` (RCA-5, Podman, `make test-storedproc-crash`) | Loaded MySQL and PostgreSQL stored-procedure delivery reactions: a child process exits after the destination committed an operation but before the host recorded its progress, and after the last progress commit but before acknowledgement, for `exactlyOnce` (rows == inputs; empty cursor epoch) and `atLeastOnce` (inputs plus at most the one in-flight batch for a restarted in-memory producer under a new epoch; a persistent producer keeps its epoch and repeats nothing). SQL Server needs its explicit fixture and is not in this matrix. |
 | `drasi-core/components/host-sdk/tests/paired_crash.rs` (RCA-4, RCA-6, Podman for PostgreSQL/MySQL, `make test-paired-crash`) | Loaded PostgreSQL (`drasi.postgres/transactions`, coordinated), MySQL (`drasi.mysql/transactions`, `startFrom: snapshot`) and SQLite (`replay-transactions`, coordinated) sources with their paired provider node connected to the source's bootstrap input, a durable reference query (RocksDB, `auto_reset`) and a capture reaction. A child exits (a) mid-snapshot with another provider page ready, (b) after every snapshot row before the completion commit, (c) right after the completion commit before any change-stream commit, and (d) after the query applied 2 of the 4 changes of one upstream transaction, before it commits it. Concurrent writes after the first snapshot page (PostgreSQL, MySQL) and a write while no process runs must arrive exactly once: replaying the delivered result envelopes over the completed initialization never adds a present row or touches an absent one and ends at the database's rows; (a)/(b) redo the initialization once (`reset_generation` 1), (c)/(d) do not; the transaction arrives as one 4-operation envelope and nothing else carries it; PostgreSQL slots never confirm past the WAL position preceding the uncommitted changes. With `strict` recovery a restart after (a)/(b) stops with `IncompleteBootstrap` for an operator reset instead (observed, not asserted). SQL Server needs its explicit fixture and is not in this matrix. |
-| `drasi-core/components/host-sdk/src/plugins/tests/delivery_reaction/handoff.rs:401` (`delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss`, RCA-7) | Loaded consumer (external and transactional) in a graph whose consumer-progress storage fails from the first completion commit (applied or refused) until it recovers: the node shows a retryable `Processing` failure and does not acknowledge its input; after recovery the graph's in-place retry reopens the fenced ledger and resumes in the same generation without loss or a second effect. Operator Retry (replacement) while storage is still down is not qualified: replacement waits on the reaction's drain. |
+| `drasi-core/components/host-sdk/src/plugins/tests/delivery_reaction/handoff.rs:401` (`delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss`, RCA-7) | Loaded delivery reaction (external and transactional) in a graph whose delivery-progress storage fails from the first completion commit (applied or refused) until it recovers: the node shows a retryable `Processing` failure and does not acknowledge its input; after recovery the graph's in-place retry reopens the fenced ledger and resumes in the same generation without loss or a second effect. Operator Retry (replacement) while storage is still down is not qualified: replacement waits on the reaction's drain. |
 
 **What remains:**
 
@@ -6612,16 +6608,16 @@ bidirectional data draining before process exit
 
 **What remains:** graceful and forced stop tests for:
 
-- multi-stage required fan-out (one producer, several required consumers, one
+- multi-stage required fan-out (one producer, several required subscribers, one
   of them slow);
-- a disconnected consumer that still has unacknowledged required work;
+- a disconnected subscriber that still has unacknowledged required work;
 - components sharing one transaction domain or a component-private shared
   resource;
 - a stop whose caller is cancelled or times out, verifying the resource stays
   owned and reported until the real stop finishes;
 - the remaining storage providers (Garnet, redb).
 
-**Example gap:** Source → transformer → two required reactions; reaction B is slow. A
+**Example gap:** Source → continuous model → two required reactions; reaction B is slow. A
 graceful stop with a 1 s deadline times out. No test checks that the undelivered
 items for reaction B stay owned and visible in status rather than being dropped when
 the stop caller gives up.
@@ -6688,7 +6684,7 @@ expose uncertain state).
 **What remains:**
 
 1. Combined cleanup tests for the other components (sources, reactions,
-   view/scheduling transformers) on each storage provider they support.
+   view/scheduling continuous models) on each storage provider they support.
 2. Failed and cancelled cleanup that is retried: the resources and the original
    error must survive until a retry succeeds.
 3. Count tasks, threads, connections, already-submitted blocking storage work and
@@ -6722,7 +6718,7 @@ and external effects against an oracle:
 - lost retained history together with a storage failure;
 - wall-clock change together with restart;
 - held late input across a crash;
-- a disconnected consumer with damaged history;
+- a disconnected subscriber with damaged history;
 - a lost destination reply together with a failed completion write;
 - live changes arriving during bootstrap; multi-source snapshots where one source
   fails or is slow; an unavailable source position;
@@ -6733,7 +6729,7 @@ Apply the same matrix to newer capabilities instead of duplicating it under thei
 own entries: view-transform snapshots and lifecycle, [CW-71](#cw-71) persistent
 housekeeping and key recovery, slow monitoring destinations (Server OTLP export), and
 [CW-29](#cw-29)/[CW-74](#cw-74) capacity and rate/window bounds (with controlled
-clocks through cancellation, slow consumers, failed replies and restart). The
+clocks through cancellation, slow subscribers, failed replies and restart). The
 mixed query/non-query scheduling chain is [CW-82](#cw-82).
 
 A failed configuration read must fail start without wiping state. The test that
@@ -6846,7 +6842,7 @@ reproduction before any change.
    `DesiredMutation::Unbind` with `Reject` removes the relationship
    unconditionally (`preview.rs:590-621`), even if it is
    `required_for_binding`. Decide what Reject means for Unbind (for example,
-   refuse when the consumer still requires the edge or has waiting work), then
+   refuse when the subscriber still requires the edge or has waiting work), then
    align code, docs and tests.
 
 **Needs reproduction:**
@@ -6874,7 +6870,7 @@ behaviour, not failures.
 profile. **Effort:** Medium.
 
 Scheduled (timer-driven) work is qualified separately for queries and for a
-standalone non-query transformer
+standalone continuous model that is not a query
 (`drasi-core/components/host-sdk/tests/scheduling/`, which states it is
 not this profile). No test runs both in one persistent application, so it is
 unproven that their checkpoints, pending work and outputs recover consistently
@@ -6885,7 +6881,7 @@ connector, evaluator or graph owner:
 
 - SQLite source with bootstrap
   (`drasi-core/components/host-sdk/tests/sqlite_components/`);
-- the stateful non-query scheduling transformer
+- the stateful non-query scheduling continuous model
   (`drasi-core/components/host-sdk/tests/fixtures/scheduling_fixture.rs`);
 - the loaded query plugin;
 - a handled capture reaction;
@@ -6897,9 +6893,9 @@ cancel work alongside state changes (rollback leaks neither state nor timers);
 advance the clock with no new input and check both components' due output and
 provenance.
 
-**Example:** The SQLite source bootstraps 1,000 rows; the scheduling transformer
+**Example:** The SQLite source bootstraps 1,000 rows; the scheduling continuous model
 delays each by 5 s; the query aggregates the delayed rows. The process is killed
-after the transformer commits a scheduling request but before the query commits
+after the continuous model commits a scheduling request but before the query commits
 the resulting output. After restart, the due item must be emitted once and the
 aggregate must match an uninterrupted run.
 
@@ -6916,11 +6912,11 @@ scenarios remain in [CW-39](#cw-39).
 **Kind:** Qualification. **Area:** Core, Host SDK. **Priority:** High before
 claiming support for multi-stage query pipelines. **Effort:** Medium.
 
-Each consumer opens its own bootstrap session with its upstream, receives a
+Each subscriber opens its own bootstrap session with its upstream, receives a
 snapshot and a cut-off watermark, and then drops live input at or below that
 watermark. Bootstrap evaluation is not emitted on the output pipe. This handover
 is tested for chains that start at a source (relay fan-out, fan-in of two
-relays, a late consumer off a relay, restart via a relay) but query-to-query
+relays, a late subscriber off a relay, restart via a relay) but query-to-query
 bootstrap is tested for only two hops: once in-process
 (`source_relay_and_upstream_query_snapshot_merge`) and once with two volatile
 loaded queries (`query_plugin/upstream_snapshot.rs`).
@@ -6932,7 +6928,7 @@ including a late subscription via `control.add_component` + `control.connect`, a
 `query_plugin/bootstrap/`):
 
 1. Three or more queries in a row over bootstrap edges.
-2. A consumer added to a running chain off an upstream query or transformer,
+2. A subscriber added to a running chain off an upstream query or continuous model,
    not only off a source relay.
 3. Restart and process kill partway down a durable chain over edges (see
    [CW-109](#cw-109)).
@@ -6949,7 +6945,7 @@ rebootstrap), [CW-106](#cw-106) and [MY-36](#my-36) (progress persistence not
 compared along edges), [CW-94](#cw-94) (no live rebinding), [CW-82](#cw-82) and [CW-05](#cw-05).
 
 **Evidence:** `drasi-core/lib/tests/recovery/graph_bootstrap.rs:880`
-(two-hop merge), `:1005` (late consumer via relay only);
+(two-hop merge), `:1005` (late subscriber via relay only);
 `drasi-core/components/host-sdk/tests/query_plugin/upstream_snapshot.rs`;
 `drasi-core/lib/src/graph/bootstrap.rs:112` (`served_source`),
 `bootstrap/serve.rs:227` (`serve_output_snapshot`),
@@ -7208,7 +7204,7 @@ evaluator of `main`. Until they are, performance parity cannot be claimed.
 **What remains:**
 
 1. Run matched workloads (graph-driven projection, joins and aggregates,
-   scheduled output, large reads, slow-consumer backpressure) on this branch and
+   scheduled output, large reads, slow-subscriber backpressure) on this branch and
    on `main` with identical inputs, providers, persistence guarantees and
    expected results, pinning revisions, toolchain and features. A different
    recovery or storage profile is not a fair baseline.
@@ -7423,8 +7419,8 @@ Resolved entries keep their anchors so that links keep working.
 
 | Entry | Resolution |
 |---|---|
-| <a id="cw-63"></a>CW-63: remove the remaining old plugin support | The legacy ABI, loader, proxies, callbacks, graph adapters (`legacy_source`, `legacy_reaction`, `legacy_index`, `legacy_resources`), static registrations and SDK are removed; the host loads one plugin family and refuses any other library as an "unsupported plugin ABI". The capabilities the old model had are in the plugin model: nested configuration schemas and references at any depth ([Source X-03](#source-x-03)), presentation and build provenance (`info_v1`), bootstrap factories in kind listings, log-level changes after load (logging extension, `set_max_log_level`), configurable I/O workers (`PluginDefinition::with_io_workers`, `DRASI_PLUGIN_WORKERS`), component state, durable admission and consumer progress. Components name their inputs through `InputBinding`s and output aliases, so no component directory service is needed. The SDK's lenient bare-row snapshot decoding went with the legacy SDK. |
-| <a id="cw-80"></a>CW-80: retire the linked query runtime entry points | `ContinuousQueryFactory::default()`, `drasi/continuous-query`, DrasiLib's `middleware-*` features and `default_middleware_registry()` are removed; queries run only through the query plugin (`PluginLibrary::query_factory`, `drasi.query/continuous`), and middleware comes from `drasi_continuous_query::default_middleware_registry()`. `ContinuousQueryTransformer` survives only as a `#[cfg(test)]` fixture for drasi-lib's unit tests (`graph::query::fixture::test_query_factory()`). The query plugin gaps found during the port were closed and their tests re-enabled. Drasi Server's use moves in [Phase 2](#phase-2). |
+| <a id="cw-63"></a>CW-63: remove the remaining old plugin support | The legacy ABI, loader, proxies, callbacks, graph adapters (`legacy_source`, `legacy_reaction`, `legacy_index`, `legacy_resources`), static registrations and SDK are removed; the host loads one plugin family and refuses any other library as an "unsupported plugin ABI". The capabilities the old model had are in the plugin model: nested configuration schemas and references at any depth ([Source X-03](#source-x-03)), presentation and build provenance (`info_v1`), bootstrap factories in kind listings, log-level changes after load (logging extension, `set_max_log_level`), configurable I/O workers (`PluginDefinition::with_io_workers`, `DRASI_PLUGIN_WORKERS`), component state, durable admission and subscriber progress. Components name their inputs through `InputBinding`s and output aliases, so no component directory service is needed. The SDK's lenient bare-row snapshot decoding went with the legacy SDK. |
+| <a id="cw-80"></a>CW-80: retire the linked query runtime entry points | `ContinuousQueryFactory::default()`, `drasi/continuous-query`, DrasiLib's `middleware-*` features and `default_middleware_registry()` are removed; queries run only through the query plugin (`PluginLibrary::query_factory`, `drasi.query/continuous`), and middleware comes from `drasi_continuous_query::default_middleware_registry()`. `ContinuousQueryModel` survives only as a `#[cfg(test)]` fixture for drasi-lib's unit tests (`graph::query::fixture::test_query_factory()`). The query plugin gaps found during the port were closed and their tests re-enabled. Drasi Server's use moves in [Phase 2](#phase-2). |
 | <a id="cw-104"></a>CW-104: the fixed startup hold for late progress bindings | A producer's progress is its own port view, which needs no binding from its subscribers, and a producer never waits for a subscriber at start. Subscribing a query to a running producer binds only the new edge ([`qos_late_subscribers.rs`](../tests/pipes/qos_late_subscribers.rs), [`port_progress/tests.rs`](../src/graph/engine/port_progress/tests.rs)). |
 | <a id="cw-112"></a>CW-112: the legacy PostgreSQL source's replaced-database detection, outage handling and bootstrap warnings | The legacy source is removed. The PostgreSQL source plugin binds its cursors to the database's system identifier and name and reconnects with bounded backoff; its bootstrap provider is a graph node serving only its own source's edge. Moving the tutorials to it is [Phase 2](#phase-2). |
 | <a id="cw-113"></a>CW-113: query names in legacy reaction results | The legacy reaction host is removed. Reactions name their inputs by operator-chosen output aliases (`outputs`), which do not change when a query is renamed. |

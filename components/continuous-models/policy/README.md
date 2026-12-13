@@ -1,4 +1,4 @@
-# Rego policy transformer
+# Continuous Policy (Rego)
 
 `drasi-continuous-policy` provides `drasi.standard/policy`
 (implementation `"1"`, configuration version `1`). It evaluates user-supplied
@@ -13,7 +13,7 @@ cargo build -p drasi-continuous-policy --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
-`PolicyTransformerFactory` for plugin SDK registration. Nothing is fetched at runtime:
+`ContinuousPolicyFactory` for plugin SDK registration. Nothing is fetched at runtime:
 policies, data and the entrypoint are all configuration.
 
 ## Configuration

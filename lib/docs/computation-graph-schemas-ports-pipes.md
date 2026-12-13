@@ -19,20 +19,20 @@ The three mechanisms answer different questions:
 |---|---|---|
 | **Schema** | What does this data mean, how is it represented, and is it valid? | Decide when or how reliably it is delivered. |
 | **Port** | Where can this component send or receive data, and what does that connection require? | Store messages or perform the component's work. |
-| **Pipe** | How does data travel between these ports: in what order, with what buffering and recovery? | Interpret business data or make the consumer's external actions transactional. |
+| **Pipe** | How does data travel between these ports: in what order, with what buffering and recovery? | Interpret business data or make the subscriber's external actions transactional. |
 
 The ComputationGraph joins these pieces and runs the components.
 
 ```mermaid
 flowchart LR
     A["Source<br/>Output: graph changes"] --> P1["Pipe"]
-    P1 --> Q["Query or transformer<br/>Input: graph changes<br/>Output: query rows"]
+    P1 --> Q["Continuous model, such as a query<br/>Input: graph changes<br/>Output: query rows"]
     Q --> P2["Pipe"]
-    P2 --> B["Consumer<br/>Input: query rows"]
+    P2 --> B["Subscriber<br/>Input: query rows"]
 ```
 
 **The component changes the data; the pipe transports it.** Each connection must
-have matching schemas at its two ends. A transformer can accept one schema and
+have matching schemas at its two ends. A continuous model can accept one schema and
 produce another, but a pipe cannot perform that conversion for it.
 
 A pipe carries a **change envelope**, not necessarily one record. An envelope
@@ -139,11 +139,11 @@ These identities have different purposes:
 | Change-set ID + operation number | Which particular change within a batch. |
 | Envelope ID | Which logical event; the producer is responsible for uniqueness. |
 | Stream + sequence | Ordering new emissions from one producer output. Gaps are allowed. |
-| Retained journal position | Where a pipe stored an event and how far a consumer has handled it. |
+| Retained journal position | Where a pipe stored an event and how far a subscriber has handled it. |
 | Source position | A connector or write-ahead-log position that the pipe preserves without interpreting; its presence alone proves no durability. |
 
 Cloning an envelope shares the immutable event and existing annotations. Adding
-an annotation to one branch does not change another branch. A transformer creates
+an annotation to one branch does not change another branch. A continuous model creates
 a new event, usually with `derive`, rather than modifying its input. Recorded
 ancestry follows a single input chain; it is not a complete history of every
 input contributing to a multi-input computation.
@@ -173,7 +173,7 @@ and required pipe capabilities (delivery guarantees). It is a description, not a
 queue, running task, or storage owner. Port names must be unique **within the component**,
 including across its input and output ports.
 
-Sources have outputs only; reactions have inputs only; transformers and queries have
+Sources have outputs only; reactions have inputs only; continuous models and queries have
 both; services have no data ports. Port descriptions must remain fixed for a
 running component instance. A change of interface requires an appropriate
 replacement, not silently changing the description while processing.
@@ -203,7 +203,7 @@ One data connection also carries a subscriber's addressed initial-state lane;
 only a local bootstrap provider is attached separately. When two data ports
 have the same direction and schema, declare which one a state port serves with
 `PortDescriptor::for_data_port`. The graph never substitutes the other port's
-state. For a transformer's bootstrap input, the SDK supplies this
+state. For a continuous model's bootstrap input, the SDK supplies this
 association from the input named in its capabilities.
 
 **One port does not necessarily mean one connection.** An output can feed several
@@ -374,7 +374,7 @@ Lossy ranked input discards the **new incoming** envelope, unlike broadcast's
 oldest-envelope eviction. It counts the discard but returns a successful receipt:
 acceptance into an explicitly lossy policy does not imply eventual delivery.
 
-### Retained: one consumer can resume unfinished deliveries
+### Retained: one subscriber can resume unfinished deliveries
 
 `RetainedPipeConfig` names a store resource, capacity, durability, retention
 policy, and gap policy. The supplied store must agree with the declaration.
@@ -387,7 +387,7 @@ an owner that can finish pending storage work during awaited cleanup.
 There is one subscriber read position and one outstanding delivery. Dropping
 its acknowledgement, or reporting failed handling, does not advance progress.
 It becomes eligible for redelivery while still retained. A new binding invalidates
-old binding handles; independent consumers must not share this single cursor.
+old binding handles; independent subscribers must not share this single cursor.
 
 `Backpressure` waits if making space would remove unhandled work.
 `PruneOldest` permits that loss. A missing position then fails under `Strict`,
@@ -459,11 +459,11 @@ satisfy the requirement. Memory stores promise none; the RocksDB query/retained
 provider promises process restart, and `syncWrites: true`
 (`RocksIndexOptions::with_sync_writes`) syncs its write-ahead log on every
 commit without declaring more. It does not promise recovery after losing the
-local storage. Consumer-progress
+local storage. Subscriber-progress
 wrappers preserve their store's declaration.
 
 These descriptions do not change retention policy or make independent writes
-atomic. Optional `RecoveryRequirement` assertions now check a consumer's entire
+atomic. Optional `RecoveryRequirement` assertions now check a subscriber's entire
 input path against actual component and storage declarations. They distinguish
 acceptance, replay, committed processing, publication and external effects.
 `recovery_report` explains incompatible components/connections and identifies the
@@ -472,20 +472,20 @@ unfinished; the old `durable` setting alone does not select or prove a failure m
 
 An assertion is a check, not an instruction to add storage or recovery machinery.
 Unknown plugins and ordinary subscription transports cannot satisfy it. A source
-retaining input until a real atomic consumer commits may cross a stateless,
-identity-preserving intermediary using memory queues. It must use that consumer's
+retaining input until a real atomic subscriber commits may cross a stateless,
+identity-preserving intermediary using memory queues. It must use that subscriber's
 actual progress resource; matching names or hidden timers are insufficient. A
 second converging branch is sufficient only from a producer with an ordering
-rule, through stateless relays, so that the consumer keeps a separate entry for
+rule, through stateless relays, so that the subscriber keeps a separate entry for
 each branch. Other branches are checked separately, and committed internal
 processing still does not promise once-only external effects.
 
-### QoS: shared history with independent consumers
+### QoS: shared history with independent subscribers
 
 With optional `SharedStorageGroup`, a built-in query, durable middleware or linear
 transaction can save its processing and outgoing journal appends together.
 Each pipe names the graph-owned storage resource as well as its journal.
-Space is reserved before processing, leaving consumers free to acknowledge
+Space is reserved before processing, leaving subscribers free to acknowledge
 while the producer waits. Ordinary channels retain separate transactions.
 See [shared commit setup and limits](computation-graph-qos.md#shared-produceroutput-commits).
 This is not a transaction across arbitrary components or external effects.
@@ -567,7 +567,7 @@ for limits, recovery and the remaining integration boundary.
    acceptance only; the lossy-policy exceptions above still apply.
 4. The graph receives a `Delivery`, checks its input schema and whether its
    acknowledgement matches the negotiated contract, then calls the component.
-5. A transformer may emit zero, one, or several outputs. The graph forwards them,
+5. A continuous model may emit zero, one, or several outputs. The graph forwards them,
    calls its delivery-completion hook, and processes any declared continuations.
 6. Only after that local work succeeds does the graph acknowledge the input, if
    the pipe supplied an acknowledgement.
@@ -577,8 +577,8 @@ declared by the reaction. A reaction that merely enqueues work cannot be treated
 though the external effect finished. The graph rejects that
 acceptance-only reaction behind an acknowledgement-requiring pipe.
 
-For a transformer, forwarding success means downstream **acceptance**, not that
-every downstream consumer has finished. This is why a stateful transformer needs
+For a continuous model, forwarding success means downstream **acceptance**, not that
+every downstream subscriber has finished. This is why a stateful continuous model needs
 its own committed state/input progress/recoverable output, not just an upstream
 acknowledgement.
 
@@ -619,8 +619,8 @@ unknown-acknowledgement error. Interrupted storage owners can reject further wor
 until awaited cleanup and reconstruction. Treating an unknown result as definite
 rejection and blindly retrying is unsafe.
 
-Queries and `TransactionTransformer` can atomically save input progress, state,
-and recoverable output using a suitable provider. A transaction transformer's
+Queries and `TransactionModel` can atomically save input progress, state,
+and recoverable output using a suitable provider. A transaction model's
 internal steps exchange data directly, **without pipes between the steps**.
 Its transaction does not extend across an arbitrary graph or an external service.
 
@@ -634,7 +634,7 @@ Neither action reverses work already performed.
 
 The graph separately tracks received work still being processed. Safe draining
 therefore requires both the pipe's `is_idle()` check and completion of local
-processing, not just an empty queue or a metric reading. A consumer that never
+processing, not just an empty queue or a metric reading. A subscriber that never
 acknowledges can keep a lossless retained pipe from draining.
 
 Rebinding creates fresh endpoints; retained resources can preserve progress.

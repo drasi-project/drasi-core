@@ -1,4 +1,4 @@
-# Stateful view transformer
+# Continuous View
 
 `drasi-continuous-view` provides `drasi.standard/view`
 (implementation `"1"`, configuration version `1`). It maintains a transformed
@@ -10,20 +10,20 @@ cargo build -p drasi-continuous-view --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
-`ViewTransformerFactory` for plugin SDK registration. It has no dependency on the query
+`ContinuousViewFactory` for plugin SDK registration. It has no dependency on the query
 evaluator or graph runtime.
 
-The view is a stateful transformer. It runs on the same runtime as the
-[query transformer](../query) and the
+The view is a stateful continuous model. It runs on the same runtime as the
+[Continuous Query](../query) and the
 [stateful middleware](../middleware/README.md#stateful-middleware), described
-in the [transformer guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-transformers),
+in the [continuous model guide](../CONTINUOUS-MODEL-GUIDE.md#stateful-continuous-models),
 and requires host-owned processing.
 
 ## Configuration
 
 The required fields are `middleware` and `pipeline`, with the same
 meaning and the same declared kinds (`decoder`, `map`, `parseJson`, `promote`,
-`relabel`) as the [middleware transformer](../middleware): both use the one
+`relabel`) as the [Continuous Middleware](../middleware): both use the one
 pipeline in [`drasi-middleware-common`](../../middleware-common).
 The derived `stream` names this view's output: in a graph definition DrasiLib
 fills it with the `out` port's stream (`<component id>/out` unless the
@@ -101,7 +101,7 @@ element key. Distinct inputs must not produce the same output identity; duplicat
 identities within one input's projection are also errors. The component does
 not invent merging or ownership rules for ambiguous outputs.
 
-The view and the stateless middleware transformer share one pipeline; the view
+The view and the stateless Continuous Middleware share one pipeline; the view
 only adds the complete-image restriction above. `jq` (system libjq) and
 `unwind` (stored images) are not declared by this factory.
 

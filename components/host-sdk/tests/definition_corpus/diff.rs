@@ -1222,7 +1222,7 @@ fn every_single_edit_changes_exactly_the_records_it_should() {
         .map(|(operator, (ran, refused))| format!("{operator}: {ran} ran, {refused} refused"))
         .collect();
     println!(
-        "{total} variants\n{}\nrenames whose readers' default input labels follow the name: {labels_follow}",
+        "{total} variants\n{}\nrenames whose subscribers' default input labels follow the name: {labels_follow}",
         summary.join("\n")
     );
     assert!(

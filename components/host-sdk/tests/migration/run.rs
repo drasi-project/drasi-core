@@ -223,7 +223,7 @@ impl Run {
     }
 
     /// The model of a rebuild of `producer` from its inputs, cascading to
-    /// every reader (7.3): a total starts again from its input's starting
+    /// every subscriber (7.3): a total starts again from its input's starting
     /// state (empty with `bootstrap: none`), and a recorder, which takes no
     /// starting state, follows the rebuilt producer from the rebuild, holding
     /// what it received before. Waits for the recorders to settle first: what
@@ -242,7 +242,7 @@ impl Run {
             if self.spec().recorders.contains_key(&name) {
                 self.follow_anew(&name).await?;
             }
-            pending.extend(self.spec().readers_of(&name));
+            pending.extend(self.spec().subscribers_of(&name));
         }
         Ok(())
     }

@@ -87,11 +87,11 @@ relying on line numbers, which move with edits.
 | `drasi-core-types` | [`core-types/`](../../core-types/src/lib.rs) | Shared values: `ComponentId`, `ComponentName`, `StreamId`, element models and `DataValue` |
 | `drasi-core` | [`core/`](../../core/src/lib.rs) | The query evaluator, indexes and the [computation adapter](../../core/src/computation/query_adapter.rs) that binds an evaluator to transactional storage |
 | `drasi-query-common` | [`components/query-common/`](../../components/query-common/src/lib.rs) | Query execution, publication, recovery and output state shared by the query plugin and DrasiLib's query APIs |
-| `drasi-continuous-query` | [`components/continuous-models/query/`](../../components/continuous-models/query/src/lib.rs) | The query transformer that configured queries use when it is registered |
+| `drasi-continuous-query` | [`components/continuous-models/query/`](../../components/continuous-models/query/src/lib.rs) | The Continuous Query that configured queries use when it is registered |
 | `drasi-plugin-abi` | [`components/plugin-abi/`](../../components/plugin-abi/src/lib.rs) | The C ABI of plugin libraries: versions, tables and extension symbols |
 | `drasi-plugin-sdk` | [`components/plugin-sdk/`](../../components/plugin-sdk/README.md) | The traits plugin authors implement, the export machinery and the conformance kit |
 | `drasi-host-sdk` | [`components/host-sdk/`](../../components/host-sdk/README.md) | Loading plugin libraries, the proxies that drive them, Host services and managed recipes |
-| Plugins | [`components/{sources,bootstrappers,transformers,reactions}/`](../../components/PLUGINS.md) | Sources, bootstrap providers, transformers and reactions |
+| Plugins | [`components/{sources,bootstrap,continuous-models,reactions}/`](../../components/PLUGINS.md) | Sources, bootstrap providers, continuous models and reactions |
 | `drasi-instance-host` | [`components/instance-host/`](../../components/instance-host/README.md) | Running a `DrasiLib` instance in a separate process |
 
 Dependencies point one way. Plugins and the Host SDK may depend on `drasi-lib`
@@ -114,7 +114,7 @@ tests that need those crates live in
 | [`graph_bootstrap.rs`](../src/computation/v1/graph_bootstrap.rs), [`bootstrap_ports.rs`](../src/computation/v1/bootstrap_ports.rs), [`output_bootstrap.rs`](../src/computation/v1/output_bootstrap.rs), [`composite_bootstrap.rs`](../src/computation/v1/composite_bootstrap.rs) | Bootstrap sessions and bootstrap providers |
 | [`bounded_pipe.rs`](../src/computation/v1/bounded_pipe.rs), [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs), [`retained_pipe.rs`](../src/computation/v1/retained_pipe.rs), [`qos_pipe.rs`](../src/computation/v1/qos_pipe.rs), [`shared_storage.rs`](../src/computation/v1/shared_storage.rs) | Connections between components and their retention |
 | [`producer_progress.rs`](../src/computation/v1/producer_progress.rs), [`source_progress.rs`](../src/computation/v1/source_progress.rs), [`delivery.rs`](../src/computation/v1/delivery.rs) | Progress owners, their readers and completion ledgers |
-| [`middleware.rs`](../src/computation/v1/middleware.rs), [`transaction_transformer.rs`](../src/computation/v1/transaction_transformer.rs), [`time_merge.rs`](../src/computation/v1/time_merge.rs) | Stateful processing outside queries |
+| [`middleware.rs`](../src/graph/continuous_models/middleware.rs), [`transaction.rs`](../src/graph/continuous_models/transaction.rs), [`time_merge.rs`](../src/graph/continuous_models/time_merge.rs) | Stateful processing outside queries |
 | [`management/`](../src/management) | The configuration owner: desired state, acceptance receipts, updates and removal |
 | [`observability/`](../src/observability) | Logs, traces, metrics and lifecycle-event history |
 | [`workers.rs`](../src/workers.rs) | Cancellation-safe ownership of spawned workers |
@@ -138,7 +138,7 @@ The graph's vocabulary:
 
 | Term | Meaning |
 |---|---|
-| Component | A lifecycle-owned unit with one execution role (`ComponentRole`): `Source`, `Transformer`, `Reaction`, `Service` or `BootstrapProvider`. Its semantic kind (`ComponentSemanticKind`) says what it means to users, such as `Query` for a transformer or `Reaction` for a reaction. |
+| Component | A lifecycle-owned unit with one execution role (`ComponentRole`): `Source`, `ContinuousModel`, `Reaction`, `Service` or `BootstrapProvider`. Its semantic kind (`ComponentSemanticKind`) says what it means to users, such as `ContinuousQuery` for a Continuous Query or `Reaction` for a reaction. |
 | Port | A named input or output with a declared schema. Data ports carry the live change stream; bootstrap ports carry addressed bootstrap sessions (`PortKind`). |
 | Edge | A declared connection from an output port to an input port |
 | Pipe | The object that carries envelopes along an edge, with its own capacity and delivery policy |
@@ -163,7 +163,7 @@ Data paths are acyclic. Resource dependencies have their own validation and
 cleanup order and are not inferred from data edges. Control relationships do not
 turn readiness notifications into data records.
 
-Sources, transformers and reactions are graph components at the root: built-in
+Sources, continuous models and reactions are graph components at the root: built-in
 application components, in-process components and plugin proxies. Configured
 query APIs assemble the registered
 query component and its subscription, timer and output helpers directly in the
@@ -181,7 +181,7 @@ flowchart TB
     R -->|owns| S[Source components]
     R -->|owns| Q[Selected query plugin component]
     R -->|owns| A[Reaction components]
-    R -->|owns| N[Transformers and services]
+    R -->|owns| N[Continuous models and services]
     Q -->|uses| EV[Shared drasi-core query evaluator]
     R --> TM[Scheduled-work source]
     S -->|graph changes| Q
@@ -230,7 +230,7 @@ The type system keeps them apart: a UUID-shaped name is still a name.
 | In configuration, a string selects a component by name and `{"id": "<uuid>"}` selects it by ID (`ComponentReference`). Execution settings, fingerprints and plugin settings contain only resolved IDs. | [`config/input.rs`](../src/config/input.rs) |
 | A name reference waits as `DependencyWait::ComponentName` until a component with that name exists, then binds to that component's ID. A later rename, or reuse of the old name by another component, does not retarget it. | [`component_creation_identity.rs`](../tests/component_creation_identity.rs) |
 | `rename_component_by_id` and `rename_component_by_name` change graph-owned metadata and publish a new revision. No plugin callback or lifecycle operation runs, and running components keep their wiring and progress. | [`instance_ops.rs`](../src/computation/instance_ops.rs), [`graph/identity.rs`](../src/computation/v1/graph/identity.rs) |
-| Public operations come in pairs, such as `start_query_by_id` and `start_query_by_name`. The `_by_name` form resolves the current name, then calls the `_by_id` form. | [`lib_core_ops/`](../src/lib_core_ops) |
+| Public operations come in pairs, such as `start_continuous_model_by_id` and `start_continuous_model_by_name`. The `_by_name` form resolves the current name, then calls the `_by_id` form. | [`lib_core_ops/`](../src/lib_core_ops) |
 
 Components receive their inputs as bindings (the producing component's ID, port
 and stream), not names; a reaction names its inputs by operator-chosen output
@@ -262,7 +262,7 @@ belongs here or in their runtime adapter, not in the core evaluator.
 ### Assembly shares execution and ownership
 
 Components implement the graph contracts directly. Their data paths can
-connect a source to a transformer to a reaction without an `Query` builder.
+connect a source to a continuous model to a reaction without an `Query` builder.
 Ordinary and explicitly assembled queries use the same query component.
 Explicit assembly can omit ordinary configuration metadata and API adapters;
 neither path creates a private query graph or another execution host. An
@@ -288,7 +288,7 @@ protect the shared behavior.
 
 The query APIs present source changes on one side of a query and result-row
 differences on the other. Inside the graph, standard sources,
-transformers and queries exchange the same **`drasi.graph-change` data** (schema
+continuous models and queries exchange the same **`drasi.graph-change` data** (schema
 version 2). A query result is an ordinary graph node, so another query can
 consume it without a query-to-source adapter.
 
@@ -327,7 +327,7 @@ add installs a full node, an update replaces the full node and a delete removes
 it. Query-facing grouping information travels in a checked annotation, not as
 hidden business properties.
 
-See [the detailed data contract](#one-graph-change-contract-for-source-transformer-and-query-data)
+See [the detailed data contract](#one-graph-change-contract-for-source-continuous-model-and-query-data)
 for typed values, exact operations, authority and wire rules.
 
 ### Query inputs name producer outputs, not only sources
@@ -335,7 +335,7 @@ for typed values, exact operations, authority and wire rules.
 Configured query configuration lists `inputs`. Each `QueryInputConfig` names a
 `component` (a string selects a name, `{id: <uuid>}` selects an ID), an optional
 output `port`, optional node and relation selections and a middleware
-`pipeline`. An input can be the output of a source, transformer or query.
+`pipeline`. An input can be the output of a source, continuous model or query.
 
 This builder creates a second query over an existing query's rows:
 
@@ -392,7 +392,7 @@ ordinary assembly chooses one of two paths for each input:
 
 | Input component | Bootstrap path |
 |---|---|
-| Declares a bootstrap output (`snapshot`): every query and source, and transformers that register output snapshots | A bootstrap edge from that output to the downstream's `bootstrap` input. An upstream query serves its committed result snapshot through `BootstrapSnapshotServer`. |
+| Declares a bootstrap output (`snapshot`): every query and source, and continuous models that register output snapshots | A bootstrap edge from that output to the downstream's `bootstrap` input. An upstream query serves its committed result snapshot through `BootstrapSnapshotServer`. |
 | Any other graph output | `OutputBootstrapProvider`, which reads the output catalogue's snapshot and replay providers and binds the downstream query's progress owner |
 
 A persistent query refuses input from a volatile producer:
@@ -457,7 +457,7 @@ recovery fails at startup and `AutoReset` can act. The work is tracked as
 Two paths carry a change from a source to its subscribers:
 
 ```text
-source output -> transformer/query input -> reaction or another query
+source output -> continuous model or query input -> reaction or another query
                          query component -> outlet -> result subscribers
 ```
 
@@ -470,8 +470,8 @@ Consider a source update that makes a product enter the low-stock result:
    admits the envelope to the query's shared bounded inbox, applying the
    source's backpressure or drop policy. A producer already supplies a
    graph envelope and needs no conversion.
-3. The graph selects an available input and calls the query transformer. The
-   transformer interprets source and progress metadata and calls the shared
+3. The graph selects an available input and calls the Continuous Query. The
+   continuous model interprets source and progress metadata and calls the shared
    evaluator through its storage owner. Input-local middleware uses the
    host-resolved component, port and stream binding as its scope, including the
    configured source behind an ordinary subscription helper; snapshot providers
@@ -485,7 +485,7 @@ Consider a source update that makes a product enter the low-stock result:
    of the transaction; a proven shared-storage group can include its journal
    appends.
 5. The graph forwards the emitted envelopes through the selected output pipes.
-   When every required branch has accepted a batch, it calls the transformer's
+   When every required branch has accepted a batch, it calls the continuous model's
    `delivery_completed` hook and drains bounded continuations, which are further
    emissions for the same input. Only after that work succeeds does it publish
    optional graph-owned handled-input progress and complete the upstream
@@ -499,7 +499,7 @@ For a fully pipeline, replace steps 1, 2 and 6 with the source's and
 reaction's direct envelope contracts. The query's output is the same graph-change
 data, so step 5 can feed another query's input without an adapter. Every
 envelope also carries a transient execution context (trace context) beside the
-data; a transformer copies its input's context to its outputs (see
+data; a continuous model copies its input's context to its outputs (see
 [Observability](#observability)). Graph-owned processing tasks enforce routing,
 validation and confirmation; the controller coordinates their lifecycle and
 owned cleanup rather than polling their business futures inline.
@@ -508,8 +508,8 @@ owned cleanup rather than polling their business futures inline.
 place to understand this loop. It keeps at most one pending receive per input
 edge, validates output batches before forwarding, and completes an input's
 acknowledgement only after the relevant processing, forwarding and continuation
-work succeeds. A buffering transformer can return no output; if that return
-acknowledges recoverable input, the transformer must already have persisted it.
+work succeeds. A buffering continuous model can return no output; if that return
+acknowledges recoverable input, the continuous model must already have persisted it.
 Reactions take a separate path through
 [`graph/sink_batching.rs`](../src/computation/v1/graph/sink_batching.rs), which
 retains each unacknowledged input until it is delivered (see
@@ -549,11 +549,11 @@ compatibility. Schema compatibility also does not turn arbitrary records into
 Cypher data: the standard graph-change codec supplies the mapping for graph
 data. Ports whose complete schema descriptors match connect directly, including
 a custom schema that a factory declares and implements on both ends. Only formats
-that differ need an intentional conversion transformer. The next subsection
+that differ need an intentional conversion continuous model. The next subsection
 describes the one standard contract.
 
 Immutable payloads are shared on in-process fan-out. Appending an annotation
-creates branch-local history without mutating another branch. A transformer
+creates branch-local history without mutating another branch. A continuous model
 derives a new envelope with its own stream and sequence and keeps the input's
 context and lineage. Lineage records ancestry; it is not a multi-input commit
 protocol or a checkpoint authority. Lineage depth is bounded (`MAX_LINEAGE_DEPTH`,
@@ -579,7 +579,7 @@ Tests in [computation_codec.rs](../tests/computation_codec.rs) and
 [computation_graph_codec.rs](../tests/computation_graph_codec.rs) check round
 trips and meaning, not only successful deserialization.
 
-### One graph-change contract for source, transformer and query data
+### One graph-change contract for source, continuous model and query data
 
 Standard sources, middleware and queries publish `drasi.graph-change` schema
 version 2, encoded as `drasi-element-msgpack-v2`. Custom formats are supported
@@ -613,7 +613,7 @@ rules:
   `drasi.query-projection.v1` annotation, which is trusted only when it was
   written for the envelope's own change set; `QueryChangeCodec::is_query_output`
   is the check. There is no adapter component between queries and no decoder for
-  any other query-row format. Consumers that materialize results, including the
+  any other query-row format. Subscribers that materialize results, including the
   dashboard, keep aggregate groups in the same identity-keyed row collection as
   other results. A separate latest-aggregate slot leaves snapshot rows stale and
   loses independent groups and deletions.
@@ -677,7 +677,7 @@ The receiving component's protocol matters as well as its schema:
 
 | Boundary | What it accepts |
 |---|---|
-| HTTP, gRPC and SSE notification reactions | Source, transformer or query graph-change data; output identity comes from declared input bindings |
+| HTTP, gRPC and SSE notification reactions | Source, continuous model or query graph-change data; output identity comes from declared input bindings |
 | Application reaction and result subscribers | The query projection converted to a `QueryResult`, for a subscribed query |
 | Query input | Graph changes plus its explicitly supported control, bootstrap and complete-transaction protocols |
 | Snapshot-replacing reaction input | Recovery snapshots, only when that input registers a replacement handler |
@@ -692,7 +692,7 @@ application reaction and result subscribers.
 
 **There is no mandatory state store or materializer.** Each component owns
 whatever storage it needs: a query keeps indexes and result nodes, and a
-stateless transformer or reaction may keep none. Durability is declared per
+stateless continuous model or reaction may keep none. Durability is declared per
 component (see [Component descriptions](#component-descriptions-and-connection-checks)),
 not imposed by the framework. Do not add a framework-wide materialized view as a
 prerequisite for a node.
@@ -709,8 +709,8 @@ custom-schema ports connect directly; differing formats need an intentional
 conversion. See
 [Choosing a port format](computation-graph-schemas-ports-pipes.md#choosing-a-port-format).
 
-The [stateful view transformer](../../components/continuous-models/view/README.md)
-provides a separate maintained projection on the shared stateful transformer
+The [stateful Continuous View](../../components/continuous-models/view/README.md)
+provides a separate maintained projection on the shared stateful continuous model
 runtime. It is not a mode of `map` or `jq`. `ORDER BY`, `LIMIT` and `SKIP` are not
 supported query syntax.
 
@@ -780,14 +780,14 @@ and the query's later live forwarding would disagree about the same logical
 output. The [producer-provenance tests](../tests/computation_producer_provenance.rs)
 cover the distinction through derived streams.
 
-For a validated stateless path to a consumer's progress owner,
-`GraphInputProgress::with_consumer_boundary` can restore the original producer
+For a validated stateless path to a subscriber's progress owner,
+`GraphInputProgress::with_subscriber_boundary` can restore the original producer
 boundary. `GraphProducerProgress::read_boundary` reads that metadata from the
 envelope lineage; matching a source name or copying an annotation is not proof.
 Retained paths preserve already queued input through supported replacement.
 
 Carry the producer role for normal and batched inputs, including the validated
-original boundary. An ordinary transformer that expands one query result into two
+original boundary. An ordinary continuous model that expands one query result into two
 envelopes must not label both outputs as the ancestor query's same logical result
 and discard the second as a duplicate. Conversely, a validated stateless relay
 must preserve the original query's logical result position rather than
@@ -819,10 +819,10 @@ watermark.
 
 ### Explicit source-time merging owns the reorder problem
 
-`SourceTimeMergeTransformer` is the opt-in component for buffering and
+`SourceTimeMergeModel` is the opt-in component for buffering and
 reordering within sources. Every input must carry a source-change timestamp,
 supplied by the source. The envelope type can represent an absent timestamp, but
-that does not authorize a fallback in this transformer.
+that does not authorize a fallback in this continuous model.
 
 The merger keeps a time-ordered buffer and a separate residence-deadline index.
 An event becomes eligible when every active source has progressed far enough
@@ -927,7 +927,7 @@ the configuration. Tools read the lists without asking a factory
 |---|---|---|
 | Factory-built | `ComponentFactory::declare(&DeclareContext)`, which must be pure: no construction, resources or I/O. It sees configuration with secrets as placeholders and bound resources only through their claims (`DeclareContext::bound`). | A `declare` error is a terminal creation failure. An invalid declaration is `GraphError::Incompatible` in the creation phase, and a claim outside the kind's lists a terminal creation failure. Each slot requirement is compared with its bound resources' claims (`check_dependency`). After construction, and after an in-place update, the instance's `claims()` and `description()` must equal the declaration; otherwise creation fails with `Incompatibility::InstanceDescription` (`declared_description` in [`compatibility.rs`](../src/graph/engine/controller/compatibility.rs) and the construction path). |
 | Supplied (preconstructed) | `Component::claims()` and `Component::description()`, captured once when the component is registered | No factory comparison and no slot checks |
-| Plugin | The plugin's `Factory::declare(&DeclareRequest)` | The SDK checks each declaration against the kind's lists; the Host adds the facts of the bootstrap ports it owns, validates the declaration, and refuses a Host-owned consumer whose identity-keyed inputs are undeclared. It never interprets plugin configuration. |
+| Plugin | The plugin's `Factory::declare(&DeclareRequest)` | The SDK checks each declaration against the kind's lists; the Host adds the facts of the bootstrap ports it owns, validates the declaration, and refuses a Host-owned subscriber whose identity-keyed inputs are undeclared. It never interprets plugin configuration. |
 
 Resources declare their claims with `ResourceHandle::with_claims` or
 `with_persistence`; `QueryIndexProviderResource::handle` and
@@ -935,7 +935,7 @@ Resources declare their claims with `ResourceHandle::with_claims` or
 index provider (`indexed_declaration` in [`query.rs`](../src/graph/query.rs)):
 a volatile provider gives outputs a volatile identity, and a persistent one
 `persistence` with durable, replaying outputs, plus a durable bootstrap input
-and a committed-output `snapshot`. The middleware transformer requires
+and a committed-output `snapshot`. The middleware continuous model requires
 `persistence` of its `indexes` slot and provides durable outputs in durable
 mode, and volatile outputs otherwise.
 
@@ -943,9 +943,9 @@ mode, and volatile outputs otherwise.
 
 The controller checks each data edge when it binds it
 (`check_edge_compatibility`), matching the producer's output claims, the pipe's
-capabilities and the consumer's input claims with `check_edge`:
+capabilities and the subscriber's input claims with `check_edge`:
 
-| Consumer input requires | Accepted when |
+| Subscriber input requires | Accepted when |
 |---|---|
 | Nothing | Always |
 | `outputIdentity(volatile)` | The output provides a volatile or durable identity |
@@ -957,7 +957,7 @@ graph change:
 
 - the edge becomes `BindingState::Failed` and stays unbound, with its data
   availability `Unavailable`;
-- the consumer gets a terminal `FailurePhase::Binding` failure carrying
+- the subscriber gets a terminal `FailurePhase::Binding` failure carrying
   `GraphError::Incompatible`, and its realization becomes `Blocked`;
 - unrelated components bind and start normally;
 - reconciliation clears the failure when either side changes or the edge is
@@ -970,24 +970,24 @@ The error names both ends and the missing capability, for example "input
 terminal binding failure that blocks the node.
 
 In-process, an input that requires nothing is unkeyed, so the graph never
-refuses an undeclared keyed input on its own; only the Host's consumer
+refuses an undeclared keyed input on its own; only the Host's subscriber
 check refuses one.
 
 ### Bootstrap edges have their own checks
 
-A bootstrap edge connects a provider's bootstrap output to a consumer's
+A bootstrap edge connects a provider's bootstrap output to a subscriber's
 bootstrap input ([bootstrap ports](#bootstrap-travels-over-bootstrap-ports)).
 `check_bootstrap_edge` compares:
 
 | Fact | Rule |
 |---|---|
 | Pairing | A provider that declares a pairing protocol (`BootstrapOutputDescription::pairing`) connects only to a source relay that offers the same `BootstrapProtocol`. A source whose coordination is `required` accepts only a paired provider. |
-| Namespace | A provider whose records use the served source's namespace (`ElementNamespace::ServedSource`) needs exactly one served source: the consumer itself when it is a source relay, otherwise the single producer of the consumer's data inputs (`served_source`). |
+| Namespace | A provider whose records use the served source's namespace (`ElementNamespace::ServedSource`) needs exactly one served source: the subscriber itself when it is a source relay, otherwise the single producer of the subscriber's data inputs (`served_source`). |
 | Element identity | A provider that declares an `ElementIdentity` must match the served source's declared identity. |
 | Completion | An input that accepts only `Quiescent` initialization refuses a provider whose completion is anything else, such as `Durable` (with watermarks and state). A relay's completion is resolved through the providers on its own bootstrap inputs (`relayed_completion`: quiescent with none, otherwise the weakest of them). |
 
-When the consumer is a source relay, the provider's completion must also be
-acceptable to every consumer that source already serves, so a mismatch is found
+When the subscriber is a source relay, the provider's completion must also be
+acceptable to every subscriber that source already serves, so a mismatch is found
 by whichever edge binds last.
 
 ## Scheduling, readiness and lifecycle
@@ -1059,7 +1059,7 @@ A source with no current event must wait in `next`, not return `None`. `None`
 means true exhaustion and lets downstream draining finish. A stopped or failed
 source is not automatically an exhausted source.
 
-Transformers can request timer wakeups without receiving input, and pending
+Continuous models can request timer wakeups without receiving input, and pending
 continuations run before another input is processed. This lets a merger drain
 buffered events even after finite sources end. Keep those paths in `run_node`
 when changing its receive loop: "no input ready" does not always mean "no work
@@ -1098,7 +1098,7 @@ The creation, start and query-ready waits answer different questions:
 | Wait or observation | Establishes | Does not establish |
 |---|---|---|
 | `ComponentHandle::wait_created` | The requested generation was constructed and published coherently | Required connections, activation or initial query state |
-| `ComponentHandle::wait_started` | That generation reached its running or activation boundary | Queue drain or consumer completion |
+| `ComponentHandle::wait_started` | That generation reached its running or activation boundary | Queue drain or subscriber completion |
 | `QueryResults::wait_ready` | Recovery and bootstrap initialization and output-delivery preparation completed | That pending input replay, pending output or business effects have finished |
 
 The registry publishes public configuration and read facets together with
@@ -1167,7 +1167,7 @@ carries credentials for an erasing dispose. Both `StartContext`s carry
 `output_sequence_floors()`: the last sequence each output port has carried in
 this process, which the graph tracks per port and keeps across stop, start and
 a replacement on the same stream. A producer that restarts its numbering, such
-as a memory transformer opening a new epoch, emits above it, so the port's
+as a memory continuous model opening a new epoch, emits above it, so the port's
 sequences keep strictly increasing. The Host's proxy translates the
 in-process contexts into operations. The
 [object lifecycle tests](../tests/component_object_lifecycle.rs) and
@@ -1258,7 +1258,7 @@ not clear the damage. `ApplyError::Damaged` from an update quarantines the objec
 the same way. In a plugin library, the SDK's per-instance `PanicState`
 quarantines the instance after a panic inside one of its operations, and later
 operations report `PANICKED`. SDK `PANICKED` results keep that marker through
-normal, transactional, consumer and bootstrap Host calls. A start completion that
+normal, transactional, delivery and bootstrap Host calls. A start completion that
 races a control panic takes the local quarantine path and never unwinds the
 controller. This does not isolate native aborts or memory faults, and it does
 not cover every synchronous callback.
@@ -1387,13 +1387,13 @@ recovery, both policies and batch isolation.
 configuration, progress, recovery and publication through shared
 `drasi-query-common` helpers. Its Host adapter binds the processing resources
 and the ordinary read and catalogue facades. It is a separately loadable
-transformer, not a callback that asks the Host to evaluate a query.
+continuous model, not a callback that asks the Host to evaluate a query.
 
-The linked `ContinuousQueryFactory` and `ContinuousQueryTransformer` remain
+The linked `ContinuousQueryFactory` and `ContinuousQueryModel` remain
 reference constructors that a caller must select explicitly. That factory
 enables output-delivery tracking; direct constructors opt in with
 `with_delivery_tracking()`. Do not mistake their defaults or tests for implicit
-selection. `TransactionTransformer` is only the linear transaction
+selection. `TransactionModel` is only the linear transaction
 container, not a second query host or execution mode.
 
 The bridge to the engine is
@@ -1416,7 +1416,7 @@ input progress validation through the evaluator's pre-commit hook. That hook
 stages result changes, materialized result rows and source checkpoints while the
 index transaction is still open. The local result view is updated after a
 successful commit. The projection answers "what are the current rows?"; the
-outbox answers "which result changes can a consumer replay?" They are not
+outbox answers "which result changes can a subscriber replay?" They are not
 interchangeable storage.
 
 A query output's logical position also differs from its retry transport
@@ -1507,7 +1507,7 @@ The engine evaluates the group under one transaction and consolidates its final
 row changes. For example, moving value between two records need not expose an
 intermediate total that exists only halfway through the source transaction.
 This boundary ends at that query's publication; it does not update every
-downstream query or external consumer atomically.
+downstream query or external subscriber atomically.
 
 Read the shared
 [`source_transaction.rs`](../../components/contracts/src/source_transaction.rs)
@@ -1564,43 +1564,43 @@ and `snapshot` for the output (`BOOTSTRAP_INPUT_PORT`, `BOOTSTRAP_OUTPUT_PORT`).
 | Component | Bootstrap ports |
 |---|---|
 | Bootstrap provider (`ComponentRole::BootstrapProvider`) | One `snapshot` output and no data ports |
-| Source | A `bootstrap` input for its provider and a `snapshot` output for its consumers; every source has both |
+| Source | A `bootstrap` input for its provider and a `snapshot` output for its subscribers; every source has both |
 | Query | A `bootstrap` input and a `snapshot` output |
-| Transformer | A `bootstrap` input when it declares provider-driven initialization; a `snapshot` output when it registers output snapshots |
+| Continuous model | A `bootstrap` input when it declares provider-driven initialization; a `snapshot` output when it registers output snapshots |
 
-**Sessions are addressed.** A consumer asks each producer connected to its
+**Sessions are addressed.** A subscriber asks each producer connected to its
 bootstrap input for one snapshot by sending a typed `BootstrapRequest` control
-notification upstream. The request carries a session ID, the consumer and its
-origin, the ports of the edge, whether the consumer is persistent, any saved
-state, whether it resumes, and the labels the consumer reads. The producer
-replies only on the bootstrap edge to that consumer
+notification upstream. The request carries a session ID, the subscriber and its
+origin, the ports of the edge, whether the subscriber is persistent, any saved
+state, whether it resumes, and the labels the subscriber reads. The producer
+replies only on the bootstrap edge to that subscriber
 ([`BootstrapPorts`](../src/computation/v1/bootstrap_ports.rs)): a begin marker,
 the records, optional `State` markers from durable providers, and exactly one
 complete marker (with handover watermarks and optional completion state) or
-failed marker. Every marker carries the session ID, so a consumer ignores data
+failed marker. Every marker carries the session ID, so a subscriber ignores data
 from sessions it no longer waits for. A session reports at most 256 watermarks.
 The protocol is in
 [`bootstrap_session.rs`](../../components/contracts/src/bootstrap_session.rs).
 
 [`graph_bootstrap.rs`](../src/computation/v1/graph_bootstrap.rs) has four parts:
 
-- `PipeBootstrapProvider` is the consumer side. It implements
+- `PipeBootstrapProvider` is the subscriber side. It implements
   `ComputationBootstrapProvider` over the connected bootstrap inputs, so queries
-  and transformers keep their prepare, snapshot and complete lifecycle and their
+  and continuous models keep their prepare, snapshot and complete lifecycle and their
   query-owned completion state. It drains inputs one at a time, because holding
   one producer's session while waiting for another can deadlock producers that
-  serve one session at a time. A persistent consumer saves each producer's
+  serve one session at a time. A persistent subscriber saves each producer's
   completion state and returns it with its next request to that producer.
 - `BootstrapProviderComponent` is a `ComputationBootstrapper` node. It serves
   each session from a fresh `ComputationBootstrapProvider` for the origin
-  consumer.
+  subscriber.
 - `BootstrapRelay` is the source side. It forwards each downstream request to
   the provider on the source's own bootstrap input, relays records and failures
   back, and completes with the source's **handover boundary**, the live stream
   positions that the snapshot covers, plus the provider's completion state.
   Without a provider it completes an empty session with the boundary. It defers
   requests that arrive before the source's activation has bound its provider
-  input, so a consumer that starts first cannot complete an empty bootstrap.
+  input, so a subscriber that starts first cannot complete an empty bootstrap.
 - `BootstrapSnapshotServer` serves a component's committed output snapshot, such
   as a query's results, on its `snapshot` output. The completion carries the
   output cursor as its watermark and no state.
@@ -1613,14 +1613,14 @@ live changes continue, and skip the live changes their snapshot covers. A
 returning persistent subscriber that is behind its source catches up through
 the same session (see [Catch-up requests](#catch-up-requests)).
 
-**Restart.** A volatile consumer rebuilds its whole view, including deletions
-(`BootstrapPreparation::RefreshVolatile`). A persistent consumer that completed
+**Restart.** A volatile subscriber rebuilds its whole view, including deletions
+(`BootstrapPreparation::RefreshVolatile`). A persistent subscriber that completed
 its bootstrap reuses its state and resumes only the producers it saved state
 for, such as a paired source's live boundary; a resumed session must produce no
 records. A query's snapshot completion saves no state, which leads to the
 [known limitation for chained persistent queries](#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart).
 
-**Local providers.** A consumer bootstraps either from its inputs' `snapshot`
+**Local providers.** A subscriber bootstraps either from its inputs' `snapshot`
 outputs or from exactly one local provider connected to its own `bootstrap`
 input. A local provider (`bootstrapProvider` in query configuration,
 `Query::with_bootstrap_provider` in Rust) is exclusive: the query never asks its
@@ -1678,7 +1678,7 @@ source's ID, implementation, resolved configuration and instance and graph scope
 must agree with the coordinator's. The provider uses the source's own settings,
 selects only elements with the session's labels, runs through PREPARE, SNAPSHOT,
 NEXT, COMPLETE and STOP, and keeps query-owned initialization state. The source
-relays each session to its consumer and adds its handover boundary.
+relays each session to its subscriber and adds its handover boundary.
 
 `SourceBootstrapProgress` supplies the source's port view and its reader; that
 reader stays active under the coordinator's lifecycle, including before the
@@ -1768,7 +1768,7 @@ then the Core adapter's `evaluate_due_future` and the query's `on_wakeup`. The
 the scheduling cases in the [query fault tests](../tests/computation_query_faults.rs)
 protect this ownership.
 
-Non-query transformers can negotiate `scheduled_processing` with indexed
+Continuous models other than Continuous Queries can negotiate `scheduled_processing` with indexed
 processing, committed input progress and wakeups. The borrowed
 `HostProcessingContext` requests, replaces, cancels, claims and completes
 work, and `processing.scheduling().wakeup_source()` supplies the graph wakeup
@@ -1787,7 +1787,7 @@ exactly-once external delivery.
 ## Reading state without running another query
 
 The ordinary result API is a presentation over the query's own state. Generic
-output readers extend that idea to any source, transformer or query output that
+output readers extend that idea to any source, continuous model or query output that
 supplies a provider. Reading never starts another evaluator, and offering a port
 does not require a second materialized view.
 
@@ -1828,7 +1828,7 @@ persistence. A provider reads its own state; an output with no registered
 snapshot must not appear as an empty dataset.
 
 The `OutputCatalogue` resolves an `OutputHandle` for a selected source, query
-or transformer output. Components read it through their construction context
+or continuous model output. Components read it through their construction context
 (a reaction's starting state and its `snapshots` binding); it is not a public
 DrasiLib read path, and `DrasiLib::output_catalogue()` exists only with the
 `test-support` feature. Each
@@ -1903,7 +1903,7 @@ from the host-resolved binding. Follow `bind_inputs` and `process` in
 
 ### Standalone middleware retains the state needed to interpret changes
 
-`MiddlewareTransformer` reuses the middleware registry and runner; it is not a
+`MiddlewareModel` reuses the middleware registry and runner; it is not a
 second implementation of unwind, mapping or relabeling. It can keep previous
 elements so that state-dependent transforms produce the right updates and
 deletions.
@@ -1927,7 +1927,7 @@ retained previous elements. Do not add retained state to `map` or `jq`.
 
 The separate `drasi.standard/view` factory reconstructs complete input images
 and applies its declared stateless middleware, the pipeline it shares with the
-`drasi.standard/middleware` transformer, once to each affected final input. It
+`drasi.standard/middleware` continuous model, once to each affected final input. It
 keeps its output associations, so filtering, removed children and key changes
 retract the previously emitted images without rerunning historical mapping.
 A rejected envelope leaves its state unchanged.
@@ -1937,10 +1937,10 @@ update at quantity 3 and ignore a later event at quantity 8. Ignoring that event
 does **not** emit a deletion of the earlier output. A continuous query
 maintaining `WHERE quantity < 5` can retract the result because it owns the
 indexed prior state, and the view component can do the same for its configured
-projection. The view runs on the same stateful transformer runtime as the
+projection. The view runs on the same stateful continuous model runtime as the
 query: with a persistent processing provider its state and output survive
 restart, and it bootstraps, follows, replays and rebuilds like any stateful
-transformer. It does not participate in transactions. Without `bootstrap`,
+continuous model. It does not participate in transactions. Without `bootstrap`,
 seed it with full inputs before sending patches. Do not add hidden view
 storage to `map` or `jq` to imitate it.
 
@@ -1951,7 +1951,7 @@ exercise storage faults as well as output shape.
 
 ### Linear transactions are one component, not a graph inside a transaction
 
-A linear `TransactionTransformer` calls opted-in transactional steps directly,
+A linear `TransactionModel` calls opted-in transactional steps directly,
 without intermediate pipes or independently scheduled child nodes. Each step
 receives an isolated view of state through a borrowed `TransactionContext`, and
 only the container commits. Filtering is an empty change set; expansion is
@@ -1959,20 +1959,20 @@ several operations in the one returned batch.
 
 For example, a normalize step and a stateful expansion step either both commit
 their state and output or neither does. Connecting two ordinary stateful
-transformers with a durable pipe gives two recoverable commits, not that atomic
+continuous models with a durable pipe gives two recoverable commits, not that atomic
 boundary.
 
 Participants cannot keep mutable business state in fields on `self`, start
 workers, perform external effects or commit independently. A step error can roll
 back indexed state; it cannot roll back an HTTP request that was already sent. An
-ordinary transformer does not become a safe participant through a configuration
+ordinary continuous model does not become a safe participant through a configuration
 flag. Steps are not graph nodes, so their telemetry is attributed to the owning
 transaction.
 
-[`transaction_transformer.rs`](../src/computation/v1/transaction_transformer.rs)
+[`transaction.rs`](../src/graph/continuous_models/transaction.rs)
 contains the linear container;
-[`transaction_state.rs`](../src/computation/v1/transaction_state.rs) scopes step
-state. The [transaction-transformer tests](../tests/computation_transaction_transformer.rs)
+[`component/transaction.rs`](../src/graph/component/transaction.rs) scopes step
+state. The [transaction model tests](../tests/transactions/transaction_model.rs)
 cover rollback, output replay and interrupted replacement.
 
 ## Recovery is a chain of completion boundaries
@@ -1989,12 +1989,12 @@ contract.
 | Query outbox and pending delivery | Committed output available for replay or handoff without evaluating again |
 | Pipe journal and subscriber cursor | That channel's retained acceptance and handling obligations |
 | Graph-owned handled-input progress | Successful local processing, forwarding, continuations and completion hooks |
-| Consumer checkpoint or `DeliveryRunner` ledger | That consumer's explicitly recorded result or operation completion |
+| Subscriber checkpoint or `DeliveryRunner` ledger | That subscriber's explicitly recorded result or operation completion |
 
 These positions advance at different rates and have different identities. There
 is no universal cross-query completion counter. To prove completion for a test or
 an operation, first establish a finite input boundary, then inspect the query and
-each required consumer owner at its own boundary.
+each required subscriber owner at its own boundary.
 
 ### A storage provider must prove a usable transaction boundary
 
@@ -2039,7 +2039,7 @@ For one durable producer, the important crash points are:
 | Before processing commits | The upstream source or journal must replay unacknowledged input |
 | After processing commits, before output acceptance | The producer's saved output must replay without recomputation |
 | After one output branch accepts, before all are confirmed | The producer keeps the batch; accepted branches need replay deduplication if duplicates are unacceptable |
-| After an external effect, before consumer progress commits | Destination-side idempotency or a destination transaction must prevent repeating the effect |
+| After an external effect, before subscriber progress commits | Destination-side idempotency or a destination transaction must prevent repeating the effect |
 
 `delivery_completed` is the graph's all-branches-accepted callback. It does not
 mean that every reaction finished its business work. A component that clears
@@ -2132,7 +2132,7 @@ producer itself is refused. The graph keeps the view
 
 A producer's progress is its own port view (see
 [Producer port views](#producer-port-views)), never a subscriber's.
-`ComponentRecovery::with_consumer_positions` keeps the producer's source-defined
+`ComponentRecovery::with_subscriber_positions` keeps the producer's source-defined
 `InputPositionPolicy`. Source positions may describe a WAL commit, a row within
 a commit, a binlog boundary or a journal epoch. Every input and checkpoint pair
 must be comparable in that source's domain. Invalid or incomparable positions
@@ -2143,7 +2143,7 @@ binds a producer's policy into each subscriber's input progress when an edge
 is installed. From the installed edge it walks upstream through stateless relays
 to every producer that originates progress, and downstream through stateless
 relays to every subscriber that owns handled input progress (committed or
-volatile). A stateless relay is a transformer with `ProcessingRecovery`
+volatile). A stateless relay is a continuous model with `ProcessingRecovery`
 `Stateless` and relayed output progress that owns no input progress. A
 subscriber added after its producer started is bound the same way. A
 component's Start binds its input and output edges again, so a replacement
@@ -2283,7 +2283,7 @@ Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and
 transport counters and retained allocations. Taking the minimum or maximum of all
 counters as one cursor is wrong. Queries, durable middleware and transaction
-transformers filter physically covered input per owner while keeping truthful
+continuous models filter physically covered input per owner while keeping truthful
 transport progress.
 
 A position policy is not one source per query, a shared query transaction, or
@@ -2295,11 +2295,11 @@ makes volatile owners durable.
 
 [`graph/input_progress.rs`](../src/computation/v1/graph/input_progress.rs) owns
 the optional `ComponentRecovery::with_volatile_input_progress` publication for
-standalone transformers and ordinary Handled reactions. It is a separate field from
+standalone continuous models and ordinary Handled reactions. It is a separate field from
 atomic `committed_progress`, so incompatible owner claims are rejected rather
 than overwritten. Accepted reactions, sources, services, atomic participants and
-consumer wrappers are not eligible. A factory's ability to create transactional
-steps does not exclude its separately constructed standalone transformer.
+delivery wrappers are not eligible. A factory's ability to create transactional
+steps does not exclude its separately constructed standalone continuous model.
 
 Publish only after handler success, all output acceptances, continuations and
 completion hooks. Batched preflight computes prospective duplicate decisions
@@ -2322,7 +2322,7 @@ keep data until handling is acknowledged. QoS multicast extends that to one
 append with independent subscriber cursors: the slowest required subscriber can
 keep old data retained.
 
-Temporary disconnection is not subscriber retirement; otherwise a slow consumer
+Temporary disconnection is not subscriber retirement; otherwise a slow subscriber
 that reconnects would silently lose its backlog. Only `retire` releases a
 subscriber's obligation; the graph calls it when the edge is removed
 (unsubscribing), unless the subscriber's component is removed with its data
@@ -2351,7 +2351,7 @@ dashboard follow lease, which can fail and rebuild from a snapshot.
 
 Read [`retained_pipe.rs`](../src/computation/v1/retained_pipe.rs) and
 [`retained_store.rs`](../src/computation/v1/retained_store.rs) for a single
-consumer, and [`qos_pipe.rs`](../src/computation/v1/qos_pipe.rs) for multicast.
+subscriber, and [`qos_pipe.rs`](../src/computation/v1/qos_pipe.rs) for multicast.
 [`journal_budget.rs`](../src/computation/v1/journal_budget.rs) handles optional
 full-envelope byte accounting. Persistent page limits bound the payload cache,
 not total startup validation: the owner still checks all retained history.
@@ -2406,7 +2406,7 @@ for persistent receipt and membership behavior.
 Tracked producers also persist destination membership. While output is pending,
 silently changing a port, subscriber or journal would erase an obligation.
 [`output_bindings.rs`](../src/computation/v1/output_bindings.rs) pins those
-identities. Replacing a consumer's configuration under the same destination
+identities. Replacing a subscriber's configuration under the same destination
 identity neither creates a new obligation nor erases the old one.
 
 ### Shared storage removes one commit gap, not every gap
@@ -2416,7 +2416,7 @@ journals in one proven storage transaction. The producer reserves journal
 capacity before entering the transaction, then commits state, input progress,
 saved output and journal appends together.
 
-Waiting for capacity must not hold the transaction gate, because consumers may
+Waiting for capacity must not hold the transaction gate, because subscribers may
 need that gate to acknowledge and release capacity. Once processing begins, the
 lock order is **group transaction gate, then channel state**, including paged
 reads and refills. Reversing it introduces a deadlock that ordinary functional
@@ -2434,7 +2434,7 @@ The [journal-budget tests](../tests/computation_journal_budgets.rs) include
 shared paging and recovery. The time merger requires a standalone transaction
 owner rather than joining this group.
 
-### Consumer completion closes a different boundary
+### Subscriber completion closes a different boundary
 
 `DeliveryRunner` remembers exact input identity and content and the completed
 prefix of operations. If a batch contains A, B and C and B fails, C must not run
@@ -2454,7 +2454,7 @@ shares output identity rules with journal replay. Do not put this ledger on
 ordinary fast reactions that did not request it.
 
 Finally, `assess` in [`graph/recovery.rs`](../src/computation/v1/graph/recovery.rs)
-walks the contributing paths to a requested consumer and checks their contracts,
+walks the contributing paths to a requested subscriber and checks their contracts,
 transport policy, progress ownership and storage survival. It validates a
 requested guarantee; it does not activate missing recovery services. A durable
 index alone cannot repair a source that cannot replay.
@@ -2503,7 +2503,7 @@ asynchronous cleanup can finish it.
 
 Graceful graph or component stop first quiesces the selected producers, upstream
 to downstream, and drains the selected edges. Once an input is admitted to a
-transformer or reaction, its call, continuations, forwarding and required
+continuous model or reaction, its call, continuations, forwarding and required
 acknowledgement finish before stop hooks run. Graph-owned source admission
 likewise finishes a submitted journal or registration transaction; quiescence
 cancels only the wait for another request, then rejects queued requests without
@@ -2524,7 +2524,7 @@ rather than reuse through stop and start.
 
 Cleanup ordering uses the captured **progress-owner dependencies**, not every
 data edge or all same-named resources. Stop the producer before retiring the
-query and consumer owners it reads. A failed or timed-out producer stop keeps
+query and subscriber owners it reads. A failed or timed-out producer stop keeps
 those owners and its original typed cause, while unrelated hooks can still run
 under a small cleanup budget. Do not launch all stop hooks concurrently, and do
 not serialize unrelated cleanup behind one failed branch.
@@ -2558,7 +2558,7 @@ cleanup starts.
 
 | Operation | Result | Notes |
 |---|---|---|
-| `stop()` | Components stopped; the instance can start again | A sweep, not a transaction: it interrupts startup, stops consumers before producers, attempts every component even when one fails and reports all failures together. An incomplete stop is remembered, so calling `stop()` again retries the remaining components instead of reporting "already stopped". A record that a concurrent configuration change replaced or removed is skipped, because that change owns its lifecycle. |
+| `stop()` | Components stopped; the instance can start again | A sweep, not a transaction: it interrupts startup, stops subscribers before producers, attempts every component even when one fails and reports all failures together. An incomplete stop is remembered, so calling `stop()` again retries the remaining components instead of reporting "already stopped". A record that a concurrent configuration change replaced or removed is skipped, because that change owns its lifecycle. |
 | `shutdown()` | Permanent teardown | Stops components, joins graph-owned tasks, cleans up instance adapters, confirms that cleanup completed and closes the configuration store. It releases persistent index handles without deleting data, so another `DrasiLib` in the same process can reopen, for example, the same RocksDB path. Calling it again retries unfinished cleanup. |
 | `shutdown_with_outcome()` | The same teardown, returning `ShutdownOutcome { completion, result }` | `ShutdownCompletion::Complete` means every owned cleanup finished, including worker joins, the configuration store's close acknowledgement and the management driver join; it does not mean success, because a driver can fail after its cleanup completed. Unknown or interrupted cleanup is `Incomplete`. Completed phases are not torn down again on a retry. |
 
@@ -2653,7 +2653,7 @@ return `OperationInProgress`.
 ### Durable acceptance precedes realization
 
 Managed configuration persists *what the instance should contain*. Its
-configuration store is separate from query indexes, event journals and consumer
+configuration store is separate from query indexes, event journals and subscriber
 completion state. Every initialized `DrasiLib` has a configuration store; the
 default is a private in-memory store.
 
@@ -2752,7 +2752,7 @@ whose update changes its declared guarantees must therefore report the new
 description; otherwise the update fails like a mismatched construction. Managed
 updates never use an opaque replacement object or a one-off callback.
 
-The `update_source_by_*`, `update_query_by_*` and `update_reaction_by_*`
+The `update_source_by_*`, `update_continuous_model_by_*` and `update_reaction_by_*`
 operations submit registered recipes through this path; use
 `rename_component_by_*` for a name-only change. See `apply_component_update` in
 [`graph/controller.rs`](../src/computation/v1/graph/controller.rs) and
@@ -2773,7 +2773,7 @@ and everything it holds is erased. It returns an `AcceptanceReceipt`.
 A component that others depend on is rejected with "Depended on by: …"
 (`remove_requested` in
 [`runtime/configuration.rs`](../src/computation/runtime/configuration.rs)). The per-kind
-`remove_source_by_*`, `remove_reaction_by_*` and `remove_query_by_*`
+`remove_source_by_*`, `remove_reaction_by_*` and `remove_continuous_model_by_*`
 operations erase the same way.
 
 A component erases through `dispose` with `StateIntent::Erase`, which every
@@ -2793,15 +2793,15 @@ The race to prevent is: inspect "empty," release the lock, accept new work, then
 replace the resource based on the stale observation. Retirement holds the proof
 stable instead.
 
-For a managed query, output journal and consumer, the procedure is:
+For a managed query, output journal and subscriber, the procedure is:
 
 1. Stop admitting application input at a known boundary, account for scheduled
-   work and let required consumers finish pending output.
+   work and let required subscribers finish pending output.
 2. Await a successful `DrasiLib::stop()` and verify that the accepted and applied
    topologies agree. A timeout is not a stopped instance.
 3. Read the desired revision and submit the complete changed definition with
    `apply_desired_state(expected_revision, request_id, desired)`.
-4. Management obtains graph freezes and storage, journal, consumer and bootstrap
+4. Management obtains graph freezes and storage, journal, subscriber and bootstrap
    retirement guards **internally**. The application does not build a proof
    object.
 5. Management commits the desired configuration and the receipt, then loads the
@@ -2818,7 +2818,7 @@ A query reset or deprovisioning starts a new output history rather than reusing
 one. It records an in-progress reset before clearing anything, so an interrupted
 wipe is refused at recovery rather than resumed from partial state. The restarted
 sequence numbers are published under a strictly newer output generation, so a
-consumer that deduplicates on identity, generation and sequence cannot mistake
+subscriber that deduplicates on identity, generation and sequence cannot mistake
 new results for old ones. Recovery treats only a readable, absent or different
 configuration hash as a configuration change: a storage error while reading it
 fails recovery instead of authorizing an automatic reset. See
@@ -2845,7 +2845,7 @@ cover failures that a successful configuration round trip would miss.
 ## Plugin hosting without a second executor
 
 There is one plugin family, versioned by the plugin ABI (0.1.0, `abi-family =
-"computation"`). Plugins expose sources, transformers, reactions, services,
+"computation"`). Plugins expose sources, continuous models, reactions, services,
 bootstrap providers and provider factories directly; the Host refuses a library
 of any other ABI. See the [plugin architecture](../../components/plugin-architecture.md).
 
@@ -2871,7 +2871,7 @@ of wire bytes must not outlive its buffer owner. Libraries stay loaded for the
 life of the process. These are trusted in-process plugins, not sandboxed workers
 or hot-unloadable code.
 
-Optional transaction, source admission, bootstrap, progress and consumer services
+Optional transaction, source admission, bootstrap, progress and delivery services
 are mediated by Host-owned, revocable capabilities. For example, a transactional
 plugin step sends storage requests through a mailbox that the Host services
 inside the borrowed transaction. The Host never extends a borrowed Rust context
@@ -2879,8 +2879,8 @@ to an invented static lifetime, and a late callback after cancellation fails
 rather than reaching a replacement's storage.
 
 Snapshot consumption is an optional per-input capability. A reaction returns a
-`SnapshotConsumer` (required method `replace_snapshot`) from
-`EnvelopeSink::snapshot_consumer(port)` only for an input whose handler replaces
+`SnapshotReader` (required method `replace_snapshot`) from
+`EnvelopeSink::snapshot_reader(port)` only for an input whose handler replaces
 state; its presence is fixed at construction and involves no I/O. For a
 plugin, factory metadata `snapshot_inputs` must list exactly the ports that
 return a handler, and the SDK checks this at export and activation. A snapshot
@@ -2923,15 +2923,16 @@ Plugin crates also declare `[package.metadata.drasi-plugin]` with
 `abi-family = "computation"` and an explicit `abi-version`; tools never infer an
 ABI from a package version.
 
-Optional capabilities are separately exported extension symbols, each with its
-own version: `activation_credentials_v1`, `batching_v1`, `bootstrap_v1`,
-`bootstrap_coordination_v1`, `configuration_v1`, `consumer_v1`,
-`info_v1`, `logging_v1`, `management_v1`, `output_follow_v2`,
-`output_reads_v2`, `position_policy_v1`, `recovery_v1`, `source_schema_v1` and
-`telemetry_v1` to `telemetry_v4`. The Host negotiates each one; a declaration
-whose extension is missing is refused, and an unsupported extension is never
-treated as an empty result. `position_policy_v1` needs no declaration: the Host
-reads it for any component whose library exports it.
+Capabilities are extension tables listed once in
+`drasi_plugin_abi::extensions!`: `configuration`, `info`, `telemetry`,
+`batching`, `recovery`, `position_policy`, `activation_credentials`,
+`source_schema`, `output_reads`, `output_follow`, `management`,
+`bootstrap_coordination`, `bootstrap`, `providers`, `delivery_reaction` and
+`owned_state`, each exported as `drasi_plugin_<name>` and versioned by the ABI
+version in its header. A library exports every table, and a Host refuses a
+library that lacks one. A declared capability whose callbacks a table lacks is
+refused, and an unsupported capability is never treated as an empty result.
+`position_policy` needs no declaration: the Host reads it for every component.
 
 ### Factories, descriptions and Host services
 
@@ -2957,21 +2958,21 @@ reconstruction.
 [`metadata.rs`](../../components/plugin-sdk/src/metadata.rs)) is the
 one declaration of the Host services a factory's components are constructed
 with. The Host binds any subset of the declared services and passes them
-together to `create` as `ServiceBindings`. The Host-owned consumer and
+together to `create` as `ServiceBindings`. The Host-owned delivery and
 indexed processing are always bound when declared.
 
 | Service | Allowed roles |
 |---|---|
 | `source_progress` | Source |
 | `source_admission` | Source with a single output |
-| `output_snapshot_reads` | Reaction or transformer |
-| `consumer` (Host-owned delivery) | Handled reaction, validated by its consumer mode |
-| `sink_batching` | Reaction |
+| `output_snapshot_reads` | Reaction or continuous model |
+| `delivery_reaction` (Host-owned delivery) | Reaction, validated by its `DeliveryReactionMode` |
+| `reaction_batching` | Reaction |
 | `bootstrap_coordination` | Source that declares `source_progress` |
 | `activation_credentials` | Any role, with an `activation_credentials()` endpoint |
 
 Contradictory combinations name two owners of the same fact and are refused:
-`source_admission` with `source_progress`; `consumer` with `sink_batching`; and
+`source_admission` with `source_progress`; `delivery_reaction` with `reaction_batching`; and
 `bootstrap_coordination` without `source_progress`.
 
 `PluginDefinition::new` (and `new_with_bootstrap` for libraries that also export
@@ -2990,7 +2991,7 @@ duplicate bootstrap factories. The developer guide covers the author's side in
 The optional `position_policy_v1` extension exposes a producer's retained
 position comparator. It needs no manifest declaration; the Host reads it once
 at construction for any component whose library exports it and attaches the
-policy with `ComponentRecovery::with_consumer_positions`.
+policy with `ComponentRecovery::with_subscriber_positions`.
 
 The source returns one stable, immutable position-policy handle. Comparisons can
 run outside the component's mutable-operation lock, including while an I/O
@@ -3009,7 +3010,7 @@ A `sourceProgress` recipe names the owning query's index resource (`indexes`)
 and declares it as its only dependency. The progress handle declares that
 resource's durability. A query refuses a `source_progress` binding whose
 declared durability differs from its index provider's. A query binds its own
-owner to `source_progress`, and an eligible standalone transformer or Handled
+owner to `source_progress`, and an eligible standalone continuous model or Handled
 reaction binds its own owner to `input_progress`. A source's `source_progress`
 binding is different: the Host creates the source's own port view and the
 optional binding names the IndexBackend resource that keeps it. The
@@ -3022,7 +3023,7 @@ data-only contracts are in
 
 ### Input bindings and component-owned resources
 
-A reaction or transformer opts into `Capabilities::binds_inputs` when it needs
+A reaction or continuous model opts into `Capabilities::binds_inputs` when it needs
 producer identity. The Host supplies `CreateRequest::inputs` from the declared
 edges: input port, output component and port, and stream. It holds construction
 until the streams are bound and reconstructs the component when relevant bindings
@@ -3033,7 +3034,7 @@ annotation. Multi-output producers use explicit aliases through the shared
 `SinkOutputs` helper.
 
 This is how the HTTP, gRPC and SSE reactions consume ordinary graph data from
-sources, transformers and queries without treating them all as query results. The
+sources, continuous models and queries without treating them all as query results. The
 application reaction and result subscribers remain a separate, query-facing
 boundary.
 
@@ -3064,10 +3065,10 @@ excess requests report busy. Stop, restart, replacement and release fence every
 read, close every follow lease synchronously and release captured transfer
 state. A follow item stays owned until the Host acknowledges it, so cancelling a
 completed but unobserved reply cannot lose it. These are bounded volatile
-handovers, not durable consumers.
+handovers, not durable subscribers.
 
 A separate, read-only **output-snapshot service**
-(`HostServices::output_snapshot_reads`) lets an opted-in reaction or transformer read
+(`HostServices::output_snapshot_reads`) lets an opted-in reaction or continuous model read
 an allowed set of outputs through `HostOutputSnapshots`.
 `PluginOutputSnapshotsResource` supplies the Host's endpoint allow-list and
 limits, and construction binds it to the output catalogue. The service streams
@@ -3180,12 +3181,12 @@ executor. Child-process ownership, bridge delivery and storage recovery remain
 distinct. In-process plugins are trusted code; an ABI panic guard does not
 isolate aborts or memory faults.
 
-The bridge carries one graph-change format for source, transformer and query
+The bridge carries one graph-change format for source, continuous model and query
 data, including complete source transactions. Its element-namespace allow-list
 must name the exact derived output datasets as well as the permitted physical
 source prefixes; query metadata grants no broader authorization.
 
-<a id="current-source-adoption-and-consumer-boundaries"></a>
+<a id="current-source-adoption-and-subscriber-boundaries"></a>
 
 ### Plugin families
 
@@ -3197,7 +3198,7 @@ library and its factories, and each plugin's `README.md`, `DESIGN.md` and
 |---|---|
 | Sources | HTTP, gRPC, OpenTelemetry, PostgreSQL, MySQL, SQL Server, SQLite, bridge, counter |
 | Bootstrap providers | HTTP, PostgreSQL, MySQL, SQL Server, SQLite |
-| Transformers | Query, middleware, view, arithmetic, policy, optimization, geometry |
+| Continuous models | Query, middleware, view, arithmetic, policy, optimization, geometry |
 | Reactions | HTTP, gRPC, SSE, log, capture, profiler, bridge, and stored-procedure reactions for PostgreSQL, MySQL and SQL Server |
 
 A few boundaries matter to `drasi-lib` maintainers:
@@ -3319,7 +3320,7 @@ is a transient carrier of trace context. `InputEnvelope`, `OutputEnvelope` and
 stays free of tracing state. A source creates it from incoming W3C headers
 (`ExecutionContext::from_w3c_headers`; missing headers clear the context, and
 malformed ones are reported and ignored so tracing cannot reject valid data) or
-uses the default. A transformer copies its input's context onto its outputs, and
+uses the default. A continuous model copies its input's context onto its outputs, and
 the graph parents each operation's span on it. A batch gets one shared parent
 when all inputs share a trace, or bounded links otherwise (`BatchTraceParent`,
 128 links and 64 KiB by default).
@@ -3336,7 +3337,7 @@ Plugin libraries report spans, metrics and logs through the `telemetry_v1` to
 telemetry to the owning instance, graph and component
 (`ConstructionContext::plugin_metrics`; direct constructors outside graph
 construction enter `ExecutionScope::with_plugin_telemetry`), so no factory guesses
-a global identity. Steps of a transactional transformer are not graph nodes, so
+a global identity. Steps of a transactional continuous model are not graph nodes, so
 their telemetry is attributed to the owning transaction. A library without the
 extension keeps the Host's own observations, and the missing internal telemetry
 is reported; required metrics fail before construction, and a malformed
@@ -3466,13 +3467,13 @@ together:
 | Symptom | First useful investigation |
 |---|---|
 | Node exists but never starts | Creation failure, a missing binding or resource, or unmet readiness in the controller; not just the instance's running flag |
-| Consumer is `Blocked` with a binding failure | An incompatible edge or dependency: compare the two [descriptions](#component-descriptions-and-connection-checks) named in the error |
+| Subscriber is `Blocked` with a binding failure | An incompatible edge or dependency: compare the two [descriptions](#component-descriptions-and-connection-checks) named in the error |
 | Reaction is `Running` but `Degraded` | A delivery being [retried in place](#reaction-delivery-failures); the failure holds the last error. Check `skipped_inputs` for a reaction that skips permanent failures. |
 | Query reads work but the live subscription is empty | Outlet and catalogue wiring and the output generation, then subscriber progress |
 | A replayed event is skipped or applied twice | Immediate producer and query identity, logical versus transport sequence, receipt retention and handoff confirmation |
 | Chained persistent query fails with "graph input logical progress has a gap" after a restart | The [known chain limitation](#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart) |
 | Temporal result disappears after a restart | The committed future queue, bootstrap state and the due-work transaction; not only the timer notification |
-| A slow consumer causes apparent upstream inactivity | Pipe capacity, subscriber cursors and pending output; distinguish backpressure from a dead worker |
+| A slow subscriber causes apparent upstream inactivity | Pipe capacity, subscriber cursors and pending output; distinguish backpressure from a dead worker |
 | CDC will not start or acknowledge further history | The source's [port view](#producer-port-views): each subscriber's state and saved position, `history_unheld` and the source cursor; then source cleanup |
 | A persistent query's edge fails with `CatchUpUnavailable` | The query's bootstrap lane: it must reach the source's paired provider through the source's `bootstrap` input (see [Catch-up requests](#catch-up-requests)) |
 | A mixed bootstrap will not restart | Each child's preparation outcome, same-query owner binding, namespaced state and retained cleanup; do not silently reset persistent state |
@@ -3486,7 +3487,7 @@ and storage, so do not read every elapsed interval as evaluator CPU time. Bounde
 history and watch channels are diagnostic tools, not a lossless audit ledger.
 
 Query progress measurements use `QueryApi` and its `QuerySourceProgress` and
-result publications. `get_query_progress_metrics` fences the component generation
+result publications. `continuous_model_progress_metrics` fences the component generation
 and lifecycle operation and rejects an output-reset mismatch; it does not create a
 metrics-owned query cache. Publish the result view before confirming its input
 position, so a reported committed input never leads the corresponding result
@@ -3500,7 +3501,7 @@ progress, not completed external effects or a finished future queue. Recovery
 checks still need receiver records and a known final input boundary; a retained
 collector sample is not fresh proof. Do not subtract independent queries' output
 counters or expose their maximum as a universal "graph caught up" result. Query
-input, query output, replay transport and consumer handled progress each need
+input, query output, replay transport and subscriber handled progress each need
 their own scope and evidence.
 
 Durable admission journals keep accepted input until every required
@@ -3741,22 +3742,22 @@ behavior is preserved, generalized or added.
 | Concern | ComponentGraph-based design | ComputationGraph |
 |---|---|---|
 | Execution | Managers coordinate their runtime paths around the shared graph | A graph controller owns component operations and connection lifecycles; the `DrasiLib` APIs adapt to it |
-| Composition | Runtime paths specialized for sources, continuous queries and reactions | Typed ports and pipes compose sources, transformers, queries, reactions, services and bootstrap providers |
+| Composition | Runtime paths specialized for sources, continuous queries and reactions | Typed ports and pipes compose sources, continuous models, queries, reactions, services and bootstrap providers |
 | Status | Managers and components send updates to an asynchronous graph-update task | The controller publishes execution state; component status and events are derived synchronously from that publication |
 | Connection guarantees | Subscription and queue behavior inside the specialized paths | Connections declare schema, flow-control and completion requirements, and component descriptions are checked when edges bind |
 | Replacement | Manager-specific lifecycle orchestration | Revision-, generation- and operation-checked changes coordinated with the affected components and resources |
 | Recovery reasoning | Source-, query- and reaction-specific recovery contracts | Those contracts remain, and components can also expose processing, publication, replay and destination obligations |
 
 One ownership model enables reusable processing without a query, transactional
-transformer sequences, durable multicast, explicit source-time merging and
+continuous model sequences, durable multicast, explicit source-time merging and
 capability-checked recovery paths. It also gives maintainers one model to extend
 instead of a manager or executor per processing shape. It does not make every
 path durable, turn all branches into one transaction or make an external effect
 exactly-once.
 
 Fan-out is a general graph capability in both designs. A source can feed several
-transformers or queries, and a transformer can feed several transformers and
-reactions. One producer is reused, while each required consumer keeps its own
+continuous models or queries, and a continuous model can feed several continuous models and
+reactions. One producer is reused, while each required subscriber keeps its own
 progress owner and recovery boundary. This is separate from choosing a multicast
 journal for the connecting pipes.
 

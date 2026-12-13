@@ -1,37 +1,37 @@
-# Transformer standard
+# Continuous Model standard
 
-This guide states what a production transformer (`PluginComponent` +
-`PluginTransformer`, or a `TransactionalComponent`) must do beyond compiling
+This guide states what a production continuous model (`PluginComponent` +
+`PluginContinuousModel`, or a `TransactionalComponent`) must do beyond compiling
 against the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It
-applies to every crate in this directory. A transformer that maintains state
-is built on the SDK's [stateful transformer runtime](#stateful-transformers),
+applies to every crate in this directory. A continuous model that maintains state
+is built on the SDK's [stateful continuous model runtime](#stateful-continuous-models),
 which implements durable output, durable bootstrap, recovery, continuations and
 scheduling for it; the `query`, `stateful-middleware`, `view` and `geometry`
-transformers run on it. The stateless `middleware` transformer is the reference for projected
+continuous models run on it. The stateless `middleware` continuous model is the reference for projected
 current state, and `arithmetic` for a transaction participant. The general rules in the
 [source standard](../sources/SOURCE-GUIDE.md) for
 configuration, errors and documentation apply unchanged, and the
 [bootstrap provider standard](../bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
-describes the providers a transformer's bootstrap input binds to. This guide
-records what is different for transformers. For the SDK contracts themselves,
+describes the providers a continuous model's bootstrap input binds to. This guide
+records what is different for continuous models. For the SDK contracts themselves,
 see the [plugin SDK guide](../plugin-sdk/README.md).
 
-A transformer is driven by the Host: it has no independent worker unless it
+A continuous model is driven by the Host: it has no independent worker unless it
 declares one (wakeups, continuations). The graph calls `transform` with one
 input envelope at a time and forwards the returned envelopes through the
 output pipes.
 
-## Stateful transformers
+## Stateful continuous models
 
-A stateful transformer reads changes on `in`, maintains state, and publishes
+A stateful continuous model reads changes on `in`, maintains state, and publishes
 the changes to that state on `out`. A Continuous Query is one such
-transformer. `drasi_plugin_sdk::transformer::StatefulTransformer`
+continuous model. `drasi_plugin_sdk::continuous_model::StatefulContinuousModel`
 is the component for all of them. It owns:
 
 - lifecycle and the atomic, non-atomic and volatile storage profiles;
 - configuration identity, the producer epoch and committed input progress;
 - bootstrap from a bound provider or from the connected input's current state,
-  including a first input connected after the transformer started;
+  including a first input connected after the continuous model started;
 - restart replay of unconfirmed output, rebuild after a gap in the input's
   retained history, crash-safe installation, and refusal when retained state
   cannot be trusted;
@@ -39,7 +39,7 @@ is the component for all of them. It owns:
   snapshot-and-follow and replay readers;
 - delivery confirmation and scheduled work.
 
-An implementation supplies a `TransformerLogic`: how a batch of input changes
+An implementation supplies a `ContinuousModelLogic`: how a batch of input changes
 updates its private state and which output changes it produces.
 
 | Hook | Supplies |
@@ -51,18 +51,18 @@ updates its private state and which output changes it produces.
 | `row_mutations`, `restore_row`, `difference` | Optional storage keys and rebuild difference; the defaults key graph-element rows by identity and merge patches |
 | `readers`, `plan_update`, `apply_update` | Optional extra output readers and in-place updates |
 
-Construct it from the factory with `StatefulTransformer::new(request,
+Construct it from the factory with `StatefulContinuousModel::new(request,
 descriptor, processing, logic, Settings { stream, capacity, dataset, identity,
 source_transactions })`. `identity` is the logic configuration retained state
 was built from; retained state is reused only with the same value. The factory
-declares `transformer::capabilities(manages_updates)` (adding only its own
-extras, such as a semantic kind), publishes `transformer::kind_capabilities()`
-as its kind lists, declares components with `transformer::declare`, and
-publishes `transformer::configuration_options()`
+declares `continuous_model::capabilities(manages_updates)` (adding only its own
+extras, such as a semantic kind), publishes `continuous_model::kind_capabilities()`
+as its kind lists, declares components with `continuous_model::declare`, and
+publishes `continuous_model::configuration_fields()`
 for the shared options `bootstrap`, `volatile`, `publication`, `recovery`,
 `resetConfiguration` and `outboxCapacity`.
 
-The [query transformer](query) supplies query evaluation, its result
+The [Continuous Query](query) supplies query evaluation, its result
 projection and its query read API. The
 [stateful middleware](middleware/README.md#stateful-middleware) supplies only
 its pipeline. The [view](view) supplies its complete-image pipeline and keeps
@@ -71,22 +71,22 @@ each current input and the outputs it produced in its host stores.
 rebuilds its in-memory members and pair index from them in `open`; it also
 plans updates against its open state, through `plan_update`.
 
-`transformer::HostState` gives any implementation the same durable stores the
+`continuous_model::HostState` gives any implementation the same durable stores the
 query uses: `apply_inputs` applies a batch of graph changes to the current full
 inputs, kept in the element index (a patch needs a retained full image), and
 `apply_inputs_where` retains only the inputs a filter accepts. `get_value` /
 `set_value` keep JSON values in named private tables, and `get_values` reads a
 whole table, for example to rebuild in-memory structures in `open`. `bind` it
-in `TransformerLogic::bind` so each runtime operation reads and writes the
+in `ContinuousModelLogic::bind` so each runtime operation reads and writes the
 operation's stores. With the `test-support` feature, `MemoryState` provides the
 same stores in memory, with transactions, for unit tests.
 
-`transformer::update_plan` applies the update rules every stateful transformer
+`continuous_model::update_plan` applies the update rules every stateful continuous model
 shares: the shared options other than `outboxCapacity` cannot change, output
 retention may only grow in place, and a reconstruction initializes from its
 input again when `bootstrap` is configured. An implementation decides only
 whether its own settings can change in place. A factory that accepts
-reconstruction directives checks them with `transformer::validate_reconstruction`.
+reconstruction directives checks them with `continuous_model::validate_reconstruction`.
 
 ## Ports
 
@@ -97,7 +97,7 @@ reconstruction directives checks them with `transformer::validate_reconstruction
 - Never declare a bootstrap port. `FactoryMetadata::descriptor()` derives the
   `bootstrap` input from `quiescent_bootstrap`/`durable_bootstrap`, and the
   Host owns it.
-- When a transformer has several inputs or outputs, name one primary of each
+- When a continuous model has several inputs or outputs, name one primary of each
   direction in `Capabilities::primary_ports` if authoring shorthand should be
   able to name the component without a port.
 - `transform` must refuse an envelope on an unknown port and a control
@@ -113,11 +113,11 @@ facts. Every claim lies within the kind's lists
 (`FactoryMetadata::with_kind_capabilities`). The graph matches claims on every
 edge when it binds; it never infers them later.
 
-| Transformer | Declaration | Kind lists |
+| Continuous model | Declaration | Kind lists |
 |---|---|---|
-| Volatile (new producer identity every construction) | `request.volatile_transformer()` (`arithmetic`); one whose output serves a snapshot (`Capabilities::output_snapshots`) also provides `startingState` there (`policy`, `optimization`). One whose output projects its input's state (`Capabilities::output_projections`) provides `startingState` only when it projects, and declares the relay (`ComponentDescription::with_relayed_starting_state`), so DrasiLib gives it only when its input's producer does (`middleware`). | `wire::kind_lists::volatile_transformer()`, with `startingState` on `out` when it serves one (in `mayProvide` when it may not) |
-| Stateful (`transformer::StatefulTransformer`) | `drasi_plugin_sdk::transformer::declare(request)` (`query`, `view`, `geometry`, `stateful-middleware`): `startingState` on `out`; with the derived `volatile` setting, a volatile identity; otherwise `persistence`, a durable identity with `replay` (and `atomicCommit` under atomic publication), requiring `persistence` of `processing`, `restartableOutput` of each input's producer and `stableComponentIds`. | `transformer::kind_capabilities()` |
-| Output relays its input's progress | `InstanceDeclaration::new(ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY))` with `Capabilities::output_progress = Relay` (the transformer default); a relay output claims no identity. | none |
+| Volatile (new producer identity every construction) | `request.volatile_continuous_model()` (`arithmetic`); one whose output serves a snapshot (`Capabilities::output_snapshots`) also provides `startingState` there (`policy`, `optimization`). One whose output projects its input's state (`Capabilities::output_projections`) provides `startingState` only when it projects, and declares the relay (`ComponentDescription::with_relayed_starting_state`), so DrasiLib gives it only when its input's producer does (`middleware`). | `wire::kind_lists::volatile_continuous_model()`, with `startingState` on `out` when it serves one (in `mayProvide` when it may not) |
+| Stateful (`continuous_model::StatefulContinuousModel`) | `drasi_plugin_sdk::continuous_model::declare(request)` (`query`, `view`, `geometry`, `stateful-middleware`): `startingState` on `out`; with the derived `volatile` setting, a volatile identity; otherwise `persistence`, a durable identity with `replay` (and `atomicCommit` under atomic publication), requiring `persistence` of `processing`, `restartableOutput` of each input's producer and `stableComponentIds`. | `continuous_model::kind_capabilities()` |
+| Output relays its input's progress | `InstanceDeclaration::new(ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY))` with `Capabilities::output_progress = Relay` (the continuous model default); a relay output claims no identity. | none |
 
 Refuse a configuration at the setting a rule checks
 (`ConfigurationRefusal::at`, `RefusesSetting::at_setting`), an entry of a list
@@ -125,13 +125,13 @@ at its index (`middleware[1]`, `pipeline[0]`). Check in `declare` everything
 construction would refuse from the configuration alone, such as a query's text
 or a policy's Rego, so a definition is refused before it is stored.
 
-Inputs are unkeyed unless declared. A transformer that deduplicates input by
+Inputs are unkeyed unless declared. A continuous model that deduplicates input by
 producer identity (exactly-once over a durable producer, or at-least-once
 with its own idempotency) requires `exactlyOnceDelivery` or
 `outputIdentity(volatile)` at that input (`requiring_on_inputs`), and the graph
 then refuses an edge from a producer whose output cannot provide it
 (`Incompatibility::ProducerOutput`). Never key processing on producer identity
-without declaring it: an undeclared keyed input is refused. A transformer that
+without declaring it: an undeclared keyed input is refused. A continuous model that
 commits its own input progress declares `committed_input_progress` on that
 port.
 
@@ -139,21 +139,21 @@ Mark each configuration field that can change without rebuilding state with
 `Field::change(ChangeClass::Runtime)` (a restart applies it) or
 `ChangeClass::Live` (applied in place); unmarked fields are `state`. The SDK
 computes the instance's fingerprints from these marks. Mark a field `live` only
-when the transformer's update planner applies it in place today; when a field
+when the continuous model's update planner applies it in place today; when a field
 is in place for some values and not others, mark it by its strongest change.
-The shared options of `transformer::configuration_fields()` are marked already
+The shared options of `continuous_model::configuration_fields()` are marked already
 (`recovery`, `resetConfiguration` and `outboxCapacity` are `runtime`; a
-transformer that raises retention in place marks `outboxCapacity` `live`).
-Derived settings never enter a fingerprint; a transformer whose derived
+continuous model that raises retention in place marks `outboxCapacity` `live`).
+Derived settings never enter a fingerprint; a continuous model whose derived
 setting carries authored meaning computes its own fingerprints with it (the
 query adds its declared `inputs`). Test lists, claims, marks and refusal
 locations with `drasi_plugin_sdk::testing::KindDeclarations`,
-`assert_stateful_transformer_claims` and `assert_stateful_transformer_marks`.
+`assert_stateful_continuous_model_claims` and `assert_stateful_continuous_model_marks`.
 
 Configuration that selects behaviour is declared in the configuration schema
 the factory publishes, so the graph rejects an unsupported definition when it
 binds the component. Use `ConfigOption::constraint` for nested shapes and
-closed value sets. For example, the middleware, view and query transformers
+closed value sets. For example, the Continuous Middleware, Continuous View and Continuous Query
 publish their supported middleware kinds as an enum on each `middleware`
 entry's `kind` (`ConfigurationConstraint::middleware_declarations`), rather
 than discovering an unknown kind when the plugin constructs the component.
@@ -164,24 +164,24 @@ Construction still validates against the same declaration.
 | Hook | Required behaviour |
 |---|---|
 | `initialize` | Compile everything configuration-derived (pipelines, expressions, schemas). Start no workers and open no external connections. |
-| `start` | Prepare a fresh processing epoch. A volatile transformer creates its new producer identity here (or at construction) and resets its logical sequence, but its emitted transport sequences stay above `ctx.output_sequence_floors()`, the last sequence each output port carried; a durable one reopens its committed state through `HostProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A transformer that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
-| `pause` | A Host-driven transformer with no workers may return `nothing_to_do()`: the Host calls no `transform` while paused. A transformer with wakeups, continuations or its own workers must gate them or return `lifecycle::unsupported(...)`. |
+| `start` | Prepare a fresh processing epoch. A volatile continuous model creates its new producer identity here (or at construction) and resets its logical sequence, but its emitted transport sequences stay above `ctx.output_sequence_floors()`, the last sequence each output port carried; a durable one reopens its committed state through `HostProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A continuous model that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
+| `pause` | A Host-driven continuous model with no workers may return `nothing_to_do()`: the Host calls no `transform` while paused. A continuous model with wakeups, continuations or its own workers must gate them or return `lifecycle::unsupported(...)`. |
 | `resume` | Reopen exactly what Pause closed. Output reads and their follow leases stay open across a pause and resume. |
 | `stop` | Stop admitting work, settle in-flight state and keep committed state. `Drain` finishes the in-flight operation within the deadline; `Abort` cancels promptly. Never report an earlier transform failure as a Stop failure. |
-| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the transformer owns (its processing and output-retention records) idempotently, and declare `erases_owned_state`. A transformer that owns nothing declares it with a documented no-op. |
+| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the continuous model owns (its processing and output-retention records) idempotently, and declare `erases_owned_state`. A continuous model that owns nothing declares it with a documented no-op. |
 
 A `transform` that fails part-way must not leave half-applied state visible.
 Either stage the whole envelope and roll back on failure (the
-[stateful transformer runtime](#stateful-transformers) rolls back the host
+[stateful continuous model runtime](#stateful-continuous-models) rolls back the host
 processing operation), or latch
 the failure so that every later operation fails until the component is
-reconstructed (`middleware`'s `ProcessingGuard`). A transformer holds no state
+reconstructed (`middleware`'s `ProcessingGuard`). A continuous model holds no state
 outside its future that a dropped (cancelled) `transform` could leave
 inconsistent.
 
 ## Durable output
 
-The stateful transformer runtime implements this section. A transformer
+The stateful continuous model runtime implements this section. A continuous model
 whose outputs must survive a restart without recomputation
 declares `durable_output`, `output_replays` for those ports, and uses the
 Host's output-retention service through `HostProcessing::run_output`, which
@@ -204,19 +204,19 @@ commits business state, the retained output and its sequence together.
   replay the same logical output identity; one committed completion is not
   exactly-once external delivery.
 
-A volatile transformer leaves these hooks at their defaults, except that
+A volatile continuous model leaves these hooks at their defaults, except that
 `delivery_completed` should check that the component is still running and has
 not latched a failure.
 
 ## Bootstrap relay and status
 
-A transformer can initialize itself from a provider bound to its `bootstrap`
+A continuous model can initialize itself from a provider bound to its `bootstrap`
 input, and can serve its own current output as a snapshot to downstream
-consumers.
+subscribers.
 
 - **Quiescent initialization:** declare `quiescent_bootstrap = Some(port)` and
   return `BootstrapInput::Quiescent`, a `PluginBootstrapInput` handler, from
-  `PluginTransformer::bootstrap_input`; the input port comes from the
+  `PluginContinuousModel::bootstrap_input`; the input port comes from the
   declaration. Records arrive through `bootstrap(InputEnvelope)`;
   `bootstrap_completed` publishes the initialized state. The provider must be
   quiescent; the graph refuses any other provider when the edge binds. The Host
@@ -232,35 +232,35 @@ consumers.
   used; the Host checks the status against the bound edges before activation.
   A durable handler also implements the required `reset_bootstrap`, which the
   Host calls only while initializing and only when `reset_allowed` is true.
-- **Relay to consumers:** list the output ports whose current state can be
+- **Relay to subscribers:** list the output ports whose current state can be
   read as a snapshot in `output_snapshots` and register exactly those
   providers in `PluginComponent::output_readers`. A downstream query then
-  initializes from the transformer's output instead of bypassing it. The
-  snapshot is hidden until initialization completes. A transformer sends no
+  initializes from the continuous model's output instead of bypassing it. The
+  snapshot is hidden until initialization completes. A continuous model sends no
   labels in its own bootstrap requests: its snapshot is not bounded by a
   downstream query's labels.
 
 ## Transactions
 
-- A transformer that must join the Host's transaction declares
+- A continuous model that must join the Host's transaction declares
   `capabilities.transactional`, returns `Component::Transactional`, has exactly
   one input and one output, and implements `transform_in_transaction`. All
   mutable business state goes through the `HostTransactionContext`; the
   participant has no commit, no workers, no wakeups, no continuations and no
-  external effects. The Host's `TransactionTransformer` owns isolation,
+  external effects. The Host's `TransactionModel` owns isolation,
   recovery, the outbox and the commit.
 - Source transactions (multi-change source commits) are delivered as ordinary
   envelopes carrying a `drasi.source-transaction.v1` context entry. A
-  transformer that changes the change set must keep the input's context on
+  continuous model that changes the change set must keep the input's context on
   its emission (`GraphChangeCodec::derive_changes` preserves the input's
   annotations) and must not split one source transaction across emissions
-  unless it declares how it completes them (the query transformer's
+  unless it declares how it completes them (the Continuous Query's
   `sourceTransactions` setting).
 
 ## Management
 
 - The fingerprints plan every change (spec 7.3): a state change recreates the
-  transformer with its state rebuilt or reset. A transformer whose objects
+  continuous model with its state rebuilt or reset. A continuous model whose objects
   take some changes live implements `PluginManagement` and declares
   `management: true` with the live boundaries in `update_modes` (`InPlace`,
   `Restart`); its `assess` may only lower the boundary within the class.
@@ -273,12 +273,12 @@ consumers.
   configuration equals the object's, the plan still matches and the proposed
   configuration validates. `configuration()` returns exactly what the object
   runs with, including after an update.
-- A transformer without management is replaced on every configuration change;
+- A continuous model without management is replaced on every configuration change;
   say so in its README.
 
 ## Tests
 
-There is no transformer conformance kit yet; each crate covers:
+There is no continuous model conformance kit yet; each crate covers:
 
 - `declare`/`metadata` agreement (every declared claim within the kind's
   lists), and that the published configuration schema
@@ -299,7 +299,7 @@ There is no transformer conformance kit yet; each crate covers:
 
 ## Documentation
 
-Each transformer crate has a `README.md` covering its implementation names,
+Each continuous model crate has a `README.md` covering its implementation names,
 configuration, declared capabilities, bootstrap profile, recovery model and
 known limitations, with crate-level `//!` documentation and doc comments on
 public items.

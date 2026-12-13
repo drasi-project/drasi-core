@@ -15,7 +15,7 @@ fn step_default() -> i64 {
 }
 
 /// The published configuration. `count`, `start` and `step` define the
-/// changes the source emits, so they are `state`: readers built on other
+/// changes the source emits, so they are `state`: subscribers built on other
 /// values no longer match. `paused` only decides how a new activation
 /// starts (`runtime`), and `intervalMs` is applied in place (`live`).
 pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {

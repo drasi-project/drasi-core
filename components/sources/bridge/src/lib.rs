@@ -74,7 +74,7 @@ impl Factory for BridgeSourceFactory {
     /// journal, of which it requires `persistence`, under a restart-stable
     /// producer identity; a volatile link under a new volatile identity on
     /// every construction, and serves the producer's current contents as
-    /// its readers' starting state.
+    /// its subscribers' starting state.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = definition::parse(
             &request.request,

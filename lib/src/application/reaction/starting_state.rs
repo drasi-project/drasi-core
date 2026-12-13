@@ -38,7 +38,7 @@ impl BootstrapState for FreshRead {
 
 impl ApplicationReaction {
     /// The stream the changes of `origin` arrive on: a snapshot read from an
-    /// output reaches the reader on a session stream of its own.
+    /// output reaches the subscriber on a session stream of its own.
     fn live_stream(&self, origin: &OutputEndpoint, stream: &StreamId) -> anyhow::Result<StreamId> {
         let candidates: Vec<_> = self
             .starting

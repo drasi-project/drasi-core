@@ -247,7 +247,7 @@ async fn a_views_total_rebuilt(store: Store) -> anyhow::Result<()> {
         .scale = 3;
     let change = run.apply(Vec::new()).await?;
     crate::cases::ensure_plan(&change, "totals", "Recreate/Rebootstrap")?;
-    // Its readers are rebuilt with it: the view from the rebuilt contents.
+    // Its subscribers are rebuilt with it: the view from the rebuilt contents.
     crate::cases::ensure_plan(&change, "sums-view", "Recreate/Preserve")?;
     run.rebuilt("totals").await?;
     run.check_views().await?;

@@ -48,7 +48,7 @@ and some gaps remain, listed in [Current limits](#current-limits).
 | What changed | What it means for you |
 |---|---|
 | **Queries feed other steps.** A query's results come out in the same form as a Source's changes. | Work out a figure once, such as each room's comfort, then reuse it for floor averages, alerts and a dashboard. |
-| **Steps that are not queries.** **Transformers** work on changes as they pass through. **Reactions** deliver changes to destinations; a Reaction is one kind of Reaction. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
+| **Steps that are not queries.** **Continuous Models** work on changes as they pass through. **Reactions** deliver changes to destinations; a Reaction is one kind of Reaction. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
 | **Connections are checked before data flows.** Each component states what it promises and what it needs. | A wrong connection is reported at once, naming both sides, instead of losing or repeating data later. Other components keep running. |
 | **One way to handle delivery failures.** Every Reaction retries short outages and follows a chosen rule for a change that can never be delivered. | An outage at a destination heals by itself without losing or reordering changes, and you can see that the Reaction is retrying. |
 | **Loading existing data is part of the application.** **Bootstrap** (loading the data that already exists, then switching to live changes) runs over its own connections, and **Bootstrap Providers** (which supply that data) are components in their own right. | A query added later, or restarted, starts from a consistent copy of the data while live changes keep flowing to everyone else. A query can start from another query's results. |
@@ -83,8 +83,8 @@ and some gaps remain, listed in [Current limits](#current-limits).
   changes. Each row of its answer is a **result**.
 - **Cypher, GQL**: the two languages that queries are written in.
 - **Reaction**: a component that acts when a query's results change.
-- **Transformer**: a component that receives changes, works on them and passes
-  changes on. Every query is a Transformer.
+- **Continuous Model**: a component that receives changes, works on them and passes
+  changes on. Every query is a Continuous Model.
 - **Middleware**: small ready-made steps that reshape incoming data, such as
   renaming a label or decoding a value.
 - **Reaction**: a component that delivers changes to a destination outside Drasi.
@@ -116,8 +116,8 @@ and some gaps remain, listed in [Current limits](#current-limits).
   password or a sign-in token, for connecting to other systems.
 - **Inspection**: Drasi's built-in view of a running application: its
   components, connections, status and what each component is waiting for.
-- **Producer, consumer**: along a connection, the producer is the component
-  that sends changes and the consumer is the component that receives them.
+- **Producer, subscriber**: along a connection, the producer is the component
+  that sends changes and the subscriber is the component that receives them.
 - **Revision number, request ID**: an instance's settings carry a revision
   number that goes up with every change. A request ID is a name you give a
   request so that sending it again is safe: Drasi recognizes it and returns
@@ -136,7 +136,7 @@ use. Each result row is a node, and the values the query returns become its
 properties. Adding, changing or removing a result is a change to that node. The
 node's label is Result unless you choose another, such as RoomComfort. Two rows
 with equal values are still two separate results. A query can read from a
-Source, another query or a Transformer.
+Source, another query or a Continuous Model.
 
 **What this means for you:** Work out a figure once and reuse it. Queries that
 build on it do not repeat its formula or the way it combines data.
@@ -169,16 +169,16 @@ Providers and Identity Providers. Middleware ran inside each query, so three
 queries that needed the same cleanup each did it separately. Work that was
 neither a query nor a Reaction had no place.
 
-**Now:** Every component has one of five roles: Source, Transformer, Reaction,
-Service or Bootstrap Provider. A query is one kind of Transformer, and a
-Reaction is one kind of Reaction. A Transformer can sit anywhere: between a Source
+**Now:** Every component has one of five roles: Source, Continuous Model, Reaction,
+Service or Bootstrap Provider. A query is one kind of Continuous Model, and a
+Reaction is one kind of Reaction. A Continuous Model can sit anywhere: between a Source
 and several queries, or between a Source and a Reaction with no query at all.
 Middleware still works inside a query, and it is also available as a
-Transformer that many queries can share. Ready-made Transformers include:
+Continuous Model that many queries can share. Ready-made Continuous Models include:
 
-| Transformer | What it does |
+| Continuous Model | What it does |
 |---|---|
-| Middleware | Runs the decode, map, parse, promote and relabel Middleware steps once, for every reader |
+| Middleware | Runs the decode, map, parse, promote and relabel Middleware steps once, for every subscriber |
 | View | Keeps a reshaped copy of its input and takes back outputs that stop matching |
 | Policy | Checks each input against rules written in Rego, a language for policy rules, and keeps one decision for each input |
 | Optimization | Keeps the best answer to a planning problem you describe, such as which machine should run each job, up to date as inputs change |
@@ -187,7 +187,7 @@ Transformer that many queries can share. Ready-made Transformers include:
 | Query | Runs Cypher and GQL queries, including queries declared with DrasiLib's query builder |
 
 A Middleware step looks at one change at a time, so it cannot take back a row
-it sent earlier when a later change no longer matches. The View Transformer
+it sent earlier when a later change no longer matches. The Continuous View
 remembers its output, so it can.
 
 **What this means for you:** Cleanup, enrichment, rule checks and calculations
@@ -204,7 +204,7 @@ and passes it on; the query and its alerts do not change.
 fed Reactions.
 
 **Now:** A component can have several named Ports for input and output, and one
-output can feed many readers through separate Pipes. A connection that names
+output can feed many subscribers through separate Pipes. A connection that names
 only a component uses its only output, or the output it marks as its main one;
 Drasi never guesses. A component can offer more than one data format on a Port,
 and its settings can choose one of them. Drasi never converts between formats by
@@ -311,8 +311,8 @@ about an event that has not arrived.
 **Before:** Only queries could schedule work for later, for the time-based
 conditions in their query text.
 
-**Now:** A Transformer can also ask for work to happen later, and change
-or cancel that request. The request is saved with the Transformer's state, so
+**Now:** A Continuous Model can also ask for work to happen later, and change
+or cancel that request. The request is saved with the Continuous Model's state, so
 after a restart the work still happens on time without another incoming change.
 This needs persistent storage that saves all or nothing.
 
@@ -329,7 +329,7 @@ through its subscription to its Sources, and only Sources could supply it.
 **Now:** A Bootstrap Provider is a component with its own role and its own
 bootstrap connections. These connections carry only existing data, never live
 changes, and they appear in inspection (Drasi's view of the running application)
-like any other connection. Each consumer, that is, each component that receives
+like any other connection. Each subscriber, that is, each component that receives
 the data, runs its own bootstrap session: it asks, the producer sends a start
 marker and the records, then either a completion that says exactly which changes
 the snapshot covers, or a failure with a reason. A Source passes each request on
@@ -445,23 +445,23 @@ Unknown. A Reaction that is retrying is Running and Degraded.
 through a problem from one that has stopped. Retries never give up on their
 own, so decide when a long Degraded period counts as an incident.
 
-### Live readers no longer hold up a stop
+### Live subscribers no longer hold up a stop
 
 **Before:** A reader that stopped reading, such as a stuck Reaction, could block
 a query. Stopping the query then waited five seconds and cut its work off. A
-reader that fell behind in the faster broadcast mode, where all readers share one
+subscriber that fell behind in the faster broadcast mode, where all subscribers share one
 stream of changes, missed changes, with only a warning in the log.
 
-**Now:** In the default mode, each live reader has a limited holding area that
+**Now:** In the default mode, each live subscriber has a limited holding area that
 slows the query down when full, so nothing is lost while the query runs. When
-the query stops, Drasi releases its readers, so the stop never waits for one
-that is not reading. A released reader that falls behind gets the changes
+the query stops, Drasi releases its subscribers, so the stop never waits for one
+that is not reading. A released subscriber that falls behind gets the changes
 waiting for it and then a clear signal that it missed some. In broadcast mode,
-and when reading every query at once, a slow reader gets the same signal instead
+and when reading every query at once, a slow subscriber gets the same signal instead
 of slowing the query down.
 
 **What this means for you:** A stuck dashboard cannot stop a query from
-stopping. A reader that must never miss a change reads the query's saved results
+stopping. A subscriber that must never miss a change reads the query's saved results
 or a shared saved queue.
 
 ### Read the current results, then follow them
@@ -473,8 +473,8 @@ saved results after it.
 **Now:** An output can offer a snapshot of its current state, a replay of its
 saved output, and a combined read-then-follow that fixes the boundary between
 the two. Queries offer this for their results, and other components can too. A
-reader may follow for a limited time (five minutes for a query) and a limited
-amount of data, and Drasi keeps track of that in memory only. If the reader
+subscriber may follow for a limited time (five minutes for a query) and a limited
+amount of data, and Drasi keeps track of that in memory only. If the subscriber
 falls too far behind or the time runs out, it gets a clear gap signal and starts
 again from a new snapshot.
 
@@ -487,10 +487,10 @@ them up to date without losing a change made between the read and the follow.
 
 **Now:** Reactions, such as the HTTP Reaction, the gRPC Reaction (which sends changes
 to other programs) and the SSE Reaction (which sends live updates to web browsers),
-accept changes from Sources, Transformers and queries alike.
+accept changes from Sources, Continuous Models and queries alike.
 
 **What this means for you:** You can send a Source's changes, or a
-Transformer's output, straight to a destination without writing a query.
+Continuous Model's output, straight to a destination without writing a query.
 
 ## Saving work and recovering after a stop
 
@@ -506,24 +506,24 @@ for each, so an application does not have to build its own.
 | Processing in a query | Query state, input progress and results are saved together. Saved results can be sent again without running the query again. | After a crash, a total resumes from its saved state and resends its unsent result. |
 | Handing results to a queue | A receiving queue recognizes results it already accepted. Some queues can save as part of the producer's transaction. | Queue An accepted a batch but queue B did not. Recovery respects A's record of what it accepted instead of treating everything as new. |
 | Finishing work at a destination | A delivery helper records each finished operation and resumes with the ones left. Local changes and the record of completion can be saved together. | A saved application view updates its row, its lookup list and its record of completion all or nothing. |
-| Work kept in memory only | Transformers and Reactions can report what they finished without saving it. | A step reports its progress without promising that it survives a crash. |
+| Work kept in memory only | Continuous Models and Reactions can report what they finished without saving it. | A step reports its progress without promising that it survives a crash. |
 
 None of these makes every outside effect exactly once. If a remote system
 carried out an action but its answer was lost, a local record cannot show
 whether repeating the action is safe. Make destination writes safe to repeat.
 
-### Shared saved queues keep every reader's place
+### Shared saved queues keep every subscriber's place
 
 **Before:** Nothing similar for general use.
 
 **Now:** A shared saved queue keeps one copy of each change and a separate
-position for each reader. A reader that disconnects keeps its place, and its
+position for each subscriber. A subscriber that disconnects keeps its place, and its
 backlog, until you deliberately retire it.
 
-**What this means for you:** A fast reader cannot release changes that a slow or
-restarting reader still needs. For example, if an alerts reader has handled
-change 42 and an audit reader is at 39, the queue keeps changes 40 to 42 for the
-audit reader.
+**What this means for you:** A fast subscriber cannot release changes that a slow or
+restarting subscriber still needs. For example, if an alerts subscriber has handled
+change 42 and an audit subscriber is at 39, the queue keeps changes 40 to 42 for the
+audit subscriber.
 
 ### Transactions that follow your work
 
@@ -536,7 +536,7 @@ change.
   transfer that takes 5 from one bin and adds 5 to another reaches the query as
   one group, so the query publishes the final totals, never a half-finished
   transfer.
-- A straight line of Transformer steps can run as one transaction. Each step
+- A straight line of Continuous Model steps can run as one transaction. Each step
   keeps its own separate state.
 - A producer and its outgoing saved queues can save together, so a result cannot
   be saved by the producer but lost on its way to the queue.
@@ -799,7 +799,7 @@ private engine for background work.
 
 **Now:**
 
-- Plugins can supply Sources, Transformers, Reactions, Services,
+- Plugins can supply Sources, Continuous Models, Reactions, Services,
   Bootstrap Providers, secret stores, Identity Providers and index providers. They can use Drasi's data formats without including its
   query engine (the query plugin does include it), and their work runs
   under Drasi's own scheduling: loading a plugin does not start a second engine
@@ -836,14 +836,13 @@ Ready-made plugins include:
 - **Reactions:** the HTTP Reaction, the gRPC Reaction, the SSE Reaction for live browser
   updates, and Reactions for logs, captured test output, timing measurements,
   saved database routines in PostgreSQL, MySQL and SQL Server, and bridges.
-- **Transformers:** those listed in
+- **Continuous Models:** those listed in
   [Steps that are not queries](#steps-that-are-not-queries).
 
 The earlier plugin model and its compatibility layer are removed. Families
 that had only an earlier plugin (for example Kafka, Kubernetes and several
-Reactions) have no plugin yet; the
-[migration note](plugin-model-migration.md) and
-[remaining work](computation-graph-remaining-work.md#cw-44) list them.
+Reactions) have no plugin yet;
+[remaining work](computation-graph-remaining-work.md#cw-44) lists them.
 
 ## Monitoring and diagnosis
 
@@ -857,16 +856,16 @@ the time between stages. Nothing was sent to outside monitoring tools.
 - **Measurements and path records.** Drasi records measurements, and a record of
   the path each change took, in the format of OpenTelemetry, a common standard
   for monitoring data. It records each step: publishing from a Source,
-  processing in a Transformer or query, handling in a Reaction, bootstrap,
+  processing in a Continuous Model or query, handling in a Reaction, bootstrap,
   lifecycle steps and control requests. The levels are off (the default),
   basic, debug and persistence. Your program chooses where the data goes, and
   Drasi Server can send it to monitoring tools.
 - **A path record that travels with each change.** When a change arrives with a
   standard path record from an outside system, that record continues through
-  Transformers and queries, including plugins, to the Reaction that handles
+  Continuous Models and queries, including plugins, to the Reaction that handles
   the change. It is never saved with the data, so changes replayed after a
   restart start a new record.
-- **Logs for every component.** Transformers, Reactions, Services and Bootstrap
+- **Logs for every component.** Continuous Models, Reactions, Services and Bootstrap
   Providers have their own logs too, and plugin logs keep their original
   times. Your program can combine Drasi's logs with its own logging. A logging
   setup that conflicts with your program's is reported as an error, not ignored.
@@ -925,8 +924,7 @@ These changes need action, or behave differently in ways you will notice.
   results written by the Component Graph are not reused. Plan for persistent
   queries to load their starting data again.
 - **Replace plugins.** Plugins built for the Component Graph do not load. Use
-  the plugin of the same system (the [migration note](plugin-model-migration.md)
-  maps the names), and build plugins from the same Drasi sources as the program
+  the plugin of the same system, and build plugins from the same Drasi sources as the program
   that loads them. Families without a plugin yet are listed in
   [CW-44][cw-44].
 - **Variable-length relation patterns are refused.** A query pattern that allows
@@ -958,7 +956,7 @@ These changes need action, or behave differently in ways you will notice.
 | A failed instance stop still marked the instance stopped, so it could not be retried, and shutdown reported success despite failures. | Unfinished components stay available for a retry, and each component's error is reported. |
 | An unreadable live change from a plugin was skipped, and later changes carried on. | Drasi reports the error instead of counting the lost change as processed. |
 | After a restart, web and gRPC Sources could release saved input that a slower query still needed. | Durable admission keeps it until every reader has passed it. |
-| A reader that stopped reading could hold up a query's stop, and a lagging broadcast reader missed changes silently. | Stopping releases readers, and a lagging reader is told that it missed changes. |
+| A subscriber that stopped reading could hold up a query's stop, and a lagging broadcast subscriber missed changes silently. | Stopping releases subscribers, and a lagging subscriber is told that it missed changes. |
 | A query that returned a whole node, such as RETURN n, sent Reactions a block of internal text. | Reactions receive the node's properties and details. |
 | A variable-length relation pattern was accepted but treated as a single hop. | It is refused with a clear error. |
 
@@ -980,10 +978,10 @@ These changes need action, or behave differently in ways you will notice.
   next change from the query it reads, after every restart. AutoReset does not
   repair this. No test reproduces it yet. Queries kept in memory only are not
   affected.
-- **Bootstrap through Transformers and into Reactions** ([CW-110][cw-110]). A query
-  that reads a Source through a Transformer can load existing data only if that
-  Transformer offers a snapshot of its own, and many do not. A query cannot
-  pass starting data to a Middleware Transformer, the Arithmetic Transformer
+- **Bootstrap through Continuous Models and into Reactions** ([CW-110][cw-110]). A query
+  that reads a Source through a Continuous Model can load existing data only if that
+  Continuous Model offers a snapshot of its own, and many do not. A query cannot
+  pass starting data to a Continuous Middleware, the Continuous Arithmetic
   takes no starting data, and Reactions get starting rows only by reading a
   snapshot, not as changes.
 - **Component descriptions are not complete** ([CW-106][cw-106]). Shared saved
@@ -994,7 +992,7 @@ These changes need action, or behave differently in ways you will notice.
   declares nothing, so Drasi does not see its skip choice and applies stall.
 - **Label choices on some query inputs** ([CW-114][cw-114]). Choosing node or
   relation labels on a query input that comes from another query, a
-  Transformer or a Source is accepted, but the query then fails when it
+  Continuous Model or a Source is accepted, but the query then fails when it
   is built, so Drasi Server reports success for a query that can never start.
 - **Retrying Reactions at start and shutdown** ([CW-115][cw-115]). If a Reaction is
   retrying while an instance starts, start reports a partial failure although

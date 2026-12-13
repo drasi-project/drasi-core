@@ -44,7 +44,7 @@ fn with(extra: Value) -> Value {
 }
 
 /// The counter provides and requires nothing: its output carries no
-/// producer identity and is numbered again in every process, so a reader
+/// producer identity and is numbered again in every process, so a subscriber
 /// that keeps its position cannot restart from it.
 #[test]
 fn the_kind_and_every_instance_claim_nothing() {

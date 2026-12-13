@@ -448,7 +448,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     .primaries(None, Some("out"))
     .slot("admission", R::StateStore, 0);
     // Starts only after its subscribers when its progress is on no store: a new
-    // process has no saved starting point until each reader recovers its
+    // process has no saved starting point until each subscriber recovers its
     // progress.
     let progressing = Fixture::new(
         "test/progress-source",
@@ -547,7 +547,7 @@ pub(crate) fn factories() -> FactoryRegistry {
                     )),
                 KindCapabilities::origin_outputs(),
             ),
-        // A source that resumes from its readers' committed positions.
+        // A source that resumes from its subscribers' committed positions.
         Fixture::new("test/restartable", "1", Source, vec![data("out", Output)])
             .field("stream", derived("stream"))
             .claiming(
@@ -558,7 +558,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         // A continuous model with persistent state on a store that provides
         // `persistence`, which resumes from the input position it committed.
         Fixture::new(
-            "test/durable-reader",
+            "test/durable-subscriber",
             "1",
             ContinuousModel,
             vec![data("in", Input), data("out", Output)],
@@ -567,7 +567,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         .field("volatile", derived("volatile"))
         .field("publication", derived("publication"))
         .slot("processing", R::StateStore, 1)
-        .declaring(durable_reader_lists(), durable_reader),
+        .declaring(durable_subscriber_lists(), durable_subscriber),
         // A reaction keyed on its producers' identity: exactly once, or at
         // least once.
         Fixture::new(
@@ -608,7 +608,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         ),
         // A source that starts only after its subscribers have started.
         Fixture::new(
-            "test/after-readers",
+            "test/after-subscribers",
             "1",
             Source,
             vec![data("out", Output), state("snapshot", Output)],
@@ -714,8 +714,8 @@ fn relay(kind: &str, ports: Vec<PortDescriptor>) -> Fixture {
         )
 }
 
-/// The lists of `test/durable-reader`.
-fn durable_reader_lists() -> KindCapabilities {
+/// The lists of `test/durable-subscriber`.
+fn durable_subscriber_lists() -> KindCapabilities {
     KindCapabilities::new()
         .with_may_provide(Claim::component(Capability::Persistence))
         .with_may_provide(Claim::any_output(Capability::OutputIdentity(
@@ -727,10 +727,10 @@ fn durable_reader_lists() -> KindCapabilities {
         .with_may_require(Claim::any_input(Capability::RestartableOutput))
 }
 
-/// `test/durable-reader`'s declaration: persistent on a `processing`
+/// `test/durable-subscriber`'s declaration: persistent on a `processing`
 /// resource that provides `persistence`, with `atomicCommit` unless its
 /// publication is not atomic; a volatile identity otherwise.
-fn durable_reader(request: &DeclareContext<'_>) -> InstanceDeclaration {
+fn durable_subscriber(request: &DeclareContext<'_>) -> InstanceDeclaration {
     let descriptor = &request.specification.descriptor;
     if request.bound_persistence("processing") != Some(true) {
         return InstanceDeclaration::undeclared().providing_on_outputs(

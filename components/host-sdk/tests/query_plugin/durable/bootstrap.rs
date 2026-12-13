@@ -220,7 +220,7 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
         .context("actual progress owner")?;
     assert!(query.start(&crate::hooks::start()).await.is_err());
     assert!(reader(&query)?.snapshot().await.is_err());
-    // The failed start stays visible, so a reader waiting for this query to
+    // The failed start stays visible, so a subscriber waiting for this query to
     // become ready fails instead of waiting for an activation that ended.
     assert!(owner.snapshot().failure.is_some());
     assert!(owner.wait_ready().await.is_err());

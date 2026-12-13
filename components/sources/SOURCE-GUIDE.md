@@ -114,16 +114,16 @@ A source whose only work is network admission refuses new input while paused
   make every claim of the lists.
 - Outputs published through Host admission carry its identity
   (`DeclareRequest::source_declaration`). A source that resumes from its
-  readers' committed progress on persistent storage provides `persistence`
+  subscribers' committed progress on persistent storage provides `persistence`
   and `restartableOutput` on its outputs and requires `persistence` of that
   progress when it must survive a restart. A source that numbers its changes
-  again in every process claims neither, so a persistent reader is refused.
+  again in every process claims neither, so a persistent subscriber is refused.
 - External state named after the component's ID (a replication slot, journal
   tables, markers) requires `stableComponentIds`. DrasiLib derives the
   requirements of the fields every kind shares (`identity`, secret
   references, `admission`, `storage`), so do not claim them.
-- Declare `startsAfterReaders` when the source starts only after its
-  readers: it requires its paired provider's handover, or its progress view
+- Declare `startsAfterSubscribers` when the source starts only after its
+  subscribers: it requires its paired provider's handover, or its progress view
   is on no persistent store.
 - Mark every configuration field with what a change means
   (`Field::change`): `state` (unmarked) when stored state or the data the
