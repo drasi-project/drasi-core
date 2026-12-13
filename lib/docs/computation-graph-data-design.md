@@ -2021,7 +2021,7 @@ Sources with durable admission keep accepted input in a host-owned persistent
 QoS journal. Each subscriber replays the retained suffix after its committed
 cursor before live input, and an unavailable suffix is a gap reported to the
 subscriber's recovery policy, never a silent jump to live input
-([QoS](computation-graph-qos.md)).
+([QoS](../../docs/reference/pipe-qos.md)).
 
 This journal replay is separate from reconstructing arbitrary undrained
 persistent input-pipe frames. Having saved subscriber checkpoints

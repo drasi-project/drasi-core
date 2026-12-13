@@ -1821,7 +1821,7 @@ authorize scheduling controls or snapshot/progress recovery frames everywhere.
 A custom schema connects directly to ports declaring the same complete schema,
 provided both factories explicitly implement it. A multi-format factory can select
 one supported format with a `ports` override, resolved before construction; see
-[Choosing a port format](../computation-graph-schemas-ports-pipes.md#choosing-a-port-format).
+[Choosing a port format](../../../docs/reference/schemas-ports-pipes.md#choosing-a-port-format).
 Custom records need an intentional conversion into graph changes before a query
 can read them.
 
@@ -2223,7 +2223,7 @@ to save prior elements, input progress, and output together. Durable outgoing
 connections are required. A recoverable pipeline needs durable processing
 state in the continuous model as well as retained input and output.
 
-The [middleware guide](../computation-graph-middleware.md) and
+The [middleware guide](../../../docs/reference/middleware-model.md) and
 [middleware configurations](../../../middleware/README.md) provide larger
 mapping examples and exact options.
 
@@ -2526,7 +2526,7 @@ and unconfirmed output, with lossless durable output requirements.
 Reconstruction validates the configuration and restarts residence waits;
 downtime does not invent source progress. Its persistence cost grows with
 the bounded saved window. The
-[source-time merge guide](../computation-graph-time-merge.md)
+[source-time merge guide](../../../docs/reference/time-merge.md)
 details release rules and recovery.
 
 #### Understand concurrency
@@ -4273,7 +4273,7 @@ so the others see each change once, although their new changes arrive later
 until the re-read catches up. When the history is gone, only the returning query
 is affected: it takes a new snapshot (AutoReset) or fails (Strict). A query that
 must never miss changes while it is stopped can read through a durable
-[QoS pipe](../computation-graph-qos.md#one-append-multiple-subscribers), which
+[QoS pipe](../../../docs/reference/pipe-qos.md#one-append-multiple-subscribers), which
 keeps the changes for it instead of the database.
 
 While every subscriber of a source is stopped, nothing confirms the source's
@@ -4854,7 +4854,7 @@ measure binary envelopes. Startup still validates complete history. The
 shared-storage alternative in Chapter 13 has bounded history pages but
 count-based admission reservations. Set limits on the resource owner
 and preserve them in its reconstruction recipe; see
-[journal resource limits](../computation-graph-qos.md#optional-journal-resource-limits).
+[journal resource limits](../../../docs/reference/pipe-qos.md#optional-journal-resource-limits).
 
 **Try it.** Run with `--hold-alerts`, lower a quantity, and wait for the retained
 alert message. Stop and reopen without that option. Compare the pending count
@@ -5574,7 +5574,7 @@ let model = TransactionModel::new(
 Here `definition` is the linear-step definition, `registry` is an
 `Arc<TransactionalContinuousModelRegistry>`, and `provider` is a complete persistent
 index provider. The
-[transaction configuration example](../computation-graph-transactions.md#configure-a-sequence)
+[transaction configuration example](../../../docs/reference/transaction-model.md#configure-a-sequence)
 contains the full two-step definition.
 
 Custom participants implement `TransactionalContinuousModel` through a
@@ -6392,7 +6392,7 @@ readiness.
 component, resource and pipe recipes with their original secret references.
 It rejects opaque external bindings instead of inventing settings. Restore on
 a clean instance with the same factory registry and resource resolver.
-The [source-time merger](../computation-graph-time-merge.md) supplies a standard
+The [source-time merger](../../../docs/reference/time-merge.md) supplies a standard
 versioned factory and Host/Server storage recipe. Pinned provider versions must
 match, and its durable mode needs independent persistent atomic storage.
 
@@ -6533,8 +6533,8 @@ components a host owns: a host program declared with
 stores with `DrasiLib::apply_host_change`, and an author's definition never
 names or removes them.
 
-[Seeding from a definition](../managed-configuration.md#seeding-from-a-definition)
-and [exporting a definition](../managed-configuration.md#exporting-a-definition)
+[Seeding from a definition](../../../docs/reference/managed-configuration.md#seeding-from-a-definition)
+and [exporting a definition](../../../docs/reference/managed-configuration.md#exporting-a-definition)
 describe both directions in full. A definition is stored as reconstructible
 recipes: it can name only factories that build specifications from settings,
 and application components, never an object built beforehand.
@@ -8158,7 +8158,7 @@ to the source it pairs with
 | [Profiler](../../../components/reactions/profiler/README.md) | `drasi.standard/profiler` | Latency statistics from query profiling metadata, as log records | `Handled` |
 | Stored procedures: [PostgreSQL](../../../components/reactions/storedproc-postgres/README.md), [MySQL](../../../components/reactions/storedproc-mysql/README.md), [SQL Server](../../../components/reactions/storedproc-mssql/README.md) | `drasi.{postgres,mysql,mssql}/storedproc` | One parameter-bound procedure call per change | A delivery reaction (`DeliveryRunner`). Each call commits with the reaction's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
 | [Bridge](../../../components/reactions/bridge/README.md) | `drasi.bridge/reaction` | Data to another instance's bridge source | Volatile acceptance or durable receiver admission; a statically linked factory only |
-| [Application callback or channel](../../../lib/src/application/reaction.rs) | In-process only | Changes to a callback or channel in the embedding application | Callback completion or bounded channel acceptance |
+| [Application callback or channel](../../src/application/reaction.rs) | In-process only | Changes to a callback or channel in the embedding application | Callback completion or bounded channel acceptance |
 
 Registering a factory does not qualify it. Selected MySQL and SQLite factories
 are qualified statically linked, as rebuilt libraries and through Drasi Server,
@@ -8491,7 +8491,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Task | Public interface or focused companion |
 |---|---|
 | Embed and own an application | `DrasiLib`, `DrasiLibBuilder`; [Stockroom starter](stockroom) and [source](stockroom/src/main.rs) |
-| Compose components and connections | `drasi_lib::graph`; [schemas, ports, and pipes](../computation-graph-schemas-ports-pipes.md) |
+| Compose components and connections | `drasi_lib::graph`; [schemas, ports, and pipes](../../../docs/reference/schemas-ports-pipes.md) |
 | Create, find and rename components | `ComponentId`, `ComponentName`, `ComponentIds`, `component_by_name`, `component_by_id`, `rename_component_by_id`, `DrasiLibBuilder::with_predictable_component_ids`; [identity](#keep-identity-scopes-separate) and [assigned identities](#let-the-library-assign-component-identities) |
 | Manage an object's lifetime | `Component`, `ComponentHandle`, `passive_component_lifecycle!`, `WorkerFailures`; [lifecycle hooks](#follow-an-object-from-creation-to-disposal) |
 | Declare what a component guarantees | `InstanceDeclaration`, `Claim`, `Capability`, `ComponentDescription`; [component descriptions](#declare-what-a-component-guarantees) |
@@ -8502,9 +8502,9 @@ The book supplies the application path; the reference supplies the catalog.
 | Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/queries/query_test_control.rs) |
 | Select inputs through the query API | `Query::with_input_by_name`, `with_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
-| Normalize data | `MiddlewareModel`; [middleware guide](../computation-graph-middleware.md) |
-| Reorder source time | `SourceTimeMergeModel`; [time-merge guide](../computation-graph-time-merge.md) |
-| Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../computation-graph-qos.md) |
+| Normalize data | `MiddlewareModel`; [middleware guide](../../../docs/reference/middleware-model.md) |
+| Reorder source time | `SourceTimeMergeModel`; [time-merge guide](../../../docs/reference/time-merge.md) |
+| Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../../../docs/reference/pipe-qos.md) |
 | Share source recovery | `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#handled-input-progress-and-position-policy) |
 | Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/graph/bootstrap.rs) |
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
@@ -8514,9 +8514,9 @@ The book supplies the application path; the reference supplies the catalog.
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/recovery/input_progress.rs) |
 | Recover a result view | `drasi_lib::application::snapshot_input`; [recover a keyed view](#recover-a-keyed-view-at-every-start) |
 | Complete reaction work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
-| Preserve transactions | `SourceTransactionBuilder`, `TransactionModel`, `SharedStorageGroup`; [transaction guide](../computation-graph-transactions.md) |
+| Preserve transactions | `SourceTransactionBuilder`, `TransactionModel`, `SharedStorageGroup`; [transaction guide](../../../docs/reference/transaction-model.md) |
 | Supply state and credentials | Secret-store, identity and index provider plugins; `HostManagementResources::with_provider_instance`, `DrasiLibBuilder::with_index_provider`; [provider plugins](../../../components/host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers) |
-| Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `with_parameters`, `seed_outcome`, `apply_definition`, `preview_definition`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../managed-configuration.md) |
+| Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `with_parameters`, `seed_outcome`, `apply_definition`, `preview_definition`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../../../docs/reference/managed-configuration.md) |
 | Follow configuration changes | `configuration_changes`, the `drasi.lib/configuration-changes` source; [accept a revision](#accept-a-revision-then-reconcile-it) |
 | Prune data no component owns | `DrasiLib::pruning_status`, `pruning_updates`; [orphan pruning](#prune-data-no-component-owns) |
 | Inspect running state | `DrasiLib::inspect_graph`, `GraphInspector`, `graph_info`, `inspect_inventory`, `ComponentGraphView`, `list_continuous_models`, `list_reactions`; [health monitor](stockroom/src/cli.rs) |
@@ -8659,7 +8659,7 @@ milliseconds and unknown keys are refused.
 | `with_allow_external_component_ids` | `allowExternalComponentIds` | `false` | Accept caller-chosen UUIDs and already constructed component objects. Fixed after `build` |
 | `with_predictable_component_ids` | — | `false` | Derive a new component's UUID from the instance ID and the component's name, kind, configuration and connections instead of choosing a random one |
 | `with_query_factory` | — | None | The query implementation; adding a query without one fails. An instance without queries needs none |
-| `with_configuration_store` | — | A private in-memory store | Where accepted configuration is kept, and whether it survives a restart ([managed configuration](../managed-configuration.md)) |
+| `with_configuration_store` | — | A private in-memory store | Where accepted configuration is kept, and whether it survives a restart ([managed configuration](../../../docs/reference/managed-configuration.md)) |
 | `with_priority_queue_capacity` | `priorityQueueCapacity` | 10,000 | The default capacity of each query's input queue |
 | `with_activation_timeout_ms` | `activationTimeoutMs` | 300000 | One component's input binding, start and output binding |
 | `with_startup_timeout_ms` | `startupTimeoutMs` | 600000 | The whole `start()`, including reconciling managed configuration |

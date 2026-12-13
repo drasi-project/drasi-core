@@ -462,7 +462,7 @@ Managed graphs support shared QoS channels as well as component factories.
 `HostManagementResources::with_index_provider` registers external processing
 storage for `qos` entries. Factories expose their executable record
 schemas so persistent channels use the same validators when replaying data.
-See [pipe QoS](../../lib/docs/computation-graph-qos.md) for profiles, subscription
+See [pipe QoS](../../docs/reference/pipe-qos.md) for profiles, subscription
 retirement and the difference between durable acceptance and completed effects.
 
 QoS entries optionally select `recovery` through the shared
@@ -494,7 +494,7 @@ evidence only after successful storage cleanup; bootstrap providers hold their
 own stopped lifecycle. Unsupported owners and unresolved obligations still
 reject ordinary changes. Explicit revision-bound loss authorization only permits
 complete domain removal, never data deletion, in-place reset or migration; see
-[managed retirement](../../lib/docs/managed-configuration.md#explicit-loss-authorized-removal).
+[managed retirement](../../docs/reference/managed-configuration.md#explicit-loss-authorized-removal).
 Resolver wrappers
 must forward `validate_transition` and `resolve_with_dependencies`.
 
@@ -514,7 +514,7 @@ dependency. Bind that resource to the `drasi.lib/source-time-merge` factory's
 graph, retains acquired transactions through failed/cancelled construction, and
 awaits cleanup before releasing them. It requires an independent persistent
 atomic provider, not a volatile provider or another producer's shared
-transaction. See [source-time recipes](../../lib/docs/computation-graph-time-merge.md#factory-owned-construction).
+transaction. See [source-time recipes](../../docs/reference/time-merge.md#factory-owned-construction).
 
 Index providers are provider plugins (see above). `index_provider(name)`
 returns a host instance's provider, for example to register it on a DrasiLib
@@ -555,7 +555,7 @@ Persistence is a separate opt-in provider, such as
 `RedbConfigurationStore` from the `drasi-config-store-redb` crate. Share one provider
 across multiple instance IDs, and register the required factories on each
 restart. Missing factories remain visible as failed declarations, not silently
-removed components. See [managed configuration](../../lib/docs/managed-configuration.md)
+removed components. See [managed configuration](../../docs/reference/managed-configuration.md)
 for acceptance, reconstruction, snapshots and mutation-boundary contracts.
 
 The `DrasiLib` facade also accepts single factory additions through

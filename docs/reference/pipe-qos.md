@@ -1,7 +1,7 @@
 # Pipe QoS and durable handoffs
 
-[Maintainer's guide](computation-graph-maintainers-guide.md) |
-[Transactions](computation-graph-transactions.md) |
+[Maintainer's guide](../../lib/docs/computation-graph-maintainers-guide.md) |
+[Transactions](transaction-model.md) |
 [Managed configuration](managed-configuration.md)
 
 Pipe QoS describes transport acceptance, buffering, replay and completion.
@@ -74,7 +74,7 @@ Cancelling an active shared refill fences the group until cleanup and
 reconstruction, just like other interrupted shared transactions.
 Host/Server recipes do not yet expose byte/page owner options: applications must
 reconstruct them explicitly. No pipe-definition or stored-envelope format changes
-are required. See [page and quota boundaries](computation-graph-schemas-ports-pipes.md#journal-byte-budgets-and-bounded-history-pages).
+are required. See [page and quota boundaries](schemas-ports-pipes.md#journal-byte-budgets-and-bounded-history-pages).
 
 ## Explicit recovery configuration
 

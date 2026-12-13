@@ -723,7 +723,7 @@ factory opts into the `ports` configuration field; factories that do not declare
 it reject that field. Standard factories expose graph-change data only. Matching
 custom-schema ports connect directly; differing formats need an intentional
 conversion. See
-[Choosing a port format](computation-graph-schemas-ports-pipes.md#choosing-a-port-format).
+[Choosing a port format](../../docs/reference/schemas-ports-pipes.md#choosing-a-port-format).
 
 The [stateful Continuous View](../../components/continuous-models/view/README.md)
 provides a separate maintained projection on the shared stateful continuous model
@@ -901,7 +901,7 @@ writes grow with buffer size; this is not a paged large-window reorder engine.
 The design is in [`time_merge.rs`](../src/graph/continuous_models/time_merge.rs) and
 [`time_merge/recovery.rs`](../src/graph/continuous_models/time_merge/recovery.rs);
 [time-merge tests](../tests/transactions/time_merge.rs) cover time behavior and
-graph integration. The [feature guide](computation-graph-time-merge.md) defines
+graph integration. The [feature guide](../../docs/reference/time-merge.md) defines
 the exact policies and administrative resolution of held events.
 `SourceTimeMergeDefinition::specification` supplies the standard
 `drasi.lib/source-time-merge` factory recipe, and Host and Server share the pinned
@@ -4149,7 +4149,7 @@ member's outcome, and a replacement cannot inherit the request.
 | `RetainedPipeConfig` with `MemoryEnvelopeStore` | Retained history inside the process |
 | `RetainedPipeConfig` with `IndexedEnvelopeStore` | Durable acceptance and replay through a complete persistent index bundle |
 | `RankedInputPipeConfig` | Keeps each producer's admitted order and selects among available heads by event time, input rank and sequence |
-| `QosPipeConfig` | A subscriber endpoint of a shared `QosChannel` journal (see the [QoS guide](computation-graph-qos.md)) |
+| `QosPipeConfig` | A subscriber endpoint of a shared `QosChannel` journal (see the [QoS guide](../../docs/reference/pipe-qos.md)) |
 
 `EnvelopeCodec` validates records against registered schemas on decode and
 keeps event metadata and annotations. Acceptance means the enqueue succeeded:
@@ -4448,7 +4448,7 @@ readiness failures remain failed evidence until the complete gate passes again.
 
 Before a cross-cutting change is considered qualified, run `make test` and the
 affected feature and service commands from the
-[testing guide](../../docs/contributing/contributing-code/contributing-code-tests/).
+[testing guide](../../docs/contributing/contributing-code/contributing-code-tests).
 The CI workflows cover the workspace, explicit feature configurations, separately
 built plugins and discovered container tests. An ignored process-crash worker
 does not count as coverage without its passing parent crash driver. Keep

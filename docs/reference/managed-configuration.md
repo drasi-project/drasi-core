@@ -200,7 +200,7 @@ The same provider can back query resources with
 `{"kind":"indexes","provider":"processing-storage"}`.
 These are independent of the configuration store. Factory `record_schemas()`
 supplies executable validators for custom persisted records. See the
-[QoS guide](computation-graph-qos.md) for the complete entry and retention rules.
+[QoS guide](pipe-qos.md) for the complete entry and retention rules.
 
 ## Resource dependencies
 
@@ -673,6 +673,6 @@ component/resource/pipe recipes and preserves secret references, rejecting opaqu
 external objects rather than inventing configuration. Host's
 `with_versioned_index_provider` binds actual implementation/configuration versions
 for pinned index recipes; an unversioned registration cannot satisfy them.
-Host and Server share the [source-time merger storage recipe](computation-graph-time-merge.md),
+Host and Server share the [source-time merger storage recipe](time-merge.md),
 including its real provider dependency, owner scope and retained acquisition/
 cleanup leases. Configuration reconstruction never rewinds that processing state.

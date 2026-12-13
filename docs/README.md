@@ -14,7 +14,7 @@ The [ComputationGraph maintainer's guide](../lib/docs/computation-graph-maintain
 explains runtime ownership, lifecycle, opt-in recovery, plugin services and
 the corresponding implementation and qualification entry points.
 
-The [schemas, ports, and pipes guide](../lib/docs/computation-graph-schemas-ports-pipes.md)
+The [schemas, ports, and pipes guide](reference/schemas-ports-pipes.md)
 explains how data contracts and connections fit together, what each pipe family
 provides, and the boundaries of ordering, acknowledgement, and recovery.
 
@@ -28,11 +28,11 @@ is the single active list of known issues, investigations, qualification gaps
 and suggested improvements across Core and its consumers, with priorities,
 scope and completion criteria.
 
-[Glossary](./glossary.md): the words for components and their roles (source,
+[Glossary](glossary.md): the words for components and their roles (source,
 bootstrap provider, continuous model, query, reaction, delivery reaction,
 subscriber) and for position, progress, checkpoint and cursor.
 
-[Identifier grammar](./identifiers.md): the form of factory kinds, protocol
+[Identifier grammar](identifiers.md): the form of factory kinds, protocol
 identifiers, schema IDs and contract IDs, and when a stored identifier may change.
 
-Release operators: [repairing signatures on existing plugin releases](./contributing/plugin-signature-repair.md).
+Release operators: [repairing signatures on existing plugin releases](contributing/plugin-signature-repair.md).

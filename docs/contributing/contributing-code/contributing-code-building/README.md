@@ -25,6 +25,6 @@ overwrite files in `debug/`; tests must not load those unstaged outputs.
 Do not enable `dynamic-plugin` workspace-wide: dependency-connected plugins
 export the same entry-point names and must be built separately.
 
-See [running tests](../contributing-code-tests/) for the complete test command
-and service prerequisites, and [code organization](../contributing-code-organization/)
+See [running tests](../contributing-code-tests) for the complete test command
+and service prerequisites, and [code organization](../contributing-code-organization)
 for the workspace layout.

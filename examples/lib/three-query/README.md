@@ -172,7 +172,7 @@ The log reaction prints each query's changes to the console as they occur.
 Query results leave DrasiLib only through a reaction: an application that
 needs the current results declares an application reaction with a snapshot
 input, which receives each input's current contents at every start and then
-its changes (see `lib/docs/application-components.md`).
+its changes (see `docs/reference/application-components.md`).
 
 ## HTTP Endpoints
 

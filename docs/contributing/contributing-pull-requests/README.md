@@ -23,7 +23,7 @@ A pull request will need to pass the following checkpoints to be accepted:
 - Testing: automated tests will run against your changes
 - Code review: you will get feedback from a maintainer or other contributors in the form of comments
 
-We expect that contributors have run tests locally before sending a pull request. See [End to end tests](../contributing-code/contributing-code-tests/) for more information.
+We expect that contributors have run tests locally before sending a pull request. See [End to end tests](../contributing-code/contributing-code-tests) for more information.
 
 ## Filling out the pull request template
 

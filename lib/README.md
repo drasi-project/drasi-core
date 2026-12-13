@@ -84,20 +84,20 @@ Start with the guide for your task:
 |---|---|
 | [drasi-lib developer book](docs/developer-guide/README.md) | A linear path from an application through queries, composition, recovery, deployment and operations |
 | [Maintainer's guide](docs/computation-graph-maintainers-guide.md) | Runtime ownership, execution and recovery design, API types, state machines and limits, ComponentGraph contrasts, and code navigation for engineers changing Drasi |
-| [Schemas, ports, and pipes](docs/computation-graph-schemas-ports-pipes.md) | A layered explanation of data contracts, connections, pipe choices, guarantees, and limitations |
+| [Schemas, ports, and pipes](../docs/reference/schemas-ports-pipes.md) | A layered explanation of data contracts, connections, pipe choices, guarantees, and limitations |
 | [Internal data design](docs/computation-graph-data-design.md) | Records, standard schemas, transport, query transformations, persistence and replay, with record-by-record examples |
-| [Pipe QoS and durable handoffs](docs/computation-graph-qos.md) | Shared blocking or lossy multicast, durable journals with per-subscriber progress, and admission receipts |
+| [Pipe QoS and durable handoffs](../docs/reference/pipe-qos.md) | Shared blocking or lossy multicast, durable journals with per-subscriber progress, and admission receipts |
 | [Settings reference](docs/developer-guide/README.md#appendix-d-settings-reference) | Instance and query settings, defaults, queue limits, input order and recovery policies |
-| [Middleware model](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
+| [Middleware model](../docs/reference/middleware-model.md) | Reuse query middleware in graph-change pipelines without a query |
 | [Continuous View](../components/continuous-models/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful continuous model runtime |
-| [Source-time merging](docs/computation-graph-time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
+| [Source-time merging](../docs/reference/time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
 | [Plugin SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
-| [Transaction model](docs/computation-graph-transactions.md) | Run a linear continuous model sequence with one commit and isolated per-step state |
+| [Transaction model](../docs/reference/transaction-model.md) | Run a linear continuous model sequence with one commit and isolated per-step state |
 | [Capability comparison](docs/componentgraph-vs-computationgraph.md) | The problems and scenarios ComputationGraph addresses compared with the ComponentGraph-based design |
 | [Runtime architecture review](docs/runtime-architecture.md) | Ownership diagrams, complete type inventory, cardinality matrix, namespace LOC heatmap and repeatable drift review |
 | [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin source and reaction work, with priorities, scope and completion criteria |
 | [Testing](#testing) | Test commands, supported feature configurations and container-backed tests |
-| [Managed-query test controls](docs/query-test-control.md) | Opt-in independent physical clocks and actual due-work/output frontiers; no production clock or downstream completion substitution |
+| [Managed-query test controls](../docs/reference/test-controls.md) | Opt-in independent physical clocks and actual due-work/output frontiers; no production clock or downstream completion substitution |
 
 From the drasi-core repository root, run a complete in-process example:
 
@@ -294,7 +294,7 @@ preconstructed objects with their own UUIDs requires
 | `with_priority_queue_capacity(usize)` | Default event queue capacity | `10,000` |
 | `with_index_provider(name, Arc<dyn IndexProvider>)` | Register a named index provider for query storage | — |
 | `with_default_index_provider(name, Arc<dyn IndexProvider>)` | Register a provider as the default query storage | In-memory |
-| `with_configuration_store(...)` | Persist desired configuration (see [managed configuration](docs/managed-configuration.md)) | Not persisted |
+| `with_configuration_store(...)` | Persist desired configuration (see [managed configuration](../docs/reference/managed-configuration.md)) | Not persisted |
 | `build() -> Result<DrasiLib>` | Validate and construct | — |
 
 ---
@@ -481,7 +481,7 @@ The `*_reaction_*` operations address reactions: the components that consume que
 results. Components declared from registered factories are managed
 configuration: change them through the desired configuration
 (`desired_configuration`, `apply_desired_state` or `create_managed_component`),
-as [managed configuration](docs/managed-configuration.md) describes. A
+as [managed configuration](../docs/reference/managed-configuration.md) describes. A
 preconstructed component cannot be updated in place; remove it and add its
 replacement.
 
@@ -1294,7 +1294,7 @@ with guides for writing [sources](../components/sources/STANDARD.md),
 [reactions](../components/reactions/STANDARD.md) and
 [bootstrap providers](../components/bootstrap/STANDARD.md).
 Built-in application components are described in
-[application components](docs/application-components.md).
+[application components](../docs/reference/application-components.md).
 
 ### Dynamic Plugin Loading
 
@@ -1371,7 +1371,7 @@ Each change is one of:
 | `Noop` | No row change |
 
 Reactions receive the same changes as graph envelopes, decoded with
-`QueryChangeCodec`; the [application reaction](docs/application-components.md#application-reaction)
+`QueryChangeCodec`; the [application reaction](../docs/reference/application-components.md#application-reaction)
 shows a handler. Results are changes to rows, not just plain JSON rows.
 
 ---
@@ -1380,7 +1380,7 @@ shows a handler. Results are changes to rows, not just plain JSON rows.
 
 Continuous models, such as queries, can be defined in YAML and loaded at
 startup. Graph components are declared programmatically or through
-[managed configuration](docs/managed-configuration.md).
+[managed configuration](../docs/reference/managed-configuration.md).
 
 ```yaml
 id: my-app
@@ -1543,7 +1543,7 @@ No feature is enabled by default.
 | Feature | Description |
 |---------|-------------|
 | `otel-context` | OpenTelemetry integration: `OpenTelemetryContextAdapter`, `OpenTelemetrySpanProcessor` and `TelemetrySampler`; the host owns exporters and shutdown |
-| `test-support` | [Managed-query test controls](docs/query-test-control.md): independent per-query clocks and awaited processing frontiers |
+| `test-support` | [Managed-query test controls](../docs/reference/test-controls.md): independent per-query clocks and awaited processing frontiers |
 
 Secret stores, identity providers and index providers are provider plugins,
 not drasi-lib features; see [Secret Stores, Identity and Index Providers](#secret-stores-identity-and-index-providers).
@@ -1587,7 +1587,7 @@ by default and discovered separately by
 [test-integration.yml](../.github/workflows/test-integration.yml).
 SQL Server and cross-OS peers require their documented explicit configuration;
 default-suite success does not claim they ran. See the
-[contributor testing guide](../docs/contributing/contributing-code/contributing-code-tests/).
+[contributor testing guide](../docs/contributing/contributing-code/contributing-code-tests).
 
 The cross-platform native FFI and coverage jobs use the shared
 [protoc setup action](../.github/actions/setup-protoc/action.yml). Its

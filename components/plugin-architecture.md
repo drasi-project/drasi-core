@@ -36,7 +36,7 @@ feature.
 **DrasiLib has built-in application components** that are not plugins: the
 application source, reaction and bootstrap provider in `drasi_lib::application`
 let an embedding application publish input, receive output and supply initial
-data in process. See [application components](../lib/docs/application-components.md).
+data in process. See [application components](../docs/reference/application-components.md).
 
 **Queries run in the query plugin.** DrasiLib contains no query evaluator of its
 own. A host registers the query plugin's factory once

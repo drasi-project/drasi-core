@@ -62,7 +62,7 @@ installed logger). If a test fails only under `make test`,
 (`--test-threads=1`, one test binary at a time) to rule out parallelism; it
 takes far longer.
 
-The full workspace needs the [build prerequisites](../contributing-code-prerequisites/)
+The full workspace needs the [build prerequisites](../contributing-code-prerequisites)
 and a Redis-compatible service at `redis://127.0.0.1:6379` (or `REDIS_URL`).
 Individual crate unit tests generally need no external service.
 Leave `RUST_LOG` unset for tests that assert logging behavior.
@@ -102,11 +102,11 @@ other; add `-- --test-threads=1` when using it for a whole crate.
 
 We require unit tests to be added for new code as well as when making fixes or refactors in existing code. As a basic rule, ideally every PR contains some additions or changes to tests.
 
-Unit tests should run with only the [basic prerequisites](../contributing-code-prerequisites/) installed. Do not add external dependencies needed for unit tests, prefer integration tests in those cases.
+Unit tests should run with only the [basic prerequisites](../contributing-code-prerequisites) installed. Do not add external dependencies needed for unit tests, prefer integration tests in those cases.
 
 ## Integration tests
 
-The [shared-tests](../../../../shared-tests/) directory contains a suite of scenario tests that spin up continuous queries, push changes though them and assert the results.  
+The [shared-tests](../../../../shared-tests) directory contains a suite of scenario tests that spin up continuous queries, push changes though them and assert the results.  
 
 Running `cargo test` in this directory will run these tests against the in-memory storage implementation.
 

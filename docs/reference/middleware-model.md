@@ -1,8 +1,8 @@
 # Middleware model
 
-[Maintainer's guide](computation-graph-maintainers-guide.md) |
-[Schemas, ports, and pipes](computation-graph-schemas-ports-pipes.md) |
-[Transactions](computation-graph-transactions.md)
+[Maintainer's guide](../../lib/docs/computation-graph-maintainers-guide.md) |
+[Schemas, ports, and pipes](schemas-ports-pipes.md) |
+[Transactions](transaction-model.md)
 
 `MiddlewareModel` runs the same middleware used by Continuous Queries,
 without requiring a query. Its input and output are graph-node and relationship
@@ -19,7 +19,7 @@ another continuous model. Query-result rows and custom record formats are reject
 as incompatible; they are not silently converted into graph nodes.
 
 Middleware can also be a step inside a
-[TransactionModel](computation-graph-transactions.md). In that mode its
+[TransactionModel](transaction-model.md). In that mode its
 previous-element state is supplied by the container, and its writes commit with
 all the other steps rather than in a separate middleware transaction.
 
@@ -158,7 +158,7 @@ graph.dispose().await?;
 ```
 
 The finite-source version of this arrangement is covered by the
-[continuous model tests](../tests/transactions/middleware.rs).
+[continuous model tests](../../lib/tests/transactions/middleware.rs).
 In a `DrasiLib` instance, declare it in a graph definition as a continuous
 model of kind `drasi.lib/middleware`, with its producers as inputs; see
 [declarative construction](#declarative-construction-and-checks).
@@ -277,7 +277,7 @@ The graph driver performs these steps automatically.
 
 The [durability tests](../../lib-integration-tests/tests/middleware_durability.rs)
 show real storage reopening and Unwind cleanup. The
-[recovery tests](../tests/transactions/middleware_recovery.rs) include complete
+[recovery tests](../../lib/tests/transactions/middleware_recovery.rs) include complete
 durable graph construction, fanout, source replay and injected storage failures.
 
 ## Event behaviour and limits
@@ -327,7 +327,7 @@ expands a very large array can still allocate a large result batch.
 Its settings are `middleware` (array), `pipeline` (array) and, when durable,
 `outboxCapacity`; `stream`, `graphId` and `volatile` are derived settings that
 a graph definition fills in (4.5 of the graph definition specification). The
-[factory test](../tests/transactions/middleware_factory.rs) shows the complete
+[factory test](../../lib/tests/transactions/middleware_factory.rs) shows the complete
 resource declaration and graph.
 
 For durable mode, use

@@ -1,8 +1,8 @@
 # Transaction model
 
-[Maintainer's guide](computation-graph-maintainers-guide.md) |
-[Developer guide](developer-guide/README.md) |
-[Middleware](computation-graph-middleware.md)
+[Maintainer's guide](../../lib/docs/computation-graph-maintainers-guide.md) |
+[Developer guide](../../lib/docs/developer-guide/README.md) |
+[Middleware](middleware-model.md)
 
 `TransactionModel` owns a linear sequence of transactional steps.
 It is one component in the graph, not a nested graph:
@@ -101,7 +101,7 @@ the existing producer commit; subsequent forwarding reuses the receipts.
 Transaction participants inside that host container use the same commit
 through their existing state mailbox; no ABI extension or plugin storage handle
 is needed. This does not upgrade standalone continuous models or external reactions.
-See [construction and limits](computation-graph-qos.md#shared-produceroutput-commits).
+See [construction and limits](pipe-qos.md#shared-produceroutput-commits).
 
 Quiesced producer stop preserves journal delivery. Aborting active storage
 instead fences all members until cleanup/reconstruction, with explicit errors
@@ -257,7 +257,7 @@ transaction.
 Input connections must preserve per-stream order and apply backpressure. Every
 output connection must provide durable acceptance, replay, explicit
 acknowledgement and backpressure. A memory-only bounded pipe is not sufficient;
-the [durable middleware guide](computation-graph-middleware.md#durable-state-and-delivery)
+the [durable middleware guide](middleware-model.md#durable-state-and-delivery)
 describes the retained-pipe setup shared by both components.
 
 The graph calls `delivery_completed` only after every outgoing branch accepts

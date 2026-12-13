@@ -1,9 +1,9 @@
 # Understanding schemas, ports, and pipes
 
-[Maintainer's guide](computation-graph-maintainers-guide.md) |
-[Settings reference](developer-guide/README.md#appendix-d-settings-reference) |
-[QoS and durable handoffs](computation-graph-qos.md) |
-[Transactions](computation-graph-transactions.md)
+[Maintainer's guide](../../lib/docs/computation-graph-maintainers-guide.md) |
+[Settings reference](../../lib/docs/developer-guide/README.md#appendix-d-settings-reference) |
+[QoS and durable handoffs](pipe-qos.md) |
+[Transactions](transaction-model.md)
 
 This describes the current implementation. Suggested improvements are labeled
 separately and are **not implemented features**.
@@ -487,7 +487,7 @@ transaction can save its processing and outgoing journal appends together.
 Each pipe names the graph-owned storage resource as well as its journal.
 Space is reserved before processing, leaving subscribers free to acknowledge
 while the producer waits. Ordinary channels retain separate transactions.
-See [shared commit setup and limits](computation-graph-qos.md#shared-produceroutput-commits).
+See [shared commit setup and limits](pipe-qos.md#shared-produceroutput-commits).
 This is not a transaction across arbitrary components or external effects.
 
 A `QosChannelDefinition` specifies one producer stream, capacity, volatile or
@@ -534,13 +534,13 @@ Built-in durable producers also save the required replay-enabled destinations
 before processing; that list cannot change while output is pending. It identifies
 the actual journals, not just resource names. This is separate from client
 admission below and does not make separate stores commit together. See
-[output replay receipts](computation-graph-qos.md#opt-in-receipts-for-replayed-component-output).
+[output replay receipts](pipe-qos.md#opt-in-receipts-for-replayed-component-output).
 
 Persistent QoS also keeps decoded retained envelopes in memory. Disk persistence
 does not turn it into a disk-only buffer. `QosChannel::durability()` preserves the
 constructed storage provider's failure-survival declaration; it does not infer
 it from the channel's `durable` flag. See the
-[QoS guide](computation-graph-qos.md) for construction and resource recipes.
+[QoS guide](pipe-qos.md) for construction and resource recipes.
 
 An optional Rust admission service now lets clients register a producer session
 and submit increasing event numbers into this same journal. It saves the input
@@ -554,7 +554,7 @@ Stop closes queued requests, while interrupted writes require reconstruction
 before their outcome is resolved. Rebuilt HTTP/gRPC plugins expose it
 through separate versioned protocols and reject old-style submissions on a
 durable source. Unbound sources retain their existing fast behavior. See the
-[admission contract](computation-graph-qos.md#opt-in-producer-admission-rust-service)
+[admission contract](pipe-qos.md#opt-in-producer-admission-rust-service)
 for limits, recovery and the remaining integration boundary.
 
 ## 6. Follow one envelope through the graph
@@ -663,7 +663,7 @@ and producer/source position.
 
 Admission, delivery, handover and restoration services are opt-in. They do not
 automatically upgrade every connector or make a volatile pipeline recoverable.
-Use the [maintainer's recovery guide](computation-graph-maintainers-guide.md#recovery-is-a-chain-of-completion-boundaries)
+Use the [maintainer's recovery guide](../../lib/docs/computation-graph-maintainers-guide.md#recovery-is-a-chain-of-completion-boundaries)
 to follow the actual owners and completion boundaries.
 
 | Boundary | Current meaning |
@@ -675,8 +675,8 @@ to follow the actual owners and completion boundaries.
 | Recovery | Whole-path assertions inspect declared storage and recovery capabilities. They do not enable durability or prove that a custom implementation tells the truth. A volatile ingress or acceptance-only destination can weaken the whole path. |
 
 Known gaps and proposed changes belong only in the
-[remaining-work document](computation-graph-remaining-work.md). The
-[testing guide](../../docs/contributing/contributing-code/contributing-code-tests/) describes execution;
+[remaining-work document](../../lib/docs/computation-graph-remaining-work.md). The
+[testing guide](../contributing/contributing-code/contributing-code-tests) describes execution;
 foundation coverage is not whole-system qualification.
 
 ## 9. Where the implementation lives
@@ -689,10 +689,10 @@ through `drasi_lib::graph`; plugins import the lightweight package directly.
 |---|---|
 | Schema/record/change validation; envelopes | [data.rs](../../components/contracts/src/data.rs), [envelope.rs](../../components/contracts/src/wire/envelope.rs) |
 | Ports, requirements, capability checks | [ports.rs](../../components/contracts/src/graph/ports.rs) |
-| Send/receive, receipts, acknowledgement contracts | [pipe.rs](../src/graph/pipe.rs) |
-| Providers/control; bounded and broadcast | [bounded.rs](../src/graph/pipe/bounded.rs), [broadcast.rs](../src/graph/pipe/broadcast.rs) |
-| Ranked inputs and ordinary pipeline assembly | [ranked.rs](../src/graph/pipe/ranked.rs), [pipeline.rs](../src/graph/query/pipeline.rs) |
-| Single-subscriber history and storage | [retained.rs](../src/graph/pipe/retained.rs), [retained_store.rs](../src/graph/pipe/retained_store.rs) |
-| Shared subscriber history | [qos.rs](../src/graph/pipe/qos.rs) |
+| Send/receive, receipts, acknowledgement contracts | [pipe.rs](../../lib/src/graph/pipe.rs) |
+| Providers/control; bounded and broadcast | [bounded.rs](../../lib/src/graph/pipe/bounded.rs), [broadcast.rs](../../lib/src/graph/pipe/broadcast.rs) |
+| Ranked inputs and ordinary pipeline assembly | [ranked.rs](../../lib/src/graph/pipe/ranked.rs), [pipeline.rs](../../lib/src/graph/query/pipeline.rs) |
+| Single-subscriber history and storage | [retained.rs](../../lib/src/graph/pipe/retained.rs), [retained_store.rs](../../lib/src/graph/pipe/retained_store.rs) |
+| Shared subscriber history | [qos.rs](../../lib/src/graph/pipe/qos.rs) |
 | Storage/plugin encoding; standard data schemas | [codec.rs](../../components/contracts/src/wire/codec.rs), [binary_codec.rs](../../components/contracts/src/wire/binary_codec.rs), [graph_codec.rs](../../components/contracts/src/wire/graph_codec.rs), [query_codec.rs](../../components/contracts/src/wire/query_codec.rs) |
-| Graph checks, routing, and binding lifecycle | [graph.rs](../src/graph/engine.rs), [controller.rs](../src/graph/engine/controller.rs), [topology.rs](../src/graph/engine/topology.rs) |
+| Graph checks, routing, and binding lifecycle | [graph.rs](../../lib/src/graph/engine.rs), [controller.rs](../../lib/src/graph/engine/controller.rs), [topology.rs](../../lib/src/graph/engine/topology.rs) |

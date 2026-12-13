@@ -71,7 +71,7 @@ let output = source.output();
 The configured admission identity must name this source, its actual construction
 scope/graph and its `out` port/stream. Every outgoing edge must use this same
 channel, not another journal with equivalent settings or a memory-only bypass.
-See [graph-owned source binding](computation-graph-qos.md#graph-owned-source-binding)
+See [graph-owned source binding](pipe-qos.md#graph-owned-source-binding)
 for channel configuration and lifecycle requirements.
 
 After the graph activates the source, producers submit graph-change
@@ -231,7 +231,7 @@ creation**: an unbound input can legitimately keep the node uncreated.
 Check the connection report, start the instance, and await the reaction handle's
 `wait_started()` with a caller-selected deadline before sending input.
 
-The [compiled registration example](../src/application/reaction.rs) shows the exact APIs;
+The [compiled registration example](../../lib/src/application/reaction.rs) shows the exact APIs;
 [real-query tests](../../lib-integration-tests/tests/application_reaction.rs) demonstrate both delivery modes and three
 reaction-only restarts without restarting the source. Use `QueryChangeCodec`
 to read query metadata and decode row changes from envelopes.
@@ -325,5 +325,5 @@ cargo test --locked -p lib-integration-tests --test application_reaction --test 
 cargo run --locked -p drasi-lib --example graph_runtime
 ```
 
-The developer guide's [application view chapter](developer-guide/README.md#4-maintain-an-application-view)
+The developer guide's [application view chapter](../../lib/docs/developer-guide/README.md#4-maintain-an-application-view)
 builds an application around these components.

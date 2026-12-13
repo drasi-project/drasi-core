@@ -102,7 +102,7 @@ boundaries and the snapshot resource recipe.
 The `drasi_reaction_http::delivery` module provides `HttpDeliveryHandler` and
 `HttpDeliveryEndpoint`. The `drasi.network/http-delivery` factory constructs
 `HttpDeliveryHandler` as a `DeliveryReactionMode::External` delivery reaction, so the host's shared
-[`DeliveryRunner`](../../lib/docs/computation-graph-qos.md#opt-in-operation-completion)
+[`DeliveryRunner`](../../docs/reference/pipe-qos.md#opt-in-operation-completion)
 drives it; configuration (URL, secret token, timeouts, message limit, client TLS)
 is listed in [the HTTP reaction configuration](../reactions/http/CONFIGURATION.md#http-delivery-reaction-fields).
 The ordinary `drasi.network/http-reaction` never uses it. `HttpDeliveryEndpoint` is a
@@ -244,7 +244,7 @@ Fast mode remains the default. To enable durable acceptance, bind the source
 specification's `admission` dependency to an actual `QosChannel` with producer
 admission enabled, and use that same channel for every outgoing edge. Configure
 its storage, failure scope, capacity and receipt limits using the
-[QoS admission contract](../../lib/docs/computation-graph-qos.md).
+[QoS admission contract](../../docs/reference/pipe-qos.md).
 The source's `stream` (filled from the graph, or supplied by a host building
 the configuration by hand) must match the channel. Missing service support, incompatible
 storage, foreign scope or a memory/mixed output path rejects rather than silently

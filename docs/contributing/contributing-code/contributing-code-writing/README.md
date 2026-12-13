@@ -9,5 +9,5 @@ We recommend that you run `cargo fmt` often, as this will correct any linting / 
 
 ## Validating changes
 
-Be sure the read the [testing guide](../contributing-code-tests/) to be confident your changes are not breaking anything.
+Be sure the read the [testing guide](../contributing-code-tests) to be confident your changes are not breaking anything.
 

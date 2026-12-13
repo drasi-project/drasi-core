@@ -54,7 +54,7 @@ Implementation work comes first. Test quality, coverage, CI selection,
 reliability and measured qualification are grouped under
 [Testing and qualification](#testing-and-qualification); implementation entries
 link to their testing obligations there rather than repeating them. The
-[testing guide](../../docs/contributing/contributing-code/contributing-code-tests/)
+[testing guide](../../docs/contributing/contributing-code/contributing-code-tests)
 describes ordinary Cargo and CI execution.
 
 Drasi Core has one plugin model (plugin ABI 0.1.0, an unreleased breaking
@@ -467,7 +467,7 @@ current configuration.
 - **B. Keep only the latest change node.** Bounded state; history only from
   `DrasiLib::configuration_changes`, not from queries.
 
-**Done when:** the choice is recorded in `lib/docs/managed-configuration.md`
+**Done when:** the choice is recorded in `docs/reference/managed-configuration.md`
 and, for B, the source deletes the previous change node, with a test.
 
 <a id="cw-164"></a>
@@ -489,7 +489,7 @@ the next start. Until then a further edit of the same component is refused
 - **B. Keep refusing.** The user starts the instance and lets the rebuild
   finish before editing that component again.
 
-**Done when:** the choice is recorded in `lib/docs/managed-configuration.md`
+**Done when:** the choice is recorded in `docs/reference/managed-configuration.md`
 and, for A, a test makes two edits to a stopped instance and sees one
 rebuild of the final configuration.
 
@@ -6493,7 +6493,7 @@ graph-definition work (review 4).
   reads (`OutputReaders`, `SnapshotReader`, `snapshots.maxReaders`).
 - **Stale names and history:** `components/continuous-models/query/README.md:146`
   runs the removed `consumer_recovery::` tests;
-  `lib/docs/managed-configuration.md:474` names
+  `docs/reference/managed-configuration.md:474` names
   `resource_construction_timeout_secs` (the setting is
   `resourceConstructionTimeoutMs`), and `:408` and `:569` are history;
   `components/PLUGINS.md` omits `drasi.test/results-view`;
@@ -6546,7 +6546,7 @@ uses, the links resolve, and the pinned test compares with a literal.
   management register its factory.
 - **`lib/AGENTS.md` is a design narrative** (67 KB; nine bullets over 1,500
   characters). Cut each bullet to its rule and move the behaviour into
-  `lib/docs/managed-configuration.md`.
+  `docs/reference/managed-configuration.md`.
 
 **Done when:** no production file in `lib/src` is over 1,500 lines without
 a recorded reason, `graph/` has no `crate::management` use, and
@@ -6589,7 +6589,7 @@ developer guide is current: its starter and compiled examples pass
 - Known stale statements after review 3 (the Wave N, O and P reports in the
   coordinator's `docs/review-3/` list every line; line numbers are as of
   those reports):
-  - `lib/docs/computation-graph-qos.md:265-267` describes a runner retry
+  - `docs/reference/pipe-qos.md:265-267` describes a runner retry
     policy ("at most 32 attempts per operation per call and at most 60
     seconds between attempts"). The delivery runner has no retry policy now:
     each delivery is one attempt and the graph retries with backoff
@@ -6597,11 +6597,11 @@ developer guide is current: its starter and compiled examples pass
   - `components/reactions/STANDARD.md:101,127-128`:
     `drasi_network_common::retry` and in-reaction retries with
     `retryBudgetMs` (now `outcome::InputOutcome` and one attempt).
-  - `lib/docs/computation-graph-middleware.md` and
-    `computation-graph-transactions.md`: snake_case middleware keys and the
+  - `docs/reference/middleware-model.md` and
+    `transaction-model.md`: snake_case middleware keys and the
     `parse_json` kind.
   - The old test target `computation_time_merge` in
-    `computation-graph-time-merge.md`, and
+    `time-merge.md`, and
     `drasi_computation_plugin_providers_v1` in
     `components/plugin-architecture.md:147`.
   - Maintainers guide links to `mod.rs` files that are now `<module>.rs`
