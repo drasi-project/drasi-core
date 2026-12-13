@@ -28,7 +28,7 @@ after the Continuous Model rename):
 | Priority | Open work |
 |---|---|
 | **High: silent data loss** | Re-reading producers: [CW-121](#cw-121), [CW-122](#cw-122), [CW-123](#cw-123). |
-| **High: decisions already made, to implement** | [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
+| **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
 | **High: correctness and failure reporting** | [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
 | **Medium** | Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
@@ -2704,6 +2704,75 @@ bootstrap input);
 
 **Done when:** each listed chain either bootstraps end to end in a test or is
 refused at binding with a documented reason.
+
+<a id="cw-168"></a>
+
+### Make the developer guide definitive and give drasi-core a technical reference (CW-168)
+
+**Kind:** Documentation plan (decided 13 December 2026 by the owner).
+**Area:** drasi-core documentation. **Priority:** High. **Effort:** Large.
+
+**Decision.** Documentation has three homes, each with one job:
+
+1. **The developer guide** (`lib/docs/developer-guide/`) is the definitive book
+   for drasi-lib. It teaches building, composing, operating and recovering
+   applications, *using* the plugins that connect a graph to external systems,
+   and *writing* plugins of every type, through testing, packaging, signing and
+   publishing. Plugin authors read this book; there is no separate plugin guide.
+   Its scope is stated at the top of its `AGENTS.md`.
+2. **The technical reference** (`docs/reference/` at the repository root) is
+   for looking things up: the graph definition format, settings, data schemas
+   and the data model, capabilities and compatibility, the plugin catalogue and
+   each kind's configuration, built-in components, errors and refusals,
+   telemetry names, the ABI and wire format, and entry points into rustdoc.
+3. **The maintainers guide** (`lib/docs/computation-graph-maintainers-guide.md`)
+   explains the internals.
+
+The per-type standards beside the plugin code are the checklists a plugin must
+meet, renamed `components/<type>/STANDARD.md`; the guide's plugin chapters end
+by linking them.
+
+**Why.** The guide's own charter says it teaches all of drasi-lib, plugins
+included, and that a guide and a reference are different texts. It had drifted
+on both: Stockroom wrote no plugin (its `plugins` feature was empty), no lesson
+used the common integrations, plugin authoring was spread over the SDK README
+and four checklists, and reference material (settings, large tables) was
+moving into the book. The format reference lived only in the coordinator's
+specification, outside any repository users see.
+
+**What remains.**
+
+- **Guide, using plugins:** a Part II chapter, "Connect external systems", in
+  which Stockroom reads from a PostgreSQL source and notifies through an HTTP
+  reaction, configured in a definition.
+- **Guide, Part V "Extend drasi-lib with plugins":** one chapter each for a
+  source; a reaction (including delivery-tracked and transactional
+  reactions); a continuous model (state, fingerprints, update planning); a
+  bootstrap provider; services and the secret-store, identity and
+  index/state-store providers; and one for testing with the conformance kit,
+  packaging, signing and publishing. Stockroom writes and loads a working
+  plugin of each type. The authoring half of Chapter 18 moves into Part V;
+  Part IV keeps loading and process isolation.
+- **Guide, reference material out:** Appendix D and reference-style tables
+  move to the reference; the book links to them.
+- **Reference:** the graph definition reference (every section and field, its
+  default and its refusals, with the JSON schema); the settings reference;
+  capabilities and compatibility; the plugin and kind catalogue
+  (`STANDARD-COMPONENTS.md` and each kind's configuration in one shape for
+  every plugin type, including bootstrap providers, continuous models and
+  providers); built-in components (application components, middleware,
+  transactions, time merge); runtime concepts (schemas, ports and pipes,
+  `qos`, the data model); errors and refusals; telemetry; the plugin interface
+  (ABI and wire format, host services, SDK traits by role); rustdoc entry
+  points. `lib/README.md` shrinks to an overview and a quick start.
+- **Standards:** rename the four `*-GUIDE.md` standards to `STANDARD.md`.
+- **Later:** how-to guides and an operations guide (deployment, sizing,
+  backup and restore of stores, security hardening, troubleshooting).
+
+**Done when:** the guide's Part II integration chapter and Part V exist with
+working, checked code (`check_book.py --test`); the reference covers every
+item above and the guide links to it; no reference catalogue remains in the
+book; `lib/README.md` is an overview; every link resolves.
 
 <a id="cw-165"></a>
 

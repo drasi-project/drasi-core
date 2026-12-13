@@ -2,6 +2,14 @@
 
 The drasi-lib developer guide: the book that takes Rust developers from a first working application to full command of drasi-lib. `README.md` is the book; `stockroom/` is its companion starter, the running example that readers copy and extend; `check_book.py` and `network_smoke.py` check both. Follow this file for any change to them, and follow its update procedure whenever the guide is brought in line with code changes.
 
+## Purpose and scope (read first; do not drift)
+- This is **the definitive developer guide for drasi-lib**. It teaches everything a Rust developer needs to build on drasi-lib *and to extend it*: building, composing, operating and recovering applications; **using the plugins** that connect a graph to external systems; and **writing plugins of every type** (source, reaction, continuous model, bootstrap provider, service, and the secret-store, identity and index/state-store providers), through testing, packaging, signing and publishing.
+- Audience: Rust developers new to Drasi, whether they build applications, plugins, or both. Plugin authors are readers of this book, not of a separate guide.
+- Every capability is taught on the Stockroom path with code that runs: Stockroom uses real plugins in its lessons and writes its own plugins of each type in Part V.
+- **It is not a reference.** Field-by-field formats, settings tables, data schemas and the data model, capability tables, error and refusal catalogues, telemetry names, the ABI and wire format, and plugin catalogues belong in the technical reference (`docs/reference/` at the repository root); the book links to them. When a change would add reference material here, put it in the reference and link to it instead.
+- The per-type standards beside the plugin code (`components/<type>/STANDARD.md`) are the checklists a plugin must meet; each Part V chapter ends by linking its type's standard. They are not lessons, and lessons do not live there.
+- The plan this scope comes from is CW-168 in `lib/docs/computation-graph-remaining-work.md`.
+
 ## What the book is
 - A book, not a reference or a website: one linear, logically ordered path from a first working example, through the machinery, to a capstone. A site can be generated from it later, so its structure must already work as that site's architecture
 - It teaches all of drasi-lib - maintaining state, detecting and reacting to change, custom processing, continuous queries, composition, recovery, configuration, lifecycle, plugins and process isolation - not only queries. Readers are Rust developers new to Drasi; the aim is a source they can start with, learn from and use to master drasi-lib, at the standard of The Rust Programming Language

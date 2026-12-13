@@ -12,6 +12,7 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 - shared-tests/ - cross-crate conformance suite; middleware/ - change-stream transforms; examples/ - runnable demos
 - .github/ - CI plus gh-aw agentic workflows; xtask/ - build/publish tooling that CI drives
 - Deeper AGENTS.md files (core/, lib/, lib/docs/developer-guide/, components/, shared-tests/, examples/) own their subtree's rules - read them before working there
+- Documentation has three homes, each with one job: the developer guide (lib/docs/developer-guide/) is the definitive book for building on and extending drasi-lib, plugins of every type included; the technical reference (docs/reference/) holds formats, settings, schemas, capabilities, errors, telemetry, the ABI and the plugin catalogue; the maintainers guide (lib/docs/computation-graph-maintainers-guide.md) explains the internals. Put new material in the home that fits it and link from the others (CW-168)
 
 ## Done means (the main CI gates)
 - `cargo fmt -- --check` passes
