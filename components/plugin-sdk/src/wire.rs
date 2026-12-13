@@ -502,9 +502,9 @@ pub enum StateReadMode {
     Materialized,
     /// By projecting an input's state, without a materialized copy.
     Projected {
-        /// The producer identity projected cuts are stamped with, if the projection
-        /// emits one envelope per input.
-        cut_namespace: Option<drasi_contracts::GraphProducerIdentity>,
+        /// The output projected cuts are stamped in, if the projection emits
+        /// one envelope per input.
+        cut_namespace: Option<drasi_contracts::OutputNamespace>,
     },
 }
 
@@ -779,6 +779,11 @@ pub struct LifecycleRequest {
     /// restarted producer numbers its outputs above these floors.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub output_sequence_floors: std::collections::BTreeMap<PortId, u64>,
+    /// START only: the incarnation the host's graph assigned each output
+    /// port. A producer that has no kept identity for a port begins its
+    /// numbering with it; plugins never choose one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub output_incarnations: std::collections::BTreeMap<PortId, u64>,
     /// STOP only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_mode: Option<crate::lifecycle::StopMode>,
@@ -802,6 +807,7 @@ impl std::fmt::Debug for LifecycleRequest {
             )
             .field("fresh_start", &self.fresh_start)
             .field("output_sequence_floors", &self.output_sequence_floors)
+            .field("output_incarnations", &self.output_incarnations)
             .field("stop_mode", &self.stop_mode)
             .field("dispose", &self.dispose)
             .finish_non_exhaustive()
@@ -841,6 +847,7 @@ impl LifecycleRequest {
             unconnected_inputs: false,
             state_subscribers: false,
             output_sequence_floors: std::collections::BTreeMap::new(),
+            output_incarnations: std::collections::BTreeMap::new(),
             stop_mode: None,
             dispose: None,
             update: None,
@@ -892,6 +899,15 @@ impl LifecycleRequest {
         floors: std::collections::BTreeMap<PortId, u64>,
     ) -> Self {
         self.output_sequence_floors = floors;
+        self
+    }
+
+    /// Returns the request with the output incarnations.
+    pub fn with_output_incarnations(
+        mut self,
+        incarnations: std::collections::BTreeMap<PortId, u64>,
+    ) -> Self {
+        self.output_incarnations = incarnations;
         self
     }
 

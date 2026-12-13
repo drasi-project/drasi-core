@@ -1461,6 +1461,7 @@ mod tests {
             "graph".into(),
             ComponentId::try_new("0b751a8f-0746-486a-b991-73ba3c255ca1")?,
             StreamId::try_new("producer/out")?,
+            1,
         )?;
         let cursor = OutputCursor::try_new(producer.clone(), 0)?;
         let wire: Watermark = BootstrapWatermark::from_output(&cursor).into();

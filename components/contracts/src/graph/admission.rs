@@ -105,8 +105,9 @@ impl From<AdmissionRejection> for PipeError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProducerSession {
-    /// The admission service's incarnation that issued the session.
-    pub incarnation: uuid::Uuid,
+    /// The incarnation of the admission journal's output that issued the
+    /// session.
+    pub incarnation: u64,
     /// The producing client.
     pub producer: ComponentId,
     /// The session's epoch for this producer.

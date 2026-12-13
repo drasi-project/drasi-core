@@ -17,6 +17,7 @@ fn service() -> Arc<SourceAdmission> {
             "graph".into(),
             crate::test_fixtures::component_id(1),
             channel.definition().stream.clone(),
+            1,
         )
         .expect("identity"),
         channel,
@@ -189,6 +190,7 @@ async fn binding_is_channel_exclusive_and_old_mailboxes_stay_closed() {
                 "graph".into(),
                 crate::test_fixtures::component_id(1),
                 channel.definition().stream.clone(),
+                1,
             )
             .unwrap(),
             binding: StdMutex::new(Binding::default()),

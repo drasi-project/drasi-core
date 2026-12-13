@@ -5,7 +5,7 @@
 //! retained history and live follow leases. Snapshot, snapshot-and-follow and
 //! replay readers all read this one state; there is no second copy of the rows.
 
-use drasi_contracts::sync::RwLockExt;
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{
     collections::VecDeque,
     num::NonZeroUsize,
@@ -335,6 +335,10 @@ pub struct TransformerOutput {
     /// the host's floor at Start and from this object's own emissions. It
     /// outlives epochs, so a new epoch continues the port's numbering.
     sequence_floor: AtomicU64,
+    /// The incarnation the host assigned this object's output, and how many
+    /// of its reserved block ([`drasi_contracts::INCARNATION_BLOCK`]) the
+    /// object has begun numberings at.
+    incarnations: std::sync::Mutex<(u64, u64)>,
 }
 
 impl TransformerOutput {
@@ -356,7 +360,32 @@ impl TransformerOutput {
             notify: tokio::sync::Notify::new(),
             observations,
             sequence_floor: AtomicU64::new(0),
+            incarnations: std::sync::Mutex::new((0, 0)),
         }
+    }
+
+    /// Takes the incarnation the host assigned at Start. The same object gets
+    /// the same one at every start and keeps counting through its block.
+    pub(crate) fn assign_incarnation(&self, incarnation: u64) -> Result<()> {
+        let mut assigned = self.incarnations.lock_checked("output incarnations")?;
+        if assigned.0 != incarnation {
+            *assigned = (incarnation, 0);
+        }
+        Ok(())
+    }
+
+    /// The incarnation of a numbering this object begins now: the next of the
+    /// block the host reserved for it.
+    pub(crate) fn next_incarnation(&self) -> Result<u64> {
+        let mut assigned = self.incarnations.lock_checked("output incarnations")?;
+        let (base, used) = *assigned;
+        anyhow::ensure!(base > 0, "the host assigned this output no incarnation");
+        anyhow::ensure!(
+            used < drasi_contracts::INCARNATION_BLOCK,
+            "this object began every numbering the host reserved for it; restart it"
+        );
+        assigned.1 = used + 1;
+        Ok(base + used)
     }
 
     /// Never lowers the floor.
@@ -448,6 +477,7 @@ impl TransformerOutput {
             self.graph.clone(),
             self.component.clone(),
             self.stream.clone(),
+            self.next_incarnation()?,
         )?;
         Ok((producer, generation))
     }
@@ -930,6 +960,7 @@ mod tests {
             NonZeroUsize::new(4).unwrap(),
             Observations::capture(),
         );
+        output.assign_incarnation(1_765_000_000_000_000).unwrap();
         let open_epoch = |output: &TransformerOutput| {
             let (producer, generation) = output.next_volatile_epoch().unwrap();
             output

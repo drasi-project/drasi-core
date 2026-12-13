@@ -31,7 +31,6 @@ use drasi_contracts::{
     OutputCursor, OutputReadError, OutputReaders, OutputReplay, OutputSnapshot, ReplayProvider,
     SnapshotProvider, SystemMetadata,
 };
-use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
 use super::{CommittedConfiguration, ConfigurationSession, ManagementError};
@@ -107,7 +106,10 @@ fn declaration(
 /// and the revision its live changes start after.
 struct Output {
     journal: ConfigurationJournal,
-    producer: GraphProducerIdentity,
+    /// The output's identity, from start: with the incarnation the graph
+    /// assigned it, which a durable journal's output keeps in the
+    /// configuration store beside the journal.
+    producer: Mutex<Option<GraphProducerIdentity>>,
     instance_id: String,
     graph_id: String,
     source: ComponentId,
@@ -133,8 +135,14 @@ impl Output {
         *self.origin.lock_recover().get_or_insert(revision)
     }
 
+    fn producer(&self) -> anyhow::Result<GraphProducerIdentity> {
+        self.producer.lock_recover().clone().ok_or_else(|| {
+            anyhow::anyhow!("the source has not started: its output has no incarnation")
+        })
+    }
+
     fn cursor(&self, revision: u64) -> Result<OutputCursor, OutputReadError> {
-        OutputCursor::try_new(self.producer.clone(), revision)
+        OutputCursor::try_new(self.producer().map_err(failed)?, revision)
     }
 
     /// `change` as one envelope numbered by its revision, which is also its
@@ -152,7 +160,7 @@ impl Output {
             changes,
             system,
         );
-        GraphProducerProgress::annotate(&mut envelope, &self.producer, change.revision)?;
+        GraphProducerProgress::annotate(&mut envelope, &self.producer()?, change.revision)?;
         Ok(envelope)
     }
 
@@ -254,7 +262,7 @@ impl ConfigurationChangesSource {
         stream: StreamId,
     ) -> anyhow::Result<Self> {
         let output = Arc::new(Output {
-            producer: producer(journal.durable, instance_id, graph_id, &source, &stream)?,
+            producer: Mutex::new(None),
             journal,
             instance_id: instance_id.to_owned(),
             graph_id: graph_id.to_owned(),
@@ -299,7 +307,39 @@ impl Component for ConfigurationChangesSource {
     fn output_readers(&self) -> OutputReaders {
         self.readers.clone()
     }
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
+    async fn start(&mut self, context: &crate::graph::StartContext) -> anyhow::Result<()> {
+        let output = &self.output;
+        let assigned = context.output_incarnation(&PortId::try_new(OUTPUT)?)?;
+        // A durable journal's output keeps the incarnation the graph
+        // assigned at its first start beside the journal, and gets a new one
+        // when the store lost the journal; any other takes the one the graph
+        // assigned this object.
+        let incarnation = if output.journal.durable {
+            match output.journal.store.journal_incarnation().await? {
+                Some(kept) => kept,
+                None => output
+                    .journal
+                    .store
+                    .keep_journal_incarnation(assigned)
+                    .await
+                    .map_err(|error| {
+                        error.context(format!(
+                            "durable output {} of configuration-changes source {} has nowhere to keep its incarnation",
+                            output.stream, output.source
+                        ))
+                    })?,
+            }
+        } else {
+            assigned
+        };
+        *output.producer.lock_recover() = Some(GraphProducerIdentity::new(
+            output.instance_id.clone(),
+            output.graph_id.clone(),
+            output.source.clone(),
+            output.stream.clone(),
+            incarnation,
+            output.journal.durable,
+        )?);
         self.begin();
         Ok(())
     }
@@ -360,49 +400,6 @@ fn descriptor(id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
             ),
         ],
     )?)
-}
-
-/// The epoch of a source's output. A durable store keeps its revisions
-/// across a restart, so the epoch is the same for the same graph, source
-/// and stream; otherwise every source object starts a new one.
-fn producer(
-    durable: bool,
-    instance_id: &str,
-    graph_id: &str,
-    component_id: &ComponentId,
-    stream: &StreamId,
-) -> anyhow::Result<GraphProducerIdentity> {
-    if !durable {
-        return GraphProducerIdentity::new(
-            instance_id.to_owned(),
-            graph_id.to_owned(),
-            component_id.clone(),
-            stream.clone(),
-            false,
-        );
-    }
-    let mut hash = Sha256::new();
-    for part in [
-        CONFIGURATION_CHANGES,
-        instance_id,
-        graph_id,
-        component_id.as_str(),
-        stream.as_str(),
-    ] {
-        hash.update((part.len() as u64).to_be_bytes());
-        hash.update(part.as_bytes());
-    }
-    let digest = hash.finalize();
-    let mut bytes = [0; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    GraphProducerIdentity::for_epoch(
-        instance_id.to_owned(),
-        graph_id.to_owned(),
-        component_id.clone(),
-        stream.clone(),
-        uuid::Builder::from_custom_bytes(bytes).into_uuid(),
-        true,
-    )
 }
 
 /// The factory of [`ConfigurationChangesSource`] components. Its one

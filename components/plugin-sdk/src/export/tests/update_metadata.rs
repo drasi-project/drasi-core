@@ -51,6 +51,7 @@ impl QueryReader {
             scope.graph_id.clone(),
             request.id.clone(),
             stream.clone(),
+            1,
         )?;
         let projector = ResultNodeProjector::try_new("query-results", None)?;
         let record = QueryChangeCodec::encode_row(&projector, 1, &Default::default(), 42)?;

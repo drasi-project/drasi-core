@@ -861,6 +861,7 @@ mod tests {
             "graph".into(),
             ComponentId::try_new("00000000-0000-4000-8000-000000000001")?,
             output.clone(),
+            1,
             true,
         )?;
         let mut retained = parent.derive(

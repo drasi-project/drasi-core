@@ -142,12 +142,13 @@ impl Graph {
             "maxJournalTransactions": replay.max_transactions, "maxJournalBytes": replay.max_bytes,
             "coordinatedSnapshot": true, "restApi": true, "restPort": port
         });
-        // The source and its coordinator read the source's own port view,
-        // which the graph keeps (in memory) from the query's saved progress.
+        // The source and its coordinator read the source's own port view.
+        // The journal kind requires persistent progress: the view is kept
+        // beside the query's indexes, with the output's incarnation.
         let view = Arc::new(QuerySourceProgress::port_view(
             scope.graph_id.as_str(),
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
-            None,
+            Some(provider(&indexes.with_extension("source-view"))?),
         )?);
         let coordinator = source_factory.create_source_bootstrap(
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,

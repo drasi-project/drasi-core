@@ -17,22 +17,17 @@ fn codec() -> EnvelopeCodec {
     codec
 }
 
-fn volatile(incarnation: u128, generation: u64) -> ChangeEnvelope {
+fn volatile(incarnation: u64, generation: u64) -> ChangeEnvelope {
     let mut envelope = encode(
         None,
         "query",
         &projector("query/dataset"),
         &[adding("a", 1)],
     );
-    QueryRecoveryIdentity::try_new(
-        "graph",
-        component("query"),
-        7,
-        Some(uuid::Uuid::from_u128(incarnation)),
-    )
-    .unwrap()
-    .annotate(&mut envelope, &component("query"))
-    .unwrap();
+    QueryRecoveryIdentity::try_new("graph", component("query"), 7, Some(incarnation))
+        .unwrap()
+        .annotate(&mut envelope, &component("query"))
+        .unwrap();
     QueryChangeCodec::set_generation(&mut envelope, &component("query"), generation).unwrap();
     envelope
 }
@@ -202,6 +197,7 @@ fn strict_derivation_is_unchanged_and_never_carries_an_epoch() {
         "graph".into(),
         component("query"),
         stored.system().stream().clone(),
+        1,
         true,
     )
     .unwrap();
@@ -235,15 +231,10 @@ fn volatile_derivation_rejects_snapshots_progress_and_non_query_producers() {
     let codec = codec();
     let scope_projector = projector("query/dataset");
     let annotate = |mut envelope: ChangeEnvelope| {
-        QueryRecoveryIdentity::try_new(
-            "graph",
-            component("query"),
-            7,
-            Some(uuid::Uuid::from_u128(1)),
-        )
-        .unwrap()
-        .annotate(&mut envelope, &component("query"))
-        .unwrap();
+        QueryRecoveryIdentity::try_new("graph", component("query"), 7, Some(1))
+            .unwrap()
+            .annotate(&mut envelope, &component("query"))
+            .unwrap();
         envelope
     };
     let snapshot = annotate(
@@ -299,6 +290,7 @@ fn volatile_derivation_rejects_snapshots_progress_and_non_query_producers() {
         "graph".into(),
         component("foreign"),
         graph.system().stream().clone(),
+        1,
         false,
     )
     .unwrap();

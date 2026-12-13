@@ -227,7 +227,7 @@ fn a_query_receives_the_application_snapshot() {
             )
         };
         query
-            .start(&crate::graph::StartContext::new(scope()))
+            .start(&crate::test_support::lifecycle_contexts::start())
             .await
             .unwrap();
         assert_eq!(query.results().snapshot().unwrap().rows.len(), 2);

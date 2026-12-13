@@ -336,9 +336,22 @@ async fn graph_with_options(
             .with_persistence(true),
         )?;
     }
+    // The journal kind requires persistent progress: the source keeps its
+    // port view, with its output's incarnation, in RocksDB.
+    builder = provide(
+        builder,
+        "view",
+        ResourceRole::IndexBackend,
+        ResourceOwnership::Borrowed,
+        drasi_lib::graph::QueryIndexProviderResource::handle(
+            ResourceRole::IndexBackend,
+            Arc::new(drasi_index_rocksdb::testing::provider(
+                indexes.join("source-view"),
+            )),
+        ),
+    )?;
     let mut source = factory.specification(id("source"), configuration)?;
-    // The source's progress is its own port view (in memory).
-    source.dependencies = BTreeMap::new();
+    source.dependencies = BTreeMap::from([("source_progress".into(), vec![resource("view")?])]);
     let superseded = Superseded::default();
     let provider = Arc::new(PairedProviderNode {
         node: PluginBootstrapNodeFactory::new(bootstrap.clone()),

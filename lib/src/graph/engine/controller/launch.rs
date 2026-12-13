@@ -174,6 +174,11 @@ impl Operations {
         } else {
             None
         };
+        let reached = if matches!(operation, Operation::Start | Operation::Process) {
+            graph.reached_channels(&graph.nodes[index])
+        } else {
+            super::super::ReachedChannels::new()
+        };
         // The journals this component reads, by subscriber: a component
         // rebuilt from its inputs reads their retained history again (7.3).
         let journals: Vec<(Arc<crate::graph::QosChannel>, String)> =
@@ -840,19 +845,6 @@ impl Operations {
                         lease.bootstrap.take_cuts();
                         lease.bootstrap.arm_windows();
                         lease.bootstrap.check_windows().map_err(|source| component_error(&node, "bootstrap live suffix", source))?;
-                        let mut context = crate::graph::StartContext::new(
-                            hooks.scope("start", HookScopes::after(activation_timeout)),
-                        ).with_unconnected_inputs(!admission_snapshot.has_input_definition(node.descriptor.id()))
-                        .with_state_subscribers(!lease.bootstrap.outputs().is_empty())
-                        .with_retained_inputs(crate::graph::RetainedInputs::new(
-                            lease.inputs.iter().filter_map(|input| input.receiver.retained_input()).collect(),
-                        ))
-                        .with_output_sequence_floors(lease.sequences.clone());
-                        if !lease.bootstrap.outputs().is_empty() && lease.component.recovery_contract().output_bindings.is_some() {
-                            context = context.with_rebuild_destinations(super::super::bound_output_destinations(
-                                &node, &lease.outputs, &admission_snapshot, &resources,
-                            )?);
-                        }
                         // The producer's port view is loaded before it
                         // starts; nothing waits for a subscriber.
                         if let Some(view) = &port_view {
@@ -861,6 +853,34 @@ impl Operations {
                                 component_error(&node, "load port progress", source)
                             })?;
                             view.record_start();
+                        }
+                        let declaration = lease.slot.declaration()?;
+                        Box::pin(super::super::assign_output_incarnations(
+                            &node,
+                            declaration.as_ref(),
+                            &mut lease.incarnations,
+                            &reached,
+                            port_view.as_deref(),
+                        ))
+                        .await
+                        .map_err(|source| component_error(&node, "assign output incarnations", source))?;
+                        let mut context = crate::graph::StartContext::new(
+                            hooks.scope("start", HookScopes::after(activation_timeout)),
+                        ).with_unconnected_inputs(!admission_snapshot.has_input_definition(node.descriptor.id()))
+                        .with_state_subscribers(!lease.bootstrap.outputs().is_empty())
+                        .with_retained_inputs(crate::graph::RetainedInputs::new(
+                            lease.inputs.iter().filter_map(|input| input.receiver.retained_input()).collect(),
+                        ))
+                        .with_output_sequence_floors(lease.sequences.clone())
+                        .with_output_incarnations(lease.incarnations.clone())
+                        .with_persistent_connections(super::super::persistent_connections(
+                            &admission_snapshot,
+                            node.descriptor.id(),
+                        ));
+                        if !lease.bootstrap.outputs().is_empty() && lease.component.recovery_contract().output_bindings.is_some() {
+                            context = context.with_rebuild_destinations(super::super::bound_output_destinations(
+                                &node, &lease.outputs, &admission_snapshot, &resources,
+                            )?);
                         }
                         super::super::observe(&node, crate::observability::ObservedOperation::Start,
                             &lifecycle_parent, Default::default())?
@@ -1016,6 +1036,27 @@ impl Operations {
                     let delivery = lease.slot.delivery.clone();
                     let positions = lease.slot.recovery_contract()?.consumer_positions;
                     let port_view = port_view.clone();
+                    let declaration = lease.slot.declaration()?;
+                    // An output port bound after the component started gets
+                    // its incarnation when it is first processed.
+                    {
+                        Box::pin(super::super::assign_output_incarnations(
+                            &node,
+                            declaration.as_ref(),
+                            &mut lease.incarnations,
+                            &reached,
+                            port_view.as_deref(),
+                        ))
+                        .await
+                        .map_err(|source| component_error(&node, "assign output incarnations", source))?;
+                    }
+                    let stamps = super::super::output_stamps(
+                        &node,
+                        declaration.as_ref(),
+                        &lease.incarnations,
+                        &scope,
+                        &graph_id,
+                    )?;
                     let Instance {
                         component,
                         sequences,
@@ -1048,6 +1089,7 @@ impl Operations {
                                 graph_id: &graph_id,
                                 positions: positions.as_ref(),
                                 view: port_view.as_deref(),
+                                stamps: &stamps,
                             },
                             &budget,
                             reaction_batch,

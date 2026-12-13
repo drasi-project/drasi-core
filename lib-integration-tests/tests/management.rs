@@ -606,6 +606,200 @@ async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// A durable query read by another durable query, with a second store to
+/// move it to.
+const DURABLE_QUERY_OF_A_QUERY: &str = r#"
+version: 1
+instance: {id: durable-query-new-store}
+storage:
+  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+  other: {kind: drasi.rocksdb/indexes, config: {path: other}}
+sources:
+  source: {kind: test/durable-query-input}
+transformers:
+  items:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config:
+      query: "MATCH (n:Item) RETURN n.value AS value"
+      result: {label: Held}
+  query:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [items]
+    config: {query: "MATCH (n:Held) RETURN n.value AS value"}
+reactions:
+  seen: {kind: application, completion: accepted, inputs: [items]}
+  watch: {kind: application, completion: accepted, inputs: [query]}
+"#;
+
+/// The incarnation and sequence of the next result change on `output`, and
+/// its added value.
+async fn next_numbered(
+    output: &mut tokio::sync::mpsc::Receiver<InputEnvelope>,
+) -> Result<(u64, u64, Value)> {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let input = output
+                .recv()
+                .await
+                .ok_or_else(|| anyhow::anyhow!("the reaction closed"))?;
+            let envelope = &input.envelope;
+            if QueryChangeCodec::is_progress_only(envelope)
+                || QueryChangeCodec::is_snapshot(envelope)
+            {
+                continue;
+            }
+            let Some(drasi_lib::channels::ResultDiff::Add { data, .. }) =
+                QueryChangeCodec::to_query_result(envelope)?
+                    .results
+                    .into_iter()
+                    .next()
+            else {
+                continue;
+            };
+            let producer = GraphProducerProgress::from_query_envelope(envelope)?
+                .context("a query output carries its producer marker")?;
+            return Ok((
+                producer.identity().incarnation(),
+                QueryChangeCodec::query_sequence(envelope)?,
+                data["value"].clone(),
+            ));
+        }
+    })
+    .await?
+}
+
+/// A durable query moved to a new store loses its state, so it begins a new
+/// numbering at a new, higher incarnation that the graph assigns. Its
+/// durable reader is rebuilt with it, so it takes the query's restarted
+/// numbering as new output rather than as repeats of what it already read.
+#[tokio::test]
+async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_its_readers(
+) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let store = Arc::new(RedbConfigurationStore::new(
+        directory.path().join("config.redb"),
+        [31; 32],
+    )?);
+    let input = Arc::new(FedInputFactory::new()?);
+    let seen = Outputs::default();
+    let watched = Outputs::default();
+    let mut factories = lib_integration_tests::query_registry();
+    factories.register(input.clone())?;
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_index_rocksdb::provider::plugin()?,
+    )?)?;
+    let resources = drasi_host_sdk::management::HostManagementResources::new(
+        &plugins,
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_storage_root(directory.path());
+    let reaction = |outputs: &Outputs| {
+        let outputs = outputs.clone();
+        move |context: drasi_lib::application::ApplicationContext| {
+            let (reaction, receiver) = drasi_lib::application::ApplicationReaction::channel_for(
+                &context,
+                std::num::NonZeroUsize::new(64).expect("capacity"),
+            )?;
+            outputs.lock().expect("outputs").push(receiver);
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        }
+    };
+    let core = DrasiLib::builder()
+        .with_component_factories(factories)
+        .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+        .with_management_resources(Arc::new(resources))
+        .with_configuration_store(store)
+        .with_application_component("seen", reaction(&seen))
+        .with_application_component("watch", reaction(&watched))
+        .with_definition_yaml(DURABLE_QUERY_OF_A_QUERY)
+        .build()
+        .await?;
+    let started = || async {
+        for name in ["source", "items", "query", "seen", "watch"] {
+            tokio::time::timeout(
+                Duration::from_secs(15),
+                core.component_by_name(&component_name(name))?
+                    .wait_started(),
+            )
+            .await??;
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    let latest = |outputs: &Outputs| outputs.lock().expect("outputs").pop().expect("reaction");
+    core.start().await?;
+    started().await?;
+    let mut items = latest(&seen);
+    let mut query = latest(&watched);
+    let mut first = None;
+    for value in 1..=3 {
+        input.send(value).await?;
+        let (incarnation, sequence, added) = next_numbered(&mut items).await?;
+        assert_eq!(added, json!(value));
+        assert!(first.is_none_or(|first| first == incarnation));
+        first = Some(incarnation);
+        assert_eq!(next_numbered(&mut query).await?.2, json!(value));
+        assert_eq!(sequence, u64::try_from(value)?);
+    }
+    let first = first.context("the query numbered its output")?;
+
+    let outcome = core
+        .apply_definition(
+            &drasi_lib::definition::GraphDefinitionExt::from_yaml(
+                &DURABLE_QUERY_OF_A_QUERY.replace(
+                    "    storage: main\n    bootstrap: none",
+                    "    storage: other\n    bootstrap: none",
+                ),
+            )?,
+            drasi_lib::management::ApplyOptions::default(),
+        )
+        .await?;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let status = core.reconcile_desired_state().await?;
+            if status.error.is_none()
+                && status.applied
+                && core.desired_configuration()?.pending_updates.is_empty()
+            {
+                return Ok::<_, anyhow::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("the move did not settle: {:?}", outcome.change))??;
+    started().await?;
+    // A reaction recreated by the change hands over a new receiver.
+    if let Some(receiver) = seen.lock().expect("outputs").pop() {
+        items = receiver;
+    }
+    if let Some(receiver) = watched.lock().expect("outputs").pop() {
+        query = receiver;
+    }
+
+    // The moved query's state is gone: it numbers again from the start, at
+    // an incarnation above the one its output had.
+    input.send(4).await?;
+    let (incarnation, sequence, added) = next_numbered(&mut items).await?;
+    assert_eq!(added, json!(4));
+    assert!(
+        incarnation > first,
+        "the moved query kept incarnation {first} for a new numbering ({incarnation})"
+    );
+    assert!(
+        sequence <= 3,
+        "the moved query kept its numbering ({sequence})"
+    );
+    // Its rebuilt reader takes that numbering as new output.
+    assert_eq!(next_numbered(&mut query).await?.2, json!(4));
+    core.shutdown().await?;
+    Ok(())
+}
+
 /// Directives and values made permanent on a durable configuration store:
 /// each directive runs once and its completion is recorded, and a reopened
 /// instance has nothing pending.
@@ -2851,6 +3045,12 @@ impl ConfigurationSession for FaultSession {
     }
     async fn delete_snapshot(&self, name: &str, expected: u64) -> Result<bool> {
         self.inner.delete_snapshot(name, expected).await
+    }
+    async fn journal_incarnation(&self) -> Result<Option<u64>> {
+        self.inner.journal_incarnation().await
+    }
+    async fn keep_journal_incarnation(&self, incarnation: u64) -> Result<u64> {
+        self.inner.keep_journal_incarnation(incarnation).await
     }
     async fn close(&self) -> Result<()> {
         self.inner.close().await

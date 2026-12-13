@@ -245,6 +245,7 @@ impl sdk::PluginComponent for Delay {
                                 scope.graph_id,
                                 component.clone(),
                                 stream,
+                                1,
                                 true,
                             )?;
                             context

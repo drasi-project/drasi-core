@@ -229,7 +229,9 @@ impl TransactionGroupMutation for SharedMutation {
         channel.check().map_err(IndexError::other)?;
         if let Some(update) = self.update.take() {
             if let Some((position, envelope, floor)) = update.append {
-                state.append_committed(position, envelope, floor, None);
+                let incarnation =
+                    entry_incarnation(&envelope.envelope).map_err(IndexError::other)?;
+                state.append_committed(position, envelope, floor, None, incarnation);
             }
             state.publish_metadata(update.metadata);
         }
@@ -305,6 +307,7 @@ impl SharedMutation {
                 replay.record(candidate, position);
                 metadata.head = position;
                 metadata.producer_sequence = Some(envelope.system().sequence());
+                metadata.record_incarnations(envelope)?;
                 self.receipt =
                     Some(EnqueueReceipt::new(envelope.id().clone()).with_position(position));
                 Some((

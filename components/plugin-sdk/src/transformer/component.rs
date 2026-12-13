@@ -284,6 +284,8 @@ impl<L: TransformerLogic> PluginComponent for StatefulTransformer<L> {
         if let Some(floor) = ctx.output_sequence_floors().get(&PortId::output()) {
             self.output.raise_sequence_floor(*floor);
         }
+        self.output
+            .assign_incarnation(ctx.output_incarnation(&PortId::output())?)?;
         Ok(self.start_activation().await?)
     }
 

@@ -202,21 +202,27 @@ fn input(
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope: QueryChangeCodec::encode_evaluation(
-            None,
-            component,
-            SystemMetadata::new(stream(&format!("{query}/out")), sequence),
-            &ResultNodeProjector::try_new(&format!("test/plugin-grpc-family/{query}/out"), None)?,
-            &results,
-            QueryOutputMetadata {
-                query_id: component.clone(),
-                input_origin: None,
-                timestamp: chrono::Utc::now(),
-                metadata: HashMap::from([("tenant".into(), json!("test"))]),
-                profiling: None,
-            },
-        )?
-        .context("query output")?,
+        envelope: stamped(
+            QueryChangeCodec::encode_evaluation(
+                None,
+                component,
+                SystemMetadata::new(stream(&format!("{query}/out")), sequence),
+                &ResultNodeProjector::try_new(
+                    &format!("test/plugin-grpc-family/{query}/out"),
+                    None,
+                )?,
+                &results,
+                QueryOutputMetadata {
+                    query_id: component.clone(),
+                    input_origin: None,
+                    timestamp: chrono::Utc::now(),
+                    metadata: HashMap::from([("tenant".into(), json!("test"))]),
+                    profiling: None,
+                },
+            )?
+            .context("query output")?,
+            component.as_str(),
+        )?,
     })
 }
 

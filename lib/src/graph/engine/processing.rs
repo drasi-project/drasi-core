@@ -33,6 +33,9 @@ pub(super) struct SourceRouting<'a> {
     pub(super) positions: Option<&'a Arc<super::super::InputPositionPolicy>>,
     /// The producer's own port view, when it binds one.
     pub(super) view: Option<&'a port_progress::PortView>,
+    /// The identities the graph stamps on outputs that carry no producer
+    /// marker, by port.
+    pub(super) stamps: &'a OutputStamps,
 }
 
 // Bound synchronous work per poll without adding periodic yields to nodes that
@@ -516,6 +519,7 @@ pub(super) async fn run_node(
                         Some(&context),
                         routing.positions,
                         routing.view,
+                        routing.stamps,
                     )) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
@@ -526,7 +530,7 @@ pub(super) async fn run_node(
                 let forwarded = fanned.as_deref().unwrap_or(&emissions);
                 tokio::select! {
                     biased;
-                    result = forward_emissions(node, sequences, forwarded, outputs, budget, None, routing.positions, routing.view) => result?,
+                    result = forward_emissions(node, sequences, forwarded, outputs, budget, None, routing.positions, routing.view, routing.stamps) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
             }

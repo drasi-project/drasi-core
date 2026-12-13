@@ -401,7 +401,7 @@ async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Resul
     reaction.handle(input(7)?).await?;
     let requests = server.state.requests();
     assert_eq!(requests.len(), 2);
-    let expected = format!("{OUTPUT_ID}/out/7.0");
+    let expected = format!("{OUTPUT_ID}/out/{INCARNATION}/7.0");
     for request in &requests {
         assert_eq!(
             request.header("x-drasi-delivery-id"),
@@ -415,38 +415,94 @@ async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Resul
     Ok(())
 }
 
-/// A producer removed and added again with the same ID starts a new
-/// incarnation, whose sequences start again: its deliveries never repeat an
-/// earlier incarnation's IDs at a destination that deduplicates.
+/// Every graph output carries its producer's incarnation, so a change
+/// without a producer marker has no delivery identity: it is refused, not
+/// sent under a made-up one.
 #[tokio::test(flavor = "current_thread")]
-async fn delivery_ids_differ_across_producer_incarnations() -> Result<()> {
+async fn a_change_without_a_producer_marker_is_not_delivered() -> Result<()> {
+    let server = Server::start().await?;
+    let mut reaction = started(base(&server)).await?;
+    let unmarked = InputEnvelope {
+        execution_context: Default::default(),
+        port: PortId::try_new("in")?,
+        envelope: GraphChangeCodec::encode_changes(
+            &[insert("room-3", "one")],
+            StreamId::try_new(STREAM)?,
+            3,
+            None,
+        )?,
+    };
+    let error = reaction.handle(unmarked).await.unwrap_err();
+    assert!(
+        format!("{error:#}").contains("carries no producer marker"),
+        "{error:#}"
+    );
+    assert!(server.state.requests().is_empty());
+    Ok(())
+}
+
+/// A producer restarted, or removed and added again with the same ID, begins
+/// a new numbering under a higher incarnation the graph assigns, and its
+/// sequences start again: its deliveries never repeat an earlier run's IDs,
+/// and `(incarnation, sequence)` read from the IDs orders every run's changes.
+#[tokio::test(flavor = "current_thread")]
+async fn delivery_ids_order_changes_across_runs() -> Result<()> {
     use drasi_plugin_sdk::contracts::{ComponentId, GraphProducerIdentity, GraphProducerProgress};
     let server = Server::start().await?;
     let mut reaction = started(base(&server)).await?;
-    let mut incarnations = Vec::new();
-    for _ in 0..2 {
-        let mut input = input(7)?;
-        let producer = GraphProducerIdentity::new(
-            "instance".into(),
-            "graph".into(),
-            ComponentId::try_new(OUTPUT_ID)?,
-            input.envelope.system().stream().clone(),
-            true,
-        )?;
-        GraphProducerProgress::annotate(&mut input.envelope, &producer, 7)?;
-        reaction.handle(input).await?;
-        incarnations.push(producer.incarnation());
+    // Two runs: the second's clock is behind the first's incarnation, so
+    // the graph assigns one above it; its sequences start again at 1.
+    let first = drasi_plugin_sdk::contracts::next_incarnation(1_765_000_000_000_000, 0);
+    let second = drasi_plugin_sdk::contracts::next_incarnation(1_764_999_999_000_000, first);
+    let runs = [(first, [7, 8]), (second, [1, 2])];
+    for (incarnation, sequences) in runs {
+        for sequence in sequences {
+            let mut input = input(sequence)?;
+            let producer = GraphProducerIdentity::volatile(
+                "instance".into(),
+                "graph".into(),
+                ComponentId::try_new(OUTPUT_ID)?,
+                input.envelope.system().stream().clone(),
+                incarnation,
+            )?;
+            GraphProducerProgress::annotate(&mut input.envelope, &producer, sequence)?;
+            reaction.handle(input).await?;
+        }
     }
-    let requests = server.state.requests();
-    assert_eq!(requests.len(), 2);
-    for (request, incarnation) in requests.iter().zip(&incarnations) {
-        let expected = format!("{OUTPUT_ID}/out/{incarnation}/7.0");
-        assert_eq!(
-            request.header("x-drasi-delivery-id"),
-            Some(expected.as_str())
-        );
-    }
-    assert_ne!(incarnations[0], incarnations[1]);
+    let ids: Vec<String> = server
+        .state
+        .requests()
+        .iter()
+        .map(|request| request.header("x-drasi-delivery-id").map(str::to_owned))
+        .collect::<Option<_>>()
+        .context("every request carries its delivery ID")?;
+    let expected: Vec<String> = runs
+        .iter()
+        .flat_map(|(incarnation, sequences)| {
+            sequences
+                .iter()
+                .map(move |sequence| format!("{OUTPUT_ID}/out/{incarnation}/{sequence}.0"))
+        })
+        .collect();
+    assert_eq!(ids, expected);
+    let positions: Vec<(u64, u64)> = ids
+        .iter()
+        .map(|id| -> Result<(u64, u64)> {
+            let mut parts = id.rsplit('/');
+            let sequence = parts.next().context("sequence")?;
+            let incarnation = parts.next().context("incarnation")?.parse()?;
+            Ok((
+                incarnation,
+                sequence.split('.').next().context("sequence")?.parse()?,
+            ))
+        })
+        .collect::<Result<_>>()?;
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "{positions:?}"
+    );
+    // The same number of digits, so the IDs sort as their positions do.
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "{ids:?}");
     Ok(())
 }
 
@@ -714,7 +770,7 @@ async fn batch_template_failures_follow_on_permanent_failure() -> Result<()> {
     assert_eq!(requests[0].json()?, json!({"batch": [{"id": "r1"}]}));
     assert_eq!(
         requests[0].header("x-drasi-delivery-id"),
-        Some(format!("{OUTPUT_ID}/out/2.0").as_str()),
+        Some(format!("{OUTPUT_ID}/out/{INCARNATION}/2.0").as_str()),
         "the identity names the changes the request carries"
     );
     Ok(())
@@ -781,10 +837,14 @@ async fn batches_split_at_max_batch_size_so_a_retry_sends_the_same_requests() ->
         .iter()
         .map(|request| request.header("x-drasi-delivery-id").map(str::to_owned))
         .collect();
-    let first = Some(format!("{OUTPUT_ID}/out/4.0-4.1"));
+    let first = Some(format!("{OUTPUT_ID}/out/{INCARNATION}/4.0-4.1"));
     assert_eq!(
         ids,
-        [first.clone(), first, Some(format!("{OUTPUT_ID}/out/4.2"))]
+        [
+            first.clone(),
+            first,
+            Some(format!("{OUTPUT_ID}/out/{INCARNATION}/4.2"))
+        ]
     );
     Ok(())
 }

@@ -168,6 +168,9 @@ impl InputProgress {
             }),
             "volatile input position exceeds the source cursor limit"
         );
+        // A producer's own numbering must follow on without gaps; the
+        // graph's stamp orders the input by its incarnation only.
+        let mut logical = true;
         let owner = if let Some(owner) = query_owner {
             Some(InputOwner::Query(owner))
         } else {
@@ -186,6 +189,10 @@ impl InputProgress {
                                 == SourceProgressKey::Stream(producer.identity().stream().clone())
                         })
                         .map(|producer| producer.identity().clone())
+                })
+                .or_else(|| {
+                    logical = false;
+                    progress.numbering().cloned()
                 })
                 .map(InputOwner::Graph)
         };
@@ -215,7 +222,7 @@ impl InputProgress {
             (Some(_), None) => anyhow::bail!("input omitted its handled producer identity"),
             (None, Some(_)) => {
                 anyhow::ensure!(
-                    saved.is_none(),
+                    !logical || saved.is_none(),
                     "handled input has no verified producer identity"
                 );
             }
@@ -225,7 +232,7 @@ impl InputProgress {
             .progress
             .position_handled(&progress, saved)?
             .unwrap_or_else(|| saved.is_some_and(|saved| saved.sequence >= progress.sequence));
-        if !duplicate && owner.is_some() && follows {
+        if !duplicate && owner.is_some() && logical && follows {
             anyhow::ensure!(
                 saved.map_or(Some(1), |saved| saved.sequence.checked_add(1))
                     == Some(progress.sequence),
@@ -518,6 +525,7 @@ mod tests {
             "test".into(),
             crate::test_fixtures::component_id(7),
             stream.clone(),
+            1,
         )
         .expect("producer");
         let change = |sequence| {
@@ -560,6 +568,7 @@ mod tests {
             "test".into(),
             crate::test_fixtures::component_id(7),
             stream.clone(),
+            1,
         )
         .expect("producer");
         let change = |sequence| {
@@ -598,6 +607,7 @@ mod tests {
                 "test".into(),
                 crate::test_fixtures::component_id(7),
                 stream.clone(),
+                crate::graph::incarnations::assign(0),
             )
             .expect("producer")
         };

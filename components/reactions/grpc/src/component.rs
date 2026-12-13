@@ -440,7 +440,7 @@ impl GrpcReaction {
     async fn flush(&mut self, outcome: &mut InputOutcome, batch: Batch) -> Result<()> {
         let label = batch.key.endpoint();
         let sequence = batch.last().sequence();
-        let id = delivery_id(&batch.first, batch.last());
+        let id = delivery_id(&batch.first, batch.last())?;
         let connection = self
             .connection
             .as_mut()

@@ -155,6 +155,11 @@ impl PluginComponent for OtelSource {
     /// Binds every configured listener before returning, then serves them
     /// with the TTL sweeper as one owned worker.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        // The graph assigns the output's incarnation; volatile ingress
+        // numbers its changes under it.
+        self.runtime.assign_incarnation(
+            ctx.output_incarnation(&drasi_plugin_sdk::contracts::PortId::output())?,
+        )?;
         // Durable state is the committed truth: restore it before serving.
         self.engine.restore().await?;
         let ingress = self.config.ingress()?;

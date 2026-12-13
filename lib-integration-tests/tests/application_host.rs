@@ -880,7 +880,15 @@ impl Component for PrimaryApplicationSource {
     }
 
     async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> Result<()> {
-        self.inner.start(context).await
+        // The inner source's `out` is this component's `data`: it takes the
+        // incarnation the graph assigned that port.
+        let mut incarnations = context.output_incarnations().clone();
+        if let Some(data) = incarnations.get(&PortId::try_new("data")?).copied() {
+            incarnations.insert(PortId::try_new("out")?, data);
+        }
+        self.inner
+            .start(&context.clone().with_output_incarnations(incarnations))
+            .await
     }
 
     async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> Result<()> {

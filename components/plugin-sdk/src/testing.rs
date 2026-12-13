@@ -233,7 +233,12 @@ macro_rules! linked_lifecycle {
                 self.0.initialize(&InitializeContext::new(scope)).await
             }
             async fn start(&mut self, scope: OperationScope) -> LifecycleResult {
-                self.0.start(&mut StartContext::new(scope, None)).await
+                self.0
+                    .start(
+                        &mut StartContext::new(scope, None)
+                            .with_output_incarnations(contexts::incarnations()),
+                    )
+                    .await
             }
             async fn pause(&mut self, scope: OperationScope) -> LifecycleResult {
                 self.0.pause(&PauseContext::new(scope)).await
@@ -311,13 +316,31 @@ pub mod contexts {
     }
     /// Returns a Start context without credentials.
     pub fn start() -> StartContext {
-        StartContext::new(scope("start"), None)
+        StartContext::new(scope("start"), None).with_output_incarnations(incarnations())
     }
     /// Returns a Start whose cancellation was already requested.
     pub fn cancelled_start() -> StartContext {
         let scope = scope("cancelled-start");
         scope.cancellation().cancel();
-        StartContext::new(scope, None)
+        StartContext::new(scope, None).with_output_incarnations(incarnations())
+    }
+    /// The incarnation a host assigns the primary output port at a start:
+    /// from the clock, above every one this test process assigned before,
+    /// with its block reserved ([`crate::contracts::INCARNATION_BLOCK`]).
+    pub fn incarnations() -> std::collections::BTreeMap<crate::contracts::PortId, u64> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let now = crate::contracts::incarnation_clock();
+        let mut last = LAST.load(Ordering::Acquire);
+        let incarnation = loop {
+            let next = crate::contracts::next_incarnation(now, last);
+            let reserved = next.saturating_add(crate::contracts::INCARNATION_BLOCK - 1);
+            match LAST.compare_exchange_weak(last, reserved, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => break next,
+                Err(current) => last = current,
+            }
+        };
+        std::collections::BTreeMap::from([(crate::contracts::PortId::output(), incarnation)])
     }
     /// Returns a Pause context.
     pub fn pause() -> PauseContext {

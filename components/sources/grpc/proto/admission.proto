@@ -17,7 +17,8 @@ service AdmissionService {
 }
 
 message ProducerSession {
-  string incarnation = 1;
+  // The admission journal's incarnation: microseconds since the Unix epoch.
+  uint64 incarnation = 1;
   string producer = 2;
   uint64 epoch = 3;
 }

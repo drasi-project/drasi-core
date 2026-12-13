@@ -3,7 +3,7 @@
 
 //! Snapshot publication of the current decision elements.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
@@ -19,7 +19,9 @@ use std::{
 pub(crate) type Rows = HashMap<ElementReference, Element>;
 
 struct Published {
-    cursor: OutputCursor,
+    /// The output's position; `None` until the graph assigns its
+    /// incarnation at start.
+    cursor: Option<OutputCursor>,
     rows: Rows,
     running: bool,
     retired: bool,
@@ -33,15 +35,23 @@ pub(crate) struct Output {
 const SNAPSHOT_STATE: &str = "policy snapshot state";
 
 impl Output {
-    pub(crate) fn new(identity: GraphProducerIdentity) -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         let published = Arc::new(RwLock::new(Published {
-            cursor: OutputCursor::try_new(identity, 0)?,
+            cursor: None,
             rows: Rows::new(),
             running: false,
             retired: false,
         }));
         let reader = Arc::new(Reader(Arc::downgrade(&published)));
         Ok(Self { published, reader })
+    }
+
+    /// Names the output's numbering by `identity` from now on.
+    pub(crate) fn set_identity(&self, identity: GraphProducerIdentity) -> Result<()> {
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
+        let sequence = published.cursor.as_ref().map_or(0, OutputCursor::sequence);
+        published.cursor = Some(OutputCursor::try_new(identity, sequence)?);
+        Ok(())
     }
 
     pub(crate) fn reader(&self) -> Arc<dyn SnapshotProvider> {
@@ -72,7 +82,12 @@ impl Output {
                 None => published.rows.remove(&reference),
             };
         }
-        published.cursor = published.cursor.at_sequence(sequence);
+        let cursor = published
+            .cursor
+            .as_ref()
+            .context("the output has no incarnation before it starts")?
+            .at_sequence(sequence);
+        published.cursor = Some(cursor);
         Ok(())
     }
 
@@ -107,7 +122,11 @@ impl SnapshotProvider for Reader {
                 ));
             }
             (
-                published.cursor.clone(),
+                published.cursor.clone().ok_or_else(|| {
+                    OutputReadError::NotReady(
+                        "the output has no incarnation before it starts".into(),
+                    )
+                })?,
                 published.rows.values().cloned().collect::<Vec<_>>(),
             )
         };

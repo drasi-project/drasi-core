@@ -245,16 +245,25 @@ pub(crate) fn delete(id: &str) -> SourceChange {
     }
 }
 
+/// The incarnation of the query output the tests read: the graph stamps it
+/// on every output.
+pub(crate) const INCARNATION: u64 = 1_765_000_000_000_000;
+
 pub(crate) fn envelope(sequence: u64, changes: &[SourceChange]) -> Result<InputEnvelope> {
+    let mut envelope =
+        GraphChangeCodec::encode_changes(changes, StreamId::try_new(STREAM)?, sequence, None)?;
+    let producer = drasi_plugin_sdk::contracts::GraphProducerIdentity::volatile(
+        "instance".into(),
+        "graph".into(),
+        ComponentId::try_new(OUTPUT_ID)?,
+        StreamId::try_new(STREAM)?,
+        INCARNATION,
+    )?;
+    drasi_plugin_sdk::contracts::GraphProducerProgress::stamp(&mut envelope, &producer, sequence)?;
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope: GraphChangeCodec::encode_changes(
-            changes,
-            StreamId::try_new(STREAM)?,
-            sequence,
-            None,
-        )?,
+        envelope,
     })
 }
 

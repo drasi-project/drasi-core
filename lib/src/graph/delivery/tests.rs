@@ -79,6 +79,7 @@ fn producer(stream: &str) -> GraphProducerIdentity {
         "graph".into(),
         crate::test_fixtures::component_id(749),
         StreamId::try_new(stream).expect("stream"),
+        crate::graph::incarnations::assign(0),
         true,
     )
     .expect("identity")

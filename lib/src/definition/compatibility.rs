@@ -1190,10 +1190,14 @@ impl<'d, 'c> Matcher<'d, 'c> {
     }
 
     /// A `qos` pipe with replay `recovery` keeps its receipts in its channel,
-    /// which requires `persistence` of the store it is kept in (M1.h).
+    /// which requires `persistence` of the store it is kept in (M1.h), and
+    /// identifies the outputs it receives again by their producer's durable
+    /// identity, which requires `outputIdentity(durable)` of the producer's
+    /// output (M1.o).
     fn channels(&mut self, id: &g::ComponentId) {
         let mut refused = Vec::new();
         for (relationship, location) in self.data_inputs(id) {
+            let edge = &relationship.definition;
             let g::DesiredPipe::Qos(config) = &relationship.pipe else {
                 continue;
             };
@@ -1219,6 +1223,27 @@ impl<'d, 'c> Matcher<'d, 'c> {
                      `persistence`"
                         .to_owned(),
                 ));
+            }
+            let durable = Capability::OutputIdentity(drasi_contracts::IdentityGrade::Durable);
+            if let Some(producer) = self.producer_claims(&edge.from) {
+                if !producer.provides(durable, &Site::Output(edge.from.port.clone())) {
+                    let producer_name = self
+                        .producer_name(&edge.from.component)
+                        .unwrap_or_else(|| edge.from.component.to_string());
+                    let provided = producer.output_identity(&edge.from.port).map_or_else(
+                        || "no output identity".to_owned(),
+                        |grade| format!("only `{}`", Capability::OutputIdentity(grade)),
+                    );
+                    refused.push((
+                        location.key("pipe").key("recovery"),
+                        format!(
+                            "`recovery` receives `{producer_name}`'s outputs again after a restart \
+                             by their identity and requires `{durable}` of `{producer_name}` \
+                             [M1.o]; `{producer_name}` provides {provided}: remove `recovery`, or \
+                             read a producer whose output identity is durable"
+                        ),
+                    ));
+                }
             }
         }
         for (at, message) in refused {

@@ -98,7 +98,7 @@ impl ConformanceTarget for LoadedTarget {
         id: &ComponentId,
         configuration: Value,
     ) -> Result<Box<dyn SourceSubject>> {
-        Ok(Box::new(Loaded(
+        Ok(Box::new(Loaded::new(
             self.factory.create_component(id.clone(), configuration)?,
         )))
     }
@@ -108,7 +108,7 @@ impl ConformanceTarget for LoadedTarget {
         configuration: Value,
         inputs: &[InputBinding],
     ) -> Result<Box<dyn ReactionSubject>> {
-        Ok(Box::new(Loaded(
+        Ok(Box::new(Loaded::new(
             self.factory.create_component_with_inputs(
                 id.clone(),
                 configuration,
@@ -118,7 +118,29 @@ impl ConformanceTarget for LoadedTarget {
     }
 }
 
-struct Loaded(PluginComponentProxy);
+/// A loaded component the harness drives as the graph does: it is given the
+/// incarnations the graph assigns its data outputs at its first start, and
+/// keeps them at every later start.
+struct Loaded(
+    PluginComponentProxy,
+    std::collections::BTreeMap<drasi_contracts::PortId, u64>,
+);
+
+impl Loaded {
+    fn new(proxy: PluginComponentProxy) -> Self {
+        let incarnations = drasi_lib::test_support::lifecycle_contexts::incarnations(
+            Component::descriptor(&proxy)
+                .ports()
+                .iter()
+                .filter(|port| {
+                    port.direction() == drasi_lib::graph::PortDirection::Output
+                        && port.kind() == drasi_lib::graph::PortKind::Data
+                })
+                .map(|port| port.id().clone()),
+        );
+        Self(proxy, incarnations)
+    }
+}
 
 // The proxy carries the plugin's classified lifecycle error across the ABI
 // inside its `anyhow` chain; `LifecycleError::from` recovers the kind.
@@ -135,7 +157,11 @@ impl LifecycleSubject for Loaded {
         classified(self.0.initialize(&InitializeContext::new(scope)).await)
     }
     async fn start(&mut self, scope: OperationScope) -> LifecycleResult {
-        classified(self.0.start(&StartContext::new(scope)).await)
+        classified(
+            self.0
+                .start(&StartContext::new(scope).with_output_incarnations(self.1.clone()))
+                .await,
+        )
     }
     async fn pause(&mut self, scope: OperationScope) -> LifecycleResult {
         classified(self.0.pause(&PauseContext::new(scope)).await)

@@ -35,6 +35,7 @@ impl Default for MemoryConfigStore {
             state: Arc::new(Mutex::new(State {
                 stored: StoredConfiguration::new(Some(MEMORY_JOURNAL_RETENTION), false),
                 snapshots: BTreeMap::new(),
+                journal_incarnation: None,
                 owner: None,
                 next_owner: 0,
             })),
@@ -45,6 +46,7 @@ impl Default for MemoryConfigStore {
 struct State {
     stored: StoredConfiguration,
     snapshots: BTreeMap<String, CommittedConfiguration>,
+    journal_incarnation: Option<u64>,
     owner: Option<u64>,
     next_owner: u64,
 }
@@ -202,6 +204,14 @@ impl ConfigurationSession for Session {
         );
         state.snapshots.remove(name);
         Ok(true)
+    }
+
+    async fn journal_incarnation(&self) -> anyhow::Result<Option<u64>> {
+        Ok(self.state()?.journal_incarnation)
+    }
+
+    async fn keep_journal_incarnation(&self, incarnation: u64) -> anyhow::Result<u64> {
+        Ok(*self.state()?.journal_incarnation.get_or_insert(incarnation))
     }
 
     async fn close(&self) -> anyhow::Result<()> {

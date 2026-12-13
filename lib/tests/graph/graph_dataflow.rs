@@ -75,11 +75,14 @@ async fn complete(graph: &mut Graph) {
 
 fn assert_contributors(envelope: &ChangeEnvelope, expected: &[(ComponentId, &str)]) {
     // The graph marks a relay's second and later outputs from one input
-    // (`graph/relay-fanout`); only the components' own context is compared.
+    // (`graph/relay-fanout`) and stamps each output with its producer's
+    // progress marker; only the components' own context is compared.
     let actual = envelope
         .context()
         .entries()
-        .filter(|entry| !entry.key().starts_with("graph/"))
+        .filter(|entry| {
+            !entry.key().starts_with("graph/") && entry.key() != "drasi.graph-producer-progress.v1"
+        })
         .map(|entry| {
             assert_eq!(entry.key(), "visited");
             (entry.contributor().clone(), entry.value().clone())
@@ -98,7 +101,7 @@ async fn direct_scenario() {
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
             "source",
-            0,
+            1,
             &[2, 3],
         ),
         root(
@@ -462,6 +465,35 @@ async fn chain_scenario() {
         assert!(Arc::ptr_eq(ancestor.system(), source.system()));
         assert!(ancestor.parent().is_none());
         assert_contributors(source, &[(component(77), "source")]);
+        // Every output carries its producer's position: each transform is
+        // the producer of its own output, and the graph stamps the ones a
+        // producer does not mark; the earlier producers' stay beneath.
+        let source_sequence = source.system().sequence();
+        for (producer, producer_stream, sequence) in [
+            (Some(component(427)), stream("add"), 101 + ordinal),
+            (Some(component(426)), stream("double"), 1 + ordinal),
+            (None, stream("source"), source_sequence),
+        ] {
+            let marker = GraphProducerProgress::of_stream(envelope, &producer_stream)
+                .expect("marker")
+                .expect("every output is marked");
+            assert!(marker.is_stamped());
+            assert_eq!(marker.sequence(), sequence);
+            assert!(!marker.identity().persistent());
+            assert!(
+                marker.identity().incarnation() >= 1_700_000_000_000_000,
+                "the graph assigns a clock incarnation"
+            );
+            if let Some(producer) = producer {
+                assert_eq!(marker.identity().component_id(), &producer);
+            }
+        }
+        assert_eq!(
+            GraphProducerProgress::of_output(envelope)
+                .expect("marker")
+                .map(|marker| marker.identity().stream().clone()),
+            Some(stream("add"))
+        );
     }
 }
 
@@ -477,7 +509,7 @@ async fn cardinality_scenario() {
                     &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                         .expect("fixture UUID"),
                     "source",
-                    u64::try_from(index).expect("index"),
+                    u64::try_from(index + 1).expect("index"),
                     &[*count],
                 ))
             })
@@ -578,7 +610,7 @@ async fn cardinality_scenario() {
                     .expect("source lineage")
                     .system()
                     .sequence(),
-                u64::try_from(source_index).expect("source index")
+                u64::try_from(source_index + 1).expect("source index")
             );
             assert_contributors(
                 &actual.envelope,
@@ -822,7 +854,7 @@ async fn fanin_scenario() {
         )));
         for (producer, base) in [("left", 10), ("right", 20)] {
             let producer_id = named_component(producer);
-            let outputs = [(0, 30), (2, 30), (7, 10), (8, 20)]
+            let outputs = [(1, 30), (2, 30), (7, 10), (8, 20)]
                 .into_iter()
                 .enumerate()
                 .map(|(index, (sequence, seconds))| {
@@ -877,7 +909,7 @@ async fn fanin_scenario() {
                     .iter()
                     .map(|input| input.envelope.system().sequence())
                     .collect::<Vec<_>>(),
-                [0, 2, 7, 8]
+                [1, 2, 7, 8]
             );
             assert_eq!(
                 events
@@ -919,6 +951,7 @@ enum Fault {
     Stream,
     EqualSequence,
     RegressingSequence,
+    ZeroSequence,
     DuplicateIdentity,
 }
 
@@ -926,6 +959,7 @@ fn invalid_emission(producer: &str, fault: Fault, input: &ChangeEnvelope) -> Out
     let sequence = match fault {
         Fault::EqualSequence => 10,
         Fault::RegressingSequence => 9,
+        Fault::ZeroSequence => 0,
         _ => 11,
     };
     let schema = if matches!(fault, Fault::Schema) {
@@ -983,6 +1017,7 @@ fn assert_fault(error: &GraphError, producer: &str, fault: Fault) {
                 Fault::EqualSequence | Fault::RegressingSequence => {
                     "sequence must strictly increase"
                 }
+                Fault::ZeroSequence => "sequence must be at least 1",
                 Fault::DuplicateIdentity => "duplicate logical envelope ID",
                 Fault::Schema => {
                     panic!("schema mismatch must retain its structured contract error")
@@ -1001,6 +1036,7 @@ async fn invalid_source_scenario() {
         Fault::Stream,
         Fault::EqualSequence,
         Fault::RegressingSequence,
+        Fault::ZeroSequence,
     ] {
         let input = root(
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -1087,6 +1123,7 @@ async fn invalid_transform_scenario() {
         Fault::Stream,
         Fault::EqualSequence,
         Fault::RegressingSequence,
+        Fault::ZeroSequence,
         Fault::DuplicateIdentity,
     ] {
         let transform = PluginTransform::new(
@@ -1242,4 +1279,122 @@ fn fixture_schema_rejects_invalid_identities_and_record_images() {
     )
     .expect("valid full reading");
     assert_eq!(valid.payload().as_ref(), &[1, 0, 7]);
+}
+
+/// A source whose output carries `claims`.
+struct ClaimingSource {
+    inner: FiniteSource,
+    claims: InstanceClaims,
+}
+
+#[async_trait::async_trait]
+impl Component for ClaimingSource {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> InstanceClaims {
+        self.claims.clone()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        Component::descriptor(&self.inner)
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl EnvelopeSource for ClaimingSource {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        EnvelopeSource::next(&mut self.inner).await
+    }
+}
+
+/// An output whose numbering is claimed to survive a restart keeps its
+/// incarnation with durable data: the producer's own, with
+/// `outputIdentity(durable)`, or the persistent progress the graph keeps for
+/// a restartable output. A claim with nowhere to keep it is refused at start,
+/// naming the output; `restartableOutput` without `persistence` keeps
+/// nothing, so each object begins a new numbering.
+#[tokio::test(flavor = "current_thread")]
+async fn a_durable_output_with_nowhere_to_keep_its_incarnation_is_refused() {
+    let source_id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+        .expect("fixture UUID");
+    let restartable = Claim::any_output(Capability::RestartableOutput);
+    let persistence = Claim::component(Capability::Persistence);
+    for (claims, refusal) in [
+        (
+            InstanceClaims::new()
+                .providing(Claim::any_output(Capability::OutputIdentity(IdentityGrade::Durable))),
+            Some("output out claims outputIdentity(durable) but its component claims no persistence"),
+        ),
+        (
+            InstanceClaims::new()
+                .providing(restartable.clone())
+                .providing(persistence),
+            Some("output out (source/out) of 00000000-0000-0000-0000-00000000004d provides restartableOutput and its component persistence, but it keeps no persistent progress"),
+        ),
+        (InstanceClaims::new().providing(restartable), None),
+    ] {
+        let received = Received::default();
+        let mut graph = Graph::builder("durable-incarnations")
+            .fixture_source(Box::new(ClaimingSource {
+                inner: FiniteSource::new(
+                    source_id.clone(),
+                    vec![output(root(&source_id, "source", 1, &[1]))],
+                ),
+                claims,
+            }))
+            .fixture_reaction(Box::new(CollectReaction::new(
+                drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+                    .expect("fixture UUID"),
+                "reaction",
+                &["in"],
+                received.clone(),
+            )))
+            .bind_stream(endpoint(&source_id, "out"), stream("source"))
+            .connect(
+                edge(
+                    &source_id,
+                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+                        .expect("fixture UUID"),
+                ),
+                Box::new(BoundedPipeConfig { capacity: 1 }),
+            )
+            .build()
+            .expect("graph");
+        let run = graph.start().expect("graph starts");
+        let control = run.control();
+        let source = source_id.clone();
+        let received_in = received.clone();
+        let (_, outcome) = tokio::join!(run, async move {
+            let outcome = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let failure = control.observed().components[&source]
+                        .failure
+                        .as_ref()
+                        .map(|failure| format!("{:#}", failure.cause));
+                    if failure.is_some() || !received_in.lock().expect("received").is_empty() {
+                        return failure;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the source starts or is refused");
+            control.cancel();
+            outcome
+        });
+        match (refusal, outcome) {
+            (Some(refusal), Some(failure)) => {
+                assert!(failure.contains(refusal), "{failure}");
+            }
+            (None, None) => {
+                let received = received.lock().expect("received");
+                let marker = GraphProducerProgress::of_output(&received[0].envelope)
+                    .expect("marker")
+                    .expect("stamped");
+                assert!(!marker.identity().persistent());
+            }
+            (refusal, failure) => panic!("expected {refusal:?}, got {failure:?}"),
+        }
+    }
 }

@@ -38,6 +38,8 @@ fn runtime(extra: serde_json::Value) -> Result<SourceRuntime> {
 
 /// Starts a runtime whose listener only hands its ingress to the test.
 async fn started(runtime: &mut SourceRuntime) -> Result<Arc<Ingress>> {
+    // The host gives the incarnation it assigned the output at Start.
+    runtime.assign_incarnation(1_765_000_000_000_000)?;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     runtime
         .start(

@@ -117,6 +117,7 @@ impl Fixture {
                     SCOPE.into(),
                     component(component_id),
                     stream(component_id, name),
+                    1,
                 )
                 .expect("producer identity");
                 (

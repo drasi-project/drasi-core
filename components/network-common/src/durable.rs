@@ -533,7 +533,7 @@ mod tests {
 
     fn session() -> ProducerSession {
         serde_json::from_value(json!({
-            "incarnation":"00000000-0000-0000-0000-000000000001","producer":SOURCE_ID,"epoch":1
+            "incarnation":1,"producer":SOURCE_ID,"epoch":1
         }))
         .expect("session")
     }
@@ -551,7 +551,7 @@ mod tests {
         transport::reply_boundary(|| {
             let identity: drasi_contracts::GraphProducerIdentity = serde_json::from_value(json!({
                 "construction_scope":"scope","graph_id":"graph","component_id":SOURCE_ID,
-                "stream":"test","incarnation":"00000000-0000-0000-0000-000000000001",
+                "stream":"test","incarnation":1,
                 "persistent":true
             }))
             .map_err(|error| Failure::failed(error.to_string()))?;

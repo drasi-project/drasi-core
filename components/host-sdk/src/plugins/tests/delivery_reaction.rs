@@ -160,7 +160,7 @@ pub(in crate::plugins) fn batch() -> anyhow::Result<InputEnvelope> {
         "graph_id": GRAPH,
         "component_id": source.as_str(),
         "stream": "out",
-        "incarnation": "c218b0c6-8803-48df-aa4c-d5350f0e6453",
+        "incarnation": 1,
         "persistent": true
     }))?;
     let changes = (0..3)
@@ -1183,7 +1183,7 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
 
 /// One live output of an in-memory query run: no persistent progress, a
 /// per-run incarnation in its recovery identity.
-fn volatile_batch(incarnation: &str) -> anyhow::Result<InputEnvelope> {
+fn volatile_batch(incarnation: u64) -> anyhow::Result<InputEnvelope> {
     use drasi_core_types::evaluation::{
         context::QueryPartEvaluationContext, variable_value::VariableValue,
     };
@@ -1224,7 +1224,7 @@ fn volatile_batch(incarnation: &str) -> anyhow::Result<InputEnvelope> {
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_in(
 ) -> anyhow::Result<()> {
-    const RUN: &str = "0b7f6f0e-8a33-4b1e-9d0c-6c3f2a1e5d01";
+    const RUN: u64 = 1_700_000_000_000_001;
     let directory = tempfile::tempdir()?;
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);

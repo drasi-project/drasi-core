@@ -136,6 +136,9 @@ impl PluginComponent for GrpcSource {
     }
     drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        self.runtime.assign_incarnation(
+            ctx.output_incarnation(&drasi_plugin_sdk::contracts::PortId::output())?,
+        )?;
         let ingress = self.config.ingress()?;
         // The same rustls configuration as the HTTP listener, offering HTTP/2.
         let tls = ingress

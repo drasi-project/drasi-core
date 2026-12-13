@@ -751,3 +751,34 @@ async fn bootstrap_emits_ten_deterministic_nodes_in_the_served_namespace() -> an
 }
 
 mod declaration;
+
+/// A mock source recreated in a running instance (a new object on the same
+/// port) continues the numbering its port carried, which the host gives at
+/// Start: the host refuses an output at or below it.
+#[tokio::test(start_paused = true)]
+async fn a_recreated_source_numbers_above_its_ports_floor() -> anyhow::Result<()> {
+    let configuration = json!({"stream": "s", "dataType": {"type": "counter"}});
+    let sequence = |output: &OutputEnvelope| output.envelope.system().sequence();
+    let mut first = source(3, configuration.clone())?;
+    first.initialize(&contexts::initialize()).await?;
+    first.start(&mut contexts::start()).await?;
+    let last = sequence(&first.next().await?.context("unbounded")?);
+    assert_eq!(last, 1);
+    first.stop(&contexts::stop(StopMode::Drain)).await?;
+
+    let mut recreated = source(3, configuration)?;
+    recreated.initialize(&contexts::initialize()).await?;
+    let floors = std::collections::BTreeMap::from([(
+        drasi_plugin_sdk::contracts::PortId::try_new(crate::OUT_PORT)?,
+        last,
+    )]);
+    recreated
+        .start(&mut contexts::start().with_output_sequence_floors(floors))
+        .await?;
+    assert_eq!(
+        sequence(&recreated.next().await?.context("unbounded")?),
+        last + 1
+    );
+    recreated.stop(&contexts::stop(StopMode::Abort)).await?;
+    Ok(())
+}

@@ -56,6 +56,7 @@ fn view(count: u8) -> (OutputSnapshot, Arc<Schema>) {
         "graph".into(),
         crate::test_fixtures::component_id(1),
         StreamId::try_new("live").unwrap(),
+        1,
     )
     .unwrap();
     let records = (0..count)

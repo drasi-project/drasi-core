@@ -195,6 +195,7 @@ impl Receiver {
     pub fn new(
         contract: LinkContract,
         graph_id: &str,
+        incarnation: u64,
         admission: Option<HostAdmission>,
         queue: Option<mpsc::Sender<OutputEnvelope>>,
         observations: Arc<Observations>,
@@ -218,6 +219,7 @@ impl Receiver {
                     graph_id.into(),
                     contract.receiver_endpoint.clone(),
                     contract.receiver_stream.clone(),
+                    incarnation,
                 )?;
                 starting.begin(identity.clone());
                 Ingress::Volatile(VolatileIngress {

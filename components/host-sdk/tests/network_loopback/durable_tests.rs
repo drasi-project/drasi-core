@@ -137,7 +137,7 @@ async fn network_commit_case(grpc: bool, before: bool, stop: CommitStop) -> Resu
                         let mut client = Client::connect(format!("http://127.0.0.1:{port}")).await?;
                         let session = register(&mut client).await?;
                         saved = Some(ProducerSession {
-                            incarnation: session.incarnation.parse()?,
+                            incarnation: session.incarnation,
                             producer: ComponentId::try_new(session.producer.clone())?,
                             epoch: session.epoch,
                         });

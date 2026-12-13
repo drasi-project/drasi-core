@@ -265,7 +265,7 @@ impl GraphChange {
 pub struct ChangeNotification {
     alias: String,
     binding: ReactionOutput,
-    incarnation: Option<uuid::Uuid>,
+    incarnation: Option<u64>,
     sequence: u64,
     timestamp: Option<DateTime<Utc>>,
     change: GraphChange,
@@ -295,7 +295,7 @@ impl ChangeNotification {
     /// envelope carries its progress marker. A producer removed and added
     /// again with the same ID starts a new incarnation, so its sequences
     /// start again without repeating an earlier incarnation's identities.
-    pub fn incarnation(&self) -> Option<uuid::Uuid> {
+    pub fn incarnation(&self) -> Option<u64> {
         self.incarnation
     }
 
@@ -589,7 +589,7 @@ pub struct BoundOutput<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphChangeBatch {
     stream: StreamId,
-    incarnation: Option<uuid::Uuid>,
+    incarnation: Option<u64>,
     sequence: u64,
     timestamp: Option<DateTime<Utc>>,
     changes: Vec<GraphChange>,
@@ -658,7 +658,7 @@ impl GraphChangeBatch {
 
     /// Returns the producer's incarnation, when the envelope carries its
     /// progress marker ([`ChangeNotification::incarnation`]).
-    pub fn incarnation(&self) -> Option<uuid::Uuid> {
+    pub fn incarnation(&self) -> Option<u64> {
         self.incarnation
     }
 
@@ -698,7 +698,7 @@ impl GraphChangeBatch {
 
 fn notification(
     output: BoundOutput<'_>,
-    incarnation: Option<uuid::Uuid>,
+    incarnation: Option<u64>,
     sequence: u64,
     envelope_time: Option<DateTime<Utc>>,
     change: GraphChange,
@@ -713,10 +713,10 @@ fn notification(
     }
 }
 
-/// The incarnation of the envelope's immediate producer, from its progress
-/// marker; `None` without one (or with one that does not identify it).
-fn incarnation(envelope: &ChangeEnvelope) -> Option<uuid::Uuid> {
-    crate::GraphProducerProgress::from_query_envelope(envelope)
+/// The incarnation of the envelope's immediate producer, from the marker of
+/// its output (its producer's or the graph's stamp); `None` without one.
+fn incarnation(envelope: &ChangeEnvelope) -> Option<u64> {
+    crate::GraphProducerProgress::of_output(envelope)
         .ok()
         .flatten()
         .map(|progress| progress.identity().incarnation())

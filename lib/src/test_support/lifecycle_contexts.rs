@@ -30,9 +30,32 @@ pub fn initialize() -> InitializeContext {
     InitializeContext::new(scope("initialize"))
 }
 
-/// A Start context.
+/// A Start context, carrying the incarnations the graph would assign the
+/// output ports of DrasiLib's built-in kinds (`out`, and a time merge's
+/// `late`).
+// INVARIANT: the port names are valid.
+#[allow(clippy::expect_used)]
 pub fn start() -> StartContext {
-    StartContext::new(scope("start"))
+    start_for(["out", "late"].map(|port| crate::graph::PortId::try_new(port).expect("port")))
+}
+
+/// A Start context carrying an incarnation for each of `ports`, newly
+/// assigned as the graph assigns one to a component object's outputs.
+pub fn start_for(ports: impl IntoIterator<Item = crate::graph::PortId>) -> StartContext {
+    StartContext::new(scope("start")).with_output_incarnations(incarnations(ports))
+}
+
+/// An incarnation for each of `ports`, assigned by the graph's allocator as
+/// it assigns one to a component object's outputs at its first start. A
+/// test that drives an object directly keeps them for the object's later
+/// starts, as the graph does.
+pub fn incarnations(
+    ports: impl IntoIterator<Item = crate::graph::PortId>,
+) -> std::collections::BTreeMap<crate::graph::PortId, u64> {
+    ports
+        .into_iter()
+        .map(|port| (port, crate::graph::incarnations::assign(0)))
+        .collect()
 }
 
 /// A Pause context.

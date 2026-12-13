@@ -183,6 +183,12 @@ impl ConfigurationSession for FaultSession {
     async fn delete_snapshot(&self, name: &str, expected: u64) -> Result<bool> {
         self.inner.delete_snapshot(name, expected).await
     }
+    async fn journal_incarnation(&self) -> Result<Option<u64>> {
+        self.inner.journal_incarnation().await
+    }
+    async fn keep_journal_incarnation(&self, incarnation: u64) -> Result<u64> {
+        self.inner.keep_journal_incarnation(incarnation).await
+    }
     async fn close(&self) -> Result<()> {
         self.inner.close().await
     }

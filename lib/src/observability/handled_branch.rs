@@ -124,22 +124,23 @@ impl GraphTelemetry {
         let attribution = (|| -> anyhow::Result<_> {
             let identity = QueryRecoveryIdentity::from_envelope(envelope)?;
             let sequence = QueryChangeCodec::query_sequence(envelope)?;
-            let generation = QueryChangeCodec::query_generation(envelope)?;
-            // A query plugin's output epoch is the host-supplied producer
-            // incarnation, not one recomputed from its recovery identity.
-            let producer = match GraphProducerProgress::from_query_envelope(envelope)?.or(
-                GraphProducerProgress::from_upstream_query(envelope, identity.query_id())?,
-            ) {
-                Some(progress) => progress.identity().clone(),
-                None => identity.output_producer(envelope.system().stream().clone(), generation)?,
-            };
+            // A query's output epoch is the graph-assigned incarnation it
+            // stamped as its producer.
+            let producer = GraphProducerProgress::from_query_envelope(envelope)?
+                .or(GraphProducerProgress::from_upstream_query(
+                    envelope,
+                    identity.query_id(),
+                )?)
+                .ok_or_else(|| anyhow::anyhow!("query output carries no producer marker"))?
+                .identity()
+                .clone();
             anyhow::ensure!(
                 producer.component_id() == identity.query_id(),
                 "query output timing producer does not match its query"
             );
             let output = HandledBranchOutput {
                 query_id: identity.query_id().as_str().into(),
-                producer_epoch: *producer.incarnation().as_bytes(),
+                producer_epoch: u128::from(producer.incarnation()).to_be_bytes(),
                 sequence,
                 required_rows: envelope.changes().operations().len(),
             };

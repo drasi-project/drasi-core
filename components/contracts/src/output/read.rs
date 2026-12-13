@@ -24,6 +24,63 @@ use crate::{
     PortDirection, PortId, Record, RecordId, RecordImage, SchemaDescriptor, SnapshotFollowProvider,
 };
 
+/// The output a projector's cuts belong to ([`StateProjector::cut_namespace`]):
+/// its construction scope, graph, component and stream. It carries no
+/// incarnation: a projected cut takes the incarnation of the cut it projects
+/// ([`OutputCursor::projected_by`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputNamespace {
+    construction_scope: String,
+    graph_id: String,
+    component_id: ComponentId,
+    stream: crate::StreamId,
+}
+
+impl OutputNamespace {
+    /// Returns the namespace of `component`'s output `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid scope or graph identifier.
+    pub fn try_new(
+        construction_scope: String,
+        graph_id: String,
+        component_id: ComponentId,
+        stream: crate::StreamId,
+    ) -> anyhow::Result<Self> {
+        let namespace = Self {
+            construction_scope,
+            graph_id,
+            component_id,
+            stream,
+        };
+        namespace.validate()?;
+        Ok(namespace)
+    }
+
+    /// Checks the identifiers.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid scope or graph identifier.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        crate::data::validate_identifier("output construction scope", &self.construction_scope)?;
+        crate::data::validate_identifier("output graph", &self.graph_id)?;
+        Ok(())
+    }
+
+    /// Returns the component.
+    pub fn component_id(&self) -> &ComponentId {
+        &self.component_id
+    }
+
+    /// Returns the output stream.
+    pub fn stream(&self) -> &crate::StreamId {
+        &self.stream
+    }
+}
+
 /// One output port of one component.
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -176,7 +233,7 @@ impl OutputCursor {
     }
 
     /// Returns the producer epoch (its incarnation).
-    pub fn epoch(&self) -> uuid::Uuid {
+    pub fn epoch(&self) -> u64 {
         self.producer.incarnation()
     }
 
@@ -194,41 +251,24 @@ impl OutputCursor {
         }
     }
 
-    /// Translates this cut into the epoch of a projector `owner` that emits one
-    /// envelope per input (including empty progress).
-    ///
-    /// Changing either producer changes the epoch; the transformer's transport
-    /// counter is not a logical output position.
+    /// Translates this cut into the output of a projector `owner` that emits
+    /// one envelope per input (including empty progress): the same position
+    /// in `owner`'s output, under the incarnation of the output it projects,
+    /// whose numbering the projected one follows. A projected numbering
+    /// begins again exactly when the projected one does, and is ordered as it
+    /// is. The transformer's transport counter is not a logical output
+    /// position.
     ///
     /// # Errors
     ///
-    /// Returns [`OutputReadError::Invalid`] for a persistent `owner`: a
-    /// projected cut is not durable replay.
-    pub fn projected_by(&self, owner: &GraphProducerIdentity) -> Result<Self, OutputReadError> {
-        use sha2::{Digest, Sha256};
-        if owner.persistent() {
-            return Err(OutputReadError::invalid(
-                "a projected cut is not durable replay",
-            ));
-        }
-        let mut hash = Sha256::new();
-        hash.update(b"drasi.projected-output-epoch.v1");
-        hash.update(
-            serde_json::to_vec(&(owner, self.producer()))
-                .map_err(|e| OutputReadError::Failed(e.into()))?,
-        );
-        let digest = hash.finalize();
-        let mut bytes = [0; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        bytes[6] = (bytes[6] & 0x0f) | 0x80;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        let producer = GraphProducerIdentity::for_epoch(
-            owner.construction_scope().to_owned(),
-            owner.graph_id().to_owned(),
-            owner.component_id().clone(),
-            owner.stream().clone(),
-            uuid::Uuid::from_bytes(bytes),
-            false,
+    /// Returns [`OutputReadError::Failed`] for an invalid identity.
+    pub fn projected_by(&self, owner: &OutputNamespace) -> Result<Self, OutputReadError> {
+        let producer = GraphProducerIdentity::volatile(
+            owner.construction_scope.clone(),
+            owner.graph_id.clone(),
+            owner.component_id.clone(),
+            owner.stream.clone(),
+            self.producer.incarnation(),
         )
         .map_err(OutputReadError::Failed)?;
         Self::try_new(producer, self.sequence)
@@ -438,13 +478,13 @@ pub trait IndependentStateProvider: Send + Sync {
 /// not call the live component, advance its progress or publish to its subscribers.
 #[async_trait]
 pub trait StateProjector: Send + Sync {
-    /// Returns the volatile producer identity that namespaces projected cuts,
-    /// opting in to a live handoff. Opt in only when
+    /// Returns the output that namespaces projected cuts, opting in to a live
+    /// handoff. Opt in only when
     /// the live instance emits exactly one envelope per input, stamping its logical
     /// position with [`OutputCursor::projected_by`], and projected images agree
     /// with applying its live changes. Otherwise the operation is a one-shot read,
     /// never an implicit handoff.
-    fn cut_namespace(&self) -> Option<&GraphProducerIdentity> {
+    fn cut_namespace(&self) -> Option<&OutputNamespace> {
         None
     }
 
@@ -838,13 +878,13 @@ mod tests {
     use super::*;
     use crate::StreamId;
 
-    fn producer(epoch: u128) -> GraphProducerIdentity {
-        GraphProducerIdentity::for_epoch(
+    fn producer(epoch: u64) -> GraphProducerIdentity {
+        GraphProducerIdentity::new(
             "scope".into(),
             "graph".into(),
             ComponentId::try_new("cb8af9d6-584e-5f22-aaec-5f4c14d3e5af").unwrap(),
             StreamId::try_new("component/out").unwrap(),
-            uuid::Uuid::from_u128(epoch),
+            epoch,
             true,
         )
         .unwrap()

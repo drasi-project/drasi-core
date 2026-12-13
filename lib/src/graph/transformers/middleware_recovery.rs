@@ -172,6 +172,8 @@ pub(in crate::graph) struct TransformStore {
     configuration: serde_json::Value,
     codec: EnvelopeCodec,
     state: Option<Recovered>,
+    /// The producer streams whose connection provides `persistence`.
+    journaled: std::collections::BTreeSet<StreamId>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -272,6 +274,7 @@ impl TransformStore {
             configuration,
             codec,
             state: None,
+            journaled: std::collections::BTreeSet::new(),
         })
     }
 
@@ -311,11 +314,24 @@ impl TransformStore {
         })
     }
 
-    pub(crate) async fn recover(&mut self) -> anyhow::Result<()> {
+    /// Recovers the durable state; a new output identity takes `incarnation`,
+    /// the one the graph assigned the output. `journaled` are the producer
+    /// streams whose connection provides `persistence` at this activation.
+    pub(crate) async fn recover(
+        &mut self,
+        incarnation: u64,
+        journaled: std::collections::BTreeSet<StreamId>,
+    ) -> anyhow::Result<()> {
+        self.journaled = journaled;
         self.transaction.quiesce().await?;
         let recovered = self
             .transaction
-            .run(async { self.load().await.map_err(index_error).map_err(Into::into) })
+            .run(async {
+                self.load(incarnation)
+                    .await
+                    .map_err(index_error)
+                    .map_err(Into::into)
+            })
             .await?;
         self.bindings.publish(
             recovered.bindings.clone(),
@@ -325,7 +341,7 @@ impl TransformStore {
         Ok(())
     }
 
-    async fn load(&self) -> anyhow::Result<Recovered> {
+    async fn load(&self, incarnation: u64) -> anyhow::Result<Recovered> {
         let resources = self.transaction.resources();
         let checkpoint = resources
             .checkpoint_store()
@@ -398,6 +414,7 @@ impl TransformStore {
                 self.options.graph_id.clone(),
                 self.id.clone(),
                 self.output_stream.clone(),
+                incarnation,
                 true,
             )?;
             let bytes = Bytes::from(serde_json::to_vec(&Configuration {
@@ -535,18 +552,16 @@ impl TransformStore {
                     checkpoint.sequence,
                 );
             } else if let Some(input) = key.associated_checkpoint(INPUT_OWNER_PREFIX) {
-                let owner: GraphProducerIdentity = serde_json::from_slice(
-                    checkpoint
-                        .source_position
-                        .as_deref()
-                        .filter(|_| checkpoint.sequence == 1)
-                        .ok_or_else(|| anyhow::anyhow!("invalid middleware input owner marker"))?,
-                )?;
-                owner.validate()?;
+                let (owner, stamped) =
+                    crate::graph::recovery::producer_progress::recorded_owner(checkpoint)
+                        .map_err(|_| anyhow::anyhow!("invalid middleware input owner marker"))?;
+                // A volatile producer is recorded only for an input that
+                // reached the store through a journal (M1.a): the input's
+                // durability was checked when it was committed. The graph's
+                // stamp orders progress that may be kept under its source.
                 anyhow::ensure!(
-                    owner.persistent()
-                        && input == &crate::graph::query::progress_key(owner.stream(), None)
-                        && saved.contains_key(input),
+                    input == &crate::graph::query::progress_key(owner.stream(), None)
+                        && (stamped || saved.contains_key(input)),
                     "middleware input owner does not match its committed stream"
                 );
             } else if let Some(input) = key.associated_checkpoint(QUERY_INPUT_OWNER_PREFIX) {
@@ -729,7 +744,7 @@ impl TransformStore {
 
     async fn process_with<F, Fut>(
         &mut self,
-        progress: GraphInputProgress,
+        mut progress: GraphInputProgress,
         receipt: InputReceipt,
         query_owner: Option<QueryInputOwner>,
         progress_owner: Option<&crate::graph::QuerySourceProgress>,
@@ -750,7 +765,10 @@ impl TransformStore {
             .resources()
             .checkpoint_store()
             .context("checkpoint")?;
-        let saved = progress.validate(checkpoint.as_ref(), true).await?;
+        let journaled = self.journaled.contains(progress.stream());
+        let saved = progress
+            .validate(checkpoint.as_ref(), true, journaled)
+            .await?;
         let owner_key = progress.key.associated(QUERY_INPUT_OWNER_PREFIX);
         let previous_owner = checkpoint.read_checkpoint(&owner_key).await?;
         match (&query_owner, previous_owner) {

@@ -334,7 +334,7 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
             version: crate::PROTOCOL_VERSION,
             generation: 1,
             session: ProducerSession {
-                incarnation: uuid::Uuid::new_v4(),
+                incarnation: 1,
                 producer: ComponentId::try_new("6098fde0-6751-5c81-8647-31b2b083b961")
                     .expect("fixture UUID"),
                 epoch: 1,

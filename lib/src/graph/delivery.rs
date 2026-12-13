@@ -754,6 +754,7 @@ pub(crate) async fn stage_delivery_progress(
                 "graph".into(),
                 crate::test_fixtures::component_id(9002),
                 stream,
+                1,
                 true,
             )?),
             handled: u64::from(completed == operations),

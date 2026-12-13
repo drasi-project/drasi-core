@@ -129,6 +129,7 @@ fn replayed_inputs() -> Result<Vec<OutputEnvelope>> {
         GRAPH.into(),
         component(77),
         stream("source"),
+        1,
     )?;
     let mut first = root(
         &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -206,6 +207,7 @@ async fn fanout(batched: bool) -> Result<()> {
         GRAPH.into(),
         component(429),
         stream("transform"),
+        1,
     )?;
     let transformer = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")

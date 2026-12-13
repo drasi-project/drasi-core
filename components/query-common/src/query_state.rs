@@ -186,10 +186,11 @@ impl QueryOutputState {
         outbox: Vec<ChangeEnvelope>,
         generation: u64,
         identity: QueryRecoveryIdentity,
+        producer: GraphProducerIdentity,
     ) -> anyhow::Result<()> {
         self.restore_projection(rows, sequence, outbox, generation)?;
         self.identity = Some(identity);
-        self.producer = None;
+        self.producer = Some(producer);
         Ok(())
     }
 
@@ -209,13 +210,46 @@ impl QueryOutputState {
         Ok(())
     }
 
-    pub fn reset_to_sequence(&mut self, sequence: u64, generation: u64) -> anyhow::Result<()> {
+    /// Begins a new output numbering after `sequence`: the reset's
+    /// generation, under `producer`, the incarnation the query began it at;
+    /// `None` when the query takes one when it next starts.
+    pub fn reset_to_sequence(
+        &mut self,
+        sequence: u64,
+        generation: u64,
+        producer: Option<GraphProducerIdentity>,
+    ) -> anyhow::Result<()> {
         self.follow.retire()?;
         self.rows.clear();
         self.outbox.clear();
         self.sequence = sequence;
         self.generation = generation;
+        self.producer = producer;
         Ok(())
+    }
+
+    /// The producer identity of the current numbering.
+    pub fn producer(&self) -> Result<&GraphProducerIdentity, QueryHistoryError> {
+        self.producer
+            .as_ref()
+            .ok_or(QueryHistoryError::MissingIdentity)
+    }
+
+    /// The current numbering's producer on `stream`: the query's output
+    /// stream, or one of its bootstrap streams, at the same incarnation.
+    pub fn producer_on(&self, stream: &StreamId) -> anyhow::Result<GraphProducerIdentity> {
+        let producer = self.producer()?;
+        if producer.stream() == stream {
+            return Ok(producer.clone());
+        }
+        GraphProducerIdentity::new(
+            producer.construction_scope().to_owned(),
+            producer.graph_id().to_owned(),
+            producer.component_id().clone(),
+            stream.clone(),
+            producer.incarnation(),
+            producer.persistent(),
+        )
     }
 }
 
@@ -306,10 +340,7 @@ impl QueryOutputOwner {
         );
         QueryChangeCodec::set_generation(output, component, state.generation)?;
         identity.annotate(output, component)?;
-        let producer = match &state.producer {
-            Some(producer) => producer.clone(),
-            None => identity.output_producer(output.system().stream().clone(), state.generation)?,
-        };
+        let producer = state.producer_on(output.system().stream())?;
         anyhow::ensure!(
             producer.component_id() == component && producer.stream() == output.system().stream(),
             "query output belongs to another producer output"
@@ -333,10 +364,7 @@ impl QueryOutputOwner {
             .identity
             .as_ref()
             .ok_or(QueryHistoryError::MissingIdentity)?;
-        let producer = match &state.producer {
-            Some(producer) => producer.clone(),
-            None => identity.output_producer(stream.clone(), state.generation)?,
-        };
+        let producer = state.producer_on(stream)?;
         for output in outputs {
             let sequence = QueryChangeCodec::query_sequence(&output.envelope)?;
             let progress = GraphProducerProgress::from_envelope(&output.envelope)?;

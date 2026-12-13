@@ -1780,6 +1780,16 @@ async fn logical_gaps_changed_producers_and_missing_annotations_fail_before_quer
     let mut committed = self::query(provider).await;
     committed.feed(Vec::new()).await.unwrap();
     assert_eq!(committed.rows, 1);
+    // A reader rebuilt with the recreated middleware (its state erased by the
+    // cascade) recorded nothing from it, so it follows the new incarnation.
+    let rebuilt_directory = scratch();
+    let mut rebuilt = self::query(self::provider(rebuilt_directory.path())).await;
+    rebuilt
+        .transform(input(fresh[0].envelope.clone()))
+        .await
+        .unwrap();
+    assert_eq!(rebuilt.rows, 1);
+    rebuilt.stop(&lifecycle_contexts::stop()).await.unwrap();
     query.stop(&lifecycle_contexts::stop()).await.unwrap();
     replacement.stop(&lifecycle_contexts::stop()).await.unwrap();
     middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
@@ -1802,14 +1812,11 @@ async fn graph_progress_metadata_is_versioned_and_validates_its_immediate_owner(
         .unwrap();
     let original = serde_json::to_value(progress).unwrap();
     for (path, value) in [
-        (vec!["version"], json!(2)),
+        (vec!["version"], json!(3)),
         (vec!["sequence"], json!(0)),
         (vec!["identity", "stream"], json!("other/out")),
         (vec!["identity", "component_id"], json!(id("other"))),
-        (
-            vec!["identity", "incarnation"],
-            json!("00000000-0000-0000-0000-000000000000"),
-        ),
+        (vec!["identity", "incarnation"], json!(0)),
     ] {
         let mut value_tree = original.clone();
         let mut slot = &mut value_tree;

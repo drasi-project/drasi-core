@@ -71,6 +71,26 @@ struct Metadata {
     admission: Option<admission::AdmissionState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     replay: Option<replay::ReplayState>,
+    /// The highest incarnation of each producer output whose marker the
+    /// channel journaled, on an entry or in its history: kept after the
+    /// entries are pruned, it is the floor of that output's next numbering.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    incarnations: BTreeMap<StreamId, u64>,
+}
+
+impl Metadata {
+    /// Records the incarnation of every marker in `envelope`'s history.
+    fn record_incarnations(&mut self, envelope: &ChangeEnvelope) -> Result<(), PipeError> {
+        for marker in GraphProducerProgress::history(envelope) {
+            let marker = marker.map_err(PipeError::Backend)?;
+            let incarnation = self
+                .incarnations
+                .entry(marker.identity().stream().clone())
+                .or_insert(0);
+            *incarnation = (*incarnation).max(marker.identity().incarnation());
+        }
+        Ok(())
+    }
 }
 
 struct State {
@@ -84,9 +104,19 @@ struct State {
     source_position: Option<Bytes>,
     page_limits: Option<drasi_core::interface::OutboxPageLimits>,
     budget: Option<JournalBudget>,
+    /// The incarnation of the last journaled entry's producer: with
+    /// `metadata.producer_sequence`, the last position the channel recorded.
+    producer_incarnation: u64,
 }
 
 impl State {
+    /// The last `(incarnation, sequence)` position the producer appended.
+    fn producer_position(&self) -> Option<(u64, u64)> {
+        self.metadata
+            .producer_sequence
+            .map(|sequence| (self.producer_incarnation, sequence))
+    }
+
     fn pending_depth(&self) -> usize {
         let progress = self
             .metadata
@@ -231,7 +261,9 @@ impl State {
         message: EnvelopeMessage,
         retain_from: u64,
         budget: Option<JournalAppend>,
+        incarnation: u64,
     ) {
+        self.producer_incarnation = incarnation;
         if let Some(progress) = self
             .metadata
             .cursors
@@ -380,6 +412,14 @@ pub struct QosJournalOptions {
     pub page_limits: Option<drasi_core::interface::OutboxPageLimits>,
 }
 
+/// The incarnation of a journaled entry's immediate producer, from the marker
+/// every graph output carries (its producer's or the graph's stamp); 0 only
+/// for an envelope published to the channel directly, outside a graph.
+fn entry_incarnation(envelope: &ChangeEnvelope) -> Result<u64, PipeError> {
+    let progress = GraphProducerProgress::of_output(envelope).map_err(PipeError::Backend)?;
+    Ok(progress.map_or(0, |progress| progress.identity().incarnation()))
+}
+
 fn backend(message: impl Into<String>) -> PipeError {
     PipeError::Backend(anyhow::anyhow!(message.into()))
 }
@@ -396,6 +436,7 @@ fn initial(definition: &QosChannelDefinition) -> Metadata {
         cursors: BTreeMap::new(),
         admission: None,
         replay: None,
+        incarnations: BTreeMap::new(),
     }
 }
 
@@ -752,6 +793,7 @@ pub(crate) async fn stage_admission_journal(
             .collect(),
         admission: Some(admission),
         replay: None,
+        incarnations: BTreeMap::new(),
     };
     let bytes = Bytes::from(serde_json::to_vec(&metadata)?);
     let transaction = Transaction::try_new(indexes)?;

@@ -25,7 +25,7 @@ pub(in crate::graph) struct LocalQueryOutput {
     pub config_hash: u64,
     pub results: crate::graph::QueryResults,
     pub progress: Option<Arc<crate::graph::QuerySourceProgress>>,
-    pub incarnation: Arc<std::sync::RwLock<Option<uuid::Uuid>>>,
+    pub incarnation: Arc<std::sync::RwLock<Option<u64>>>,
     pub _checkpoint:
         Arc<std::sync::RwLock<Option<Arc<dyn drasi_core::interface::CheckpointStore>>>>,
     pub output_persistence: Arc<std::sync::RwLock<Option<bool>>>,
@@ -428,7 +428,7 @@ impl QueryApi {
 }
 
 impl QueryApiOutput {
-    pub(in crate::graph) async fn head(&self) -> anyhow::Result<(u64, u64, Option<uuid::Uuid>)> {
+    pub(in crate::graph) async fn head(&self) -> anyhow::Result<(u64, u64, Option<u64>)> {
         match self {
             #[cfg(test)]
             Self::Local(output) => {

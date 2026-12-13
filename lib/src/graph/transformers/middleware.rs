@@ -361,7 +361,8 @@ pub struct MiddlewareTransformer {
     descriptor: ComponentDescriptor,
     pipeline: SourceMiddlewarePipeline,
     elements: Arc<dyn ElementIndex>,
-    identity: GraphProducerIdentity,
+    /// Set at start, from the incarnation the graph assigned the output.
+    identity: Option<GraphProducerIdentity>,
     durable: Option<MiddlewareStore>,
     source_progress: Option<Arc<QuerySourceProgress>>,
     pending: VecDeque<u64>,
@@ -399,13 +400,7 @@ impl MiddlewareTransformer {
         )?;
         Ok(Self {
             descriptor: definition.descriptor(),
-            identity: GraphProducerIdentity::new(
-                "volatile".into(),
-                "volatile".into(),
-                definition.id.clone(),
-                definition.output_stream.clone(),
-                false,
-            )?,
+            identity: None,
             definition,
             pipeline,
             elements: Arc::new(InMemoryElementIndex::new()),
@@ -577,7 +572,11 @@ impl MiddlewareTransformer {
             self.definition.output_stream.clone(),
             sequence,
         )?;
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
+        let identity = self
+            .identity
+            .as_ref()
+            .context("middleware transformer has not started")?;
+        GraphProducerProgress::annotate(&mut envelope, identity, sequence)?;
         self.sequence = sequence;
         Ok(self.outputs(envelope, input.execution_context))
     }
@@ -642,7 +641,7 @@ impl Component for MiddlewareTransformer {
         })?)
     }
 
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
+    async fn start(&mut self, context: &crate::graph::StartContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.failed.load(Ordering::Acquire),
             "middleware transformer must be reconstructed after failed or cancelled processing"
@@ -650,12 +649,29 @@ impl Component for MiddlewareTransformer {
         if self.running {
             return Ok(());
         }
+        let incarnation = context.output_incarnation(&self.output_port)?;
+        if self.durable.is_none()
+            && self
+                .identity
+                .as_ref()
+                .is_none_or(|identity| identity.incarnation() != incarnation)
+        {
+            self.identity = Some(GraphProducerIdentity::volatile(
+                "volatile".into(),
+                "volatile".into(),
+                self.definition.id.clone(),
+                self.definition.output_stream.clone(),
+                incarnation,
+            )?);
+        }
         let mut guard = self.guard();
         if let Some(progress) = &self.source_progress {
             progress.pending();
         }
         if let Some(durable) = &mut self.durable {
-            durable.recover().await?;
+            durable
+                .recover(incarnation, context.persistent_connections().clone())
+                .await?;
             self.pending = durable.pending()?;
             self.deferred = None;
             self.wakeup.set(!self.pending.is_empty());

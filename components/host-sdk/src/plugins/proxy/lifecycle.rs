@@ -308,7 +308,21 @@ impl Component for PluginComponentProxy {
         let mut request = self.lifecycle_request(context.scope());
         request.unconnected_inputs = unconnected;
         request.state_subscribers = context.state_subscribers();
-        request = request.with_output_sequence_floors(context.output_sequence_floors().clone());
+        // The graph assigns every data output's incarnation; the plugin is
+        // given them and never chooses one.
+        let incarnations = self
+            .descriptor
+            .ports()
+            .iter()
+            .filter(|port| {
+                port.direction() == drasi_lib::graph::PortDirection::Output
+                    && port.kind() == drasi_lib::graph::PortKind::Data
+            })
+            .map(|port| Ok((port.id().clone(), context.output_incarnation(port.id())?)))
+            .collect::<anyhow::Result<_>>()?;
+        request = request
+            .with_output_sequence_floors(context.output_sequence_floors().clone())
+            .with_output_incarnations(incarnations);
         if let Some(relay) = &self.bootstrap_relay {
             relay.begin_activation();
             self.live_hold_decided = false;
@@ -328,6 +342,7 @@ impl Component for PluginComponentProxy {
         }
         if let Some(processing) = &mut self.processing {
             processing.clear_failed_start()?;
+            processing.set_persistent_connections(context.persistent_connections().clone())?;
         }
         let progress_call = self
             .processing

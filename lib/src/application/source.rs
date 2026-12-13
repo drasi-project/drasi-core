@@ -26,7 +26,12 @@ use super::ApplicationSourceHandle;
 /// forwarding task, source dispatcher or private graph.
 pub struct ApplicationSource {
     descriptor: ComponentDescriptor,
-    identity: GraphProducerIdentity,
+    construction_scope: String,
+    graph_id: String,
+    stream: StreamId,
+    /// The output's identity: the admission journal's, or, for channel
+    /// input, the one the graph assigns at start.
+    identity: Option<GraphProducerIdentity>,
     input: Input,
     running: bool,
     capacity: NonZeroUsize,
@@ -77,19 +82,19 @@ impl ApplicationSource {
             capacity.get() <= tokio::sync::Semaphore::MAX_PERMITS,
             "application channel capacity exceeds the runtime maximum"
         );
-        let identity = GraphProducerIdentity::volatile(
-            construction_scope.into(),
-            graph_id.into(),
-            id.clone(),
-            stream.clone(),
-        )?;
+        let (construction_scope, graph_id) = (construction_scope.into(), graph_id.into());
+        crate::graph::validate_identifier("construction scope", &construction_scope)?;
+        crate::graph::validate_identifier("graph", &graph_id)?;
         let descriptor = descriptor(id.clone())?;
         let (sender, receiver) = mpsc::channel(capacity.get());
         let handle = ApplicationSourceHandle::new(sender, id.clone());
         Ok((
             Self {
                 descriptor,
-                identity,
+                construction_scope,
+                graph_id,
+                stream: stream.clone(),
+                identity: None,
                 input: Input::Channel(Box::new(ChannelInput {
                     receiver,
                     handle: handle.clone(),
@@ -121,7 +126,10 @@ impl ApplicationSource {
         );
         Ok(Self {
             descriptor: descriptor(id)?,
-            identity: admission.identity().clone(),
+            construction_scope: admission.identity().construction_scope().to_owned(),
+            graph_id: admission.identity().graph_id().to_owned(),
+            stream: admission.identity().stream().clone(),
+            identity: Some(admission.identity().clone()),
             capacity: admission.channel().definition().capacity,
             input: Input::Admission(admission),
             running: false,
@@ -225,9 +233,9 @@ impl Component for ApplicationSource {
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::json!({
             "kind": "application",
-            "constructionScope": self.identity.construction_scope(),
-            "graphId": self.identity.graph_id(),
-            "stream": self.identity.stream(),
+            "constructionScope": self.construction_scope,
+            "graphId": self.graph_id,
+            "stream": self.stream,
             "durable": matches!(self.input, Input::Admission(_)),
             "capacity": self.capacity.get(),
             "properties": self.properties,
@@ -238,8 +246,24 @@ impl Component for ApplicationSource {
     crate::passive_component_lifecycle!(@hook pause, PauseContext);
     crate::passive_component_lifecycle!(@hook resume, ResumeContext);
 
-    async fn start(&mut self, _context: &StartContext) -> Result<()> {
+    async fn start(&mut self, context: &StartContext) -> Result<()> {
         anyhow::ensure!(!self.running, "application source is already running");
+        if matches!(self.input, Input::Channel(_)) {
+            let incarnation = context.output_incarnation(&PortId::try_new("out")?)?;
+            if self
+                .identity
+                .as_ref()
+                .is_none_or(|identity| identity.incarnation() != incarnation)
+            {
+                self.identity = Some(GraphProducerIdentity::volatile(
+                    self.construction_scope.clone(),
+                    self.graph_id.clone(),
+                    self.descriptor.id().clone(),
+                    self.stream.clone(),
+                    incarnation,
+                )?);
+            }
+        }
         self.running = true;
         Ok(())
     }
@@ -286,11 +310,15 @@ impl EnvelopeSource for ApplicationSource {
                 .context("application event timestamp cannot be represented")?;
         let mut envelope = GraphChangeCodec::encode_changes(
             std::slice::from_ref(change),
-            self.identity.stream().clone(),
+            self.stream.clone(),
             sequence,
             Some(timestamp),
         )?;
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
+        let identity = self
+            .identity
+            .as_ref()
+            .context("application source has not started")?;
+        GraphProducerProgress::annotate(&mut envelope, identity, sequence)?;
         input.sequence = sequence;
         input.pending = None;
         Ok(Some(OutputEnvelope {

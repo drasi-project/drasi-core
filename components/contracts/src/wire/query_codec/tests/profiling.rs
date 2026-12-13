@@ -53,6 +53,7 @@ fn graph_producer_query_receipts_ignore_only_current_post_commit_timings() {
         "graph".into(),
         query.clone(),
         stored.system().stream().clone(),
+        1,
         true,
     )
     .unwrap();
@@ -75,6 +76,7 @@ fn graph_producer_query_receipts_ignore_only_current_post_commit_timings() {
         "graph".into(),
         downstream.clone(),
         derived.system().stream().clone(),
+        1,
         true,
     )
     .unwrap();

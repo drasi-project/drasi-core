@@ -126,7 +126,7 @@ impl ContinuousQueryTransformer {
         self.results
             .state
             .write_checked("query output state")?
-            .reset_to_sequence(0, generation)?;
+            .reset_to_sequence(0, generation, None)?;
         self.input_producers
             .lock_checked("input producer identities")?
             .clear();
@@ -362,10 +362,11 @@ impl ContinuousQueryTransformer {
             query.shutdown().await?;
             self.release_query()?;
             self.build().await?;
+            let producer = self.begin_numbering()?;
             self.results
                 .state
                 .write_checked("query output state")?
-                .reset_to_sequence(highwater, generation)?;
+                .reset_to_sequence(highwater, generation, Some(producer))?;
             self.watermarks.lock_checked("watermarks")?.clear();
             self.input_producers
                 .lock_checked("input producer identities")?
@@ -416,6 +417,8 @@ impl ContinuousQueryTransformer {
                 .await?;
         }
         let config = self.definition.configuration_bytes(&self.execution)?;
+        // The reset begins a new numbering, kept with the reset state.
+        let producer = self.begin_numbering()?;
         // Only an unfinished bootstrap's intent outlives a reset; a completed
         // handover belongs to the state the reset discards.
         let bootstrap_state = if self.bootstrap_complete.load(Ordering::Acquire) {
@@ -483,6 +486,7 @@ impl ContinuousQueryTransformer {
                     checkpoint
                         .stage_result_sequence(&self.output_key(), highwater)
                         .await?;
+                    Self::stage_producer(checkpoint.as_ref(), generation, &producer).await?;
                     if self.delivery_tracking {
                         checkpoint
                             .stage_checkpoint(
@@ -510,7 +514,7 @@ impl ContinuousQueryTransformer {
         self.results
             .state
             .write_checked("query output state")?
-            .reset_to_sequence(highwater, generation)?;
+            .reset_to_sequence(highwater, generation, Some(producer))?;
         self.watermarks.lock_checked("watermarks")?.clear();
         self.input_producers
             .lock_checked("input producer identities")?

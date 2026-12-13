@@ -148,7 +148,9 @@ struct State {
     emission_sequence: u64,
     late_events: u64,
     discarded: u64,
-    identity: GraphProducerIdentity,
+    /// The outputs' identities, with the incarnations the graph assigns at
+    /// start or a durable merge restores; `None` before then.
+    identity: Option<GraphProducerIdentity>,
     late_identity: Option<GraphProducerIdentity>,
     destinations: OutputBindings,
 }
@@ -202,6 +204,10 @@ pub struct SourceTimeMergeTransformer {
     loaded: bool,
     in_flight: Option<OutputEnvelope>,
     replayed_inputs: u64,
+    /// The producer streams whose connection provides `persistence`.
+    persistent_connections: std::collections::BTreeSet<StreamId>,
+    /// Whether the outputs keep their identity across restarts.
+    persistent_outputs: bool,
 }
 
 impl SourceTimeMergeTransformer {
@@ -256,15 +262,6 @@ impl SourceTimeMergeTransformer {
             .ok_or_else(|| anyhow::anyhow!("merge envelope limit overflow"))?;
         let mut codec = BinaryEnvelopeCodec::new(codec_limit);
         codec.register_schema(schema.clone())?;
-        let identity = |stream: StreamId| {
-            GraphProducerIdentity::new(
-                definition.graph_id.clone(),
-                definition.graph_id.clone(),
-                definition.id.clone(),
-                stream,
-                persistent,
-            )
-        };
         let state = State {
             sources: vec![SourceState::default(); definition.sources.len()],
             active_at: vec![Instant::now(); definition.sources.len()],
@@ -279,12 +276,8 @@ impl SourceTimeMergeTransformer {
             emission_sequence: 0,
             late_events: 0,
             discarded: 0,
-            identity: identity(definition.output_stream.clone())?,
-            late_identity: definition
-                .late_output_stream
-                .clone()
-                .map(identity)
-                .transpose()?,
+            identity: None,
+            late_identity: None,
             destinations: OutputBindings::default(),
         };
         let failed = Arc::new(AtomicBool::new(false));
@@ -305,12 +298,14 @@ impl SourceTimeMergeTransformer {
             loaded: false,
             in_flight: None,
             replayed_inputs: 0,
+            persistent_connections: std::collections::BTreeSet::new(),
+            persistent_outputs: persistent,
         })
     }
 
     fn set_construction_scope(&mut self, scope: Arc<str>) -> anyhow::Result<()> {
         let identity = |identity: &GraphProducerIdentity| {
-            GraphProducerIdentity::for_epoch(
+            GraphProducerIdentity::new(
                 scope.to_string(),
                 identity.graph_id().to_owned(),
                 identity.component_id().clone(),
@@ -319,7 +314,7 @@ impl SourceTimeMergeTransformer {
                 identity.persistent(),
             )
         };
-        let main = identity(&self.state.identity)?;
+        let main = self.state.identity.as_ref().map(identity).transpose()?;
         let late = self
             .state
             .late_identity
@@ -656,7 +651,10 @@ impl SourceTimeMergeTransformer {
                 .as_ref()
                 .context("configured late output")?
         } else {
-            &self.state.identity
+            self.state
+                .identity
+                .as_ref()
+                .context("merge output has no incarnation before it starts")?
         };
         let input = &pending.input.envelope;
         let mut metadata =
@@ -752,10 +750,30 @@ impl Component for SourceTimeMergeTransformer {
         )
     }
 
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
+    async fn start(&mut self, context: &crate::graph::StartContext) -> anyhow::Result<()> {
         self.check_storage()?;
         if self.running {
             return self.check_held();
+        }
+        self.persistent_connections = context.persistent_connections().clone();
+        if !self.loaded {
+            let identity = |stream: &StreamId, port: &str| {
+                GraphProducerIdentity::new(
+                    self.construction_scope.to_string(),
+                    self.definition.graph_id.clone(),
+                    self.definition.id.clone(),
+                    stream.clone(),
+                    context.output_incarnation(&self::port(port))?,
+                    self.persistent_outputs,
+                )
+            };
+            self.state.identity = Some(identity(&self.definition.output_stream, "out")?);
+            self.state.late_identity = self
+                .definition
+                .late_output_stream
+                .as_ref()
+                .map(|stream| identity(stream, "late"))
+                .transpose()?;
         }
         self.load().await?;
         self.check_held()?;
@@ -871,7 +889,10 @@ impl Transformer for SourceTimeMergeTransformer {
             progress.sequence > 0,
             "merge input sequence must be positive"
         );
-        progress.validate_durability(self.transaction.is_some())?;
+        let journaled = self
+            .persistent_connections
+            .contains(envelope.system().stream());
+        progress.validate_durability(self.transaction.is_some(), journaled)?;
         let producer = GraphProducerProgress::from_envelope(&envelope)?
             .map(|progress| progress.identity().clone());
         drasi_contracts::encode_bounded_messagepack(
@@ -880,12 +901,46 @@ impl Transformer for SourceTimeMergeTransformer {
         )?;
         let digest: [u8; 32] = Sha256::digest(self.codec.encode(&envelope.reemit(1)?)?).into();
         let source = &self.state.sources[rank];
+        // A higher incarnation of the same output begins a new numbering;
+        // a lower one was handled before it, when resent from a journal, and
+        // is the producer's clock going back from a live producer.
+        let order = match (&source.producer, &producer) {
+            (Some(recorded), Some(received))
+                if source.sequence > 0
+                    && recorded.same_output(received)
+                    && source.progress_key.as_ref() == Some(&progress.key) =>
+            {
+                received.incarnation().cmp(&recorded.incarnation())
+            }
+            _ => std::cmp::Ordering::Equal,
+        };
+        if order == std::cmp::Ordering::Less {
+            if journaled {
+                self.replayed_inputs = self.replayed_inputs.saturating_add(1);
+                self.publish();
+                return Ok(Vec::new());
+            }
+            drasi_contracts::live_position_is_new(
+                source
+                    .producer
+                    .as_ref()
+                    .map(|recorded| (recorded.incarnation(), source.sequence)),
+                (
+                    producer
+                        .as_ref()
+                        .map_or(0, GraphProducerIdentity::incarnation),
+                    progress.sequence,
+                ),
+            )?;
+        }
+        let renumbered = order == std::cmp::Ordering::Greater;
         if source.sequence > 0
+            && !renumbered
             && (source.progress_key.as_ref() != Some(&progress.key) || source.producer != producer)
         {
             return Err(SourceTimeMergeError::ReplayConflict.into());
         }
-        if progress.sequence <= source.sequence {
+        if !renumbered && progress.sequence <= source.sequence {
             if progress.sequence < source.sequence {
                 return Err(SourceTimeMergeError::ReceiptExpired {
                     stream: envelope.system().stream().clone(),
@@ -902,9 +957,10 @@ impl Transformer for SourceTimeMergeTransformer {
             return Ok(Vec::new());
         }
         anyhow::ensure!(
-            producer
-                .as_ref()
-                .is_none_or(|identity| !identity.persistent())
+            renumbered
+                || producer
+                    .as_ref()
+                    .is_none_or(|identity| !identity.persistent())
                 || source.sequence.checked_add(1) == Some(progress.sequence),
             "merge input logical progress has a gap"
         );

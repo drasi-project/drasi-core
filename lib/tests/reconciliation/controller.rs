@@ -357,7 +357,7 @@ impl EnvelopeSource for ReadySource {
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
             "source",
-            sequence as u64,
+            sequence as u64 + 1,
             &[1],
         ))))
     }

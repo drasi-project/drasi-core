@@ -14,7 +14,7 @@ fn admission_uses_the_shared_source_message_without_changing_encoding() {
     let request = admission::AdmitRequest {
         source_id: "s".into(),
         session: Some(admission::ProducerSession {
-            incarnation: "i".into(),
+            incarnation: 1,
             producer: "p".into(),
             epoch: 3,
         }),
@@ -23,6 +23,6 @@ fn admission_uses_the_shared_source_message_without_changing_encoding() {
     };
     assert_eq!(
         request.encode_to_vec(),
-        [10, 1, b's', 18, 8, 10, 1, b'i', 18, 1, b'p', 24, 3, 24, 7, 34, 5, 8, 1, 42, 1, b's']
+        [10, 1, b's', 18, 7, 8, 1, 18, 1, b'p', 24, 3, 24, 7, 34, 5, 8, 1, 42, 1, b's']
     );
 }

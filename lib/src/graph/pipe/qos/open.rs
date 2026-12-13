@@ -43,6 +43,7 @@ impl QosChannel {
                 source_position: None,
                 page_limits: None,
                 budget: max_bytes.map(JournalBudget::new),
+                producer_incarnation: 0,
             }),
             bindings: StdMutex::new(Bindings::default()),
             persistent: StdMutex::new(None),
@@ -325,6 +326,7 @@ impl QosChannel {
         let mut budget = max_bytes.map(JournalBudget::new);
         let mut previous: Option<u64> = None;
         let mut producer_sequence = None;
+        let mut producer_incarnation = 0;
         let mut source_position = None;
         let mut retained = 0usize;
         let mut oldest = None;
@@ -386,6 +388,7 @@ impl QosChannel {
                     .checked_add(1)
                     .ok_or_else(|| backend("QoS retained count overflow"))?;
                 producer_sequence = Some(envelope.system().sequence());
+                producer_incarnation = entry_incarnation(&envelope)?;
                 source_position = envelope.system().source_position().cloned();
                 page.insert(position, envelope);
                 previous = Some(position);
@@ -495,6 +498,11 @@ impl QosChannel {
             .map(|(id, _)| id.clone())
             .collect();
         let observations = Arc::new(crate::observability::QueueObservations::default());
+        let metadata_incarnation = metadata
+            .incarnations
+            .get(&metadata.definition.stream)
+            .copied()
+            .unwrap_or(0);
         let channel = Arc::new_cyclic(|owner| Self {
             observations: observations.clone(),
             definition,
@@ -511,6 +519,13 @@ impl QosChannel {
                 source_position,
                 page_limits,
                 budget,
+                // Without a retained entry, the last numbering is the
+                // highest the channel recorded from its producer.
+                producer_incarnation: if producer_incarnation == 0 {
+                    metadata_incarnation
+                } else {
+                    producer_incarnation
+                },
             }),
             bindings: StdMutex::new(Bindings {
                 positions,

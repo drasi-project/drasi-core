@@ -70,6 +70,8 @@ fn port_id(name: &str) -> PortId {
     PortId::try_new(name).expect("port")
 }
 
+static NEXT_INCARNATION: AtomicU64 = AtomicU64::new(1);
+
 /// One output port's own state: rows, position, readiness and a gate.
 struct Output {
     producer: GraphProducerIdentity,
@@ -89,6 +91,8 @@ impl Output {
                 "snapshot-tests".into(),
                 component_id(component),
                 stream(&format!("{component}/{port}")),
+                // Each output port is its own numbering, as the graph assigns it.
+                NEXT_INCARNATION.fetch_add(1, Ordering::Relaxed),
                 false,
             )
             .expect("producer identity"),

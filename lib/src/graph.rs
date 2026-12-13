@@ -223,6 +223,7 @@ mod component;
 mod control;
 mod delivery;
 mod engine;
+pub(crate) mod incarnations;
 mod inspection;
 pub(crate) mod instance;
 mod output;

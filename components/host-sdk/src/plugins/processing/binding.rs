@@ -371,6 +371,19 @@ impl ProcessingBinding {
         Ok(())
     }
 
+    /// Notes the producer streams whose connection to this component provides
+    /// `persistence` at this activation
+    /// ([`drasi_lib::graph::StartContext::persistent_connections`]).
+    pub(in crate::plugins) fn set_persistent_connections(
+        &self,
+        streams: std::collections::BTreeSet<drasi_contracts::StreamId>,
+    ) -> anyhow::Result<()> {
+        if let Some(progress) = &self.state.progress {
+            progress.set_persistent_connections(streams)?;
+        }
+        Ok(())
+    }
+
     /// Clear a failed start's fence before the next activation, as its cleanup
     /// would have done.
     pub(in crate::plugins) fn clear_failed_start(&mut self) -> anyhow::Result<()> {

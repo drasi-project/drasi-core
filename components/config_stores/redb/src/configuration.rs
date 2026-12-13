@@ -36,6 +36,9 @@ const METADATA: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.confi
 /// The journal: each instance's configuration changes, by revision. Every
 /// change is kept.
 const CHANGES: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.configuration.changes");
+/// The metadata record, per instance, of the incarnation the graph assigned
+/// its configuration journal's change output.
+const JOURNAL_INCARNATION: &str = "journal-incarnation";
 const MAX_RECORD_BYTES: usize = 64 * 1024 * 1024;
 // Formats 11 and 12 store desired instances with a journal of their
 // changes; databases in other formats are refused.
@@ -814,6 +817,54 @@ impl ConfigurationSession for Session {
         let name = name.to_owned();
         self.run(move |lease| housekeeping::delete_snapshot(lease, &name, expected_revision))
             .await
+    }
+
+    async fn journal_incarnation(&self) -> Result<Option<u64>> {
+        self.run(move |lease| {
+            let record_key = key(&lease.instance, JOURNAL_INCARNATION)?;
+            let transaction = lease.owner.database.begin_read()?;
+            let table = transaction.open_table(METADATA)?;
+            let value = table.get(record_key.as_str())?;
+            value
+                .map(|value| {
+                    unseal::<u64>(
+                        &lease.owner,
+                        &format!("metadata:{record_key}"),
+                        value.value(),
+                    )
+                })
+                .transpose()
+        })
+        .await
+    }
+
+    async fn keep_journal_incarnation(&self, incarnation: u64) -> Result<u64> {
+        self.run(move |lease| {
+            let record_key = key(&lease.instance, JOURNAL_INCARNATION)?;
+            let context = format!("metadata:{record_key}");
+            let mut transaction = lease.owner.database.begin_write()?;
+            transaction.set_durability(Durability::Immediate);
+            let kept = {
+                let mut table = transaction.open_table(METADATA)?;
+                let existing = table
+                    .get(record_key.as_str())?
+                    .map(|value| unseal::<u64>(&lease.owner, &context, value.value()))
+                    .transpose()?;
+                match existing {
+                    Some(kept) => kept,
+                    None => {
+                        let bytes = seal(&lease.owner, &context, &incarnation)?;
+                        table.insert(record_key.as_str(), bytes.as_slice())?;
+                        incarnation
+                    }
+                }
+            };
+            transaction
+                .commit()
+                .context("keep the configuration journal's incarnation")?;
+            Ok(kept)
+        })
+        .await
     }
 
     async fn close(&self) -> Result<()> {

@@ -395,3 +395,34 @@ async fn initialization_preserves_accepted_empty_revision_zero_across_reopen() -
 mod journal;
 mod reliability;
 mod update;
+
+/// The incarnation of the configuration journal's change output is kept
+/// beside the journal, per instance: the first kept wins, it survives a
+/// reopen and a key rotation, and a database that lost it has none.
+#[tokio::test(flavor = "current_thread")]
+async fn the_journal_incarnation_is_kept_beside_the_journal() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("configuration.redb");
+    {
+        let store = RedbConfigurationStore::new(&path, [17; 32])?;
+        let session = store.open("first").await?;
+        assert_eq!(session.journal_incarnation().await?, None);
+        assert_eq!(session.keep_journal_incarnation(7).await?, 7);
+        assert_eq!(session.keep_journal_incarnation(9).await?, 7);
+        session.close().await?;
+        let other = store.open("second").await?;
+        assert_eq!(other.journal_incarnation().await?, None);
+        other.close().await?;
+        store.rotate_key([18; 32]).await?;
+    }
+    let store = RedbConfigurationStore::new(&path, [18; 32])?;
+    let session = store.open("first").await?;
+    assert_eq!(session.journal_incarnation().await?, Some(7));
+    session.close().await?;
+    let lost = tempfile::tempdir()?;
+    let store = RedbConfigurationStore::new(lost.path().join("configuration.redb"), [17; 32])?;
+    let session = store.open("first").await?;
+    assert_eq!(session.journal_incarnation().await?, None);
+    session.close().await?;
+    Ok(())
+}

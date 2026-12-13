@@ -47,6 +47,24 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 const DEADLINE: Duration = Duration::from_secs(10);
+/// The incarnation of the outputs the tests hand to reactions as the graph
+/// would: the graph stamps it on every output.
+const INCARNATION: u64 = 1_765_000_000_000_000;
+
+/// `envelope` stamped as the graph stamps every output: `producer`'s output
+/// in the numbering that began at [`INCARNATION`].
+fn stamped(mut envelope: ChangeEnvelope, producer: &str) -> Result<ChangeEnvelope> {
+    let identity = GraphProducerIdentity::volatile(
+        "instance".into(),
+        "graph".into(),
+        ComponentId::try_new(producer)?,
+        envelope.system().stream().clone(),
+        INCARNATION,
+    )?;
+    let sequence = envelope.system().sequence();
+    GraphProducerProgress::stamp(&mut envelope, &identity, sequence)?;
+    Ok(envelope)
+}
 const NETWORK_SOURCE_ID: &str = "8e13c492-7d52-5d87-9353-6576206a6bb4";
 const NETWORK_REACTION_ID: &str = "0fa195af-476d-55ba-9a4a-8690b19f61cf";
 const RESULT_QUERY_ID: &str = "148802ca-c82a-5a87-9bfe-b3a01e4674d8";
@@ -687,26 +705,31 @@ fn result_inputs(sequence: u64, values: &[i64]) -> Result<InputEnvelope> {
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope: QueryChangeCodec::encode_evaluation(
-            None,
-            &ComponentId::try_new(RESULT_QUERY_ID)?,
-            SystemMetadata::new(stream("q/out"), sequence),
-            &ResultNodeProjector::try_new("test/plugin-network-loopback/q/out", None)?,
-            &changes,
-            QueryOutputMetadata {
-                query_id: drasi_core_types::ComponentId::try_new(RESULT_QUERY_ID)
-                    .expect("fixture UUID"),
-                input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
-                    drasi_core_types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
+        envelope: stamped(
+            QueryChangeCodec::encode_evaluation(
+                None,
+                &ComponentId::try_new(RESULT_QUERY_ID)?,
+                SystemMetadata::new(stream("q/out"), sequence),
+                &ResultNodeProjector::try_new("test/plugin-network-loopback/q/out", None)?,
+                &changes,
+                QueryOutputMetadata {
+                    query_id: drasi_core_types::ComponentId::try_new(RESULT_QUERY_ID)
                         .expect("fixture UUID"),
-                )),
-                timestamp: chrono::DateTime::from_timestamp(1_700_000_000, 123)
-                    .context("timestamp")?,
-                metadata: HashMap::from([("source".into(), json!(RESULT_SOURCE_ID))]),
-                profiling: None,
-            },
-        )?
-        .context("output")?,
+                    input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
+                        drasi_core_types::ComponentId::try_new(
+                            "5c3e49cc-32f8-5b75-888d-30b75b572221",
+                        )
+                        .expect("fixture UUID"),
+                    )),
+                    timestamp: chrono::DateTime::from_timestamp(1_700_000_000, 123)
+                        .context("timestamp")?,
+                    metadata: HashMap::from([("source".into(), json!(RESULT_SOURCE_ID))]),
+                    profiling: None,
+                },
+            )?
+            .context("output")?,
+            RESULT_QUERY_ID,
+        )?,
     })
 }
 
@@ -984,7 +1007,7 @@ fn source_graph_input(sequence: u64) -> Result<InputEnvelope> {
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope,
+        envelope: stamped(envelope, NETWORK_SOURCE_ID)?,
     })
 }
 

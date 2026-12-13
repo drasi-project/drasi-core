@@ -418,13 +418,13 @@ mod tests {
         }
     }
 
-    fn producer(epoch: u128) -> GraphProducerIdentity {
-        GraphProducerIdentity::for_epoch(
+    fn producer(epoch: u64) -> GraphProducerIdentity {
+        GraphProducerIdentity::new(
             "scope".into(),
             "graph".into(),
             ComponentId::try_new("9550b377-ff46-4c12-90db-4380704a98fb").unwrap(),
             StreamId::try_new("producer/out").unwrap(),
-            uuid::Uuid::from_u128(epoch),
+            epoch,
             false,
         )
         .unwrap()
@@ -440,7 +440,7 @@ mod tests {
         .unwrap()
     }
 
-    fn event(sequence: u64, epoch: u128) -> ChangeEnvelope {
+    fn event(sequence: u64, epoch: u64) -> ChangeEnvelope {
         let mut envelope = GraphChangeCodec::encode_change(
             SourceChange::Insert {
                 element: Element::Node {

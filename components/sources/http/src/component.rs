@@ -161,6 +161,9 @@ impl PluginComponent for HttpSource {
         Ok(())
     }
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        self.runtime.assign_incarnation(
+            ctx.output_incarnation(&drasi_plugin_sdk::contracts::PortId::output())?,
+        )?;
         let ingress = self.config.ingress()?;
         let tls = ingress
             .security

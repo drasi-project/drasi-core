@@ -246,11 +246,15 @@ impl Reader {
     }
 }
 
-struct PluginProjector(Reader, SchemaDescriptor, Option<GraphProducerIdentity>);
+struct PluginProjector(
+    Reader,
+    SchemaDescriptor,
+    Option<drasi_contracts::OutputNamespace>,
+);
 
 #[async_trait::async_trait]
 impl StateProjector for PluginProjector {
-    fn cut_namespace(&self) -> Option<&GraphProducerIdentity> {
+    fn cut_namespace(&self) -> Option<&drasi_contracts::OutputNamespace> {
         self.2.as_ref()
     }
 
@@ -749,7 +753,7 @@ impl PluginOutputReads {
                 if let Some(owner) = cut_namespace {
                     owner.validate()?;
                     anyhow::ensure!(
-                        !owner.persistent() && owner.component_id() == descriptor.id(),
+                        owner.component_id() == descriptor.id(),
                         "invalid projected output owner for {port}"
                     );
                 }

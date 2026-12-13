@@ -174,17 +174,29 @@ fn shared_handles_preserve_nodes_relations_properties_and_source_identity() {
     });
 }
 
+/// A volatile source takes the incarnation the graph assigned its object:
+/// the same one at every start of the object, a higher one for a new object.
 #[test]
 fn volatile_identity_survives_soft_restart_but_not_reconstruction() {
     both_runtimes(|| async {
+        let start = |incarnation: u64| {
+            lifecycle_contexts::start().with_output_incarnations(std::collections::BTreeMap::from(
+                [(PortId::try_new("out").unwrap(), incarnation)],
+            ))
+        };
+        let (assigned, reassigned) = (
+            crate::graph::incarnations::assign(0),
+            crate::graph::incarnations::assign(0),
+        );
         let (mut first, handle) = source(2);
-        first.start(&lifecycle_contexts::start()).await.unwrap();
+        first.start(&start(assigned)).await.unwrap();
         handle.send_delete("one", vec!["Item"]).await.unwrap();
         let initial = GraphProducerProgress::from_envelope(&next(&mut first).await)
             .unwrap()
             .unwrap();
+        assert_eq!(initial.identity().incarnation(), assigned);
         first.stop(&lifecycle_contexts::stop()).await.unwrap();
-        first.start(&lifecycle_contexts::start()).await.unwrap();
+        first.start(&start(assigned)).await.unwrap();
         handle.send_delete("two", vec!["Item"]).await.unwrap();
         let resumed = GraphProducerProgress::from_envelope(&next(&mut first).await)
             .unwrap()
@@ -193,15 +205,12 @@ fn volatile_identity_survives_soft_restart_but_not_reconstruction() {
         assert_eq!(resumed.sequence(), 2);
         first.stop(&lifecycle_contexts::stop()).await.unwrap();
         let (mut rebuilt, handle) = source(2);
-        rebuilt.start(&lifecycle_contexts::start()).await.unwrap();
+        rebuilt.start(&start(reassigned)).await.unwrap();
         handle.send_delete("three", vec!["Item"]).await.unwrap();
         let new = GraphProducerProgress::from_envelope(&next(&mut rebuilt).await)
             .unwrap()
             .unwrap();
-        assert_ne!(
-            new.identity().incarnation(),
-            initial.identity().incarnation()
-        );
+        assert!(new.identity().incarnation() > initial.identity().incarnation());
         assert!(!new.identity().persistent());
         rebuilt.stop(&lifecycle_contexts::stop()).await.unwrap();
     });

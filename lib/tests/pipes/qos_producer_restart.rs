@@ -7,12 +7,11 @@
 //! - A durable source (an admitted source, whose journal is the channel)
 //!   continues its numbering, and the query gets each change once.
 //! - A source that numbers its changes again in each process and marks no
-//!   producer identity on them (as the mock source does) is refused by the
-//!   channel after a restart ("QoS producer sequence regressed, changed, or
-//!   is outside retained retry history"). Accepting its new numbering at the
-//!   channel alone is not enough: the query keeps its input progress in the
-//!   producer's numbering and would drop the restarted source's first changes
-//!   as already handled. Ignored until the fix is decided.
+//!   producer identity on them (as the mock source does) gets the
+//!   incarnation the graph assigns at each start: the channel and the query
+//!   order its changes by `(incarnation, sequence)`, so its new numbering
+//!   follows what the earlier process left, and nothing is dropped as
+//!   already handled.
 
 use std::{
     path::Path,
@@ -24,8 +23,8 @@ use anyhow::{Context, Result};
 use drasi_lib::application::ApplicationContext;
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{
-    ComponentId, ComponentName, ConstructedComponent, GraphChangeCodec, InputEnvelope,
-    ProducerSession, QueryChangeCodec, SourceAdmission, StreamId,
+    ComponentId, ComponentName, ConstructedComponent, GraphChangeCodec, GraphProducerProgress,
+    InputEnvelope, ProducerSession, QueryChangeCodec, SourceAdmission, StreamId,
 };
 use drasi_lib::DrasiLib;
 use tokio::sync::mpsc;
@@ -110,14 +109,16 @@ struct Run {
     core: DrasiLib,
     input: Input,
     output: mpsc::Receiver<InputEnvelope>,
+    /// Every feed the instance built, in order.
+    feeds: Arc<Mutex<Vec<FeedHandle>>>,
 }
 
 async fn run(graph: &str, directory: &Path) -> Result<Run> {
     let application = definition::Application::default();
-    let feed = Arc::new(Mutex::new(None));
+    let feeds = Arc::new(Mutex::new(Vec::new()));
     let admission = Arc::new(Mutex::new(None));
     let builder = definition::builder(graph).with_application_component("orders", {
-        let (feed, admission) = (feed.clone(), admission.clone());
+        let (feeds, admission) = (feeds.clone(), admission.clone());
         move |context: ApplicationContext| {
             if let Some(service) = &context.admission {
                 *admission.lock().expect("admission") = Some(service.clone());
@@ -125,7 +126,7 @@ async fn run(graph: &str, directory: &Path) -> Result<Run> {
                 return Ok(ConstructedComponent::source(Box::new(source)));
             }
             let (source, handle) = feed::feed_for(&context)?;
-            *feed.lock().expect("feed") = Some(handle);
+            feeds.lock().expect("feeds").push(handle);
             Ok(ConstructedComponent::source(source))
         }
     });
@@ -157,24 +158,42 @@ async fn run(graph: &str, directory: &Path) -> Result<Run> {
             let next = service.producer_status(&session).await?.next_sequence;
             Input::Admission(service, session, next.map_or(0, |next| next - 1))
         }
-        None => Input::Feed(feed.lock().expect("feed").take().context("the feed")?),
+        None => Input::Feed(
+            feeds
+                .lock()
+                .expect("feeds")
+                .last()
+                .cloned()
+                .context("the feed")?,
+        ),
     };
     Ok(Run {
         core,
         input,
         output: application.output("watch"),
+        feeds,
     })
 }
 
 /// The names the query adds in the results `output` receives, until there
-/// are `count`.
-async fn received(output: &mut mpsc::Receiver<InputEnvelope>, count: usize) -> Result<Vec<String>> {
+/// are `count`, and the incarnation of the query's output they carry.
+async fn received(
+    output: &mut mpsc::Receiver<InputEnvelope>,
+    count: usize,
+) -> Result<(Vec<String>, u64)> {
     let mut names = Vec::new();
+    let mut incarnations = std::collections::BTreeSet::new();
     while names.len() < count {
         let input = tokio::time::timeout(Duration::from_secs(10), output.recv())
             .await
             .context("the reaction received nothing")?
             .context("the reaction closed")?;
+        incarnations.insert(
+            GraphProducerProgress::from_query_envelope(&input.envelope)?
+                .context("the query marks its output")?
+                .identity()
+                .incarnation(),
+        );
         for result in QueryChangeCodec::to_query_result(&input.envelope)?.results {
             let ResultDiff::Add { data, .. } = result else {
                 anyhow::bail!("unexpected result: {result:?}");
@@ -182,18 +201,20 @@ async fn received(output: &mut mpsc::Receiver<InputEnvelope>, count: usize) -> R
             names.push(data["name"].as_str().context("a name")?.to_owned());
         }
     }
-    Ok(names)
+    anyhow::ensure!(incarnations.len() == 1, "{incarnations:?}");
+    Ok((names, incarnations.into_iter().next().unwrap_or(0)))
 }
 
 /// Two changes, a restart on the same store, then three more: the query
-/// adds each once, in order.
+/// adds each once, in order, and its durable output keeps its incarnation.
 async fn restarted(graph: &str) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut first = run(graph, directory.path()).await?;
     for name in ["o1", "o2"] {
         first.input.insert(name).await?;
     }
-    assert_eq!(received(&mut first.output, 2).await?, ["o1", "o2"]);
+    let (names, incarnation) = received(&mut first.output, 2).await?;
+    assert_eq!(names, ["o1", "o2"]);
     first.core.shutdown().await?;
     drop(first);
 
@@ -201,9 +222,68 @@ async fn restarted(graph: &str) -> Result<()> {
     for name in ["o3", "o4", "o5"] {
         second.input.insert(name).await?;
     }
-    assert_eq!(received(&mut second.output, 3).await?, ["o3", "o4", "o5"]);
+    let (names, kept) = received(&mut second.output, 3).await?;
+    assert_eq!(names, ["o3", "o4", "o5"]);
+    assert_eq!(kept, incarnation, "a durable output keeps its incarnation");
     second.core.shutdown().await?;
     Ok(())
+}
+
+/// The source recreated in the running instance (a `replace` directive)
+/// is a new object: it continues its port's numbering and the graph assigns
+/// it a higher incarnation, so its changes follow the earlier object's
+/// through the persistent channel.
+async fn recreated() -> Result<()> {
+    use drasi_contracts::configuration_change::Directive;
+    use drasi_lib::definition::ExportOptions;
+    use drasi_lib::management::ApplyOptions;
+    let directory = tempfile::tempdir()?;
+    let mut run = run(RENUMBERING, directory.path()).await?;
+    run.input.insert("o1").await?;
+    assert_eq!(received(&mut run.output, 1).await?.0, ["o1"]);
+    let export = run.core.export_definition(ExportOptions::default()).await?;
+    run.core
+        .apply_definition(
+            &export,
+            ApplyOptions {
+                request_id: Some("replace".into()),
+                directives: vec![Directive::Replace(vec!["orders".into()])],
+                ..ApplyOptions::default()
+            },
+        )
+        .await?;
+    let orders = || -> Result<_> {
+        Ok(run
+            .core
+            .component_by_name(&ComponentName::try_new("orders")?)?
+            .observed()?)
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if run.feeds.lock().expect("feeds").len() == 2
+                && orders().is_ok_and(|observed| observed.started)
+            {
+                return anyhow::Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("the source was not recreated")??;
+    let recreated = run.feeds.lock().expect("feeds").pop().context("the feed")?;
+    let mut input = Input::Feed(recreated);
+    input.insert("o2").await?;
+    assert_eq!(received(&mut run.output, 1).await?.0, ["o2"]);
+    assert!(orders()?.failure.is_none());
+    run.core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_recreated_source_continues_through_its_persistent_channel() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), recreated())
+        .await
+        .context("the recreated source's change did not arrive in time")?
 }
 
 #[tokio::test]
@@ -214,7 +294,6 @@ async fn a_durable_source_continues_through_its_persistent_journal_after_a_resta
 }
 
 #[tokio::test]
-#[ignore = "a source that numbers its changes again in each process cannot restart into a persistent qos channel; the fix awaits a decision"]
 async fn a_renumbering_source_continues_through_a_persistent_qos_channel_after_a_restart(
 ) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(60), restarted(RENUMBERING))

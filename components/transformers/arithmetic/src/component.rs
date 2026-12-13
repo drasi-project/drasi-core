@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginTransformer};
 
@@ -17,7 +18,11 @@ use std::{collections::BTreeSet, sync::Arc};
 pub(super) struct ArithmeticTransformer {
     descriptor: ComponentDescriptor,
     configuration: Configuration,
-    identity: GraphProducerIdentity,
+    /// The output's construction scope and graph.
+    scope: (String, String),
+    /// The output's identity, with the incarnation the graph assigned this
+    /// object at its first start.
+    identity: Option<GraphProducerIdentity>,
     sequence: u64,
     running: bool,
 }
@@ -43,16 +48,12 @@ impl ArithmeticTransformer {
         configuration: serde_json::Value,
     ) -> anyhow::Result<Self> {
         let configuration = parse(configuration)?;
-        let identity = GraphProducerIdentity::volatile(
-            "volatile".into(),
-            "volatile".into(),
-            descriptor.id().clone(),
-            configuration.stream.clone(),
-        )?;
+        let scope: (String, String) = ("volatile".into(), "volatile".into());
         Ok(Self {
             descriptor,
             configuration,
-            identity,
+            scope,
+            identity: None,
             sequence: 0,
             running: false,
         })
@@ -103,9 +104,19 @@ impl PluginComponent for ArithmeticTransformer {
         Ok(serde_json::to_value(&self.configuration)?)
     }
     drasi_plugin_sdk::passive_lifecycle!(initialize);
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if self.running {
             return Err(anyhow::anyhow!("arithmetic transformer already started").into());
+        }
+        // The object keeps the incarnation of its first start.
+        if self.identity.is_none() {
+            self.identity = Some(GraphProducerIdentity::volatile(
+                self.scope.0.clone(),
+                self.scope.1.clone(),
+                self.descriptor.id().clone(),
+                self.configuration.stream.clone(),
+                ctx.output_incarnation(&PortId::output())?,
+            )?);
         }
         self.running = true;
         Ok(())
@@ -154,7 +165,11 @@ impl PluginTransformer for ArithmeticTransformer {
             self.configuration.stream.clone(),
             sequence,
         )?;
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
+        let identity = self
+            .identity
+            .as_ref()
+            .context("the output has no incarnation before it starts")?;
+        GraphProducerProgress::annotate(&mut envelope, identity, sequence)?;
         self.sequence = sequence;
         Ok(vec![OutputEnvelope {
             execution_context: input.execution_context,

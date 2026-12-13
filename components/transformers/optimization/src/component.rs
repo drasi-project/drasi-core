@@ -80,7 +80,11 @@ fn record(element: &Element) -> Record {
 pub(crate) struct OptimizationTransformer {
     descriptor: ComponentDescriptor,
     config: Arc<OptimizationConfig>,
-    identity: GraphProducerIdentity,
+    /// The output's construction scope and graph.
+    scope: (String, String),
+    /// The output's identity, with the incarnation the graph assigned this
+    /// object at its first start.
+    identity: Option<GraphProducerIdentity>,
     output: Output,
     sequence: u64,
     started: bool,
@@ -120,21 +124,20 @@ impl OptimizationTransformer {
         config: OptimizationConfig,
         scope: Option<&Scope>,
     ) -> Result<Self> {
-        let identity = GraphProducerIdentity::volatile(
+        let scope: (String, String) = (
             scope
                 .map_or("volatile", |scope| scope.instance_id.as_str())
                 .into(),
             scope
                 .map_or("volatile", |scope| scope.graph_id.as_str())
                 .into(),
-            descriptor.id().clone(),
-            config.stream.clone(),
-        )?;
+        );
         Ok(Self {
-            output: Output::new(identity.clone())?,
+            output: Output::new()?,
             descriptor,
             config: Arc::new(config),
-            identity,
+            scope,
+            identity: None,
             sequence: 0,
             started: false,
             paused: false,
@@ -285,7 +288,11 @@ impl OptimizationTransformer {
             sequence,
         )?;
         envelope.validate_lineage()?;
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
+        let identity = self
+            .identity
+            .as_ref()
+            .context("the output has no incarnation before it starts")?;
+        GraphProducerProgress::annotate(&mut envelope, identity, sequence)?;
         self.output.publish(&next, sequence)?;
         self.emitted = next;
         self.sequence = sequence;
@@ -403,6 +410,18 @@ impl PluginComponent for OptimizationTransformer {
         }
         if self.started {
             return Err(anyhow::anyhow!("optimization already started").into());
+        }
+        // The object keeps the incarnation of its first start.
+        if self.identity.is_none() {
+            let identity = GraphProducerIdentity::volatile(
+                self.scope.0.clone(),
+                self.scope.1.clone(),
+                self.descriptor.id().clone(),
+                self.config.stream.clone(),
+                ctx.output_incarnation(&PortId::output())?,
+            )?;
+            self.output.set_identity(identity.clone())?;
+            self.identity = Some(identity);
         }
         self.output.set_running(true)?;
         self.started = true;

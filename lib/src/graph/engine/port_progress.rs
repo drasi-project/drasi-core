@@ -102,6 +102,9 @@ pub(super) struct Recorded {
     pub(super) checkpoints: BTreeMap<SourceProgressKey, SourceCheckpoint>,
     pub(super) bootstrap_complete: bool,
     pub(super) reserved: BTreeMap<StreamId, u64>,
+    /// The incarnation the graph assigned each durable output stream at its
+    /// first start, kept across restarts.
+    pub(super) incarnations: BTreeMap<StreamId, u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,6 +114,8 @@ struct StoredView {
     checkpoints: Vec<(SourceProgressKey, StoredCheckpoint)>,
     bootstrap_complete: bool,
     reserved: BTreeMap<StreamId, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    incarnations: BTreeMap<StreamId, u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -160,6 +165,7 @@ impl Recorded {
                 .collect(),
             bootstrap_complete: self.bootstrap_complete,
             reserved: self.reserved.clone(),
+            incarnations: self.incarnations.clone(),
         })?)
     }
 
@@ -185,6 +191,7 @@ impl Recorded {
                 .collect::<anyhow::Result<_>>()?,
             bootstrap_complete: stored.bootstrap_complete,
             reserved: stored.reserved,
+            incarnations: stored.incarnations,
         })
     }
 }
@@ -592,6 +599,29 @@ impl PortView {
             *task = Some(tokio::spawn(async move { inner.run().await }));
         }
         Ok(())
+    }
+
+    /// The incarnation kept for durable output `stream` in the view's store,
+    /// saving `assign()` as it at the output's first start; `None` when the
+    /// view is not kept in a persistent store.
+    pub(super) async fn durable_incarnation(
+        &self,
+        stream: &StreamId,
+        assign: impl FnOnce() -> u64,
+    ) -> anyhow::Result<Option<u64>> {
+        self.inner.load().await?;
+        let mut saved = self.inner.saved.lock().await;
+        if saved.store.is_none() || !saved.persistent {
+            return Ok(None);
+        }
+        if let Some(incarnation) = saved.recorded.incarnations.get(stream) {
+            return Ok(Some(*incarnation));
+        }
+        let incarnation = assign();
+        let mut next = saved.recorded.clone();
+        next.incarnations.insert(stream.clone(), incarnation);
+        self.inner.save(&mut saved, next).await?;
+        Ok(Some(incarnation))
     }
 
     /// Check one batch of emissions before it is sent. A change at a new

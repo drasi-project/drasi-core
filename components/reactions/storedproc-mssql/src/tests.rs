@@ -113,6 +113,7 @@ pub(crate) fn batch(sequence: u64, changes: &[SourceChange]) -> Result<DeliveryB
         GRAPH.into(),
         ComponentId::try_new(OUTPUT_ID)?,
         StreamId::try_new(STREAM)?,
+        1,
         true,
     )?;
     let mut input = InputEnvelope {

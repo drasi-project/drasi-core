@@ -185,6 +185,11 @@ impl PluginComponent for MockSource {
                 "mock source already started"
             )));
         }
+        // A recreated source continues the numbering its port carried in
+        // this process; the host refuses an output at or below it.
+        if let Some(floor) = ctx.output_sequence_floors().get(&self.port) {
+            self.sequence = self.sequence.max(*floor);
+        }
         // The first tick of a new activation is immediate.
         self.interval = None;
         self.activity.send_replace(Activity::Running);

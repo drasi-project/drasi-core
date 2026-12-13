@@ -84,7 +84,11 @@ impl SourceTimeMergeTransformer {
             emission_sequence: self.state.emission_sequence,
             late_events: self.state.late_events,
             discarded: self.state.discarded,
-            identity: self.state.identity.clone(),
+            identity: self
+                .state
+                .identity
+                .clone()
+                .context("merge output has no identity before it starts")?,
             late_identity: self.state.late_identity.clone(),
             destinations: self.state.destinations.destinations().to_vec(),
         };
@@ -263,7 +267,11 @@ impl SourceTimeMergeTransformer {
                     SourceTimeMergeError::UnknownSource(envelope.system().stream().clone())
                 })?;
             let progress = GraphInputProgress::from_envelope(&envelope)?;
-            progress.validate_durability(true)?;
+            progress.validate_durability(
+                true,
+                self.persistent_connections
+                    .contains(envelope.system().stream()),
+            )?;
             let source = &saved.sources[rank];
             anyhow::ensure!(
                 source.progress_key.as_ref() == Some(&progress.key)
@@ -392,7 +400,7 @@ impl SourceTimeMergeTransformer {
             emission_sequence: saved.emission_sequence,
             late_events: saved.late_events,
             discarded: saved.discarded,
-            identity: saved.identity,
+            identity: Some(saved.identity),
             late_identity: saved.late_identity,
             destinations: OutputBindings::try_new(saved.destinations)?,
         };

@@ -267,7 +267,7 @@ impl HttpReaction {
             let Some(max_items) = max_items else {
                 let delivery = match self.render(notification) {
                     Ok(request) => {
-                        let id = delivery_id(notification, notification);
+                        let id = delivery_id(notification, notification)?;
                         transport::deliver(self.client()?, &request, &self.attempt(), &id).await
                     }
                     // The same change renders the same way every time.
@@ -310,7 +310,7 @@ impl HttpReaction {
                     || batch.len() >= max_items
                     || batch_bytes + bytes > self.config.max_request_bytes
                 {
-                    let id = delivery_id(&notifications[first], &notifications[last]);
+                    let id = delivery_id(&notifications[first], &notifications[last])?;
                     self.send_batch(
                         &mut outcome,
                         notifications[first].output(),
@@ -328,7 +328,7 @@ impl HttpReaction {
             batch.push(item);
         }
         if let Some((first, last)) = batch_run {
-            let id = delivery_id(&notifications[first], &notifications[last]);
+            let id = delivery_id(&notifications[first], &notifications[last])?;
             self.send_batch(
                 &mut outcome,
                 notifications[first].output(),

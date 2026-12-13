@@ -96,6 +96,7 @@ pub(super) async fn forward_emissions(
     publication_context: Option<&ExecutionContext>,
     positions: Option<&Arc<super::super::InputPositionPolicy>>,
     view: Option<&port_progress::PortView>,
+    stamps: &OutputStamps,
 ) -> GraphResult<()> {
     let owner = crate::observability::ComponentObservations::current_or_disabled();
     validate_emissions(node, sequences, emissions).inspect_err(|_| {
@@ -109,6 +110,8 @@ pub(super) async fn forward_emissions(
             .await
             .map_err(|error| emission_error(node, format!("{error:#}")))?;
     }
+    let stamped = stamp_emissions(node, emissions, stamps)?;
+    let emissions = stamped.as_deref().unwrap_or(emissions);
     owner.outputs(emissions.len());
     let mut first_branch = true;
     for emission in emissions {
@@ -250,6 +253,132 @@ pub(super) fn mark_relay_fanout(
     Ok(marked)
 }
 
+/// The producer identity the graph stamps, by output port, on each output
+/// that carries no producer marker of its own.
+pub(super) type OutputStamps = BTreeMap<PortId, crate::graph::GraphProducerIdentity>;
+
+/// The identities the graph stamps on a component object's outputs, one per
+/// output port: every output carries its producer's position, the
+/// incarnation the graph assigned that port's numbering and the output's
+/// sequence. A relay or derived output is its own producer. The stamp is
+/// durable when the graph keeps the output's incarnation
+/// ([`OutputDurability::KeptByGraph`], [`super::assign_output_incarnations`]).
+pub(super) fn output_stamps(
+    node: &NodeSnapshot,
+    declaration: Option<&drasi_contracts::InstanceDeclaration>,
+    incarnations: &BTreeMap<PortId, u64>,
+    scope: &str,
+    graph_id: &str,
+) -> GraphResult<OutputStamps> {
+    let mut stamps = OutputStamps::new();
+    for (port, stream) in &node.output_streams {
+        let incarnation = incarnations.get(port).ok_or_else(|| {
+            emission_error(
+                node,
+                format!("output {port} has no incarnation assigned by the graph"),
+            )
+        })?;
+        let identity = crate::graph::GraphProducerIdentity::new(
+            scope.to_owned(),
+            graph_id.to_owned(),
+            node.descriptor.id().clone(),
+            stream.clone(),
+            *incarnation,
+            output_durability(node, declaration, port)? == OutputDurability::KeptByGraph,
+        )
+        .map_err(|error| emission_error(node, format!("{error:#}")))?;
+        stamps.insert(port.clone(), identity);
+    }
+    Ok(stamps)
+}
+
+/// How an output's incarnation is kept across a restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OutputDurability {
+    /// Nothing keeps it: each component object begins a new numbering.
+    Volatile,
+    /// The graph keeps it with the producer's persistent progress (its port
+    /// view's store): a restartable output the graph marks.
+    KeptByGraph,
+    /// The producer keeps it with its own durable data
+    /// (`outputIdentity(durable)`) and marks its outputs.
+    KeptByProducer,
+}
+
+/// How output `port`'s incarnation is kept. Only a producer that claims
+/// `persistence` keeps one: with it, `outputIdentity(durable)` means the
+/// producer keeps its identity with its data, and `restartableOutput` alone
+/// that the graph keeps it with the producer's persistent progress. A
+/// durable identity claimed without `persistence` has nowhere to be kept: it
+/// is a declaration error.
+pub(super) fn output_durability(
+    node: &NodeSnapshot,
+    declaration: Option<&drasi_contracts::InstanceDeclaration>,
+    port: &PortId,
+) -> GraphResult<OutputDurability> {
+    let Some(claims) = declaration.map(drasi_contracts::InstanceDeclaration::claims) else {
+        return Ok(OutputDurability::Volatile);
+    };
+    let site = drasi_contracts::Site::Output(port.clone());
+    let own = claims.output_identity(port) == Some(drasi_contracts::IdentityGrade::Durable);
+    let persistent = claims.provides(
+        drasi_contracts::Capability::Persistence,
+        &drasi_contracts::Site::Component,
+    );
+    if own && !persistent {
+        return Err(emission_error(
+            node,
+            format!(
+                concat!(
+                    "output {} claims outputIdentity(durable) but its component claims no ",
+                    "persistence: it has nowhere to keep the incarnation of its numbering"
+                ),
+                port
+            ),
+        ));
+    }
+    Ok(
+        if !persistent || !claims.provides(drasi_contracts::Capability::RestartableOutput, &site) {
+            OutputDurability::Volatile
+        } else if own {
+            OutputDurability::KeptByProducer
+        } else {
+            OutputDurability::KeptByGraph
+        },
+    )
+}
+
+/// `emissions` with the graph's stamp on each output its producer did not
+/// mark, or `None` when every one carries its producer's own marker.
+fn stamp_emissions(
+    node: &NodeSnapshot,
+    emissions: &[OutputEnvelope],
+    stamps: &OutputStamps,
+) -> GraphResult<Option<Vec<OutputEnvelope>>> {
+    let mut stamped: Option<Vec<OutputEnvelope>> = None;
+    for (index, emission) in emissions.iter().enumerate() {
+        let Some(identity) = stamps.get(&emission.port) else {
+            continue;
+        };
+        let envelope = &emission.envelope;
+        let marked = if crate::graph::QueryChangeCodec::is_query_output(envelope) {
+            crate::graph::GraphProducerProgress::from_query_envelope(envelope)
+        } else {
+            crate::graph::GraphProducerProgress::from_envelope(envelope)
+        }
+        .map_err(|error| emission_error(node, format!("{error:#}")))?
+        .is_some();
+        if marked {
+            continue;
+        }
+        let output = &mut stamped.get_or_insert_with(|| emissions.to_vec())[index];
+        let sequence = output.envelope.system().sequence();
+        crate::graph::GraphProducerProgress::stamp(&mut output.envelope, identity, sequence)
+            .map_err(|error| emission_error(node, format!("{error:#}")))?;
+    }
+    Ok(stamped)
+}
+
 pub(super) fn validate_emissions(
     node: &NodeSnapshot,
     sequences: &mut BTreeMap<PortId, u64>,
@@ -286,6 +415,11 @@ pub(super) fn validate_emissions(
             ));
         }
         let sequence = emission.envelope.system().sequence();
+        // The graph marks every output with its producer's position, whose
+        // sequence starts at 1.
+        if sequence == 0 {
+            return Err(emission_error(node, "output sequence must be at least 1"));
+        }
         if pending
             .get(&emission.port)
             .is_some_and(|previous| sequence <= *previous)

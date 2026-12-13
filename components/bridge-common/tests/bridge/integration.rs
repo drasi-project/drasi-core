@@ -1366,7 +1366,7 @@ async fn sender_mapping_file_persists_gaps_rejects_expiry_and_configuration_chan
         )
     };
     let session = ProducerSession {
-        incarnation: uuid::Uuid::new_v4(),
+        incarnation: 1,
         producer: ComponentId::try_new("6098fde0-6751-5c81-8647-31b2b083b961")?,
         epoch: 1,
     };
@@ -1592,7 +1592,7 @@ async fn durable_sender_erase_removes_its_mapping_idempotently() -> Result<()> {
     let mut state = SenderState::new(config.contract(false), Some(mapping))?;
     state
         .bind_session(ProducerSession {
-            incarnation: uuid::Uuid::new_v4(),
+            incarnation: 1,
             producer: ComponentId::try_new("6098fde0-6751-5c81-8647-31b2b083b961")?,
             epoch: 1,
         })

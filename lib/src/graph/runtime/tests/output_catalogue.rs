@@ -34,6 +34,7 @@ fn fixture_id(name: &str) -> ComponentId {
         "normalized" => 16,
         "derived" => 17,
         "missing" => 18,
+        "kept" => 19,
         "feed-inventory-transformer" => 1_002,
         "feed-transformer" => 1_004,
         other => panic!("missing explicit fixture component ID for {other}"),
@@ -142,12 +143,12 @@ impl Shared {
 
     fn persistent(graph: &str, component: &str, epoch: u128, retention: usize) -> Arc<Self> {
         let mut shared = Self::new(component, epoch, retention);
-        Arc::get_mut(&mut shared).unwrap().producer = GraphProducerIdentity::for_epoch(
+        Arc::get_mut(&mut shared).unwrap().producer = GraphProducerIdentity::new(
             "output-tests".into(),
             graph.into(),
             fixture_id(component),
             StreamId::try_new(format!("{component}/out")).unwrap(),
-            uuid::Uuid::from_u128(epoch),
+            u64::try_from(epoch).unwrap(),
             true,
         )
         .unwrap();
@@ -158,12 +159,12 @@ impl Shared {
         Arc::new(Self {
             replay_mode: StdMutex::new(ReplayMode::Honest),
             advance_after_snapshot: AtomicBool::new(false),
-            producer: GraphProducerIdentity::for_epoch(
+            producer: GraphProducerIdentity::new(
                 "output-tests".into(),
                 "output-tests".into(),
                 fixture_id(reported),
                 StreamId::try_new(format!("{component}/out")).unwrap(),
-                uuid::Uuid::from_u128(epoch),
+                u64::try_from(epoch).unwrap(),
                 false,
             )
             .unwrap(),
@@ -314,12 +315,12 @@ impl ReplayProvider for InventoryReplay {
             (head, retained)
         };
         let mode = *self.0.replay_mode.lock().unwrap();
-        let foreign = GraphProducerIdentity::for_epoch(
+        let foreign = GraphProducerIdentity::new(
             self.0.producer.construction_scope().into(),
             self.0.producer.graph_id().into(),
             self.0.producer.component_id().clone(),
             self.0.producer.stream().clone(),
-            uuid::Uuid::from_u128(777),
+            777,
             false,
         )
         .unwrap();
@@ -878,12 +879,12 @@ async fn providers_report_typed_not_ready_gap_epoch_and_contract_errors() {
     );
 
     let other_epoch = OutputCursor::try_new(
-        GraphProducerIdentity::for_epoch(
+        GraphProducerIdentity::new(
             "output-tests".into(),
             "output-tests".into(),
             crate::test_fixtures::component_id(77),
             StreamId::try_new("source/out").unwrap(),
-            uuid::Uuid::from_u128(2),
+            2,
             false,
         )
         .unwrap(),
@@ -1382,11 +1383,7 @@ async fn absent_capabilities_are_retired_with_their_generation_not_reported_abse
     .unwrap();
     assert_retired(handle.snapshot().await);
     assert_retired(handle.committed_head().await);
-    assert_retired(
-        handle
-            .replay_after(&old_cursor(&uuid::Uuid::from_u128(1)))
-            .await,
-    );
+    assert_retired(handle.replay_after(&old_cursor(&1)).await);
     assert_retired(handle.catch_up().await);
     bounded(fixture.core.start_source_by_name(
         &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
@@ -1437,9 +1434,9 @@ async fn replacement_never_serves_the_replacements_data_through_an_old_handle() 
     fixture.core.shutdown().await.unwrap();
 }
 
-fn old_cursor(epoch: &uuid::Uuid) -> OutputCursor {
+fn old_cursor(epoch: &u64) -> OutputCursor {
     OutputCursor::try_new(
-        GraphProducerIdentity::for_epoch(
+        GraphProducerIdentity::new(
             "output-tests".into(),
             "output-tests".into(),
             fixture_id("plugin"),
@@ -1654,12 +1651,12 @@ async fn query_outputs_use_the_common_providers_over_existing_query_state() {
     assert_eq!(query_rows(&core, "query").await.len(), 2);
 
     let other_epoch = OutputCursor::try_new(
-        GraphProducerIdentity::for_epoch(
+        GraphProducerIdentity::new(
             first.cursor().producer().construction_scope().into(),
             first.cursor().producer().graph_id().into(),
             first.cursor().producer().component_id().clone(),
             first.cursor().producer().stream().clone(),
-            uuid::Uuid::new_v4(),
+            first.cursor().producer().incarnation() + 1,
             first.cursor().producer().persistent(),
         )
         .unwrap(),
@@ -2068,6 +2065,92 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
         [serde_json::json!({"name":"Alice"})]
     );
     core.shutdown().await.unwrap();
+}
+
+/// A persistent query keeps the incarnation the graph assigned its output
+/// with its state, and begins a new one when it starts on a store without
+/// that state.
+async fn persistent_query_incarnation(store: &std::path::Path) -> u64 {
+    let provider: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(
+        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+            store,
+            drasi_index_rocksdb::RocksIndexOptions::new(
+                false,
+                false,
+                drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
+                    .unwrap(),
+            ),
+        ),
+    );
+    let config = crate::config::RuntimeConfig::new(
+        crate::config::DrasiLibConfig {
+            allow_external_component_ids: true,
+            ..Default::default()
+        },
+        crate::indexes::IndexProviders::new(
+            [("persistent".into(), provider)],
+            Some(crate::indexes::StorageBackendRef::Named(
+                "persistent".into(),
+            )),
+        )
+        .unwrap(),
+        None,
+    );
+    let mut core = DrasiLib::new_with_middleware(
+        Arc::new(config),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    );
+    core.register_query_factory(crate::graph::test_query_factory())
+        .unwrap();
+    core.initialize().await.unwrap();
+    let graph_id = core.output_catalogue().unwrap().graph_id();
+    let inventory = Shared::persistent(&graph_id, "inventory", 1, 3);
+    inventory.apply("a", 1);
+    let source = add_source(&core, fixture_source("inventory", &inventory, BOTH, "out")).await;
+    source.start().await.unwrap();
+    let name = drasi_core_types::ComponentName::try_new("kept").expect("fixture component name");
+    let mut config = crate::Query::cypher(name.clone())
+        .query("MATCH (n:Item) RETURN n.count AS count")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("inventory").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build();
+    config.id = Some(fixture_id("kept"));
+    core.add_query(config).await.unwrap();
+    core.start_query_by_name(&name).await.unwrap();
+    core.component_by_name(&name)
+        .unwrap()
+        .wait_started()
+        .await
+        .unwrap();
+    let handle = core
+        .output_catalogue()
+        .unwrap()
+        .resolve(&endpoint_by_name(&core, "kept", "out"))
+        .unwrap();
+    let snapshot = wait_for_records(&handle, 1).await;
+    let producer = snapshot.cursor().producer().clone();
+    assert!(producer.persistent());
+    core.shutdown().await.unwrap();
+    producer.incarnation()
+}
+
+#[tokio::test]
+async fn a_persistent_query_keeps_its_incarnation_with_its_state() {
+    let kept = tempfile::tempdir().unwrap();
+    let first = persistent_query_incarnation(kept.path()).await;
+    assert_eq!(
+        persistent_query_incarnation(kept.path()).await,
+        first,
+        "a reopened query continues its numbering"
+    );
+    let lost = tempfile::tempdir().unwrap();
+    let renumbered = persistent_query_incarnation(lost.path()).await;
+    assert!(
+        renumbered > first,
+        "a query whose state is lost begins a new numbering above {first}, not {renumbered}"
+    );
 }
 
 /// The effective policy is the query's own, else the instance default, else Strict.

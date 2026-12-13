@@ -892,10 +892,38 @@ async fn transaction_graph(
         max_bytes: size(8 << 20),
         stopped_history_limit_bytes: None,
     });
-    let specification = factory.specification(id("source"), flat(&config, Some(port), false))?;
-    // The source's progress is its own port view, which the graph keeps from
-    // its queries' saved progress.
+    let mut specification =
+        factory.specification(id("source"), flat(&config, Some(port), false))?;
     let mut builder = ComponentBatch::builder();
+    // The journal kind requires persistent progress: the source keeps its
+    // port view, with its output's incarnation, in RocksDB.
+    if mode == TransactionMode::Replay {
+        let view = ResourceId::try_new("view")?;
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: view.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: "view".into(),
+            })?
+            .provide_resource(
+                view.clone(),
+                QueryIndexProviderResource::handle(
+                    ResourceRole::IndexBackend,
+                    Arc::new(RocksDbGraphIndexProvider::new(
+                        indexes.join("source-view"),
+                        RocksIndexOptions::new(
+                            false,
+                            false,
+                            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+                        ),
+                    )),
+                ),
+            )?;
+        specification
+            .dependencies
+            .insert("source_progress".into(), vec![view]);
+    }
     builder = builder
         .component(
             drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"),

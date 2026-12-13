@@ -209,7 +209,7 @@ impl Candidate {
             }
             let mut epoch = Sha256::new();
             epoch.update(b"drasi.delivery-epoch.graph.v1");
-            epoch.update(identity.incarnation().as_bytes());
+            epoch.update(identity.incarnation().to_be_bytes());
             return Ok(Self {
                 sequence: progress.sequence(),
                 digest: content_digest(envelope, codec, false)?,
@@ -242,7 +242,7 @@ impl Candidate {
         );
         let mut epoch = Sha256::new();
         epoch.update(b"drasi.delivery-epoch.v1");
-        epoch.update(incarnation.as_bytes());
+        epoch.update(incarnation.to_be_bytes());
         epoch.update(generation.to_be_bytes());
         epoch.update(identity.configuration_hash().to_be_bytes());
         Ok(Self {

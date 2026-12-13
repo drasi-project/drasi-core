@@ -468,10 +468,12 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
             pending: String::new(),
         };
         let initial = client.get(&snapshots).send().await?.error_for_status()?;
-        assert_eq!(
-            initial.headers()["x-drasi-output-epoch"].len(),
-            36,
-            "epoch UUID"
+        assert!(
+            initial.headers()["x-drasi-output-epoch"]
+                .to_str()?
+                .parse::<u64>()
+                .is_ok_and(|incarnation| incarnation > 0),
+            "the epoch is the producer's decimal incarnation"
         );
         assert!(initial.headers().get("x-drasi-query-sequence").is_none());
         assert_eq!(initial.json::<Value>().await?, json!([]));

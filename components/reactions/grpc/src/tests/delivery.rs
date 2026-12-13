@@ -46,6 +46,7 @@ fn batch(sequence: u64, rooms: usize) -> Result<DeliveryBatch> {
         "graph".into(),
         ComponentId::try_new(Q)?,
         StreamId::try_new("q/out")?,
+        1,
         true,
     )?;
     let mut input = input_of(sequence, rooms)?;

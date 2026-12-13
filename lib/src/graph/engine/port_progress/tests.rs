@@ -249,6 +249,7 @@ fn a_saved_view_round_trips_and_refuses_another_version() {
         ]),
         bootstrap_complete: true,
         reserved: BTreeMap::from([(stream("out"), 1 << 21)]),
+        incarnations: BTreeMap::from([(stream("out"), 1_765_000_000_000_000)]),
     };
     let bytes = recorded.encode().expect("encode");
     assert!(bytes.len() <= drasi_contracts::component::state::MAX_STATE_VALUE_BYTES);
@@ -1234,3 +1235,53 @@ both_flavors!(
 );
 
 mod catch_up;
+
+/// A restartable output's incarnation is assigned at its first start and
+/// saved with its port view: a restarted producer (a new view on the same
+/// store) keeps it, and one whose store was erased (recreated or reset) gets
+/// the new one assigned. A view without a persistent store keeps none.
+#[tokio::test]
+async fn a_restartable_outputs_incarnation_is_kept_with_its_port_view() {
+    let out = stream("source/out");
+    let store = Arc::new(Kept::default());
+    let first = port_view(&store);
+    assert_eq!(
+        first
+            .durable_incarnation(&out, || 100)
+            .await
+            .expect("assign"),
+        Some(100)
+    );
+    drop(first);
+    let restarted = port_view(&store);
+    assert_eq!(
+        restarted
+            .durable_incarnation(&out, || panic!("a kept incarnation is not assigned again"))
+            .await
+            .expect("keep"),
+        Some(100)
+    );
+    let erased = port_view(&Arc::new(Kept::default()));
+    assert_eq!(
+        erased
+            .durable_incarnation(&out, || 200)
+            .await
+            .expect("assign"),
+        Some(200)
+    );
+    let unstored = PortView::new(
+        id(SOURCE),
+        Arc::new(QuerySourceProgress::port_view(GRAPH, id(SOURCE), None).expect("view")),
+        ComponentRole::Source,
+        None,
+        &BTreeMap::from([(port("out"), out.clone())]),
+        Arc::new(Notify::new()),
+    );
+    assert_eq!(
+        unstored
+            .durable_incarnation(&out, || panic!("nothing keeps it"))
+            .await
+            .expect("none"),
+        None
+    );
+}

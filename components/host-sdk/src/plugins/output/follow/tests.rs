@@ -60,6 +60,12 @@ struct Fixture {
     released: Arc<AtomicUsize>,
 }
 
+/// Each call is another numbering of its output, as each start of a producer is.
+fn next_incarnation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn producer(component: &str) -> GraphProducerIdentity {
     let owner = ComponentId::try_new("2b3ece9c-f37f-5c0d-a27c-3188619c6edc").unwrap();
     let component_id = if component == "component" {
@@ -72,6 +78,7 @@ fn producer(component: &str) -> GraphProducerIdentity {
         "graph".into(),
         component_id,
         StreamId::try_new(format!("{component}/out")).unwrap(),
+        next_incarnation(),
         true,
     )
     .unwrap()
@@ -299,7 +306,7 @@ async fn retirement_ends_a_pending_next_and_every_later_one() {
 #[tokio::test(flavor = "current_thread")]
 async fn another_stream_and_an_exhausted_index_are_errors_not_panics() {
     let mut fixture = fixture(Vec::new());
-    let other_stream = GraphProducerIdentity::for_epoch(
+    let other_stream = GraphProducerIdentity::new(
         "scope".into(),
         "graph".into(),
         ComponentId::try_new("0b42dc44-5ffd-5636-8c14-64a9594fd816").unwrap(),

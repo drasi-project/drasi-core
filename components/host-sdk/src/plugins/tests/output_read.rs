@@ -101,6 +101,7 @@ fn producer_for(component: &ComponentId) -> GraphProducerIdentity {
         "graph".into(),
         component.clone(),
         StreamId::try_new(format!("{component}/out")).unwrap(),
+        1,
         true,
     )
     .unwrap()

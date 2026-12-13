@@ -71,6 +71,7 @@ fn persistent_identity() -> GraphProducerIdentity {
         "graph".into(),
         crate::test_fixtures::component_id(749),
         StreamId::try_new("out").unwrap(),
+        crate::graph::incarnations::assign(0),
         true,
     )
     .unwrap()
@@ -151,6 +152,7 @@ fn replay_receipt_and_identifier_limits_match_the_metadata_budget() {
             "x".repeat(256),
             crate::test_fixtures::component_id(775),
             definition.stream.clone(),
+            1,
             true,
         )
         .unwrap(),
@@ -162,6 +164,7 @@ fn replay_receipt_and_identifier_limits_match_the_metadata_budget() {
             "graph".into(),
             crate::test_fixtures::component_id(749),
             definition.stream.clone(),
+            1,
             true,
         )
         .unwrap(),
@@ -515,6 +518,7 @@ fn replay_identity_ignores_only_transport_and_immediate_query_completion_timings
         "graph".into(),
         crate::test_fixtures::component_id(77),
         StreamId::try_new("source").unwrap(),
+        1,
         true,
     )
     .unwrap();
@@ -564,6 +568,7 @@ async fn replay_rejects_unstable_missing_foreign_and_recovery_only_output_identi
         "graph".into(),
         crate::test_fixtures::component_id(749),
         StreamId::try_new("out").unwrap(),
+        1,
     )
     .unwrap();
     rejected(
@@ -602,10 +607,15 @@ async fn replay_rejects_unstable_missing_foreign_and_recovery_only_output_identi
         ReplayRejection::ProducerChanged,
     );
     let mut changed = stable.clone();
-    QueryRecoveryIdentity::try_new("graph", component.clone(), 42, Some(uuid::Uuid::new_v4()))
-        .unwrap()
-        .annotate(&mut changed, &component)
-        .unwrap();
+    QueryRecoveryIdentity::try_new(
+        "graph",
+        component.clone(),
+        42,
+        Some(crate::graph::incarnations::assign(0)),
+    )
+    .unwrap()
+    .annotate(&mut changed, &component)
+    .unwrap();
     rejected(
         channel.publish(&changed).await.unwrap_err(),
         ReplayRejection::MissingProgress,

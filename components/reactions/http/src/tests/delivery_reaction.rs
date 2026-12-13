@@ -81,6 +81,7 @@ fn batch(sequence: u64) -> Result<DeliveryBatch> {
         "graph".into(),
         ComponentId::try_new(OUTPUT_ID)?,
         StreamId::try_new(STREAM)?,
+        1,
         true,
     )?;
     let mut input = envelope(sequence, &[insert("r1", "one"), delete("r1")])?;

@@ -93,6 +93,12 @@ pub(crate) fn reader(reply: Vec<u8>, capability: OutputCapability) -> (Reader, A
     )
 }
 
+/// Each call is another numbering of its output, as each start of a producer is.
+fn next_incarnation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn producer(component: &str) -> GraphProducerIdentity {
     let owner = ComponentId::try_new("b74c84a1-457f-5f17-8e90-599086fc4c64").unwrap();
     let component_id = if component == "component" {
@@ -105,6 +111,7 @@ pub(crate) fn producer(component: &str) -> GraphProducerIdentity {
         "graph".into(),
         component_id,
         StreamId::try_new(format!("{component}/out")).unwrap(),
+        next_incarnation(),
         true,
     )
     .unwrap()

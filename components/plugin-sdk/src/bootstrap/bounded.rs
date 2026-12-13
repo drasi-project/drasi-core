@@ -76,6 +76,7 @@ mod tests {
             "graph".into(),
             ComponentId::try_new("30361edc-3edd-4da2-87a6-f229a3ac9baf")?,
             stream.clone(),
+            1,
         )?;
         let watermark = BootstrapWatermark::from_output(&OutputCursor::try_new(producer, 4)?);
         let completion = |watermarks| BootstrapCompletion {

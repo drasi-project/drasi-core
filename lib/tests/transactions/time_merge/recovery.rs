@@ -185,9 +185,14 @@ async fn buffered_work_pins_destination_membership_across_restart() {
 async fn configuration_changes_and_volatile_producers_are_rejected() {
     let directory = tempfile::tempdir().unwrap();
     let mut merger = durable(directory.path(), definition()).await;
-    let identity =
-        GraphProducerIdentity::volatile("test".into(), "test".into(), component(457), stream("a"))
-            .unwrap();
+    let identity = GraphProducerIdentity::volatile(
+        "test".into(),
+        "test".into(),
+        component(457),
+        stream("a"),
+        1,
+    )
+    .unwrap();
     let mut original = event("a", 1, 10);
     GraphProducerProgress::annotate(&mut original, &identity, 1).unwrap();
     assert!(merger.transform(input(original.clone())).await.is_err());

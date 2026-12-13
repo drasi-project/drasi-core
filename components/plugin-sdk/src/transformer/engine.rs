@@ -357,11 +357,14 @@ impl<L: TransformerLogic> Engine<L> {
             non_atomic,
             initialized: false,
             configuration,
+            // Its incarnation is taken at each start from the block the host
+            // assigned ([`TransformerOutput::next_incarnation`]).
             producer: GraphProducerIdentity::new(
                 scope.instance_id.clone(),
                 scope.graph_id.clone(),
                 request.id.clone(),
                 settings.stream.clone(),
+                1,
                 !volatile,
             )?,
             sequence: 0,
@@ -413,7 +416,10 @@ impl<L: TransformerLogic> Engine<L> {
         let existing_state = self.state.take();
         let logic = self.logic.clone();
         let configuration = self.configuration.clone();
-        let candidate = self.producer.clone();
+        let candidate = self
+            .producer
+            .clone()
+            .with_incarnation(self.output.next_incarnation()?)?;
         let restored = Arc::new(Mutex::new(None));
         let staged_rows = restored.clone();
         let output = self.output.clone();
@@ -464,6 +470,7 @@ impl<L: TransformerLogic> Engine<L> {
                         candidate.graph_id().to_owned(),
                         candidate.component_id().clone(),
                         candidate.stream().clone(),
+                        output.next_incarnation()?,
                         true,
                     )?
                 } else {
@@ -583,7 +590,8 @@ impl<L: TransformerLogic> Engine<L> {
                     // output. Its cursor cannot name the newly seeded view.
                     let producer = GraphProducerIdentity::new(
                         producer.construction_scope().to_owned(), producer.graph_id().to_owned(),
-                        producer.component_id().clone(), producer.stream().clone(), true,
+                        producer.component_id().clone(), producer.stream().clone(),
+                        output.next_incarnation()?, true,
                     )?;
                     context.stage_checkpoint(PRODUCER, 1, Some(&serde_json::to_vec(&producer)?)).await?;
                     (producer, false)

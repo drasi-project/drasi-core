@@ -63,6 +63,7 @@ fn trace_context_changes_neither_event_bytes_nor_receipt_digests() {
         "graph".into(),
         id("source"),
         stream("source"),
+        1,
         true,
     )
     .unwrap();

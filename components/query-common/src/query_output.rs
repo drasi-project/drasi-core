@@ -63,7 +63,7 @@ impl QueryOutputProvider {
             .map_err(|poisoned| OutputReadError::Failed(anyhow::Error::new(poisoned)))
     }
 
-    // The epoch is derived exactly as the query stamps it on published output.
+    // The epoch is the producer identity the query stamps on published output.
     fn head(&self, state: &QueryOutputState) -> ReadResult<OutputCursor> {
         if !state.ready {
             return Err(OutputReadError::NotReady(
@@ -74,15 +74,14 @@ impl QueryOutputProvider {
     }
 
     fn cursor(&self, state: &QueryOutputState) -> ReadResult<OutputCursor> {
-        if let Some(producer) = &state.producer {
-            return OutputCursor::try_new(producer.clone(), state.sequence);
-        }
-        let identity = state.identity.as_ref().ok_or_else(|| {
+        let producer = state.producer.clone().ok_or_else(|| {
             OutputReadError::NotReady("query output has no producer identity yet".into())
         })?;
-        let producer = identity
-            .output_producer(self.stream.clone(), state.generation)
-            .map_err(OutputReadError::Failed)?;
+        if producer.stream() != &self.stream {
+            return Err(OutputReadError::Failed(anyhow::anyhow!(
+                "query output producer belongs to another stream"
+            )));
+        }
         OutputCursor::try_new(producer, state.sequence)
     }
 

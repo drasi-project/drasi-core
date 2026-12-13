@@ -547,8 +547,17 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     }
     // Trace writes are outside the transaction: a later, interrupted transaction
     // can leave staged trace entries and legitimately execute again after rollback.
-    let mut restored_transaction = transaction(root, false).await?;
-    let duplicate = restored_transaction.transform(input(3, 5)?).await?;
+    // It reads the source through the source's persistent journal, as in
+    // the graph.
+    let mut restored_transaction = transaction_unstarted(root, false).await?;
+    restored_transaction
+        .start(&lifecycle_contexts::start().with_persistent_connections(
+            std::collections::BTreeSet::from([StreamId::try_new("source/out")?]),
+        ))
+        .await?;
+    let duplicate = restored_transaction
+        .transform(journaled_input(root, 3).await?)
+        .await?;
     restored_transaction.delivery_completed(&duplicate).await?;
     restored_transaction
         .stop(&lifecycle_contexts::stop())
@@ -583,6 +592,53 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
         ["20", "24", "28"]
     );
     Ok(())
+}
+
+/// The source's change `sequence` as the source journal holds it, with the
+/// producer marker the graph stamped on it, as the transaction received it.
+async fn journaled_input(root: &Path, sequence: u64) -> Result<InputEnvelope> {
+    let indexes = storage(&root.join("pipes"))
+        .create_indexes(
+            "connected",
+            &ComponentId::try_new("00000000-0000-0000-0000-000000000401")?,
+        )
+        .await?;
+    let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1024 * 1024).expect("codec limit"));
+    codec.register_schema(GraphChangeCodec::schema())?;
+    let definition = QosChannelDefinition {
+        stream: StreamId::try_new("source/out")?,
+        capacity: NonZeroUsize::new(1).expect("single-event capacity"),
+        durable: true,
+        retention: RetentionPolicy::Backpressure,
+    };
+    let channel = QosChannel::persistent(definition.clone(), indexes, codec, "journal").await?;
+    let resource = ResourceId::try_new("source")?;
+    let mut pipe = definition
+        .pipe(resource.clone(), "replayer", SubscriptionStart::Earliest)
+        .bind(&std::collections::BTreeMap::from([(
+            resource,
+            channel.resource(),
+        )]))
+        .await?;
+    let mut receiver = pipe.pipe.take_receiver()?;
+    let envelope = loop {
+        let (envelope, _, _) = tokio::time::timeout(Duration::from_secs(3), receiver.receive())
+            .await?
+            .context("the journal holds the change")?
+            .context("the journal holds the change")?
+            .into_parts();
+        if envelope.system().sequence() == sequence {
+            break envelope;
+        }
+    };
+    pipe.control.cancel();
+    drop((pipe, receiver));
+    channel.shutdown().await?;
+    Ok(InputEnvelope {
+        execution_context: Default::default(),
+        port: PortId::try_new("in")?,
+        envelope,
+    })
 }
 
 async fn deliver(query: &mut Query, output: &[OutputEnvelope]) -> Result<usize> {

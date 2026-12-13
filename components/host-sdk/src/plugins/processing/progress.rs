@@ -33,15 +33,26 @@ fn producer_key(stream: &StreamId) -> CheckpointKey {
     CheckpointKey::Stream(stream.clone()).associated(INPUT_PRODUCER)
 }
 
-async fn read_producer(
+/// The version of an input producer record that is the producer's own
+/// marker, and of one that is the graph's stamp of the numbering the input
+/// follows.
+const PRODUCER_MARKER: u64 = 1;
+const PRODUCER_STAMP: u64 = 2;
+
+/// The producer identity recorded for `stream`'s input, and whether it is
+/// the graph's stamp.
+async fn read_owner(
     store: &dyn CheckpointStore,
     stream: &StreamId,
-) -> Result<Option<drasi_contracts::GraphProducerIdentity>> {
+) -> Result<Option<(drasi_contracts::GraphProducerIdentity, bool)>> {
     store
         .read_checkpoint(&producer_key(stream))
         .await?
         .map(|saved| {
-            anyhow::ensure!(saved.sequence == 1, "invalid input producer version");
+            anyhow::ensure!(
+                saved.sequence == PRODUCER_MARKER || saved.sequence == PRODUCER_STAMP,
+                "invalid input producer version"
+            );
             let producer: drasi_contracts::GraphProducerIdentity = serde_json::from_slice(
                 saved
                     .source_position
@@ -49,9 +60,19 @@ async fn read_producer(
                     .context("missing input producer identity")?,
             )?;
             producer.validate()?;
-            Ok(producer)
+            Ok((producer, saved.sequence == PRODUCER_STAMP))
         })
         .transpose()
+}
+
+async fn read_producer(
+    store: &dyn CheckpointStore,
+    stream: &StreamId,
+) -> Result<Option<drasi_contracts::GraphProducerIdentity>> {
+    Ok(read_owner(store, stream)
+        .await?
+        .filter(|(_, stamped)| !stamped)
+        .map(|(producer, _)| producer))
 }
 
 pub(super) fn reserved(key: &str) -> bool {
@@ -74,6 +95,8 @@ pub(super) struct Progress {
     non_atomic: bool,
     deferred: Mutex<Option<Box<DeferredProgress>>>,
     bootstrap_ports: Mutex<Option<BootstrapPorts>>,
+    /// The producer streams whose connection provides `persistence`.
+    journaled: Mutex<std::collections::BTreeSet<StreamId>>,
 }
 
 #[derive(Clone)]
@@ -202,6 +225,14 @@ impl Drop for Call {
 }
 
 impl Progress {
+    pub(super) fn set_persistent_connections(
+        &self,
+        streams: std::collections::BTreeSet<StreamId>,
+    ) -> Result<()> {
+        *self.journaled.lock_checked("journaled inputs")? = streams;
+        Ok(())
+    }
+
     pub(super) fn with_reader(
         graph: String,
         component: ComponentId,
@@ -247,6 +278,7 @@ impl Progress {
             port,
             serial: tokio::sync::Mutex::new(()),
             non_atomic,
+            journaled: Mutex::new(std::collections::BTreeSet::new()),
             deferred: Mutex::new(None),
             bootstrap_ports: Mutex::default(),
             volatile_store: volatile.then(|| Arc::new(
@@ -606,16 +638,24 @@ impl Draft {
             "input uses another progress port"
         );
         let reader = self.progress.owner_reader();
-        let progress = GraphInputProgress::for_query(&input.envelope, Some(&reader))?;
+        let mut progress = GraphInputProgress::for_query(&input.envelope, Some(&reader))?;
         let store = self.checkpoint_store(resources)?;
         let saved = store
             .read_checkpoint(&self.key(progress.identity())?)
             .await?;
-        let producer = read_producer(store.as_ref(), progress.owner_stream()).await?;
-        progress.validate_durability(store.is_persistent())?;
-        progress.validate_owner(
+        let owner = read_owner(store.as_ref(), progress.owner_stream()).await?;
+        let journaled = self
+            .progress
+            .journaled
+            .lock_checked("journaled inputs")?
+            .contains(progress.stream());
+        progress.validate_durability(store.is_persistent(), journaled)?;
+        progress.validate_owner_record(
             saved.as_ref().map(|saved| saved.sequence),
-            producer.as_ref(),
+            owner
+                .as_ref()
+                .map(|(identity, stamped)| (identity, *stamped)),
+            journaled,
         )?;
         let duplicate = progress.is_duplicate(saved.as_ref(), None, Some(&reader))?;
         let source_id = match progress.identity() {
@@ -651,20 +691,25 @@ impl Draft {
             .lock_checked("prepared input progress")?
             .take()
             .context("no prepared input progress")?;
-        if let Some(producer) = input.producer() {
+        if let Some((producer, stamped)) = input.owner_record() {
             self.checkpoint_store(resources)?
                 .stage_checkpoint(
                     &producer_key(input.owner_stream()),
-                    1,
+                    if stamped {
+                        PRODUCER_STAMP
+                    } else {
+                        PRODUCER_MARKER
+                    },
                     Some(&serde_json::to_vec(producer)?.into()),
                 )
                 .await?;
         }
-        self.stage(
+        self.stage_position(
             resources,
             input.identity().clone(),
             input.checkpoint(),
             None,
+            input.starts_numbering(),
         )
         .await?;
         self.stage_input_transports(resources, &input).await
@@ -799,7 +844,7 @@ impl Draft {
                 key == self.progress.key(&input)?,
                 "noncanonical stored input progress key"
             );
-            Self::insert(&mut snapshot, input, checkpoint)?;
+            Self::insert(&mut snapshot, input, checkpoint, false)?;
         }
         drasi_plugin_sdk::__host::progress::encode_snapshot(&snapshot)?;
         let mut state = self.state.lock_checked("staged input progress")?;
@@ -811,10 +856,13 @@ impl Draft {
         Ok(())
     }
 
+    /// Records `checkpoint` for `key`; it may be below the recorded one only
+    /// when it begins a new numbering of the producer (`renumbered`).
     fn insert(
         snapshot: &mut SourceProgressSnapshot,
         key: SourceProgressKey,
         checkpoint: SourceCheckpoint,
+        renumbered: bool,
     ) -> Result<()> {
         anyhow::ensure!(
             checkpoint
@@ -823,7 +871,7 @@ impl Draft {
                 .is_none_or(|position| position.len() <= MAX_SOURCE_POSITION_BYTES),
             "input progress position exceeds its byte limit"
         );
-        if let Some(saved) = snapshot.checkpoints.get(&key) {
+        if let Some(saved) = snapshot.checkpoints.get(&key).filter(|_| !renumbered) {
             anyhow::ensure!(
                 checkpoint.sequence >= saved.sequence
                     && (checkpoint.sequence != saved.sequence
@@ -843,6 +891,18 @@ impl Draft {
         checkpoint: SourceCheckpoint,
         transport: Option<(StreamId, u64)>,
     ) -> Result<()> {
+        self.stage_position(resources, key, checkpoint, transport, false)
+            .await
+    }
+
+    async fn stage_position(
+        &self,
+        resources: &IndexBundle,
+        key: SourceProgressKey,
+        checkpoint: SourceCheckpoint,
+        transport: Option<(StreamId, u64)>,
+        renumbered: bool,
+    ) -> Result<()> {
         self.epoch.ensure_current()?;
         let mut snapshot = self
             .state
@@ -861,7 +921,7 @@ impl Draft {
             keys.extend(self.epoch.publication.reader().relayed_keys(&key));
         }
         for key in keys {
-            Self::insert(&mut snapshot, key.clone(), checkpoint.clone())?;
+            Self::insert(&mut snapshot, key.clone(), checkpoint.clone(), renumbered)?;
             self.checkpoint_store(resources)?
                 .stage_checkpoint(
                     &self.key(&key)?,

@@ -63,7 +63,7 @@ use serde_json::{json, Value};
 
 const INSTANCE: &str = "plugin-storedproc-crash";
 const CASE: &str = "DRASI_STOREDPROC_CRASH_CASE";
-const PERSISTENT: &str = "0f6b8f39-6a55-4a43-9f3a-6d1c3b2e7a10";
+const PERSISTENT: u64 = 1_700_000_000_000_000;
 const TEMPLATE: &str =
     "CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})";
 
@@ -109,7 +109,7 @@ struct Case {
     ledger: PathBuf,
     alias: String,
     first_id: i64,
-    incarnation: String,
+    incarnation: u64,
 }
 
 const BATCH: i64 = 3;
@@ -167,23 +167,14 @@ fn id(value: &str) -> ComponentId {
     ComponentId::try_new(mysql::fixture_id(value)).expect("fixture id")
 }
 
-/// A new UUID for each in-memory producer run.
-fn fresh_incarnation() -> String {
+/// A new incarnation for each in-memory producer run.
+fn fresh_incarnation() -> u64 {
     static RUN: AtomicUsize = AtomicUsize::new(0);
-    let nanos = std::time::SystemTime::now()
+    let micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock after the epoch")
-        .as_nanos();
-    let run = RUN.fetch_add(1, Ordering::Relaxed) as u128;
-    let bits = (nanos << 16) ^ run ^ (u128::from(std::process::id()) << 96);
-    format!(
-        "{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}",
-        (bits >> 96) as u32,
-        (bits >> 80) as u16,
-        (bits >> 68) as u16 & 0xfff,
-        (bits >> 56) as u16 & 0xfff,
-        bits as u64 & 0xffff_ffff_ffff
-    )
+        .as_micros();
+    u64::try_from(micros).expect("microseconds fit") + RUN.fetch_add(1, Ordering::Relaxed) as u64
 }
 
 fn scope() -> drasi_plugin_sdk::wire::Scope {
@@ -624,7 +615,7 @@ async fn qualify(
         alias,
         first_id,
         incarnation: match producer {
-            Producer::Persistent => PERSISTENT.into(),
+            Producer::Persistent => PERSISTENT,
             Producer::Volatile => fresh_incarnation(),
         },
     };

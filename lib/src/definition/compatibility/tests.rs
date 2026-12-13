@@ -432,7 +432,7 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/restartable}\ntransformers:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/claiming}\ntransformers:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
     refused(
         text,
         &host(),
@@ -446,6 +446,51 @@ fn qos_replay_recovery_requires_a_persistent_channel() {
         ),
         &host(),
     );
+}
+
+/// M1.o: a `qos` pipe's replay `recovery` receives its producer's outputs
+/// again by their identity, so the producer's output identity must be
+/// durable. A restartable producer without one, a producer with none and a
+/// volatile one are refused at `pipe.recovery`, naming what they provide.
+#[test]
+fn qos_replay_recovery_requires_a_durable_producer_identity() {
+    const RECOVERY: &str = ", recovery: {kind: replay, receiptCapacity: 4}";
+    let read = |producer: &str| {
+        format!(
+            "  r: {{kind: test/passthrough, inputs: [{{from: {producer}, pipe: {{kind: qos, storage: main, capacity: 8{RECOVERY}}}}}]}}\n"
+        )
+    };
+    let source = |kind: &str| {
+        format!(
+            "version: 1\n{STORES}sources:\n  feed: {{kind: {kind}}}\ntransformers:\n{}",
+            read("feed")
+        )
+    };
+    // A volatile producer: a reader without its store gives a volatile identity.
+    let volatile = format!(
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ntransformers:\n  feed: {{kind: test/durable-reader, inputs: [counter]}}\n{}",
+        read("feed")
+    );
+    for (text, provided) in [
+        (source("test/restartable"), "provides no output identity"),
+        (source("test/feed"), "provides no output identity"),
+        (volatile, "provides only `outputIdentity(volatile)`"),
+    ] {
+        let message = refused(
+            &text,
+            &host(),
+            "transformers.r.inputs[0].pipe.recovery",
+            "M1.o",
+        );
+        assert!(
+            message.contains("requires `outputIdentity(durable)` of `feed`")
+                && message.contains(provided),
+            "{message}"
+        );
+    }
+    accepted(&source("test/claiming"), &host());
+    // Without `recovery` nothing is asked of the producer's identity.
+    accepted(&source("test/feed").replace(RECOVERY, ""), &host());
 }
 
 // --- (c) Scope -----------------------------------------------------------

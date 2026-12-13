@@ -61,6 +61,17 @@ fn source(journal: &ConfigurationJournal) -> ConfigurationChangesSource {
     ConfigurationChangesSource::new(journal.clone(), INSTANCE, GRAPH, id, stream).unwrap()
 }
 
+/// A source started as the graph starts it, with the incarnation the graph
+/// assigns its output.
+async fn started(journal: &ConfigurationJournal) -> ConfigurationChangesSource {
+    let mut source = source(journal);
+    source
+        .start(&crate::test_support::lifecycle_contexts::start())
+        .await
+        .unwrap();
+    source
+}
+
 /// The revision `envelope` publishes: its sequence, its position, its
 /// producer progress and its change node all agree.
 fn revision(envelope: &ChangeEnvelope, producer: &GraphProducerIdentity) -> u64 {
@@ -89,8 +100,8 @@ fn revision(envelope: &ChangeEnvelope, producer: &GraphProducerIdentity) -> u64 
 #[tokio::test]
 async fn each_committed_revision_is_published_once_in_order() {
     let (journal, committed) = journal(2, false).await;
-    let mut source = source(&journal);
-    let producer = source.output.producer.clone();
+    let mut source = started(&journal).await;
+    let producer = source.output.producer().unwrap();
     assert_eq!(source.begin(), 2);
     commit(&journal, &committed, 2).await;
     let mut published = Vec::new();
@@ -114,9 +125,18 @@ async fn each_committed_revision_is_published_once_in_order() {
 #[tokio::test]
 async fn a_reader_starts_from_the_state_at_a_revision_or_the_journal_after_one() {
     let (journal, committed) = journal(3, false).await;
-    let mut source = source(&journal);
+    let mut source = self::source(&journal);
     let output = source.output.clone();
-    // A reader can take its starting state before the source starts.
+    // The output of a memory journal has no incarnation until the graph
+    // assigns one at start, so a reader cannot take its starting state
+    // before then.
+    let refused = output.snapshot().await.unwrap_err();
+    assert!(refused.to_string().contains("no incarnation"), "{refused}");
+    source
+        .start(&crate::test_support::lifecycle_contexts::start())
+        .await
+        .unwrap();
+    let producer = output.producer().unwrap();
     let snapshot = output.snapshot().await.unwrap();
     assert_eq!(snapshot.cursor().sequence(), 3);
     let labels: std::collections::BTreeSet<String> = snapshot
@@ -139,7 +159,7 @@ async fn a_reader_starts_from_the_state_at_a_revision_or_the_journal_after_one()
         "the live changes follow the starting state"
     );
     let live = source.next().await.unwrap().unwrap();
-    assert_eq!(revision(&live.envelope, &output.producer), 4);
+    assert_eq!(revision(&live.envelope, &producer), 4);
 
     let head = output.committed_head().await.unwrap();
     assert_eq!(head.sequence(), 4);
@@ -147,7 +167,7 @@ async fn a_reader_starts_from_the_state_at_a_revision_or_the_journal_after_one()
     let replayed: Vec<_> = replay
         .envelopes()
         .iter()
-        .map(|envelope| revision(envelope, &output.producer))
+        .map(|envelope| revision(envelope, &producer))
         .collect();
     assert_eq!(replayed, vec![2, 3, 4]);
     assert!(output
@@ -162,36 +182,53 @@ async fn a_reader_starts_from_the_state_at_a_revision_or_the_journal_after_one()
     ));
 }
 
-/// A durable store keeps the revisions, so a source built again after a
-/// restart keeps its epoch and replays from a reader's revision; a memory
-/// store's source starts a new epoch.
+/// A durable store keeps the revisions and, beside them, the incarnation the
+/// graph assigned the output at its first start: a source built again after a
+/// restart keeps it and replays from a reader's revision. A store that lost
+/// its journal gives the output a new one; a memory store's source starts a
+/// new one with each object.
 #[tokio::test]
 async fn a_restarted_source_replays_from_a_revision_of_a_durable_journal() {
     let (durable, _committed) = journal(3, true).await;
-    let reader = source(&durable)
-        .output
-        .committed_head()
-        .await
-        .unwrap()
-        .at_sequence(1);
-    let restarted = source(&durable).output.clone();
+    let first = started(&durable).await.output.clone();
+    let reader = first.committed_head().await.unwrap().at_sequence(1);
+    let kept = first.producer().unwrap();
+    assert_eq!(
+        durable.store.journal_incarnation().await.unwrap(),
+        Some(kept.incarnation())
+    );
+    let restarted = started(&durable).await.output.clone();
     let replay = restarted.replay_after(&reader).await.unwrap();
+    let producer = restarted.producer().unwrap();
+    assert_eq!(producer, kept, "the restarted source keeps its incarnation");
     let replayed: Vec<_> = replay
         .envelopes()
         .iter()
-        .map(|envelope| revision(envelope, &restarted.producer))
+        .map(|envelope| revision(envelope, &producer))
         .collect();
     assert_eq!(replayed, vec![2, 3]);
+    let (lost, _committed) = journal(3, true).await;
+    assert!(
+        started(&lost)
+            .await
+            .output
+            .producer()
+            .unwrap()
+            .incarnation()
+            > kept.incarnation(),
+        "a store that lost the journal gives its output a new incarnation"
+    );
 
     let (volatile, _committed) = journal(3, false).await;
-    let reader = source(&volatile)
+    let reader = started(&volatile)
+        .await
         .output
         .committed_head()
         .await
         .unwrap()
         .at_sequence(1);
     assert!(matches!(
-        source(&volatile).output.replay_after(&reader).await,
+        started(&volatile).await.output.replay_after(&reader).await,
         Err(OutputReadError::EpochChanged { .. })
     ));
 }
@@ -200,7 +237,7 @@ async fn a_restarted_source_replays_from_a_revision_of_a_durable_journal() {
 async fn history_the_journal_no_longer_holds_is_a_gap() {
     let retention = crate::management::memory::MEMORY_JOURNAL_RETENTION.get();
     let (journal, _committed) = journal(retention + 1, false).await;
-    let output = source(&journal).output.clone();
+    let output = started(&journal).await.output.clone();
     let head = output.committed_head().await.unwrap();
     assert!(matches!(
         output.replay_after(&head.at_sequence(0)).await,

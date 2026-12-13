@@ -72,6 +72,141 @@ pub(super) struct Outgoing {
     pub(super) journal: Option<Arc<port_progress::JournalMember>>,
 }
 
+/// The persistent `qos` channels each output port of `producer` reaches: on
+/// its own edges, or behind the stateless relays it feeds, whose journaled
+/// entries carry its marker in their history.
+pub(super) type ReachedChannels = BTreeMap<PortId, Vec<Arc<crate::graph::QosChannel>>>;
+
+impl Graph {
+    pub(super) fn reached_channels(&self, node: &NodeSnapshot) -> ReachedChannels {
+        let mut reached = ReachedChannels::new();
+        for port in node.output_streams.keys() {
+            let mut channels = Vec::new();
+            let mut visited = BTreeSet::new();
+            let mut pending = vec![(node.descriptor.id().clone(), Some(port.clone()))];
+            while let Some((component, port)) = pending.pop() {
+                if !visited.insert((component.clone(), port.clone())) {
+                    continue;
+                }
+                for edge in self.edges.values().filter(|edge| {
+                    edge.definition.from.component == component
+                        && port
+                            .as_ref()
+                            .is_none_or(|port| &edge.definition.from.port == port)
+                }) {
+                    if let DesiredPipe::Qos(config) = &edge.pipe {
+                        if let Some(channel) = self
+                            .resource_handles
+                            .get(&config.resource)
+                            .and_then(|handle| handle.get::<crate::graph::QosChannel>().ok())
+                        {
+                            channels.push(channel);
+                        }
+                    }
+                    let target = &edge.definition.to.component;
+                    if self.ids.get(target).is_some_and(|index| {
+                        crate::graph::ProducerBoundary::of(&self.nodes[*index])
+                            == crate::graph::ProducerBoundary::Relay
+                            && self.nodes[*index].role == ComponentRole::Transformer
+                    }) {
+                        pending.push((target.clone(), None));
+                    }
+                }
+            }
+            reached.insert(port.clone(), channels);
+        }
+        reached
+    }
+}
+
+/// Assigns each output port of a component object that has none its
+/// incarnation ([`super::output_durability`]). The graph keeps a restartable
+/// output's incarnation from its first start in the producer's persistent
+/// progress (its port view's store), and assigns a new one when that
+/// progress is lost; a producer that claims to keep its progress but binds
+/// none persistent is refused. A producer that keeps its own durable
+/// identity uses the assignment only when it has none stored with its data.
+/// Any other output gets a new one above the highest the persistent
+/// channels it reaches recorded for it (`reached`), so a restarted
+/// producer's new numbering follows what they and their readers hold.
+pub(super) async fn assign_output_incarnations(
+    node: &NodeSnapshot,
+    declaration: Option<&drasi_contracts::InstanceDeclaration>,
+    incarnations: &mut BTreeMap<PortId, u64>,
+    reached: &ReachedChannels,
+    port_view: Option<&port_progress::PortView>,
+) -> anyhow::Result<()> {
+    for (port, stream) in &node.output_streams {
+        if incarnations.contains_key(port) {
+            continue;
+        }
+        let mut floor = 0;
+        for channel in reached.get(port).into_iter().flatten() {
+            floor = floor.max(channel.recorded_incarnation(stream).await?);
+        }
+        let incarnation = match super::output_durability(node, declaration, port)? {
+            super::OutputDurability::KeptByGraph => {
+                let kept = match port_view {
+                    Some(view) => {
+                        view.durable_incarnation(stream, || {
+                            crate::graph::incarnations::assign(floor)
+                        })
+                        .await?
+                    }
+                    None => None,
+                };
+                kept.ok_or_else(|| {
+                    anyhow::anyhow!(
+                        concat!(
+                            "output {} ({}) of {} provides restartableOutput and its component ",
+                            "persistence, but it keeps no persistent progress, so the graph has ",
+                            "nowhere to keep its incarnation: bind persistent progress, or do ",
+                            "not claim a durable output"
+                        ),
+                        port,
+                        stream,
+                        node.descriptor.id()
+                    )
+                })?
+            }
+            super::OutputDurability::Volatile | super::OutputDurability::KeptByProducer => {
+                crate::graph::incarnations::assign(floor)
+            }
+        };
+        incarnations.insert(port.clone(), incarnation);
+    }
+    Ok(())
+}
+
+/// The output streams of the producers whose connection to `consumer`
+/// provides `persistence`.
+pub(super) fn persistent_connections(
+    snapshot: &GraphSnapshot,
+    consumer: &ComponentId,
+) -> BTreeSet<StreamId> {
+    snapshot
+        .edges
+        .iter()
+        .filter(|edge| &edge.definition.to.component == consumer)
+        .filter(|edge| {
+            drasi_contracts::connection_provides(
+                &drasi_contracts::InstanceClaims::default(),
+                &edge.definition.from.port,
+                &edge.capabilities,
+            )
+            .contains(&drasi_contracts::Capability::Persistence)
+        })
+        .filter_map(|edge| {
+            snapshot
+                .nodes
+                .iter()
+                .find(|node| node.descriptor.id() == &edge.definition.from.component)
+                .and_then(|node| node.output_streams.get(&edge.definition.from.port))
+                .cloned()
+        })
+        .collect()
+}
+
 pub(super) fn output_destination(
     edge: &EdgeDefinition,
     pipe: &DesiredPipe,

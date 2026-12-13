@@ -522,7 +522,7 @@ async fn storedproc_rejects_template_injection_at_construction() -> Result<()> {
 /// query emits it: no persistent progress and a per-run incarnation in its
 /// recovery identity. (The transactional source requires persistent owner
 /// progress, so the output is encoded directly.)
-fn volatile_output(incarnation: &str, sequence: u64, id: i64, name: &str) -> Result<InputEnvelope> {
+fn volatile_output(incarnation: u64, sequence: u64, id: i64, name: &str) -> Result<InputEnvelope> {
     use drasi_core::evaluation::{
         context::QueryPartEvaluationContext, variable_value::VariableValue,
     };
@@ -569,8 +569,8 @@ async fn storedproc_delivers_in_memory_queries_only_at_least_once_by_opt_in() ->
     prepare_destination(&database).await?;
     let directory = tempfile::tempdir()?;
     let graph = "volatile-graph";
-    const FIRST: &str = "5e0c1d2a-3b4c-4d5e-8f60-718293a4b501";
-    const SECOND: &str = "5e0c1d2a-3b4c-4d5e-8f60-718293a4b502";
+    const FIRST: u64 = 1_700_000_000_000_001;
+    const SECOND: u64 = 1_700_000_000_000_002;
     let first = volatile_output(FIRST, 1, 1, "volatile")?;
 
     // Without opt-in the consumer refuses the volatile producer permanently,

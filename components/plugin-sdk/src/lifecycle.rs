@@ -60,6 +60,7 @@ pub struct StartContext {
     unconnected_inputs: bool,
     state_subscribers: bool,
     output_sequence_floors: BTreeMap<PortId, u64>,
+    output_incarnations: BTreeMap<PortId, u64>,
 }
 
 /// Context for [`crate::PluginComponent::pause`].
@@ -128,6 +129,7 @@ impl StartContext {
             unconnected_inputs: false,
             state_subscribers: false,
             output_sequence_floors: BTreeMap::new(),
+            output_incarnations: BTreeMap::new(),
         }
     }
 
@@ -182,6 +184,32 @@ impl StartContext {
         &self.output_sequence_floors
     }
 
+    /// Reports the incarnation the host assigned each output port.
+    pub fn with_output_incarnations(mut self, incarnations: BTreeMap<PortId, u64>) -> Self {
+        self.output_incarnations = incarnations;
+        self
+    }
+
+    /// Returns the incarnation the host's graph assigned each output port:
+    /// a producer without a kept identity for a port begins its numbering
+    /// with it (`GraphProducerIdentity`'s incarnation). Plugins never choose
+    /// an incarnation; the same object gets the same one at every start.
+    pub fn output_incarnations(&self) -> &BTreeMap<PortId, u64> {
+        &self.output_incarnations
+    }
+
+    /// The incarnation the host assigned output `port`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the host assigned the port none.
+    pub fn output_incarnation(&self, port: &PortId) -> anyhow::Result<u64> {
+        self.output_incarnations
+            .get(port)
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("the host assigned output '{port}' no incarnation"))
+    }
+
     /// Returns the resolved activation credentials, present only when the factory declares
     /// activation credentials. Never persist them or copy them into configuration.
     pub fn credentials(&self) -> Option<&Credentials> {
@@ -209,6 +237,7 @@ impl std::fmt::Debug for StartContext {
             )
             .field("fresh_start", &self.fresh_start)
             .field("output_sequence_floors", &self.output_sequence_floors)
+            .field("output_incarnations", &self.output_incarnations)
             .finish()
     }
 }

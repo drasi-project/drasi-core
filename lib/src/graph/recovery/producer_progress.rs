@@ -64,8 +64,65 @@ pub struct GraphInputProgress {
     pub(crate) sequence: u64,
     pub(crate) position: Option<Bytes>,
     pub(crate) producer: Option<GraphProducerIdentity>,
+    /// Without a producer marker of its own, the graph's stamp of the output
+    /// whose numbering `sequence` follows: the immediate producer's, or the
+    /// origin's on a bound path. Its incarnation orders the input's position.
+    numbering: Option<GraphProducerIdentity>,
     volatile_producer: bool,
     pub(in crate::graph) positioned: Option<Box<PositionedInput>>,
+    order: InputOrder,
+}
+
+/// The version of a recorded input owner that is a producer's own marker.
+const OWNER_PRODUCER: u64 = 1;
+/// The version of a recorded input owner that is the graph's stamp.
+const OWNER_STAMP: u64 = 2;
+
+/// The producer identity a reader recorded for an input (its owner record),
+/// and whether it is the graph's stamp rather than the producer's own marker.
+pub(in crate::graph) fn recorded_owner(
+    checkpoint: &SourceCheckpoint,
+) -> anyhow::Result<(GraphProducerIdentity, bool)> {
+    anyhow::ensure!(
+        checkpoint.sequence == OWNER_PRODUCER || checkpoint.sequence == OWNER_STAMP,
+        "invalid input producer identity version"
+    );
+    let stored: GraphProducerIdentity = serde_json::from_slice(
+        checkpoint
+            .source_position
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("missing input producer identity"))?,
+    )?;
+    stored.validate()?;
+    Ok((stored, checkpoint.sequence == OWNER_STAMP))
+}
+
+/// The graph's stamp of `stream`'s output in `input`'s history.
+fn stamp_of(input: &ChangeEnvelope, stream: &StreamId) -> Option<GraphProducerIdentity> {
+    GraphProducerProgress::of_stream(input, stream)
+        .ok()
+        .flatten()
+        .filter(GraphProducerProgress::is_stamped)
+        .map(|progress| progress.identity().clone())
+}
+
+/// How an input's producer position relates to the one the reader recorded
+/// from that producer, both `(incarnation, sequence)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InputOrder {
+    /// The same numbering (or none recorded): the sequences decide.
+    Recorded,
+    /// A higher incarnation: a new numbering, after everything recorded.
+    NewNumbering,
+    /// A lower incarnation sent again from a journal: already handled.
+    Resent,
+}
+
+/// The producer identity a reader recorded for an input, and whether it is
+/// the graph's stamp rather than the producer's own marker.
+struct RecordedOwner {
+    identity: GraphProducerIdentity,
+    stamped: bool,
 }
 
 pub(in crate::graph) struct PositionedInput {
@@ -124,6 +181,11 @@ impl GraphInputProgress {
         watermark: Option<u64>,
         owner: Option<&crate::graph::QuerySourceProgress>,
     ) -> anyhow::Result<bool> {
+        match self.order {
+            InputOrder::NewNumbering => return Ok(false),
+            InputOrder::Resent => return Ok(true),
+            InputOrder::Recorded => {}
+        }
         if let Some(handled) = owner
             .map(|owner| owner.position_handled(self, saved))
             .transpose()?
@@ -151,7 +213,9 @@ impl GraphInputProgress {
     }
 
     pub(in crate::graph) fn from_stream(input: &ChangeEnvelope, sequence: u64) -> Self {
-        Self::from_system(input.system(), sequence)
+        let mut progress = Self::from_system(input.system(), sequence);
+        progress.numbering = stamp_of(input, input.system().stream());
+        progress
     }
 
     fn from_system(system: &Arc<SystemMetadata>, sequence: u64) -> Self {
@@ -164,8 +228,10 @@ impl GraphInputProgress {
             sequence,
             position: system.source_position().cloned(),
             producer: None,
+            numbering: None,
             volatile_producer: false,
             positioned: None,
+            order: InputOrder::Recorded,
         }
     }
 
@@ -211,13 +277,13 @@ impl GraphInputProgress {
                     == owner.identity.query_id(),
                 "query input metadata does not match its producer identity"
             );
-            return Ok((
-                Self::from_stream(
-                    input,
-                    crate::graph::QueryChangeCodec::query_sequence(input)?,
-                ),
-                Some(owner),
-            ));
+            let mut progress = Self::from_stream(
+                input,
+                crate::graph::QueryChangeCodec::query_sequence(input)?,
+            );
+            // The query's recovery identity orders its sequence.
+            progress.numbering = None;
+            return Ok((progress, Some(owner)));
         }
         if input.changes().schema() == GraphChangeCodec::schema().descriptor() {
             Ok((Self::from_envelope(input)?, None))
@@ -249,12 +315,15 @@ impl GraphInputProgress {
                 sequence: progress.sequence(),
                 position: None,
                 producer: Some(progress.identity().clone()),
+                numbering: None,
                 volatile_producer: !progress.identity().persistent(),
                 positioned: None,
+                order: InputOrder::Recorded,
             });
         }
         if distinct_lineage {
             let mut progress = Self::from_system(system, system.sequence());
+            progress.numbering = stamp_of(input, system.stream());
             // Inherited source metadata is causal history, not this producer's cursor.
             progress.position = None;
             // Lineage alone does not declare durability; an explicit volatile
@@ -273,8 +342,10 @@ impl GraphInputProgress {
                 sequence,
                 position: system.source_position().cloned(),
                 producer: None,
+                numbering: stamp_of(input, system.stream()),
                 volatile_producer: false,
                 positioned: None,
+                order: InputOrder::Recorded,
             });
         }
         let raw = GraphChangeCodec::source_metadata(input)?;
@@ -301,8 +372,10 @@ impl GraphInputProgress {
                 .map(|position| Bytes::copy_from_slice(position))
                 .or_else(|| system.source_position().cloned()),
             producer: None,
+            numbering: stamp_of(input, system.stream()),
             volatile_producer: false,
             positioned: None,
+            order: InputOrder::Recorded,
         })
     }
 
@@ -416,6 +489,13 @@ impl GraphInputProgress {
                 streams: boundary.path.clone(),
             };
         }
+        // The bound path follows its origin's numbering, unless the origin
+        // marks its own or the query's recovery identity orders it.
+        self.numbering = if self.producer.is_none() && !query_progress {
+            stamp_of(input, origin.stream())
+        } else {
+            None
+        };
         self.transport_sequence = Some(input.system().sequence());
         self.positioned = Some(Box::new(PositionedInput {
             policy: boundary.policy,
@@ -447,6 +527,12 @@ impl GraphInputProgress {
         self.producer.as_ref()
     }
 
+    /// The graph's stamp of the output whose numbering the input follows,
+    /// when it carries no producer marker of its own.
+    pub fn numbering(&self) -> Option<&GraphProducerIdentity> {
+        self.numbering.as_ref()
+    }
+
     pub fn owner_stream(&self) -> &StreamId {
         self.positioned
             .as_ref()
@@ -458,86 +544,226 @@ impl GraphInputProgress {
         producer_owner_key(self.owner_stream())
     }
 
-    pub fn validate_durability(&self, persistent: bool) -> anyhow::Result<()> {
+    /// Whether the input begins a new numbering of its producer (a higher
+    /// incarnation than the one recorded): its position replaces the recorded
+    /// one even when its sequence is lower.
+    pub fn starts_numbering(&self) -> bool {
+        self.order == InputOrder::NewNumbering
+    }
+
+    /// The stream of the input's immediate producer: the edge it arrived on.
+    pub fn stream(&self) -> &StreamId {
+        &self.stream
+    }
+
+    /// Checks that a `persistent` reader can recover this input. A volatile
+    /// immediate producer, or a volatile producer behind relays, is accepted
+    /// only when the input's connection provides `persistence` (`journaled`,
+    /// [`crate::graph::StartContext::persistent_connections`]): the channel
+    /// keeps what the producer sent (M1.a).
+    pub fn validate_durability(&self, persistent: bool, journaled: bool) -> anyhow::Result<()> {
         anyhow::ensure!(
-            !persistent || !self.volatile_producer,
-            "persistent graph processing cannot recover through volatile middleware"
+            !persistent || journaled || !self.volatile_producer,
+            "persistent graph processing cannot recover through volatile middleware [M1.a]"
         );
         anyhow::ensure!(
             !persistent
+                || journaled
                 || self
                     .producer
                     .as_ref()
                     .is_none_or(GraphProducerIdentity::persistent),
-            "persistent graph processing cannot recover through a volatile output"
+            "persistent graph processing cannot recover through a volatile output [M1.a]"
         );
         Ok(())
     }
 
     pub async fn validate(
-        &self,
+        &mut self,
         store: &dyn CheckpointStore,
         persistent: bool,
+        journaled: bool,
     ) -> anyhow::Result<Option<SourceCheckpoint>> {
         let saved = store.read_checkpoint(&self.key).await?;
         let owner = store.read_checkpoint(&self.owner_key()).await?;
-        self.validate_durability(persistent)?;
+        self.validate_durability(persistent, journaled)?;
         let owner = owner
             .map(|owner| {
-                anyhow::ensure!(
-                    owner.sequence == 1,
-                    "invalid input producer identity version"
-                );
-                let stored: GraphProducerIdentity = serde_json::from_slice(
-                    owner
-                        .source_position
-                        .as_deref()
-                        .ok_or_else(|| anyhow::anyhow!("missing input producer identity"))?,
-                )?;
-                stored.validate()?;
-                Ok::<_, anyhow::Error>(stored)
+                recorded_owner(&owner)
+                    .map(|(identity, stamped)| RecordedOwner { identity, stamped })
             })
             .transpose()?;
-        self.validate_owner(saved.as_ref().map(|saved| saved.sequence), owner.as_ref())?;
+        self.validate_recorded(
+            saved.as_ref().map(|saved| saved.sequence),
+            owner.as_ref(),
+            journaled,
+        )?;
         Ok(saved)
     }
 
+    /// Orders the input's `(incarnation, sequence)` against the position
+    /// recorded from its producer's own marker (`owner`, `saved`); see
+    /// [`Self::validate_recorded`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::validate_recorded`].
     pub fn validate_owner(
-        &self,
+        &mut self,
         saved: Option<u64>,
         owner: Option<&GraphProducerIdentity>,
+        journaled: bool,
     ) -> anyhow::Result<()> {
-        match (&self.producer, owner) {
-            (Some(identity), owner) => {
-                if let Some(owner) = owner {
-                    anyhow::ensure!(owner == identity, "graph input producer identity changed");
-                } else {
-                    anyhow::ensure!(saved.is_none(), "committed input has no producer identity");
-                }
-                // Volatile streams need epoch fencing too, but do not acquire
-                // durable replay's consecutive-history guarantee; nor does a
-                // path through relays, which may pass on only some changes.
-                if identity.persistent()
-                    && !matches!(self.identity, SourceProgressKey::Path { .. })
-                    && saved.is_none_or(|saved| self.sequence > saved)
-                {
-                    anyhow::ensure!(
-                        saved.map_or(Some(1), |saved| saved.checked_add(1)) == Some(self.sequence),
-                        "graph input logical progress has a gap"
-                    );
-                }
+        let owner = owner.map(|identity| RecordedOwner {
+            identity: identity.clone(),
+            stamped: false,
+        });
+        self.validate_recorded(saved, owner.as_ref(), journaled)
+    }
+
+    /// As [`Self::validate_owner`], for an owner the reader recorded from
+    /// [`Self::owner_record`]: the identity and whether it is the graph's
+    /// stamp.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::validate_owner`].
+    pub fn validate_owner_record(
+        &mut self,
+        saved: Option<u64>,
+        owner: Option<(&GraphProducerIdentity, bool)>,
+        journaled: bool,
+    ) -> anyhow::Result<()> {
+        let owner = owner.map(|(identity, stamped)| RecordedOwner {
+            identity: identity.clone(),
+            stamped,
+        });
+        self.validate_recorded(saved, owner.as_ref(), journaled)
+    }
+
+    /// The owner a reader records for this input: its producer's own marker,
+    /// or the graph's stamp of the numbering it follows (`true`).
+    pub fn owner_record(&self) -> Option<(&GraphProducerIdentity, bool)> {
+        match (&self.producer, &self.numbering) {
+            (Some(identity), _) => Some((identity, false)),
+            (None, Some(identity)) => Some((identity, true)),
+            (None, None) => None,
+        }
+    }
+
+    /// Orders the input's `(incarnation, sequence)` against the position
+    /// recorded from its producer (`owner`, `saved`). A higher incarnation of
+    /// a volatile output is a new numbering; a lower one is a resend from a
+    /// journal when the input is `journaled`, and otherwise the producer's
+    /// clock went back. A durable output's incarnation changes only when it
+    /// is recreated or reset, which rebuilds this reader: a different one
+    /// from it is refused. The graph's stamp is adopted where nothing, or
+    /// another stamp, was recorded; only a producer's own numbering must
+    /// follow on without gaps.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input belongs to another producer output,
+    /// for a durable producer's changed incarnation, for a clock regression,
+    /// or for a gap in a durable numbering.
+    fn validate_recorded(
+        &mut self,
+        saved: Option<u64>,
+        owner: Option<&RecordedOwner>,
+        journaled: bool,
+    ) -> anyhow::Result<()> {
+        self.order = InputOrder::Recorded;
+        let logical = self.producer.is_some();
+        // A producer that marked what the reader recorded must keep marking:
+        // the graph's stamp does not stand in for its own numbering.
+        anyhow::ensure!(
+            logical || owner.is_none_or(|owner| owner.stamped),
+            "graph input omitted its committed producer identity"
+        );
+        let Some(identity) = self.producer.clone().or_else(|| self.numbering.clone()) else {
+            return Ok(());
+        };
+        if let Some(owner) = owner {
+            if !self.order_against(&identity, &owner.identity, saved, journaled)? {
+                return Ok(());
             }
-            (None, Some(_)) => anyhow::bail!("graph input omitted its committed producer identity"),
-            (None, None) => {}
+        } else {
+            anyhow::ensure!(
+                !logical || saved.is_none(),
+                "committed input has no producer identity"
+            );
+        }
+        // Volatile streams need epoch fencing too, but do not acquire
+        // durable replay's consecutive-history guarantee; nor does a path
+        // through relays, which may pass on only some changes, nor the
+        // graph's stamp, whose numbering counts every output of its port.
+        if logical
+            && identity.persistent()
+            && !matches!(self.identity, SourceProgressKey::Path { .. })
+            && saved.is_none_or(|saved| self.sequence > saved)
+        {
+            anyhow::ensure!(
+                saved.map_or(Some(1), |saved| saved.checked_add(1)) == Some(self.sequence),
+                "graph input logical progress has a gap"
+            );
         }
         Ok(())
     }
 
+    /// Orders `identity` against the one the reader `recorded` from the same
+    /// output: `false` when it begins another numbering, after or before the
+    /// recorded one ([`InputOrder`]), so its sequence is not compared.
+    fn order_against(
+        &mut self,
+        identity: &GraphProducerIdentity,
+        recorded: &GraphProducerIdentity,
+        saved: Option<u64>,
+        journaled: bool,
+    ) -> anyhow::Result<bool> {
+        anyhow::ensure!(
+            recorded.same_output(identity),
+            "graph input producer identity changed"
+        );
+        if identity.incarnation() != recorded.incarnation() {
+            anyhow::ensure!(
+                !recorded.persistent(),
+                concat!(
+                    "graph input producer identity changed: durable output {} of {} began ",
+                    "incarnation {}, but this reader recorded incarnation {} from it; a durable ",
+                    "output begins another only when it is recreated or reset, which rebuilds ",
+                    "its readers"
+                ),
+                identity.stream(),
+                identity.component_id(),
+                identity.incarnation(),
+                recorded.incarnation()
+            );
+            if identity.incarnation() > recorded.incarnation() {
+                self.order = InputOrder::NewNumbering;
+                return Ok(false);
+            }
+            if journaled {
+                self.order = InputOrder::Resent;
+                return Ok(false);
+            }
+            drasi_contracts::live_position_is_new(
+                Some((recorded.incarnation(), saved.unwrap_or(0))),
+                (identity.incarnation(), self.sequence),
+            )?;
+        }
+        anyhow::ensure!(
+            recorded.persistent() == identity.persistent(),
+            "graph input producer identity changed"
+        );
+        Ok(true)
+    }
+
     pub async fn stage(&self, store: &dyn CheckpointStore) -> Result<(), IndexError> {
-        if let Some(identity) = &self.producer {
+        if let Some((identity, stamped)) = self.owner_record() {
+            let version = if stamped { OWNER_STAMP } else { OWNER_PRODUCER };
             let bytes = Bytes::from(serde_json::to_vec(identity).map_err(IndexError::other)?);
             store
-                .stage_checkpoint(&self.owner_key(), 1, Some(&bytes))
+                .stage_checkpoint(&self.owner_key(), version, Some(&bytes))
                 .await?;
         }
         store
@@ -683,6 +909,7 @@ mod tests {
                 "graph".into(),
                 crate::test_fixtures::component_id(749),
                 stream.clone(),
+                1,
                 persistent,
             )
             .expect("identity");
@@ -740,24 +967,28 @@ mod tests {
             "graph".into(),
             crate::test_fixtures::component_id(749),
             stream.clone(),
+            1,
         )
         .unwrap();
         let mut envelope = GraphChangeCodec::encode_changes(&[], stream.clone(), 50, None).unwrap();
         GraphProducerProgress::annotate(&mut envelope, &identity, 8).unwrap();
-        let progress = GraphInputProgress::from_envelope(&envelope).unwrap();
-        progress.validate_owner(Some(4), Some(&identity)).unwrap();
-        assert!(progress.validate_owner(Some(4), None).is_err());
-        let replacement = GraphProducerIdentity::volatile(
+        let mut progress = GraphInputProgress::from_envelope(&envelope).unwrap();
+        progress
+            .validate_owner(Some(4), Some(&identity), false)
+            .unwrap();
+        assert!(progress.validate_owner(Some(4), None, false).is_err());
+        let other = GraphProducerIdentity::volatile(
             "scope".into(),
             "graph".into(),
-            crate::test_fixtures::component_id(749),
+            crate::test_fixtures::component_id(750),
             stream,
+            1,
         )
         .unwrap();
         assert!(progress
-            .validate_owner(Some(4), Some(&replacement))
+            .validate_owner(Some(4), Some(&other), false)
             .is_err());
-        assert!(progress.validate_durability(true).is_err());
+        assert!(progress.validate_durability(true, false).is_err());
     }
 
     #[test]
@@ -821,6 +1052,7 @@ mod tests {
             "graph".into(),
             crate::test_fixtures::component_id(451),
             stream,
+            1,
         )
         .unwrap();
         GraphProducerProgress::annotate(&mut source, &identity, 1).unwrap();
@@ -854,6 +1086,251 @@ mod tests {
         assert_eq!(
             progress.identity,
             SourceProgressKey::Stream(StreamId::try_new("second/out").unwrap())
+        );
+    }
+
+    /// An output of `component`'s numbering `incarnation` at `sequence`,
+    /// carrying its producer's marker or the graph's stamp, and the identity
+    /// it names.
+    fn marked_by(
+        incarnation: u64,
+        sequence: u64,
+        persistent: bool,
+        stamped: bool,
+    ) -> (ChangeEnvelope, GraphProducerIdentity) {
+        let stream = StreamId::try_new("producer/out").unwrap();
+        let identity = GraphProducerIdentity::new(
+            "scope".into(),
+            "graph".into(),
+            crate::test_fixtures::component_id(749),
+            stream.clone(),
+            incarnation,
+            persistent,
+        )
+        .unwrap();
+        let mut envelope = GraphChangeCodec::encode_changes(&[], stream, sequence, None).unwrap();
+        if stamped {
+            GraphProducerProgress::stamp(&mut envelope, &identity, sequence).unwrap();
+        } else {
+            GraphProducerProgress::annotate(&mut envelope, &identity, sequence).unwrap();
+        }
+        (envelope, identity)
+    }
+
+    fn marked(
+        incarnation: u64,
+        sequence: u64,
+        persistent: bool,
+    ) -> (ChangeEnvelope, GraphProducerIdentity) {
+        marked_by(incarnation, sequence, persistent, false)
+    }
+
+    /// The reader's decision on a producer's `(incarnation, sequence)`
+    /// against its recorded `(incarnation, sequence)`, received through a
+    /// journal or live, from the producer's own marker or the graph's stamp:
+    /// new, a duplicate, refused as a clock regression, or refused because a
+    /// durable output's incarnation changed without the reader being rebuilt.
+    #[test]
+    fn a_reader_orders_inputs_by_incarnation_and_sequence() {
+        #[derive(Debug, PartialEq, Clone, Copy)]
+        enum Decision {
+            New,
+            Duplicate,
+            ClockRegression,
+            Impostor,
+            Gap,
+        }
+        use Decision::*;
+        let recorded = (20, 5);
+        for persistent in [false, true] {
+            for stamped in [false, true] {
+                // Only a durable producer's own numbering must follow on.
+                let gap = if persistent && !stamped { Gap } else { New };
+                // A durable output's incarnation changes only when it is
+                // recreated or reset, which rebuilds its readers.
+                let other = |volatile| if persistent { Impostor } else { volatile };
+                for (received, journaled, expected) in [
+                    ((20, 6), false, New),
+                    ((20, 7), false, gap),
+                    ((20, 5), false, Duplicate),
+                    ((20, 3), true, Duplicate),
+                    // A higher incarnation begins a new numbering: its first
+                    // changes are new although their sequences are lower.
+                    ((21, 1), false, other(New)),
+                    ((21, 1), true, other(New)),
+                    // A lower incarnation resent from a journal was handled
+                    // before the higher one began (crash after the reader's
+                    // commit and before the channel's acknowledgement).
+                    ((19, 9), true, other(Duplicate)),
+                    // From a live producer it is a clock regression.
+                    ((19, 9), false, other(ClockRegression)),
+                ] {
+                    let (envelope, _) = marked_by(received.0, received.1, persistent, stamped);
+                    let (_, owner) = marked(recorded.0, recorded.1, persistent);
+                    let owner = RecordedOwner {
+                        identity: owner,
+                        stamped,
+                    };
+                    let mut progress = GraphInputProgress::from_envelope(&envelope).unwrap();
+                    assert_eq!(progress.producer.is_none(), stamped);
+                    assert_eq!(progress.numbering.is_some(), stamped);
+                    let saved = drasi_core::interface::SourceCheckpoint::new(recorded.1, None);
+                    let decision =
+                        match progress.validate_recorded(Some(recorded.1), Some(&owner), journaled)
+                        {
+                            Err(error) if error.to_string().contains("clock went back") => {
+                                ClockRegression
+                            }
+                            Err(error) if error.to_string().contains("rebuilds its readers") => {
+                                Impostor
+                            }
+                            Err(error) if error.to_string().contains("has a gap") => Gap,
+                            Err(error) => panic!("{error:#}"),
+                            Ok(()) if progress.is_duplicate(Some(&saved), None, None).unwrap() => {
+                                Duplicate
+                            }
+                            Ok(()) => New,
+                        };
+                    assert_eq!(
+                        decision,
+                        expected,
+                        concat!(
+                            "{received:?} journaled={journaled} persistent={persistent} ",
+                            "stamped={stamped}"
+                        ),
+                        received = received,
+                        journaled = journaled,
+                        persistent = persistent,
+                        stamped = stamped
+                    );
+                    if expected != Impostor {
+                        assert_eq!(
+                            progress.starts_numbering(),
+                            received.0 > recorded.0,
+                            "{received:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A rebuilt reader has recorded nothing from the producer, so it takes
+    /// a durable output's new incarnation from its first change; a reader
+    /// that kept its position refuses it.
+    #[test]
+    fn only_a_rebuilt_reader_takes_a_durable_outputs_new_incarnation() {
+        for stamped in [false, true] {
+            let (_, before) = marked(20, 5, true);
+            let (envelope, _) = marked_by(21, 1, true, stamped);
+            let kept = RecordedOwner {
+                identity: before,
+                stamped,
+            };
+            let mut progress = GraphInputProgress::from_envelope(&envelope).unwrap();
+            let refused = progress
+                .validate_recorded(Some(5), Some(&kept), false)
+                .unwrap_err();
+            assert!(
+                refused.to_string().contains("rebuilds its readers"),
+                "{refused:#}"
+            );
+            let mut progress = GraphInputProgress::from_envelope(&envelope).unwrap();
+            progress
+                .validate_recorded(None, None, false)
+                .expect("a rebuilt reader follows the new incarnation");
+            assert!(!progress.is_duplicate(None, None, None).unwrap());
+        }
+    }
+
+    /// A persistent reader takes a volatile producer's output, or one behind
+    /// a volatile relay, only through a connection that provides
+    /// `persistence`; a persistent producer and a volatile reader need none.
+    #[test]
+    fn a_persistent_reader_takes_a_volatile_producer_only_through_a_journal() {
+        let (volatile, _) = marked(20, 1, false);
+        let (durable, _) = marked(20, 1, true);
+        let relayed = GraphChangeCodec::derive_changes(
+            &volatile,
+            &[],
+            StreamId::try_new("relay/out").unwrap(),
+            1,
+        )
+        .unwrap();
+        for (input, reader_persistent, journaled, accepted) in [
+            (&volatile, true, false, false),
+            (&volatile, true, true, true),
+            (&volatile, false, false, true),
+            (&relayed, true, false, false),
+            (&relayed, true, true, true),
+            (&durable, true, false, true),
+        ] {
+            let progress = GraphInputProgress::from_envelope(input).unwrap();
+            let result = progress.validate_durability(reader_persistent, journaled);
+            assert_eq!(
+                result.is_ok(),
+                accepted,
+                "persistent={reader_persistent} journaled={journaled}: {result:?}"
+            );
+            if let Err(error) = result {
+                assert!(error.to_string().contains("[M1.a]"), "{error:#}");
+            }
+        }
+    }
+
+    /// The graph's stamp does not replace the progress an output carries:
+    /// the reader keeps its key, sequence and source position, and orders
+    /// them by the stamp's incarnation.
+    #[test]
+    fn a_stamp_orders_the_progress_its_output_carries() {
+        let stream = StreamId::try_new("producer/out").unwrap();
+        let mut envelope = GraphChangeCodec::encode_changes(&[], stream.clone(), 4, None).unwrap();
+        envelope = envelope.derive(
+            envelope.id().clone(),
+            envelope.changes().clone(),
+            SystemMetadata::new(stream.clone(), 4)
+                .with_source_position(Bytes::from_static(b"lsn-4")),
+        );
+        let unstamped = GraphInputProgress::from_envelope(&envelope).unwrap();
+        let (_, identity) = marked(20, 4, false);
+        GraphProducerProgress::stamp(&mut envelope, &identity, 4).unwrap();
+        assert!(GraphProducerProgress::from_envelope(&envelope)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            GraphProducerProgress::of_output(&envelope)
+                .unwrap()
+                .map(|progress| progress.identity().clone()),
+            Some(identity.clone())
+        );
+        let progress = GraphInputProgress::from_envelope(&envelope).unwrap();
+        assert_eq!(progress.identity, unstamped.identity);
+        assert_eq!(progress.key, unstamped.key);
+        assert_eq!(progress.sequence, unstamped.sequence);
+        assert_eq!(progress.position, Some(Bytes::from_static(b"lsn-4")));
+        assert_eq!(progress.producer, None);
+        assert_eq!(progress.numbering(), Some(&identity));
+        // A relay's output is its own producer: its stamp orders it, and its
+        // origin's stamp stays beneath it in the history.
+        let relay = StreamId::try_new("relay/out").unwrap();
+        let mut relayed =
+            GraphChangeCodec::derive_changes(&envelope, &[], relay.clone(), 9).unwrap();
+        let relay_identity = GraphProducerIdentity::volatile(
+            "scope".into(),
+            "graph".into(),
+            crate::test_fixtures::component_id(750),
+            relay.clone(),
+            30,
+        )
+        .unwrap();
+        GraphProducerProgress::stamp(&mut relayed, &relay_identity, 9).unwrap();
+        let progress = GraphInputProgress::from_envelope(&relayed).unwrap();
+        assert_eq!(progress.numbering(), Some(&relay_identity));
+        assert_eq!(
+            GraphProducerProgress::of_stream(&relayed, &stream)
+                .unwrap()
+                .map(|progress| progress.identity().clone()),
+            Some(identity)
         );
     }
 }

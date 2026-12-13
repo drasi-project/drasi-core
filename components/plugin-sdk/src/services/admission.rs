@@ -192,7 +192,7 @@ impl HostAdmission {
             return Err(Failure::protocol("admission description is too large"));
         }
         let identity: GraphProducerIdentity = wire::decode(&description)?;
-        if !identity.persistent() || identity.incarnation().is_nil() {
+        if !identity.persistent() || identity.incarnation() == 0 {
             return Err(Failure::protocol(
                 "admission requires a persistent producer identity",
             ));
@@ -571,7 +571,7 @@ mod tests {
         transport::reply_boundary(|| {
             let identity: GraphProducerIdentity = serde_json::from_value(serde_json::json!({
                 "construction_scope":"scope","graph_id":"graph","component_id":"aab547f7-dbc6-4e8f-9556-95b4a195c15c","stream":"in",
-                "incarnation":"00000000-0000-0000-0000-000000000001","persistent":true
+                "incarnation":1,"persistent":true
             })).unwrap();
             wire::encode(&identity).map_err(Failure::from)
         })
@@ -632,7 +632,7 @@ mod tests {
         assert_eq!(state.retains.load(Ordering::SeqCst), 1);
         let producer = ComponentId::try_new("01012a9b-4379-42f3-81e6-9add5d35126d").unwrap();
         let session = ProducerSession {
-            incarnation: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+            incarnation: 1,
             producer: producer.clone(),
             epoch: 1,
         };

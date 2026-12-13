@@ -247,7 +247,7 @@ fn batch() -> Result<DeliveryBatch> {
     let producer: drasi_contracts::GraphProducerIdentity = serde_json::from_value(json!({
         "construction_scope": "instance", "graph_id": GRAPH,
         "component_id": OUTPUT, "stream": "rooms/out",
-        "incarnation": "c218b0c6-8803-48df-aa4c-d5350f0e6453", "persistent": true
+        "incarnation": 1, "persistent": true
     }))?;
     let mut envelope = GraphChangeCodec::encode_changes(
         &[

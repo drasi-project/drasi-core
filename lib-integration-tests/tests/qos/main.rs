@@ -1927,10 +1927,7 @@ async fn admission_metadata_corruption_cannot_fabricate_a_retry_receipt() -> Res
                 admission["producers"][client_id]["receipts"] = serde_json::json!({})
             }
             "bounds" => admission["options"]["max_producers"] = serde_json::json!(1025),
-            "progress-identity" => {
-                admission["identity"]["incarnation"] =
-                    serde_json::json!("b747582e-b71a-4281-85cd-9918953316ee")
-            }
+            "progress-identity" => admission["identity"]["incarnation"] = serde_json::json!(42),
             "shared-epoch" => admission["producers"][second_id]["epoch"] = serde_json::json!(1),
             "shared-position" => {
                 admission["producers"][second_id]["last_position"] = serde_json::json!(1);
@@ -2047,6 +2044,7 @@ async fn admission_preserves_lineage_without_confusing_client_and_journal_sequen
             "graph".into(),
             ComponentId::try_new("06d521b5-12a2-5d5b-ad49-34dea0a7d42c")?,
             StreamId::try_new("client/out")?,
+            1,
         )?,
         37,
     )?;

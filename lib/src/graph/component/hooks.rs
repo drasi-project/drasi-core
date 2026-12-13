@@ -67,6 +67,8 @@ pub struct StartContext {
     rebuild_destinations: Option<crate::graph::OutputBindings>,
     retained_inputs: crate::graph::RetainedInputs,
     output_sequence_floors: std::collections::BTreeMap<crate::graph::PortId, u64>,
+    output_incarnations: std::collections::BTreeMap<crate::graph::PortId, u64>,
+    persistent_connections: std::collections::BTreeSet<crate::graph::StreamId>,
 }
 
 /// Context for [`crate::graph::Component::pause`].
@@ -134,6 +136,8 @@ impl StartContext {
             rebuild_destinations: None,
             retained_inputs: crate::graph::RetainedInputs::default(),
             output_sequence_floors: std::collections::BTreeMap::new(),
+            output_incarnations: std::collections::BTreeMap::new(),
+            persistent_connections: std::collections::BTreeSet::new(),
         }
     }
 
@@ -199,6 +203,61 @@ impl StartContext {
     /// epoch, or a replacement on the same stream, continues the numbering.
     pub fn output_sequence_floors(&self) -> &std::collections::BTreeMap<crate::graph::PortId, u64> {
         &self.output_sequence_floors
+    }
+
+    /// Context carrying the incarnation the graph assigned each output port.
+    pub fn with_output_incarnations(
+        mut self,
+        incarnations: std::collections::BTreeMap<crate::graph::PortId, u64>,
+    ) -> Self {
+        self.output_incarnations = incarnations;
+        self
+    }
+
+    /// The incarnation the graph assigned each output port's numbering for
+    /// this object: it starts the object's numbering when the component has no
+    /// kept identity for the port. A durable output that kept its identity
+    /// keeps its own; a volatile one uses this. The same object gets the same
+    /// incarnations at every start; a new object gets higher ones.
+    pub fn output_incarnations(&self) -> &std::collections::BTreeMap<crate::graph::PortId, u64> {
+        &self.output_incarnations
+    }
+
+    /// The incarnation the graph assigned output `port`
+    /// ([`Self::output_incarnations`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the output when the context carries none: the
+    /// graph assigns every output's incarnation, and a component never
+    /// chooses one.
+    pub fn output_incarnation(&self, port: &crate::graph::PortId) -> anyhow::Result<u64> {
+        self.output_incarnations.get(port).copied().ok_or_else(|| {
+            anyhow::anyhow!(
+                "the start context carries no incarnation for output {port}: the graph assigns \
+                 every output's incarnation"
+            )
+        })
+    }
+
+    /// Context carrying the producer streams whose connection provides
+    /// `persistence`.
+    pub fn with_persistent_connections(
+        mut self,
+        streams: std::collections::BTreeSet<crate::graph::StreamId>,
+    ) -> Self {
+        self.persistent_connections = streams;
+        self
+    }
+
+    /// The producer output streams whose connection to this component
+    /// provides `persistence` (a lossless `qos` or retained channel on a
+    /// persistent store): their changes reach it from a journal, so a
+    /// persistent reader may take a volatile producer's output from them
+    /// (M1.a), and a change at or below its recorded position from them is a
+    /// resend, not a clock regression.
+    pub fn persistent_connections(&self) -> &std::collections::BTreeSet<crate::graph::StreamId> {
+        &self.persistent_connections
     }
 }
 

@@ -15,7 +15,6 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{ChangeEnvelope, ComponentId, ContextEntry, ContextValue, ContractError};
 
@@ -36,7 +35,7 @@ pub struct QueryRecoveryIdentity {
     query_id: ComponentId,
     configuration_hash: u64,
     #[serde(deserialize_with = "deserialize_present_option")]
-    incarnation: Option<uuid::Uuid>,
+    incarnation: Option<u64>,
 }
 
 /// Deserializes an `Option` field that must be present: `deserialize_with`
@@ -44,8 +43,8 @@ pub struct QueryRecoveryIdentity {
 /// `None`.
 fn deserialize_present_option<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<uuid::Uuid>, D::Error> {
-    Option::<uuid::Uuid>::deserialize(deserializer)
+) -> Result<Option<u64>, D::Error> {
+    Option::<u64>::deserialize(deserializer)
 }
 
 /// A query output's recovery identity is missing, invalid or different.
@@ -105,7 +104,7 @@ impl QueryRecoveryIdentity {
         graph_id: impl Into<String>,
         query_id: ComponentId,
         configuration_hash: u64,
-        incarnation: Option<uuid::Uuid>,
+        incarnation: Option<u64>,
     ) -> Result<Self, QueryIdentityError> {
         let graph_id = graph_id.into();
         let identity = Self {
@@ -151,44 +150,8 @@ impl QueryRecoveryIdentity {
     }
 
     /// Returns the volatile incarnation; `None` for a persistent query.
-    pub fn incarnation(&self) -> Option<uuid::Uuid> {
+    pub fn incarnation(&self) -> Option<u64> {
         self.incarnation
-    }
-
-    /// Returns the producer identity of the query's output stream at a reset
-    /// generation.
-    ///
-    /// Publishes through the same output identity contract as any other
-    /// producer: persistent reconstruction keeps the epoch, a new reset
-    /// generation changes it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an invalid identity.
-    pub fn output_producer(
-        &self,
-        stream: crate::StreamId,
-        generation: u64,
-    ) -> anyhow::Result<crate::GraphProducerIdentity> {
-        self.validate()?;
-        let mut hash = Sha256::new();
-        hash.update(b"drasi.query-output-epoch.v1");
-        hash.update(serde_json::to_vec(self)?);
-        hash.update(generation.to_be_bytes());
-        let digest = hash.finalize();
-        let mut bytes = [0u8; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        // RFC 9562 version 8 carries an application-defined stable epoch.
-        bytes[6] = (bytes[6] & 0x0f) | 0x80;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        crate::GraphProducerIdentity::for_epoch(
-            self.construction_scope.clone(),
-            self.graph_id.clone(),
-            self.query_id.clone(),
-            stream,
-            uuid::Uuid::from_bytes(bytes),
-            self.incarnation.is_none(),
-        )
     }
 
     /// Checks the identifiers and incarnation.
@@ -201,9 +164,9 @@ impl QueryRecoveryIdentity {
         crate::data::validate_identifier("query construction scope", &self.construction_scope)?;
         crate::data::validate_identifier("graph", &self.graph_id)?;
         crate::data::validate_identifier("query", self.query_id.as_str())?;
-        if self.incarnation.is_some_and(|value| value.is_nil()) {
+        if self.incarnation == Some(0) {
             return Err(QueryIdentityError::Invalid(
-                "nil volatile incarnation".into(),
+                "zero volatile incarnation".into(),
             ));
         }
         Ok(())
@@ -293,48 +256,5 @@ impl QueryRecoveryIdentity {
         }
         record.identity.validate()?;
         Ok(Some(record.identity))
-    }
-}
-
-#[cfg(test)]
-mod output_epoch_tests {
-    use super::*;
-
-    fn identity(incarnation: Option<uuid::Uuid>) -> QueryRecoveryIdentity {
-        QueryRecoveryIdentity::try_new(
-            "graph",
-            ComponentId::try_new("00112233-4455-4677-8899-aabbccddeeff").unwrap(),
-            42,
-            incarnation,
-        )
-        .unwrap()
-        .with_construction_scope("instance")
-        .unwrap()
-    }
-
-    #[test]
-    fn persistent_output_epoch_survives_reconstruction_but_not_reset() {
-        let identity = identity(None);
-        let restored: QueryRecoveryIdentity =
-            serde_json::from_slice(&serde_json::to_vec(&identity).unwrap()).unwrap();
-        let stream = crate::StreamId::try_new("query/out").unwrap();
-        let original = identity.output_producer(stream.clone(), 2).unwrap();
-        assert!(original.persistent());
-        assert_eq!(
-            original,
-            restored.output_producer(stream.clone(), 2).unwrap()
-        );
-        assert_ne!(original, restored.output_producer(stream, 3).unwrap());
-    }
-
-    #[test]
-    fn volatile_reconstruction_has_a_distinct_output_epoch() {
-        let stream = crate::StreamId::try_new("query/out").unwrap();
-        let first = identity(Some(uuid::Uuid::new_v4()));
-        let second = identity(Some(uuid::Uuid::new_v4()));
-        let output = first.output_producer(stream.clone(), 0).unwrap();
-        assert!(!output.persistent());
-        assert_eq!(output, first.output_producer(stream.clone(), 0).unwrap());
-        assert_ne!(output, second.output_producer(stream, 0).unwrap());
     }
 }

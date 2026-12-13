@@ -47,21 +47,27 @@ async fn crash_journal(root: &Path) -> Result<Arc<QosChannel>> {
 }
 
 fn crash_event(sequence: u64) -> Result<ChangeEnvelope> {
-    Ok(GraphChangeCodec::encode_change(
-        SourceChange::Insert {
-            element: Element::Node {
-                metadata: ElementMetadata {
-                    reference: ElementReference::new(SOURCE_ID, &format!("crash-event-{sequence}")),
-                    labels: Arc::from([Arc::from("Item")]),
-                    effective_from: sequence,
+    stamped(
+        GraphChangeCodec::encode_change(
+            SourceChange::Insert {
+                element: Element::Node {
+                    metadata: ElementMetadata {
+                        reference: ElementReference::new(
+                            SOURCE_ID,
+                            &format!("crash-event-{sequence}"),
+                        ),
+                        labels: Arc::from([Arc::from("Item")]),
+                        effective_from: sequence,
+                    },
+                    properties: Default::default(),
                 },
-                properties: Default::default(),
             },
-        },
-        crash_stream(),
-        sequence,
-        None,
-    )?)
+            crash_stream(),
+            sequence,
+            None,
+        )?,
+        SOURCE_ID,
+    )
 }
 
 /// A source that publishes nothing itself; tests publish into its journal.

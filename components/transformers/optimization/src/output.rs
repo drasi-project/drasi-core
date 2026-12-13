@@ -4,7 +4,7 @@
 //! Output rows: solution, status and scenario elements, incremental diffing
 //! against what was emitted, and the published snapshot.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
@@ -298,7 +298,9 @@ pub(crate) fn diff(
 }
 
 struct Published {
-    cursor: OutputCursor,
+    /// The output's position; `None` until the graph assigns its
+    /// incarnation at start.
+    cursor: Option<OutputCursor>,
     rows: Vec<ElementImage>,
     running: bool,
     retired: bool,
@@ -313,15 +315,23 @@ pub(crate) struct Output {
 const SNAPSHOT_STATE: &str = "optimization snapshot state";
 
 impl Output {
-    pub(crate) fn new(identity: GraphProducerIdentity) -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         let published = Arc::new(RwLock::new(Published {
-            cursor: OutputCursor::try_new(identity, 0)?,
+            cursor: None,
             rows: Vec::new(),
             running: false,
             retired: false,
         }));
         let reader = Arc::new(Reader(Arc::downgrade(&published)));
         Ok(Self { published, reader })
+    }
+
+    /// Names the output's numbering by `identity` from now on.
+    pub(crate) fn set_identity(&self, identity: GraphProducerIdentity) -> Result<()> {
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
+        let sequence = published.cursor.as_ref().map_or(0, OutputCursor::sequence);
+        published.cursor = Some(OutputCursor::try_new(identity, sequence)?);
+        Ok(())
     }
 
     pub(crate) fn reader(&self) -> Arc<dyn SnapshotProvider> {
@@ -349,7 +359,12 @@ impl Output {
             "optimization is not accepting output"
         );
         published.rows = images;
-        published.cursor = published.cursor.at_sequence(sequence);
+        let cursor = published
+            .cursor
+            .as_ref()
+            .context("the output has no incarnation before it starts")?
+            .at_sequence(sequence);
+        published.cursor = Some(cursor);
         Ok(())
     }
 
@@ -383,7 +398,14 @@ impl SnapshotProvider for Reader {
                     "optimization is not running".into(),
                 ));
             }
-            (published.cursor.clone(), published.rows.clone())
+            (
+                published.cursor.clone().ok_or_else(|| {
+                    OutputReadError::NotReady(
+                        "the output has no incarnation before it starts".into(),
+                    )
+                })?,
+                published.rows.clone(),
+            )
         };
         let records = rows
             .iter()

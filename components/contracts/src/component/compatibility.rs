@@ -50,6 +50,9 @@ pub enum Rule {
     M1M,
     /// `childInstanceIsolation` of the scope.
     M1N,
+    /// `outputIdentity(durable)` of the producer whose `qos` channel keeps
+    /// replay receipts (`recovery: replay`).
+    M1O,
     /// The activation wait graph has no cycle.
     R1,
     /// Bootstrap pairing.
@@ -115,6 +118,7 @@ impl fmt::Display for Rule {
             Self::M1L => "M1.l",
             Self::M1M => "M1.m",
             Self::M1N => "M1.n",
+            Self::M1O => "M1.o",
             Self::R1 => "R1",
             Self::R2 => "R2",
             Self::R3 => "R3",

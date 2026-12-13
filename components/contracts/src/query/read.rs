@@ -51,7 +51,7 @@ pub struct QueryOutputView {
     /// Configuration identity associated with this view.
     pub config_hash: u64,
     /// Volatile producer incarnation, absent for persistent output.
-    pub incarnation: Option<uuid::Uuid>,
+    pub incarnation: Option<u64>,
 }
 
 /// One metadata-only observation of the query's canonical output state.

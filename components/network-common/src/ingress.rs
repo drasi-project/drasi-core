@@ -218,7 +218,11 @@ pub struct Ingress {
 enum AdmissionMode {
     Volatile {
         sequence: Arc<Mutex<u64>>,
-        identity: GraphProducerIdentity,
+        /// The output's construction scope and graph.
+        scope: (String, String),
+        /// The output's identity, with the incarnation the host assigned it
+        /// at its first start.
+        identity: Option<GraphProducerIdentity>,
     },
     Durable(HostAdmission),
 }
@@ -319,7 +323,15 @@ impl Ingress {
     /// mode, or committed through the source's own durable producer.
     pub async fn admit(&self, changes: Vec<SourceChange>) -> Result<usize, AdmitFailure> {
         match &self.mode {
-            AdmissionMode::Volatile { sequence, identity } => {
+            AdmissionMode::Volatile {
+                sequence, identity, ..
+            } => {
+                let identity = identity.as_ref().ok_or_else(|| {
+                    AdmitFailure::before(IngressError::new(
+                        IngressErrorKind::Failed,
+                        "the source has not started: its output has no incarnation",
+                    ))
+                })?;
                 self.admit_volatile(sequence, identity, changes).await
             }
             AdmissionMode::Durable(service) => self.admit_implicit(service, changes).await,
@@ -335,12 +347,21 @@ impl Ingress {
     /// invalid. Available only in volatile mode: durable producer admission
     /// commits each change separately.
     pub async fn admit_all(&self, changes: Vec<SourceChange>) -> Result<(), IngressError> {
-        let AdmissionMode::Volatile { sequence, identity } = &self.mode else {
+        let AdmissionMode::Volatile {
+            sequence, identity, ..
+        } = &self.mode
+        else {
             return Err(IngressError::new(
                 IngressErrorKind::Failed,
                 "all-or-nothing admission requires volatile ingress",
             ));
         };
+        let identity = identity.as_ref().ok_or_else(|| {
+            IngressError::new(
+                IngressErrorKind::Failed,
+                "the source has not started: its output has no incarnation",
+            )
+        })?;
         if changes.is_empty() {
             return Ok(());
         }
@@ -560,6 +581,29 @@ pub struct SourceRuntime {
 }
 
 impl SourceRuntime {
+    /// Takes the incarnation the host assigned the output at Start
+    /// ([`drasi_plugin_sdk::StartContext::output_incarnation`]): volatile
+    /// admission numbers its changes under it. Durable admission publishes
+    /// under its journal's identity and ignores it.
+    pub fn assign_incarnation(&mut self, incarnation: u64) -> Result<()> {
+        if let AdmissionMode::Volatile {
+            scope, identity, ..
+        } = &mut self.mode
+        {
+            // The object keeps the incarnation of its first start.
+            if identity.is_none() {
+                *identity = Some(GraphProducerIdentity::volatile(
+                    scope.0.clone(),
+                    scope.1.clone(),
+                    self.descriptor.id().clone(),
+                    self.config.stream.clone(),
+                    incarnation,
+                )?);
+            }
+        }
+        Ok(())
+    }
+
     pub fn new(
         descriptor: ComponentDescriptor,
         config: IngressConfig,
@@ -578,16 +622,15 @@ impl SourceRuntime {
             }
             None => AdmissionMode::Volatile {
                 sequence: Arc::new(Mutex::new(0)),
-                identity: GraphProducerIdentity::volatile(
+                scope: (
                     scope
                         .map_or("plugin-standalone", |scope| scope.instance_id.as_str())
-                        .into(),
+                        .to_owned(),
                     scope
                         .map_or("plugin-standalone", |scope| scope.graph_id.as_str())
-                        .into(),
-                    descriptor.id().clone(),
-                    config.stream.clone(),
-                )?,
+                        .to_owned(),
+                ),
+                identity: None,
             },
         };
         Ok(Self {

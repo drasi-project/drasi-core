@@ -143,6 +143,12 @@ pub(super) async fn execute_payload(
                         .as_ref()
                         .map(|context| context.output_sequence_floors.clone())
                         .unwrap_or_default(),
+                )
+                .with_output_incarnations(
+                    call.context
+                        .as_ref()
+                        .map(|context| context.output_incarnations.clone())
+                        .unwrap_or_default(),
                 );
             // Workers of an earlier activation were joined by its STOP.
             instance.damaged.clear_worker_failure();

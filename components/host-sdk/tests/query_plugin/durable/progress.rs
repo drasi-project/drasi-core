@@ -136,6 +136,7 @@ async fn loaded_query_reuses_core_persistent_producer_gap_checks() -> Result<()>
         GRAPH.into(),
         ComponentId::try_new("6ac20a86-56ca-570c-acfe-f60547d48b98")?,
         StreamId::try_new("source/out")?,
+        1,
         true,
     )?;
     let mut first = input(
@@ -326,6 +327,7 @@ async fn actual_loaded_progress() -> Result<()> {
         GRAPH.into(),
         ComponentId::try_new("6ac20a86-56ca-570c-acfe-f60547d48b98")?,
         StreamId::try_new("source/out")?,
+        1,
         true,
     )?;
     GraphProducerProgress::annotate(&mut unsupported.envelope, &producer, 2)?;

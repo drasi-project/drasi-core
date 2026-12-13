@@ -119,6 +119,8 @@ impl AdmissionState {
             options.graph_id.clone(),
             options.component_id.clone(),
             definition.stream.clone(),
+            // The journal's numbering begins with it and is kept with it.
+            crate::graph::incarnations::assign(0),
             true,
         )
         .map_err(PipeError::Backend)?;
@@ -560,6 +562,7 @@ impl QosChannel {
             input.changes().clone(),
             system,
         );
+        let incarnation = admission.identity.incarnation();
         GraphProducerProgress::annotate(&mut envelope, &admission.identity, position)
             .map_err(PipeError::Backend)?;
         validate(&envelope).map_err(PipeError::Backend)?;
@@ -592,6 +595,7 @@ impl QosChannel {
             EnvelopeMessage::new(envelope, message.execution_context.clone()),
             retain_from,
             budget,
+            incarnation,
         );
         state.publish_metadata(metadata);
         Ok(AdmissionReceipt {
@@ -675,6 +679,7 @@ mod tests {
             "graph".into(),
             crate::test_fixtures::component_id(1),
             definition.stream.clone(),
+            1,
             true,
         )
         .unwrap();

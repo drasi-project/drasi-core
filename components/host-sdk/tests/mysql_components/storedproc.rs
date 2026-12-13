@@ -123,7 +123,7 @@ pub(crate) fn input(
     let identity: GraphProducerIdentity = serde_json::from_value(json!({
         "construction_scope": INSTANCE, "graph_id": ComponentBatch::GRAPH_ID,
         "component_id": producer.as_str(), "stream": stream_name,
-        "incarnation": "4b0c9a59-31d6-4bd8-9f41-3f5c8e3c8a01", "persistent": true
+        "incarnation": 1, "persistent": true
     }))?;
     let mut envelope =
         GraphChangeCodec::encode_changes(changes, stream(&stream_name), sequence, None)?;
@@ -549,7 +549,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
 
 /// One live output of an in-memory (volatile) query: its recovery identity
 /// carries a per-run incarnation and it has no persistent progress.
-fn volatile_input(incarnation: &str, sequence: u64, id: i64, value: &str) -> Result<InputEnvelope> {
+fn volatile_input(incarnation: u64, sequence: u64, id: i64, value: &str) -> Result<InputEnvelope> {
     use drasi_core_types::evaluation::{
         context::QueryPartEvaluationContext, variable_value::VariableValue,
     };
@@ -595,8 +595,8 @@ async fn volatile_queries(
     database: &Database,
     factory: &Arc<plugins::PluginComponentFactory>,
 ) -> Result<()> {
-    const FIRST: &str = "6d1c2f0e-0d8b-4f43-9a5e-2a3b8c1d0e01";
-    const SECOND: &str = "6d1c2f0e-0d8b-4f43-9a5e-2a3b8c1d0e02";
+    const FIRST: u64 = 1_700_000_000_000_001;
+    const SECOND: u64 = 1_700_000_000_000_002;
     let directory = tempfile::tempdir()?;
     let audited = "SELECT COUNT(*) FROM audit WHERE id BETWEEN 9701 AND 9703";
     let mut strict = consumer(

@@ -21,6 +21,14 @@ use futures::TryStreamExt;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// A Start context for `scope`, carrying the incarnation the graph assigns
+/// the source's output.
+fn start(scope: OperationScope) -> StartContext {
+    StartContext::new(scope).with_output_incarnations(
+        drasi_lib::test_support::lifecycle_contexts::incarnations([PortId::output()]),
+    )
+}
 use std::time::Duration;
 
 const PACKAGE: &str = "drasi-source-mock";
@@ -141,7 +149,7 @@ async fn loaded_sensor_mesh_generates_through_the_lifecycle() -> Result<()> {
     source
         .initialize(&InitializeContext::new(scope("init")))
         .await?;
-    source.start(&StartContext::new(scope("start"))).await?;
+    source.start(&start(scope("start"))).await?;
     // Schema reads are served by an active source.
     let schema = Component::source_schema_reader(&source)
         .context("schema reader")?
@@ -184,7 +192,7 @@ async fn loaded_sensor_mesh_generates_through_the_lifecycle() -> Result<()> {
     source
         .stop(&StopContext::new(scope("stop"), StopMode::Drain))
         .await?;
-    source.start(&StartContext::new(scope("restart"))).await?;
+    source.start(&start(scope("restart"))).await?;
     // Tick 7 rewired a chord; its remaining changes survive the restart,
     // and the restarted object keeps the sensors it inserted.
     assert!(matches!(
@@ -245,7 +253,7 @@ async fn loaded_source_refuses_invalid_configuration_and_cancelled_start() -> Re
     cancelled.cancellation().cancel();
     let error = LifecycleError::from(
         source
-            .start(&StartContext::new(cancelled))
+            .start(&start(cancelled))
             .await
             .expect_err("a cancelled start fails"),
     );
@@ -253,7 +261,7 @@ async fn loaded_source_refuses_invalid_configuration_and_cancelled_start() -> Re
     source
         .stop(&StopContext::new(scope("stop"), StopMode::Abort))
         .await?;
-    source.start(&StartContext::new(scope("start"))).await?;
+    source.start(&start(scope("start"))).await?;
     let first = single_change(&next(&mut source).await?)?;
     assert_eq!(
         element(&first)?.reference().element_id.as_ref(),

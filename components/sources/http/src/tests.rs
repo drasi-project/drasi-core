@@ -504,7 +504,7 @@ async fn volatile_webhooks_refuse_producer_session_headers() -> Result<()> {
         .post(format!("http://127.0.0.1:{port}/hook"))
         .header(
             "x-drasi-producer-session",
-            json!({"incarnation":"00000000-0000-0000-0000-000000000001",
+            json!({"incarnation":1,
                    "producer":"00000000-0000-0000-0000-000000000603","epoch":1})
             .to_string(),
         )

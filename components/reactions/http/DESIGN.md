@@ -124,10 +124,15 @@ Every request carries `x-drasi-delivery-id`, built by the shared
 - a batch request: `{component}/{port}/{incarnation}/{first sequence}.{ordinal}-{last sequence}.{ordinal}`
   for the run it carries (a run of one change uses the single form).
 
-The incarnation is the producer's output epoch: a producer removed and added
-again with the same ID starts a new one, so its restarted sequences never
-repeat an earlier identity. `{incarnation}/` is left out when the data carries
-no producer progress marker.
+The incarnation is a decimal `u64` the graph assigns when the producer's
+numbering begins: microseconds since the Unix epoch, above every incarnation
+assigned or recorded before for that output. A producer that restarts without
+keeping its numbering, or is removed and added again with the same ID, gets a
+higher one, so its restarted sequences never repeat an earlier identity and
+`(incarnation, sequence)` orders the output's changes across runs. It is
+always present; it is `0` when the data carries no producer progress marker
+(a restartable output whose numbering never begins again, or a starting
+state).
 
 The producer's logical sequence and the change ordinal are replayed unchanged,
 so the graph's retries and replays carry the same identity. It contains no

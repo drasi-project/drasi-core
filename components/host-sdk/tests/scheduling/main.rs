@@ -141,7 +141,7 @@ fn input(key: &str, action: &str, value: u64, sequence: u64) -> Result<InputEnve
         "graph_id": GRAPH,
         "component_id": source_id()?,
         "stream": "source/out",
-        "incarnation": "9218f3c7-6d3b-4c54-9af7-10e4b46d36ae",
+        "incarnation": 1,
         "persistent": true,
     }))?;
     let mut envelope = GraphChangeCodec::encode_change(

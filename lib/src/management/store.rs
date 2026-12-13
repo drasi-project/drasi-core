@@ -377,6 +377,21 @@ pub trait ConfigurationSession: Send + Sync {
         Err(ManagementError::UnsupportedOperation("snapshot deletion").into())
     }
 
+    /// The incarnation the graph assigned the configuration journal's change
+    /// output, kept beside the journal; `None` until one is kept. A store that
+    /// loses its journal loses it too, so the output's next numbering gets a
+    /// new one.
+    async fn journal_incarnation(&self) -> anyhow::Result<Option<u64>> {
+        Ok(None)
+    }
+
+    /// Keeps `incarnation` beside the journal unless one is kept already, and
+    /// returns the one kept. A store that cannot keep one refuses.
+    async fn keep_journal_incarnation(&self, incarnation: u64) -> anyhow::Result<u64> {
+        let _ = incarnation;
+        Err(ManagementError::UnsupportedOperation("keeping the journal's incarnation").into())
+    }
+
     /// Reject new calls, finish any admitted storage work, then release ownership.
     async fn close(&self) -> anyhow::Result<()>;
 }

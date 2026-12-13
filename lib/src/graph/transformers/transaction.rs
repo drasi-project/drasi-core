@@ -854,7 +854,7 @@ impl Component for LinearTransaction {
         ))?)
     }
 
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
+    async fn start(&mut self, context: &crate::graph::StartContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.failed.load(Ordering::Acquire),
             "failed transaction transformer requires reconstruction"
@@ -866,7 +866,12 @@ impl Component for LinearTransaction {
         if let Some(progress) = &self.progress {
             progress.pending();
         }
-        self.store.recover().await?;
+        self.store
+            .recover(
+                context.output_incarnation(&PortId::try_new("out")?)?,
+                context.persistent_connections().clone(),
+            )
+            .await?;
         self.pending = self.store.pending()?;
         self.deferred = None;
         self.wakeup.set(!self.pending.is_empty());

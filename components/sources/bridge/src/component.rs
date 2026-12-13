@@ -78,6 +78,9 @@ pub struct BridgeSource {
     observations: Arc<Observations>,
     starting: Arc<StartingState>,
     runtime: Option<Runtime>,
+    /// The incarnation the host assigned this object's output and how many
+    /// activations began a receiver numbering in its reserved block.
+    incarnations: (u64, u64),
 }
 
 /// The source's output snapshot: the producer's current contents the link
@@ -141,6 +144,7 @@ impl BridgeSource {
             observations: Arc::new(Observations::default()),
             starting: Arc::new(StartingState::default()),
             runtime: None,
+            incarnations: (0, 0),
         })
     }
 
@@ -260,9 +264,24 @@ impl PluginComponent for BridgeSource {
                 .copied()
                 .unwrap_or(0),
         );
+        // Each activation's receiver is a new numbering: the next incarnation
+        // of the block the host reserved for this object.
+        let assigned = ctx.output_incarnation(&PortId::output())?;
+        if self.incarnations.0 != assigned {
+            self.incarnations = (assigned, 0);
+        }
+        if self.incarnations.1 >= drasi_plugin_sdk::contracts::INCARNATION_BLOCK {
+            return Err(anyhow::anyhow!(
+                "the bridge source began every numbering the host reserved for it; recreate it"
+            )
+            .into());
+        }
+        let incarnation = self.incarnations.0 + self.incarnations.1;
+        self.incarnations.1 += 1;
         let receiver = Receiver::new(
             self.config.contract(true),
             &self.graph_id,
+            incarnation,
             self.admission.clone(),
             send,
             self.observations.clone(),

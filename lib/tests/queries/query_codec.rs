@@ -343,6 +343,7 @@ fn volatile_producer_identity_preserves_scope_and_rejects_wrong_output_streams()
         "graph".into(),
         component.clone(),
         stream.clone(),
+        1,
     )
     .expect("volatile identity");
     let rebuilt = GraphProducerIdentity::volatile(
@@ -350,6 +351,7 @@ fn volatile_producer_identity_preserves_scope_and_rejects_wrong_output_streams()
         "graph".into(),
         component,
         stream.clone(),
+        2,
     )
     .expect("new incarnation");
     assert!(!first.persistent());

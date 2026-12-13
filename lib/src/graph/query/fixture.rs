@@ -45,6 +45,10 @@ use crate::graph::query::*;
 
 pub(crate) const QUERY_CONFIGURATION: &str = "\0computation:query-configuration:v1";
 const BOOTSTRAP: &str = "\0computation:query-bootstrap:v1";
+/// The incarnation the graph assigned the query's current output numbering,
+/// kept with its state: the checkpoint's sequence is the output generation,
+/// its position the incarnation.
+pub(super) const OUTPUT_PRODUCER: &str = "\0computation:query-output-producer:v1";
 pub(crate) use drasi_query_common::query_reset_key;
 use drasi_query_common::{QueryPublicationCheckpoint, PENDING_QUERY_OUTPUT as PENDING_OUTPUT};
 
@@ -158,7 +162,10 @@ pub(crate) struct ContinuousQueryTransformer {
     output_persistent: bool,
     checkpoint_view: Arc<RwLock<Option<Arc<dyn drasi_core::interface::CheckpointStore>>>>,
     output_persistence_view: Arc<RwLock<Option<bool>>>,
-    publication_identity: Arc<RwLock<Option<uuid::Uuid>>>,
+    publication_identity: Arc<RwLock<Option<u64>>>,
+    /// The incarnation the graph assigned this object's output at Start, and
+    /// how many of its reserved block the object has begun numberings at.
+    output_incarnations: Mutex<(u64, u64)>,
     recovery_scope: Arc<str>,
     declaration: Option<Arc<crate::graph::query::configuration::QueryDeclaration>>,
     scheduling: Option<Arc<crate::graph::QuerySchedulingResource>>,
@@ -289,7 +296,8 @@ impl ContinuousQueryTransformer {
             output_persistent: false,
             checkpoint_view: Arc::new(RwLock::new(None)),
             output_persistence_view: Arc::new(RwLock::new(None)),
-            publication_identity: Arc::new(RwLock::new(Some(uuid::Uuid::new_v4()))),
+            publication_identity: Arc::new(RwLock::new(None)),
+            output_incarnations: Mutex::new((0, 0)),
             scheduling: None,
             draining_futures: false,
             processing_context: Default::default(),
@@ -573,8 +581,6 @@ impl ContinuousQueryTransformer {
                 .write_checked("query output identity")?;
             if self.output_persistent {
                 *identity = None;
-            } else if identity.is_none() {
-                *identity = Some(uuid::Uuid::new_v4());
             }
         }
         if self.execution.source_transactions.is_some()
@@ -610,10 +616,19 @@ impl ContinuousQueryTransformer {
             .write_checked("query checkpoint view")? = checkpoint;
         self.recovery_contract = recovery_contract;
         self.configure_output_binding_state();
-        self.results
-            .state
-            .write_checked("query output state")?
-            .identity = Some(self.recovery_identity()?);
+        // A volatile output's identity waits for the incarnation the graph
+        // assigns at start.
+        if self.output_persistent
+            || self
+                .publication_identity
+                .read_checked("query output identity")?
+                .is_some()
+        {
+            self.results
+                .state
+                .write_checked("query output state")?
+                .identity = Some(self.recovery_identity()?);
+        }
         *self
             .output_persistence_view
             .write_checked("query output persistence view")? = Some(self.output_persistent);
@@ -666,6 +681,94 @@ impl ContinuousQueryTransformer {
                 .read_checked("query output identity")?,
         )?
         .with_construction_scope(&self.recovery_scope)?)
+    }
+
+    /// The producer of a numbering the query begins now, at the next
+    /// incarnation of the block the graph assigned this object.
+    pub(super) fn begin_numbering(&self) -> anyhow::Result<crate::graph::GraphProducerIdentity> {
+        let incarnation = {
+            let mut incarnations = self
+                .output_incarnations
+                .lock_checked("output incarnations")?;
+            let (base, used) = *incarnations;
+            anyhow::ensure!(
+                base > 0,
+                "query {} began an output numbering before the graph assigned its incarnation",
+                self.definition.id
+            );
+            anyhow::ensure!(
+                used < drasi_contracts::INCARNATION_BLOCK,
+                "query {} began every numbering the graph reserved for it; restart it",
+                self.definition.id
+            );
+            incarnations.1 = used + 1;
+            base + used
+        };
+        crate::graph::GraphProducerIdentity::new(
+            self.recovery_scope.to_string(),
+            self.definition.graph_id.clone(),
+            self.definition.id.clone(),
+            self.definition.output_stream.clone(),
+            incarnation,
+            self.output_persistent,
+        )
+    }
+
+    /// The producer a persistent query keeps for its output `generation`
+    /// with its state; a state without one (new, reset or on a new store)
+    /// begins a numbering and keeps it.
+    async fn kept_producer(
+        &self,
+        checkpoint: &dyn drasi_core::interface::CheckpointStore,
+        generation: u64,
+    ) -> anyhow::Result<crate::graph::GraphProducerIdentity> {
+        let key = drasi_core::interface::CheckpointKey::Metadata(OUTPUT_PRODUCER.to_owned());
+        if let Some(kept) = checkpoint.read_checkpoint(&key).await? {
+            if kept.sequence == generation {
+                let incarnation = kept
+                    .source_position
+                    .as_deref()
+                    .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+                    .map(u64::from_be_bytes)
+                    .filter(|incarnation| *incarnation > 0)
+                    .ok_or_else(|| {
+                        QueryRecoveryError::Inconsistent("invalid stored output producer".into())
+                    })?;
+                return crate::graph::GraphProducerIdentity::new(
+                    self.recovery_scope.to_string(),
+                    self.definition.graph_id.clone(),
+                    self.definition.id.clone(),
+                    self.definition.output_stream.clone(),
+                    incarnation,
+                    true,
+                );
+            }
+        }
+        let producer = self.begin_numbering()?;
+        let query = self.query()?;
+        query
+            .resource_transaction(|| async {
+                Self::stage_producer(checkpoint, generation, &producer).await
+            })
+            .await?;
+        Ok(producer)
+    }
+
+    /// Stage `producer` as the one kept for output `generation`.
+    pub(super) async fn stage_producer(
+        checkpoint: &dyn drasi_core::interface::CheckpointStore,
+        generation: u64,
+        producer: &crate::graph::GraphProducerIdentity,
+    ) -> Result<(), drasi_core::interface::IndexError> {
+        checkpoint
+            .stage_checkpoint(
+                &drasi_core::interface::CheckpointKey::Metadata(OUTPUT_PRODUCER.to_owned()),
+                generation,
+                Some(&Bytes::copy_from_slice(
+                    &producer.incarnation().to_be_bytes(),
+                )),
+            )
+            .await
     }
 
     fn stamp_output_identity(
@@ -803,10 +906,8 @@ impl ContinuousQueryTransformer {
             }
             recovered.push(envelope);
         }
-        let cursor = crate::graph::OutputCursor::try_new(
-            identity.output_producer(self.definition.output_stream.clone(), generation)?,
-            sequence,
-        )?;
+        let producer = self.kept_producer(checkpoint.as_ref(), generation).await?;
+        let cursor = crate::graph::OutputCursor::try_new(producer.clone(), sequence)?;
         drasi_query_common::validate_query_recovery(
             &cursor, &identity, generation, &rows, &recovered, baseline,
         )?;
@@ -816,7 +917,7 @@ impl ContinuousQueryTransformer {
         self.results
             .state
             .write_checked("query output state")?
-            .hydrate(rows, sequence, recovered, generation, identity)?;
+            .hydrate(rows, sequence, recovered, generation, identity, producer)?;
         let saved = checkpoint.read_all_checkpoints().await?;
         *self.watermarks.lock_checked("watermarks")? = saved
             .into_iter()
@@ -992,6 +1093,7 @@ impl ContinuousQueryTransformer {
                                 checkpoint.as_ref(),
                                 !self.provider.durability().is_volatile()
                                     && checkpoint.is_persistent(),
+                                false,
                             )
                             .await?
                     } else {
@@ -1002,6 +1104,7 @@ impl ContinuousQueryTransformer {
                         progress.graph.validate_owner(
                             watermarks.get(&progress.graph.key).copied(),
                             producers.get(&progress.graph.key),
+                            false,
                         )?;
                         None
                     };
@@ -1380,7 +1483,7 @@ impl Component for ContinuousQueryTransformer {
         Ok(configuration)
     }
 
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
+    async fn start(&mut self, context: &crate::graph::StartContext) -> anyhow::Result<()> {
         self.results.begin_activation()?;
         if let Some(scheduling) = &self.scheduling {
             scheduling.stopped();
@@ -1424,6 +1527,51 @@ impl Component for ContinuousQueryTransformer {
         }
         if self.query.is_none() {
             self.build().await?;
+        }
+        // The graph assigns this object's output an incarnation and the block
+        // above it; the same object gets the same one at every start.
+        let assigned = context.output_incarnation(&PortId::try_new("out")?)?;
+        {
+            let mut incarnations = self
+                .output_incarnations
+                .lock_checked("output incarnations")?;
+            if incarnations.0 != assigned {
+                *incarnations = (assigned, 0);
+            }
+        }
+        // A volatile output's recovery identity carries the incarnation; a
+        // persistent one keeps its recovery identity and the incarnation it
+        // stored with its state.
+        if !self.output_persistent {
+            let changed = {
+                let mut identity = self
+                    .publication_identity
+                    .write_checked("query output identity")?;
+                let changed = *identity != Some(assigned);
+                *identity = Some(assigned);
+                changed
+            };
+            if changed {
+                self.results
+                    .state
+                    .write_checked("query output state")?
+                    .identity = Some(self.recovery_identity()?);
+            }
+            // A new object, or a volatile reset, begins a new numbering.
+            let begins = changed
+                || self
+                    .results
+                    .state
+                    .read_checked("query output state")?
+                    .producer
+                    .is_none();
+            if begins {
+                let producer = self.begin_numbering()?;
+                self.results
+                    .state
+                    .write_checked("query output state")?
+                    .producer = Some(producer);
+            }
         }
         anyhow::ensure!(
             self.options.recovery != QueryRecoveryPolicy::AutoReset || self.bootstrap.is_some(),

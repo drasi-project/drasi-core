@@ -207,12 +207,12 @@ async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> a
     let consumer = crate::test_fixtures::component_id(2);
     let cursor = |epoch, sequence| -> anyhow::Result<_> {
         Ok(OutputCursor::try_new(
-            GraphProducerIdentity::for_epoch(
+            GraphProducerIdentity::new(
                 "scope".into(),
                 "graph".into(),
                 producer.clone(),
                 StreamId::try_new("upstream/out")?,
-                uuid::Uuid::from_u128(epoch),
+                u64::try_from(epoch).unwrap(),
                 true,
             )?,
             sequence,

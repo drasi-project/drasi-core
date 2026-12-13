@@ -227,19 +227,32 @@ fn room(id: &str, name: &str) -> SourceChange {
     }
 }
 
+/// The incarnation of the query output the tests read: the graph stamps it
+/// on every output.
+const INCARNATION: u64 = 1_765_000_000_000_000;
+
 fn input_of(sequence: u64, rooms: usize) -> Result<InputEnvelope> {
     let changes: Vec<_> = (0..rooms)
         .map(|n| room(&format!("r{n}"), &format!("room {n}")))
         .collect();
+    let mut envelope = drasi_plugin_sdk::contracts::GraphChangeCodec::encode_changes(
+        &changes,
+        StreamId::try_new("q/out")?,
+        sequence,
+        chrono::DateTime::from_timestamp(1_700_000_000, 0),
+    )?;
+    let producer = drasi_plugin_sdk::contracts::GraphProducerIdentity::volatile(
+        "instance".into(),
+        "graph".into(),
+        ComponentId::try_new(Q)?,
+        StreamId::try_new("q/out")?,
+        INCARNATION,
+    )?;
+    drasi_plugin_sdk::contracts::GraphProducerProgress::stamp(&mut envelope, &producer, sequence)?;
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope: drasi_plugin_sdk::contracts::GraphChangeCodec::encode_changes(
-            &changes,
-            StreamId::try_new("q/out")?,
-            sequence,
-            chrono::DateTime::from_timestamp(1_700_000_000, 0),
-        )?,
+        envelope,
     })
 }
 
@@ -663,7 +676,7 @@ async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Resul
     ));
     reaction.handle(input(7)?).await?;
     assert_eq!(receiver.state.calls(), 2);
-    let expected = format!("{Q}/out/7.0");
+    let expected = format!("{Q}/out/{INCARNATION}/7.0");
     for index in 0..2 {
         assert_eq!(
             receiver
@@ -694,7 +707,7 @@ async fn multi_change_requests_carry_a_range_identity() -> Result<()> {
     assert_eq!(receiver.state.calls(), 1);
     assert_eq!(
         receiver.state.header(0, "x-drasi-delivery-id"),
-        Some(format!("{Q}/out/3.0-3.2"))
+        Some(format!("{Q}/out/{INCARNATION}/3.0-3.2"))
     );
     assert_eq!(
         receiver

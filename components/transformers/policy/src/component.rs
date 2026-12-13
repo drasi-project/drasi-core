@@ -92,7 +92,11 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
 pub(crate) struct PolicyTransformer {
     descriptor: ComponentDescriptor,
     live: Live,
-    identity: GraphProducerIdentity,
+    /// The output's construction scope and graph.
+    scope: (String, String),
+    /// The output's identity, with the incarnation the graph assigned this
+    /// object at its first start.
+    identity: Option<GraphProducerIdentity>,
     output: Output,
     sequence: u64,
     /// Complete images of every retained, label-matching input element.
@@ -116,21 +120,20 @@ impl PolicyTransformer {
         scope: Option<&Scope>,
     ) -> Result<Self> {
         let live = Live::new(PolicyConfig::parse(configuration)?)?;
-        let identity = GraphProducerIdentity::volatile(
+        let scope: (String, String) = (
             scope
                 .map_or("volatile", |scope| scope.instance_id.as_str())
                 .into(),
             scope
                 .map_or("volatile", |scope| scope.graph_id.as_str())
                 .into(),
-            descriptor.id().clone(),
-            live.config.stream.clone(),
-        )?;
-        let output = Output::new(identity.clone())?;
+        );
+        let output = Output::new()?;
         Ok(Self {
             descriptor,
             live,
-            identity,
+            scope,
+            identity: None,
             output,
             sequence: 0,
             inputs: HashMap::new(),
@@ -166,7 +169,11 @@ impl PolicyTransformer {
         rows: Vec<(ElementReference, Option<Element>)>,
     ) -> Result<OutputEnvelope> {
         envelope.validate_lineage()?;
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
+        let identity = self
+            .identity
+            .as_ref()
+            .context("the output has no incarnation before it starts")?;
+        GraphProducerProgress::annotate(&mut envelope, identity, sequence)?;
         self.output.publish(rows.iter().cloned(), sequence)?;
         for (reference, row) in rows {
             match row {
@@ -340,6 +347,18 @@ impl PluginComponent for PolicyTransformer {
         }
         if self.started {
             return Err(anyhow::anyhow!("policy transformer already started").into());
+        }
+        // The object keeps the incarnation of its first start.
+        if self.identity.is_none() {
+            let identity = GraphProducerIdentity::volatile(
+                self.scope.0.clone(),
+                self.scope.1.clone(),
+                self.descriptor.id().clone(),
+                self.live.config.stream.clone(),
+                ctx.output_incarnation(&PortId::output())?,
+            )?;
+            self.output.set_identity(identity.clone())?;
+            self.identity = Some(identity);
         }
         self.output.set_running(true)?;
         self.started = true;

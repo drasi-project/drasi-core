@@ -1088,29 +1088,30 @@ async fn idle_sources_do_not_invent_a_watermark_or_release_future_data() {
     ));
 }
 
+/// A higher incarnation of a volatile producer begins a new numbering, whose
+/// sequences start again; a lower one from a live producer is its clock
+/// going back, refused rather than taken for a replay.
 #[tokio::test]
-async fn volatile_producer_incarnation_changes_are_not_new_input() {
+async fn volatile_producer_incarnations_order_its_numberings() {
     let mut merger = open(definition()).await;
-    for attempt in 0..2 {
+    let output = |incarnation: u64, sequence: u64, time: i64| {
         let identity = GraphProducerIdentity::volatile(
             "test".into(),
             "test".into(),
             component(457),
             stream("a"),
+            incarnation,
         )
         .unwrap();
-        let mut original = event("a", attempt + 1, 10);
-        GraphProducerProgress::annotate(&mut original, &identity, attempt + 1).unwrap();
-        let result = merger.transform(input(original)).await;
-        if attempt == 0 {
-            result.unwrap();
-        } else {
-            assert!(matches!(
-                result.unwrap_err().downcast_ref(),
-                Some(SourceTimeMergeError::ReplayConflict)
-            ));
-        }
-    }
+        let mut original = event("a", sequence, time);
+        GraphProducerProgress::annotate(&mut original, &identity, sequence).unwrap();
+        input(original)
+    };
+    merger.transform(output(5, 1, 10)).await.unwrap();
+    merger.transform(output(5, 2, 11)).await.unwrap();
+    merger.transform(output(6, 1, 12)).await.unwrap();
+    let error = merger.transform(output(4, 9, 13)).await.unwrap_err();
+    assert!(error.to_string().contains("clock went back"), "{error:#}");
 }
 
 #[tokio::test]

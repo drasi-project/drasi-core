@@ -138,17 +138,21 @@ and in the request's `metadata` map:
 - `{component}/{port}/{incarnation}/{sequence}.{ordinal}` for a single change;
 - `{component}/{port}/{incarnation}/{s1}.{o1}-{s2}.{o2}` for a contiguous run.
 
-`component`/`port` name the real producing output, `incarnation` the
-producer's output epoch, `sequence` the producer's logical sequence and
-`ordinal` the change's position within it. A producer removed and added again
-with the same ID starts a new incarnation, so its restarted sequences never
-repeat an earlier identity; `{incarnation}/` is left out when the data carries
-no producer progress marker.
+`component`/`port` name the real producing output, `incarnation` the decimal
+`u64` the graph assigned when the producer's numbering began (microseconds
+since the Unix epoch, above every earlier one of that output), `sequence` the
+producer's logical sequence and `ordinal` the change's position within it. A
+producer that restarts without keeping its numbering, or is removed and added
+again with the same ID, gets a higher incarnation, so its restarted sequences
+never repeat an earlier identity and `(incarnation, sequence)` orders the
+output's changes across runs. The incarnation is always present: `0` when the
+data carries no producer progress marker (a restartable output whose
+numbering never begins again, or a starting state).
 The identity is built by `network-common::config::delivery_id`; it contains no
 transport, retry or configuration identity, so the graph's in-place retries
 and replays of the same changes carry the same value. A receiver deduplicates
-by remembering processed ids (or the highest `(sequence, ordinal)` per
-`component/port`). If the batching settings change between an attempt and its
+by remembering processed ids (or the highest `(incarnation, sequence, ordinal)`
+per `component/port`). If the batching settings change between an attempt and its
 replay, or the graph redelivers a batch one input at a time to isolate a
 permanent failure, the same changes can be grouped differently and carry
 different range ids; a receiver that needs exact deduplication across such changes should

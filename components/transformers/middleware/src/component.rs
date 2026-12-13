@@ -44,7 +44,11 @@ impl Drop for ProcessingGuard {
 
 struct Mapping {
     pipeline: Pipeline,
-    owner: GraphProducerIdentity,
+    component: drasi_plugin_sdk::contracts::ComponentId,
+    /// The output its projected cuts belong to. A projected cut keeps the
+    /// incarnation of the cut it projects: the projected numbering is that
+    /// output's, mapped one envelope per input.
+    owner: drasi_plugin_sdk::contracts::OutputNamespace,
     positional: bool,
 }
 
@@ -52,12 +56,12 @@ impl Mapping {
     async fn apply(&self, input: &ChangeEnvelope) -> Result<Vec<SourceChange>> {
         let mut output = Vec::new();
         for change in GraphChangeCodec::decode_changes(input)? {
-            output.extend(self.pipeline.apply(change).await.with_context(|| {
-                format!(
-                    "middleware pipeline failed in {}",
-                    self.owner.component_id()
-                )
-            })?);
+            output.extend(
+                self.pipeline
+                    .apply(change)
+                    .await
+                    .with_context(|| format!("middleware pipeline failed in {}", self.component))?,
+            );
         }
         Ok(output)
     }
@@ -65,7 +69,7 @@ impl Mapping {
 
 #[async_trait]
 impl StateProjector for Mapping {
-    fn cut_namespace(&self) -> Option<&GraphProducerIdentity> {
+    fn cut_namespace(&self) -> Option<&drasi_plugin_sdk::contracts::OutputNamespace> {
         self.positional.then_some(&self.owner)
     }
 
@@ -91,7 +95,11 @@ pub(super) struct MiddlewareTransformer {
     mapping: Arc<Mapping>,
     projectable: bool,
     single_input: Option<InputBinding>,
-    identity: GraphProducerIdentity,
+    /// The output's construction scope and graph.
+    scope: (String, String),
+    /// The output's identity, with the incarnation the graph assigned this
+    /// object at its first start.
+    identity: Option<GraphProducerIdentity>,
     sequence: u64,
     running: bool,
     failed: Arc<AtomicBool>,
@@ -139,16 +147,14 @@ impl MiddlewareTransformer {
             &configuration.middleware,
             &configuration.pipeline,
         )?;
-        let identity = GraphProducerIdentity::volatile(
+        let scope = (
             scope
                 .map_or("volatile", |scope| scope.instance_id.as_str())
-                .into(),
+                .to_owned(),
             scope
                 .map_or("volatile", |scope| scope.graph_id.as_str())
-                .into(),
-            descriptor.id().clone(),
-            configuration.stream.clone(),
-        )?;
+                .to_owned(),
+        );
         let failed = Arc::new(AtomicBool::new(false));
         let projectable = configuration.projectable();
         let positional = projectable
@@ -157,7 +163,13 @@ impl MiddlewareTransformer {
                 .all(|step| step.kind.as_ref() == "relabel");
         let mapping = Arc::new(Mapping {
             pipeline,
-            owner: identity.clone(),
+            component: descriptor.id().clone(),
+            owner: drasi_plugin_sdk::contracts::OutputNamespace::try_new(
+                scope.0.clone(),
+                scope.1.clone(),
+                descriptor.id().clone(),
+                configuration.stream.clone(),
+            )?,
             positional,
         });
         Ok(Self {
@@ -166,7 +178,8 @@ impl MiddlewareTransformer {
             mapping,
             projectable,
             single_input: None,
-            identity,
+            scope,
+            identity: None,
             sequence: 0,
             running: false,
             failed,
@@ -204,12 +217,23 @@ impl PluginComponent for MiddlewareTransformer {
         Some(self)
     }
     drasi_plugin_sdk::passive_lifecycle!(initialize);
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if self.failed.load(Ordering::Acquire) {
             return Err(anyhow::anyhow!(
                 "middleware transformer must be reconstructed after failed or cancelled processing"
             )
             .into());
+        }
+        // The object keeps the incarnation of its first start.
+        if self.identity.is_none() {
+            let identity = GraphProducerIdentity::volatile(
+                self.scope.0.clone(),
+                self.scope.1.clone(),
+                self.descriptor.id().clone(),
+                self.configuration.stream.clone(),
+                ctx.output_incarnation(&PortId::output())?,
+            )?;
+            self.identity = Some(identity);
         }
         self.running = true;
         Ok(())
@@ -273,9 +297,13 @@ impl PluginTransformer for MiddlewareTransformer {
         } else {
             None
         };
-        let (producer, logical) = upstream.as_ref().map_or((&self.identity, sequence), |cut| {
-            (cut.producer(), cut.sequence())
-        });
+        let identity = self
+            .identity
+            .as_ref()
+            .context("middleware transformer has not started")?;
+        let (producer, logical) = upstream
+            .as_ref()
+            .map_or((identity, sequence), |cut| (cut.producer(), cut.sequence()));
         GraphProducerProgress::annotate(&mut envelope, producer, logical)?;
         self.sequence = sequence;
         guard.complete = true;

@@ -168,9 +168,32 @@ impl QosChannel {
             .map_err(|error| PipeError::Backend(error.into()))
     }
 
+    /// The highest incarnation of output `stream` this channel recorded, on
+    /// an entry it journaled or in that entry's history (an output behind a
+    /// relay); 0 when it recorded none.
+    pub(in crate::graph) async fn recorded_incarnation(
+        &self,
+        stream: &StreamId,
+    ) -> Result<u64, PipeError> {
+        let state = self.state.lock().await;
+        self.check()?;
+        let recorded = state
+            .metadata
+            .incarnations
+            .get(stream)
+            .copied()
+            .unwrap_or(0);
+        Ok(if stream == &self.definition.stream {
+            recorded.max(state.producer_incarnation)
+        } else {
+            recorded
+        })
+    }
+
     pub(super) async fn retained_sequence(
         &self,
         state: &mut State,
+        incarnation: u64,
         sequence: u64,
     ) -> Result<Option<u64>, PipeError> {
         let mut after = state.oldest.map_or(0, |oldest| oldest - 1);
@@ -179,7 +202,10 @@ impl QosChannel {
             if let Some((position, _)) = state
                 .entries
                 .range((std::ops::Bound::Excluded(after), std::ops::Bound::Unbounded))
-                .find(|(_, saved)| saved.system().sequence() == sequence)
+                .find(|(_, saved)| {
+                    saved.system().sequence() == sequence
+                        && entry_incarnation(saved).is_ok_and(|saved| saved == incarnation)
+                })
             {
                 return Ok(Some(*position));
             }

@@ -47,6 +47,8 @@ pub(in crate::graph::engine) struct InstanceSlot {
 pub(super) struct Instance {
     pub(super) component: NodeObject,
     pub(super) sequences: BTreeMap<PortId, u64>,
+    /// The incarnation the graph assigned each output port of this object.
+    pub(super) incarnations: BTreeMap<PortId, u64>,
     pub(super) inputs: Vec<Incoming>,
     pub(super) reaction_batch: Option<Box<super::super::reaction_batching::ReactionBatchState>>,
     pub(super) input_progress: Option<Box<super::super::input_progress::InputProgress>>,
@@ -155,6 +157,7 @@ impl InstanceSlot {
             value: Mutex::new(Some(Instance {
                 component,
                 sequences: BTreeMap::new(),
+                incarnations: BTreeMap::new(),
                 inputs: Vec::new(),
                 reaction_batch: None,
                 input_progress: None,

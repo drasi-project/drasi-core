@@ -98,6 +98,9 @@ pub fn file_retains(path: &std::path::Path, position: &[u8]) -> Result<Option<bo
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        // Never wait on a starting worker's exclusive lock: the caller polls
+        // the bounds it publishes between attempts.
+        connection.busy_timeout(std::time::Duration::ZERO)?;
         let journal: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_state_v1')",
             [],
@@ -1001,6 +1004,35 @@ mod erase_tests {
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(names)
+    }
+
+    /// A file a starting worker holds exclusively is reported unreadable at
+    /// once, so a re-read check keeps polling the bounds the worker is about
+    /// to publish instead of spending its deadline waiting on the lock.
+    #[test]
+    fn a_locked_file_is_unreadable_at_once() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!("drasi-retains-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("locked.db");
+        let epoch = Uuid::new_v4();
+        Connection::open(&path)?.execute_batch(&format!(
+            "CREATE TABLE __drasi_journal_state_v1(singleton INTEGER PRIMARY KEY, epoch TEXT NOT NULL, retired INTEGER NOT NULL);
+             INSERT INTO __drasi_journal_state_v1 VALUES(1,'{epoch}',3);"
+        ))?;
+        let position = identity(epoch, 5)?;
+        let worker = Connection::open(&path)?;
+        worker.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")?;
+        let started = std::time::Instant::now();
+        assert_eq!(file_retains(&path, &position)?, None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "a locked file was waited on for {:?}",
+            started.elapsed()
+        );
+        drop(worker);
+        assert_eq!(file_retains(&path, &position)?, Some(true));
+        std::fs::remove_dir_all(&directory)?;
+        Ok(())
     }
 
     #[test]

@@ -24,7 +24,7 @@ pub(crate) struct AdmissionService(pub Services);
 impl From<ProducerSession> for proto::ProducerSession {
     fn from(value: ProducerSession) -> Self {
         Self {
-            incarnation: value.incarnation.to_string(),
+            incarnation: value.incarnation,
             producer: value.producer.to_string(),
             epoch: value.epoch,
         }
@@ -81,7 +81,7 @@ fn failed(error: AdmissionError) -> proto::AdmissionError {
 fn session(value: Option<proto::ProducerSession>) -> Result<ProducerSession, AdmissionError> {
     let value = value.ok_or_else(|| invalid("producer session is required"))?;
     Ok(ProducerSession {
-        incarnation: value.incarnation.parse().map_err(invalid)?,
+        incarnation: value.incarnation,
         producer: ComponentId::try_new(value.producer).map_err(invalid)?,
         epoch: value.epoch,
     })

@@ -38,7 +38,18 @@ impl Component for Feed {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    drasi_lib::passive_component_lifecycle!();
+    /// A recreated feed continues the numbering its port carried in this
+    /// process, as the graph requires.
+    async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
+        if let Some(floor) = context
+            .output_sequence_floors()
+            .get(&PortId::try_new("out")?)
+        {
+            self.sequence = self.sequence.max(*floor);
+        }
+        Ok(())
+    }
+    drasi_lib::passive_component_lifecycle!(initialize, pause, resume, stop, dispose);
 }
 
 #[async_trait::async_trait]

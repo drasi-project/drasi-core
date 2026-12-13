@@ -165,6 +165,7 @@ async fn non_atomic_query_validates_input_before_marking_evaluation() -> Result<
         "upstream".into(),
         ComponentId::try_new("0539efe2-20f1-5267-bc33-53d354d01e65")?,
         StreamId::try_new("source/out")?,
+        1,
         false,
     )?;
     GraphProducerProgress::annotate(&mut invalid.envelope, &producer, 1)?;
