@@ -237,7 +237,13 @@ pub(super) async fn execute_reserved(
                     .iter()
                     .find(|output| output.edge == edge_index)
                     .map(|output| output.progress.clone());
-                if let Some(progress) = progress {
+                // Only a processing consumer drains its input: one that is
+                // stopped or failed keeps what it holds, as in a stop drain.
+                let processing = operations
+                    .active
+                    .get(&index)
+                    .is_some_and(|active| active.operation == Operation::Process);
+                if let Some(progress) = progress.filter(|_| processing) {
                     let control =
                         controls.0.get(&edge_index).cloned().ok_or_else(|| {
                             GraphError::internal("bound edge has no drain control")

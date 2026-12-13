@@ -402,15 +402,20 @@ async fn admit(admitter: Admitter, mut gate: PauseGate, token: CancellationToken
         let mut progress = admitter.progress.lock().await;
         let sequence = progress.position + 1;
         let (step, envelope, mutations) = progress.next(&admitter.namespace, sequence)?;
-        loop {
+        let admitted = loop {
             match admitter
                 .admission
                 .admit_wait_with_state(&admitter.session, sequence, &envelope, mutations.clone())
                 .await
             {
-                Ok(_) => break,
+                Ok(_) => break true,
                 Err(error) => match error.kind {
                     AdmissionErrorKind::Busy | AdmissionErrorKind::CapacityExhausted => {}
+                    // The host opens a source's mailbox when it starts
+                    // processing, after Start returns, and closes it at a
+                    // pause: the step waits for it, through the pause gate.
+                    // Stop cancels the token.
+                    AdmissionErrorKind::Closed if !token.is_cancelled() => break false,
                     AdmissionErrorKind::Closed => return Ok(()),
                     AdmissionErrorKind::AcceptanceUnknown | AdmissionErrorKind::Sequence => {
                         let status = admitter
@@ -419,7 +424,7 @@ async fn admit(admitter: Admitter, mut gate: PauseGate, token: CancellationToken
                             .await
                             .map_err(anyhow::Error::from)?;
                         if status.next_sequence.is_some_and(|next| next > sequence) {
-                            break;
+                            break true;
                         }
                     }
                     _ => return Err(anyhow::Error::from(error).context("admitting a step")),
@@ -429,6 +434,15 @@ async fn admit(admitter: Admitter, mut gate: PauseGate, token: CancellationToken
                 return Ok(());
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        };
+        if !admitted {
+            drop(progress);
+            tokio::select! {
+                _ = token.cancelled() => return Ok(()),
+                _ = gate.pause_requested() => {}
+                _ = tokio::time::sleep(std::time::Duration::from_millis(10)) => {}
+            }
+            continue;
         }
         progress.advance(&step);
         admitter

@@ -350,3 +350,33 @@ async fn stop_during_retry_backoff_exits_without_waiting_for_it() -> Result<()> 
     .await;
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_reaction_is_rebound_without_waiting_for_a_drain() -> Result<()> {
+    let fixture = fixture(PermanentFailurePolicy::Stall, &[(1, &[Step::Permanent])])?;
+    running(fixture, |control, fixture| async move {
+        fixture.input.send(1).await.unwrap();
+        observe(&control, |node| node.failure.is_some()).await;
+        // The stalled reaction keeps its input and processes nothing, so the
+        // new pipe is bound without waiting for the old one to drain.
+        let preview = control
+            .preview(
+                control.desired_snapshot().revision,
+                vec![DesiredMutation::Bind(DesiredRelationship {
+                    definition: edge(&id(SOURCE), &id(REACTION)),
+                    policy: RelationshipPolicy::default(),
+                    pipe: DesiredPipe::Bounded { capacity: 8 },
+                })],
+            )
+            .await
+            .expect("preview");
+        let report = control
+            .reconcile(preview, TopologyBindings::default())
+            .await
+            .expect("rebind");
+        assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
+        fixture
+    })
+    .await;
+    Ok(())
+}

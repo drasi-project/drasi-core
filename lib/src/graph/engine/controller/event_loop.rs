@@ -516,7 +516,13 @@ pub(super) fn handle_command<'a>(
                                 && !lease.disposed
                                 && graph.observed().components[&expected.component_id].realization
                                     != RealizationState::CreationFailed;
+                            // A creation that waits only for its producers to
+                            // be built (7.7) is under way, not abandoned.
+                            let building = operations.pending_creation.contains_key(&index)
+                                && graph.observed().components[&expected.component_id].realization
+                                    == RealizationState::Pending;
                             if !built
+                                && !building
                                 && !operations.active.contains_key(&index)
                                 && lease.pending_update.as_ref().is_none_or(|update|
                                     update.operation_id.as_ref() == expected.operation_id)
