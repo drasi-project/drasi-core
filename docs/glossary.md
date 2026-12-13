@@ -39,11 +39,12 @@ completes for it: it declares `HostServices::delivery_reaction`
 progress. Example: `drasi.network/http-delivery`.
 Every other reaction acknowledges its own inputs.
 
-**Subscriber.** A component reading a source's output through an edge,
-together with the source's view of it: its input progress, catch-up and
-bootstrap session. A query subscribes to sources; a bootstrap provider serves
-one subscriber per session. "Consumer" keeps its general meaning: whatever
-reads a pipe or an output.
+**Subscriber.** A component that receives another component's output
+through a connection, together with the producer's view of it: its input
+progress, catch-up and bootstrap session. A query subscribes to sources; a
+reaction subscribes to the components it reads; a bootstrap provider serves
+one subscriber per session. Use "subscriber" for this, not "reader" or
+"consumer" (decided 9 December 2026).
 
 **Component kind.** The one public category DrasiLib reports in events, logs,
 inspection and its graph view: `ComponentSemanticKind` (source, transformer,
