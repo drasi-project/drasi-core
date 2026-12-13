@@ -16,10 +16,11 @@ A minimal manifest is:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "instanceId": "orders",
   "stateDir": "/absolute/private/orders",
-  "plugins": []
+  "plugins": [],
+  "definition": {"version": 1}
 }
 ```
 
@@ -35,14 +36,15 @@ a Unix socket (`stateDir/c.sock`, at most 100 bytes). A process-exclusive file
 lock prevents overlapping instance owners. `identity.json` permanently binds
 the directory to `instanceId`; a new generation never deletes or resets it.
 
-The manifest version is `2`; any other version is refused. Manifest keys and
-enum values are camelCase, and unknown keys are refused.
+The manifest version is `3`; any other version is refused. Manifest keys and
+enum values are camelCase, and unknown keys are refused. `definition` is the
+instance's graph definition and is required.
 
 Additional fields:
 
 | Field | Meaning |
 |---|---|
-| `desired` | Normal `drasi_lib::management::DesiredInstance`: topology, typed resource entries, lifecycle policies and recovery assertions. |
+| `definition` | The instance's graph definition (`drasi_lib::definition::GraphDefinition`). It is not part of the manifest fingerprint. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
 | `configurationStore` | Optional `{"keyFile":"/absolute/private/key"}`. Uses existing encrypted redb management, at `stateDir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
 | `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Resource entries name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
@@ -53,13 +55,17 @@ The normal Host SDK `PluginRegistry`, `HostManagementResources` entries,
 standard factories and public DrasiLib management APIs remain the
 authorities. Supported middleware recipes register `map` and `relabel`; this is
 not a second component registry. Configuration persistence is **opt-in**.
-Without redb, `desired` is the startup seed on each new host. With redb, the
-seed initializes only an absent record: accepted state, even an accepted empty
-definition, wins over an obsolete seed.
+Without redb, `definition` seeds the instance at each start. With redb, it
+seeds the instance only when the store holds no configuration; otherwise the
+host applies it as the desired state (`DrasiLib::apply_definition`), so the
+stored configuration moves to the manifest's definition at every start. A
+definition applied through the control channel therefore lasts until the next
+start only if the manifest holds it too. The host passes no parameter values
+and no temporary directory.
 
-Host/child seed manifests are privileged, owner-only JSON, not encrypted
+Host/child manifests are privileged, owner-only JSON, not encrypted
 processing-state backups. Prefer unresolved secret references instead of
-literal credentials in seed manifests. Accepted redb definitions use the existing
+literal credentials in definitions. Accepted redb definitions use the existing
 encrypted store. Processing state, configuration state and host observations are
 different things.
 
@@ -93,23 +99,47 @@ journal's subscriber progress. Use one resolver per instance/graph. See the
 
 ### Declaring an owned child
 
-Create a normal component specification with:
+A `drasi.host/local-child` service in the definition declares a child. Its one
+setting, `manifest`, is the child's complete manifest; the child's graph is
+the manifest's `definition`, a nested definition:
 
-```rust,ignore
-let child = HostConfig::empty("child", "/private/instances/child");
-let application = ComponentId::try_new("831cb937-d2e7-4b9e-88fc-1b923bc77272")?;
-let owner = ComponentId::derive_owned(&application, "child-owner")?;
-let specification = SupervisorFactory::specification(
-    owner,
-    &child,
-)?;
+```yaml
+services:
+  orders:
+    kind: drasi.host/local-child
+    config:
+      manifest:
+        version: 3
+        instanceId: orders
+        stateDir: /private/instances/orders
+        plugins: [{path: /opt/drasi/plugins/libdrasi_source_postgres.so}]
+        definition:
+          version: 1
+          sources: {...}
+        stopStages: [{kind: quiesce, components: [orders-in]}]
 ```
 
-Put that factory specification into a `DesiredComponent` with role `Service`,
-no ports/streams, and ordinary lifecycle policy. Its sole configuration key is
-`manifest`, containing the child's complete `HostConfig`. Nested manifests are
-bounded and checked for distinct instance/state identities. Construction only
-reserves a supervisor slot; the normal `start` hook launches the process.
+The parent checks only the nested definition's structure: the child compiles
+it with its own factories. `${param:NAME}` inside it is a parameter of the
+parent's definition, filled when the parent builds the service; every other
+reference is left for the child. It has no `parameters` section. The
+manifest's host settings (everything but `definition`) are literal. Names in
+the child's manifest, such as its stop stages, name the child's components.
+Nested manifests are bounded and checked for distinct instance/state
+identities. Construction only reserves a supervisor slot; the normal `start`
+hook launches the process.
+
+The child seeds from its definition when it has no configuration and applies
+it otherwise. A change to the definition alone is an in-place update of the
+service: the supervisor keeps it for every later launch and applies it to a
+running child through the child's control channel (`Apply`), without a new
+process. A change to the host settings needs a new child process and is
+refused without the `replace` directive. A directive the child's apply needs
+(for example `eraseData` for a removed component holding durable data) is not
+carried from the parent: the child refuses the apply, the parent's update
+fails, and the operator applies the same definition with the directive
+through the child's own control channel, after which the parent's update
+changes nothing.
 
 The child receives its own manifest and loads **only its own** allowlist.
 Parent validation never opens child libraries, discovers child factory
@@ -118,15 +148,15 @@ shared-storage resources stay inside their owning instance. Matching names,
 paths or serialized recipes cannot transfer a transaction domain.
 
 `factories()` exports only the supervisor factory, never bridge factories.
-For registries that require pure static registration, grant a process-local
-`ChildSupervisorResource::handle(supervisor)` with resource role `Component`
-and declare it in the component's `owner` dependency. The capability chooses
-the executable, namespaces and budgets outside the manifest. The generic CLI
-registers the same factory with `SupervisorFactory::new(supervisor)`, binding
-its already owned supervisor. An unbound factory rejects missing `owner`
-capabilities; registration alone does not grant a Server process-launch
-authority. The resource can be supplied by the embedding application's normal
-resource resolver; it is not a serialized Rust handle or a new core runtime.
+The factory's `owner` slot is bound to the graph's `childSupervisor` entry,
+which `InstanceResources::with_child_supervisor(supervisor)` resolves to a
+process-local `ChildSupervisorResource` (resource role `Component`); the
+generic CLI does this with its own supervisor. The capability chooses the
+executable, namespaces and budgets outside the manifest, and the host keeps
+owning it: the graph never stops or closes it. A resolver without a supervisor
+refuses the entry, so registration alone does not grant a Server
+process-launch authority. It is not a serialized Rust handle or a new core
+runtime.
 
 The generic executable supplies its own executable path when launching children,
 without a shell. Library embedders explicitly supply their host executable to
@@ -146,7 +176,9 @@ decoding; the JSON recursion limit remains enabled.
 
 - version/capability handshake and live status;
 - privileged accepted configuration and revision;
-- ordinary desired-state acceptance and reconciliation;
+- definition apply (`apply`: a `definition`, `mode`, `expected_revision` and
+  `directives`; the control request ID is the apply's request ID) and
+  reconciliation;
 - explicit local start and component quiesce;
 - composition stop, stop/repair/force of an exactly identified owned child;
 - operation-result lookup; executable-only force exit.
@@ -173,7 +205,7 @@ DrasiLib startup returns, management operations remain available even before
 readiness: an operator can reconcile, correct the configuration, or stop the
 host without waiting for the missing dependency to appear.
 The supervisor verifies host version/capabilities, instance ID, generation,
-manifest fingerprint and health. A cached child observation is explicitly
+manifest fingerprint (the host settings, without the definition) and health. A cached child observation is explicitly
 marked stale when unavailable; unreachable does not mean exited.
 
 One independent supervisor thread owns each instance's child handles. Ownership
@@ -189,6 +221,9 @@ does not change instance identity, graph namespace, state directory, or bridge
 stream identity. Old-generation control requests cannot operate a replacement.
 Updating a child manifest does not silently clear a previous stopped intent;
 starting a new process after that stop requires explicit repair/start intent.
+The supervisor keeps this state under the service's component ID: a memory
+parent assigns new IDs at each start unless the definition fixes the
+service's `id`.
 After abrupt owner loss, a newly started parent has **lost ownership**, not a
 reaped handle. Explicit repair verifies absence of the old PID and exclusive
 access to the stable child state directory before launch. This is recorded
@@ -210,31 +245,20 @@ For inter-instance data, ordered cuts can be described and validated:
 ```json
 {
   "stopStages": [
-    {
-      "kind": "quiesce",
-      "components": [
-        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a01",
-        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a02",
-        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a03"
-      ]
-    },
-    {"kind": "stopChild", "component": "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a04"},
-    {
-      "kind": "quiesce",
-      "components": [
-        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a05",
-        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a06"
-      ]
-    }
+    {"kind": "quiesce", "components": ["orders-in", "enrich", "to-child"]},
+    {"kind": "stopChild", "component": "child"},
+    {"kind": "quiesce", "components": ["from-child", "results"]}
   ]
 }
 ```
 
-Stages name components by their component ID (a UUID), not by name. In this
-example the first stage quiesces the external input, the outgoing transformer
-and the bridge reaction to the child (`…01` to `…03`); the second stops the
-child's supervisor component (`…04`); the third quiesces the bridge source
-from the child and the result reaction (`…05` and `…06`).
+Stages name components of this instance's definition by name; the host
+resolves each name to its component ID from the stored configuration when it
+stops, and refuses a name that is no component. In this example the first
+stage quiesces the external input, the outgoing transformer and the bridge
+reaction to the child; the second stops the child's `drasi.host/local-child`
+service; the third quiesces the bridge source from the child and the result
+reaction.
 
 Quiesce uses public `GraphControl::quiesce_components` at processing boundaries.
 Select the complete local upstream path that must drain, not just a queue
@@ -348,8 +372,10 @@ The fixture is a **real separately loaded plugin SDK library**, not a shell
 process or a fake data bridge. A missing library is a test failure with the
 build prerequisite. `DRASI_INSTANCE_HOST_FIXTURE` may select a built fixture.
 Tests launch the actual same host binary in separate processes and cover:
-hierarchical identity and namespaces; child-only native code loading; actual
-initialization failure/health; disconnected control callers; retained timed-out
+hierarchical identity and namespaces; child-only native code loading; a child
+seeded from a nested definition and a change to it applied to the running
+child; actual initialization failure/health; a durable host applying its
+manifest's definition at each start; disconnected control callers; retained timed-out
 native cleanup; explicit force/reaping; crash repair and generation fencing;
 and abrupt parent death with genuinely non-yielding native grandchild work.
 An additional same-executable two-process test sends real graph changes through

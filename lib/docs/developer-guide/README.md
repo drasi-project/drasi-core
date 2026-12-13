@@ -7919,7 +7919,9 @@ Each instance owns its graph, storage namespace, and cleanup.
 
 An instance-host manifest identifies the instance, private state directory,
 explicit plugin allowlist, optional accepted-configuration store, index
-providers, and desired topology. Each allowlist entry is an absolute library
+providers, and the instance's graph definition, which seeds an instance with
+no configuration and is applied to one that has it. A child's definition is
+nested in its supervisor service's manifest; the child compiles it. Each allowlist entry is an absolute library
 path, optionally pinned to a SHA-256 digest that the host checks before loading
 the library. The state directory is owner-only and process-exclusively locked.
 Its stable identity survives process generations. The host verifies child

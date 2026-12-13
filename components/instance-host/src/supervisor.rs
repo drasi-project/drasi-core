@@ -20,6 +20,7 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
@@ -100,6 +101,14 @@ enum Request {
         generation: Option<Uuid>,
         action: Action,
         reply: Reply,
+    },
+    /// A new definition for a registered child: kept for every later
+    /// launch, and answered with the control client of a running process.
+    Update {
+        component: drasi_lib::ComponentId,
+        registration: Uuid,
+        config: Box<HostConfig>,
+        reply: oneshot::Sender<Result<Option<ControlClient>>>,
     },
 }
 
@@ -251,6 +260,31 @@ impl ChildSupervisor {
         receive
             .await
             .context("child owner stopped during registration")?
+    }
+
+    async fn update(
+        &self,
+        component: &drasi_lib::ComponentId,
+        registration: Uuid,
+        config: HostConfig,
+    ) -> Result<Option<ControlClient>> {
+        ensure!(
+            !self.0.shared.closing.load(Ordering::Acquire),
+            "child owner is shutting down"
+        );
+        let (reply, receive) = oneshot::channel();
+        self.0
+            .requests
+            .try_send(Request::Update {
+                component: component.to_owned(),
+                registration,
+                config: Box::new(config),
+                reply,
+            })
+            .map_err(|_| anyhow::anyhow!("child owner queue is full or closed"))?;
+        receive
+            .await
+            .context("child owner stopped while an update was pending")?
     }
 
     async fn action(
@@ -418,6 +452,15 @@ impl Worker {
                 let result = self.register(component, *config);
                 let _ = reply.send(result);
             }
+            Request::Update {
+                component,
+                registration,
+                config,
+                reply,
+            } => {
+                let result = self.update(&component, registration, *config);
+                let _ = reply.send(result);
+            }
             Request::Action {
                 component,
                 registration,
@@ -566,6 +609,33 @@ impl Worker {
             token: registration,
             observed: receive,
         })
+    }
+
+    fn update(
+        &mut self,
+        component: &drasi_lib::ComponentId,
+        registration: Uuid,
+        config: HostConfig,
+    ) -> Result<Option<ControlClient>> {
+        let slot = self
+            .slots
+            .get_mut(component)
+            .context("child is not locally owned")?;
+        ensure!(
+            slot.registration == registration,
+            "stale child registration"
+        );
+        config.validate()?;
+        ensure!(
+            config.fingerprint()? == slot.observed.borrow().manifest_fingerprint,
+            "a change to the child's host settings needs a new child process; only its definition is applied in place"
+        );
+        state::atomic_json(&slot.directory.join("manifest.json"), &config)?;
+        slot.config = config;
+        Ok(slot
+            .process
+            .as_ref()
+            .map(|process| client(process, &self.budget)))
     }
 
     fn start(executable: &PathBuf, owner: &str, slot: &mut Slot, repair: bool) -> Result<bool> {
@@ -996,91 +1066,155 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+/// The `drasi.host/local-child` factory. Its `owner` slot takes the
+/// [`ChildSupervisorResource`] that a `childSupervisor` entry resolves to.
 pub struct SupervisorFactory {
     descriptor: FactoryDescriptor,
-    supervisor: Option<ChildSupervisor>,
 }
 
 /// An explicitly granted, process-local hosting capability, never serialized
-/// into a child or passed over the plugin ABI.
+/// into a child or passed over the plugin ABI. [`crate::InstanceResources`]
+/// resolves a `childSupervisor` entry to it.
 pub struct ChildSupervisorResource(pub ChildSupervisor);
 
-impl ChildSupervisorResource {
-    pub fn handle(supervisor: ChildSupervisor) -> ResourceHandle {
-        let owner = Arc::new(Self(supervisor));
-        ResourceHandle::new(ResourceRole::Component, owner.clone()).with_cleanup(owner)
-    }
-}
-
-#[async_trait]
-impl ResourceCleanup for ChildSupervisorResource {
-    async fn shutdown(&self) -> Result<()> {
-        self.0.stop_all().await?;
-        self.0.close().await
+/// The published settings (4.5): the child's host manifest, whose
+/// `definition` is a nested definition the child compiles.
+// INVARIANT: constant child supervisor settings
+#[allow(clippy::expect_used)]
+fn settings_schema() -> ConfigurationSchema {
+    use drasi_lib::definition::{NestedKind, NESTED_KEYWORD};
+    let number = |description: &str| serde_json::json!({"type": "integer", "minimum": 0, "description": description});
+    let manifest = serde_json::json!({
+        "additionalProperties": false,
+        "required": ["version", "instanceId", "stateDir", "definition"],
+        "properties": {
+            "version": {
+                "type": "integer",
+                "const": crate::config::MANIFEST_VERSION,
+                "description": "The host manifest version; only this one is accepted."
+            },
+            "instanceId": {
+                "type": "string",
+                "description": "The child instance's ID: 1 to 128 ASCII letters, digits, '.', '_' or '-', distinct from every other instance of the hierarchy."
+            },
+            "stateDir": {
+                "type": "string",
+                "description": "Absolute, normalized path of the child's private state directory, exclusively locked by its process and distinct from every other instance's."
+            },
+            "plugins": {
+                "type": "array",
+                "description": "The exact plugin libraries the child loads; the parent never opens them.",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["path"],
+                    "properties": {
+                        "path": {"type": "string", "description": "Absolute path of the library."},
+                        "sha256": {"type": ["string", "null"], "description": "The library's SHA-256, checked before it is loaded."}
+                    }
+                }
+            },
+            "definition": {
+                "type": "object",
+                NESTED_KEYWORD: NestedKind::Definition.as_str(),
+                "description": "The child's graph definition, compiled by the child with its own factories. It seeds the child when the child has no configuration and is applied to it otherwise, so a change to it reaches the running child. `${param:NAME}` inside it is a parameter of the parent's definition; every other reference is left for the child. It has no `parameters` section."
+            },
+            "runtime": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The child host's executor, child, control, diagnostic, deadline and RocksDB budgets.",
+                "properties": {
+                    "workerThreads": number("Graph worker threads, 1 to 64."),
+                    "blockingThreads": number("Tokio blocking threads, 1 to 64."),
+                    "maxOwnedChildren": number("The most children the child itself runs, at most 32."),
+                    "maxControlConnections": number("Concurrent control connections, 1 to 64."),
+                    "maxControlFrameBytes": number("The largest control frame, in bytes."),
+                    "maxControlOperations": number("Control operations kept for lookup, 8 to 1024."),
+                    "diagnosticBytes": number("Diagnostic bytes kept per child, 256 to 65536."),
+                    "indexMemoryBytes": number("The RocksDB cache and write-buffer budget shared by the host's index providers, in bytes."),
+                    "startupTimeoutMs": number("The startup deadline, 100 to 300000 milliseconds."),
+                    "operationTimeoutMs": number("The deadline of a control operation, 100 to 300000 milliseconds."),
+                    "peerTimeoutMs": number("The deadline of one control round trip, 20 to 5000 milliseconds."),
+                    "healthIntervalMs": number("How often a child's health is read, 20 to 5000 milliseconds."),
+                    "requireHardResourceIsolation": {"type": "boolean", "description": "Requests an OS sandbox, which is refused: the budgets are scheduling budgets."},
+                    "requireKernelParentDeath": {"type": "boolean", "description": "Requests kernel-enforced parent-death fencing, which is refused: the watchdog needs OS scheduling."}
+                }
+            },
+            "configurationStore": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["keyFile"],
+                "description": "Keeps the child's configuration in an encrypted store in its state directory, so that it survives a restart.",
+                "properties": {
+                    "keyFile": {"type": "string", "description": "Absolute path of an owner-only file holding exactly 32 raw key bytes."}
+                }
+            },
+            "providers": {
+                "type": "object",
+                "description": "The child's named host provider instances: secret stores, identity providers and index providers, each `{kind, version?, configurationVersion, configuration}`.",
+                "additionalProperties": {"type": "object"}
+            },
+            "stopStages": {
+                "type": "array",
+                "description": "The child's ordered composition cuts, naming the child's own components by name.",
+                "items": {
+                    "type": "object",
+                    "required": ["kind"],
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["quiesce", "stopChild"], "description": "quiesce stops processing at the named components; stopChild stops the named child service."},
+                        "components": {"type": "array", "items": {"type": "string"}, "description": "The components a quiesce stage cuts, by name."},
+                        "component": {"type": "string", "description": "The local-child service a stopChild stage stops, by name."}
+                    }
+                }
+            }
+        }
+    });
+    ConfigurationSchema {
+        fields: BTreeMap::from([(
+            Arc::from("manifest"),
+            ConfigurationField::described(
+                ConfigurationType::Object,
+                true,
+                "The child's host manifest, in the instance host's own format: its instance ID, state directory, plugin libraries, definition, runtime limits, configuration store, providers and stop stages. Its host settings are literal; a reference is allowed only inside its definition.",
+                manifest,
+            )
+            .expect("constant child supervisor settings"),
+        )]),
+        allow_additional: false,
     }
 }
 
 impl Default for SupervisorFactory {
-    fn default() -> Self {
-        Self::configured(None)
-    }
-}
-
-impl SupervisorFactory {
-    pub fn new(supervisor: ChildSupervisor) -> Self {
-        Self::configured(Some(supervisor))
-    }
-
     // INVARIANT: constant identity
     #[allow(clippy::expect_used)]
-    fn configured(supervisor: Option<ChildSupervisor>) -> Self {
+    fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new(HOST_LOCAL_CHILD, "1")
                     .expect("constant identity"),
                 role: ComponentRole::Service,
                 configuration_version: 1,
-                configuration: ConfigurationSchema {
-                    fields: BTreeMap::from([(
-                        "manifest".into(),
-                        ConfigurationField {
-                            constraint: None,
-                            value_type: ConfigurationType::Object,
-                            required: true,
-                            secret: false,
-                        },
-                    )]),
-                    allow_additional: false,
-                },
+                configuration: settings_schema(),
                 dependencies: BTreeMap::from([(
-                    "owner".into(),
-                    ResourceRequirement {
-                        role: ResourceRole::Component,
-                        minimum: 0,
-                        maximum: Some(1),
-                        concrete_type: Some(std::any::TypeId::of::<ChildSupervisorResource>()),
-                    },
+                    Arc::from("owner"),
+                    ResourceRequirement::exactly_one::<ChildSupervisorResource>(
+                        ResourceRole::Component,
+                    ),
                 )]),
             },
-            supervisor,
         }
     }
+}
 
-    pub fn specification(id: ComponentId, manifest: &HostConfig) -> Result<ComponentSpecification> {
-        manifest.validate()?;
-        Ok(ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id, Vec::new())?,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: ImplementationIdentity::try_new(HOST_LOCAL_CHILD, "1")?,
-            configuration_version: 1,
-            configuration: BTreeMap::from([(
-                "manifest".into(),
-                ConfigurationValue::Literal(serde_json::to_value(manifest)?),
-            )]),
-            dependencies: BTreeMap::new(),
-        })
-    }
+/// The literal manifest of a stored specification.
+fn stored_manifest(specification: &ComponentSpecification) -> Result<HostConfig> {
+    let Some(ConfigurationValue::Literal(value)) = specification.configuration.get("manifest")
+    else {
+        anyhow::bail!(
+            "the manifest's host settings are literal; a reference is allowed only inside its definition"
+        );
+    };
+    Ok(serde_json::from_value(value.clone())?)
 }
 
 #[async_trait]
@@ -1095,24 +1229,70 @@ impl ComponentFactory for SupervisorFactory {
         &self.descriptor
     }
 
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> Result<ComponentSpecification> {
+        let configuration = match configuration {
+            ConfigurationValue::Object(members) => members,
+            ConfigurationValue::Literal(serde_json::Value::Object(members)) => members
+                .into_iter()
+                .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+                .collect(),
+            _ => anyhow::bail!("configuration must be an object"),
+        };
+        self.descriptor.configuration.validate_values(
+            &configuration,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )?;
+        let specification = ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(id, Vec::new())?,
+            role: ComponentRole::Service,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration,
+            dependencies: BTreeMap::new(),
+        };
+        stored_manifest(&specification)?.validate()?;
+        Ok(specification)
+    }
+
     fn validate(&self, specification: &ComponentSpecification) -> Result<()> {
         ensure!(
             specification.descriptor.ports().is_empty(),
             "a child supervisor is portless process control, never a data transformer"
         );
         ensure!(
-            self.supervisor.is_some()
-                || specification
-                    .dependencies
-                    .get("owner")
-                    .is_some_and(|ids| ids.len() == 1),
-            "the embedding host must provide a ChildSupervisorResource in the owner dependency"
+            specification
+                .dependencies
+                .get("owner")
+                .is_some_and(|ids| ids.len() == 1),
+            "the owner slot must be bound to the host's childSupervisor entry"
         );
-        let Some(ConfigurationValue::Literal(value)) = specification.configuration.get("manifest")
-        else {
-            anyhow::bail!("a child requires a literal host manifest");
-        };
-        serde_json::from_value::<HostConfig>(value.clone())?.validate()
+        stored_manifest(specification)?.validate()
+    }
+
+    /// A change to the definition alone is applied to the running child in
+    /// place; any other change to the manifest needs a new child process.
+    fn plan_update(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> Result<ComponentUpdatePlan> {
+        let current = stored_manifest(current)?;
+        let proposed = stored_manifest(proposed)?;
+        proposed.validate()?;
+        ensure!(
+            current.fingerprint()? == proposed.fingerprint()?,
+            "only the child's definition is updated in place; a change to its host settings needs a new child process, which the `replace` directive starts"
+        );
+        Ok(ComponentUpdatePlan {
+            mode: ComponentUpdateMode::InPlace,
+            data: ComponentUpdateData::Preserve,
+        })
     }
 
     async fn create(
@@ -1126,18 +1306,12 @@ impl ComponentFactory for SupervisorFactory {
                 .context("missing child manifest")?
                 .clone();
             let manifest: HostConfig = serde_json::from_value(configuration.clone())?;
-            let supervisor = if context.specification.dependencies.contains_key("owner") {
-                context
-                    .resources::<ChildSupervisorResource>("owner")?
-                    .first()
-                    .context("supervisor owner resource is unavailable")?
-                    .0
-                    .clone()
-            } else {
-                self.supervisor
-                    .clone()
-                    .context("supervisor owner resource is unavailable")?
-            };
+            let supervisor = context
+                .resources::<ChildSupervisorResource>("owner")?
+                .first()
+                .context("supervisor owner resource is unavailable")?
+                .0
+                .clone();
             let registration = supervisor
                 .register(context.component_id.clone(), manifest)
                 .await?;
@@ -1178,6 +1352,12 @@ impl Component for SupervisorService {
     fn bind_control(&mut self, control: ComponentControl) {
         self.control = Some(control);
     }
+    fn management(&self) -> Option<&dyn ComponentManagement> {
+        Some(self)
+    }
+    fn management_mut(&mut self) -> Option<&mut dyn ComponentManagement> {
+        Some(self)
+    }
 
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
@@ -1207,6 +1387,121 @@ impl Component for SupervisorService {
             self.stop_child().await?;
         }
         Ok(())
+    }
+}
+
+/// How often a running child's apply operation is read while it runs.
+const APPLY_POLL: Duration = Duration::from_millis(20);
+
+/// Applies a changed definition to the child: kept for every later launch,
+/// and applied to a running child through its control channel.
+#[async_trait]
+impl ComponentManagement for SupervisorService {
+    async fn apply(
+        &mut self,
+        _context: &ApplyContext,
+        update: ComponentUpdateContext,
+    ) -> std::result::Result<(), ApplyError> {
+        let configuration = update
+            .proposed
+            .configuration()
+            .get("manifest")
+            .context("missing child manifest")?
+            .clone();
+        let manifest: HostConfig =
+            serde_json::from_value(configuration.clone()).context("the child's manifest")?;
+        manifest.validate()?;
+        if manifest.fingerprint()? != self.registration.observed.borrow().manifest_fingerprint {
+            return Err(ApplyError::Refused {
+                now_requires: Some(UpdateBoundary::Replace),
+                reason:
+                    "the child's host settings changed; only its definition is applied in place"
+                        .into(),
+            });
+        }
+        let definition = manifest.definition.clone();
+        let deadline = Instant::now()
+            + Duration::from_millis(
+                manifest
+                    .runtime
+                    .startup_timeout_ms
+                    .saturating_add(manifest.runtime.operation_timeout_ms),
+            );
+        let client = self
+            .supervisor
+            .update(
+                &self.registration.component,
+                self.registration.token,
+                manifest,
+            )
+            .await?;
+        if let Some(client) = client {
+            apply_to_child(&client, &update.operation_id, definition, deadline).await?;
+        }
+        self.configuration = serde_json::json!({"manifest": configuration});
+        Ok(())
+    }
+}
+
+/// Applies `definition` to a running child and waits for the outcome. The
+/// control request ID derives from the update's operation ID, so a retried
+/// update is the same request to the child.
+async fn apply_to_child(
+    client: &ControlClient,
+    operation: &str,
+    definition: drasi_lib::definition::GraphDefinition,
+    deadline: Instant,
+) -> Result<()> {
+    let digest = sha2::Sha256::digest(operation.as_bytes());
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    let request = Uuid::from_bytes(bytes);
+    let command = ControlCommand::Apply {
+        definition: Box::new(definition),
+        mode: drasi_lib::management::ApplyMode::Replace,
+        expected_revision: None,
+        directives: Vec::new(),
+    };
+    // A child that is still starting has no control endpoint yet.
+    loop {
+        match client.request_async(request, command.clone()).await {
+            Ok(ControlReply::Accepted { operation_id }) if operation_id == request => break,
+            Ok(_) => anyhow::bail!("the child did not accept its definition"),
+            Err(error) => {
+                ensure!(
+                    Instant::now() < deadline,
+                    "the child's control endpoint is unavailable: {error:#}"
+                );
+                tokio::time::sleep(APPLY_POLL).await;
+            }
+        }
+    }
+    loop {
+        if let Ok(ControlReply::Operation { operation }) = client
+            .request_async(
+                Uuid::new_v4(),
+                ControlCommand::Operation {
+                    operation_id: request,
+                },
+            )
+            .await
+        {
+            match operation.phase {
+                OperationPhase::Completed => return Ok(()),
+                OperationPhase::Failed => anyhow::bail!(
+                    "the child did not apply its definition: {}",
+                    operation.error.as_deref().unwrap_or("no reason given")
+                ),
+                // An incomplete operation is still owned and still running.
+                OperationPhase::Accepted | OperationPhase::Running | OperationPhase::Incomplete => {
+                }
+            }
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "the child did not apply its definition within its startup and operation deadlines"
+        );
+        tokio::time::sleep(APPLY_POLL).await;
     }
 }
 
@@ -1254,3 +1549,6 @@ impl Service for SupervisorService {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

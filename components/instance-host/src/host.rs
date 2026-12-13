@@ -26,7 +26,7 @@ use drasi_lib::{
         ComponentHealth, ComponentLifecycle, ComponentRole, GraphSelection, GraphState,
         RealizationState,
     },
-    management::DesiredInstance,
+    management::{ApplyOptions, DesiredInstance, SeedOutcome},
     DrasiLib,
 };
 use serde::{Deserialize, Serialize};
@@ -35,7 +35,7 @@ use tokio::{sync::mpsc, task::JoinSet};
 use uuid::Uuid;
 
 use crate::{
-    config::{HostConfig, StopStage, MAX_MANIFEST_BYTES},
+    config::{HostConfig, ResolvedStage, MAX_MANIFEST_BYTES},
     platform,
     protocol::{
         self, ControlCommand, ControlReply, ControlRequest, ControlResponse, Credentials,
@@ -630,7 +630,7 @@ async fn run_inner(
     while let Some(operation) = receive.recv().await {
         shared.operation(operation.id, OperationPhase::Running, None, None);
         let stopping = matches!(operation.command, ControlCommand::StopTree);
-        let execution = execute(&shared, operation.command);
+        let execution = execute(&shared, operation.id, operation.command);
         tokio::pin!(execution);
         let result = match tokio::time::timeout(
             Duration::from_millis(shared.config.runtime.operation_timeout_ms),
@@ -774,36 +774,36 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
     let mut factories = plugins.factory_registry()?;
-    factories.register(Arc::new(SupervisorFactory::new(shared.supervisor.clone())))?;
+    factories.register(Arc::new(SupervisorFactory::default()))?;
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(drasi_middleware::map::MapFactory::new()));
     middleware.register(Arc::new(
         drasi_middleware::relabel::RelabelMiddlewareFactory::new(),
     ));
     let resources = provider_resources(&shared.config, &mut plugins, middleware).await?;
-    let resources = Arc::new(InstanceResources::new(Arc::new(resources)));
+    let resources = Arc::new(
+        InstanceResources::new(Arc::new(resources))
+            .with_child_supervisor(shared.supervisor.clone()),
+    );
     *shared.resources.write_recover() = Some(resources.clone());
     let mut builder = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
         .with_id(&shared.config.instance_id)
         .with_component_factories(factories)
-        .with_management_resources(resources);
+        .with_management_resources(resources)
+        .with_definition(shared.config.definition.clone());
     if let Some(storage) = &shared.config.configuration_store {
         let store = Arc::new(drasi_config_store_redb::RedbConfigurationStore::new(
             shared.config.state_dir.join("configuration.redb"),
             state::read_key(&storage.key_file)?,
         )?);
-        store
-            .initialize_if_absent_with(&shared.config.instance_id, "host-initial-manifest", || {
-                Ok(shared.config.desired.clone())
-            })
-            .await?;
         builder = builder.with_configuration_store(store);
     }
     let core = Arc::new(builder.build().await?);
     *shared.core.write_recover() = Some(core.clone());
-    if shared.config.configuration_store.is_none() {
-        core.apply_desired_state(0, "host-initial-manifest", shared.config.desired.clone())
+    // A stored configuration moves to the manifest's definition as its
+    // desired state (8.2); a seeded one already is.
+    if matches!(core.seed_outcome(), SeedOutcome::Stored { .. }) {
+        core.apply_definition(&shared.config.definition, ApplyOptions::default())
             .await?;
     }
     core.reconcile_desired_state().await?;
@@ -813,7 +813,11 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     Ok(())
 }
 
-async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_json::Value> {
+async fn execute(
+    shared: &Arc<Shared>,
+    id: Uuid,
+    command: ControlCommand,
+) -> Result<serde_json::Value> {
     if matches!(command, ControlCommand::StopTree) {
         return stop_tree(shared)
             .await
@@ -824,17 +828,29 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
     let core = shared.core()?;
     match command {
         ControlCommand::Apply {
+            definition,
+            mode,
             expected_revision,
-            management_request_id,
-            desired,
+            directives,
         } => {
             let mut candidate = shared.config.clone();
-            candidate.desired = *desired.clone();
+            candidate.definition = *definition;
             candidate.validate()?;
-            Ok(serde_json::to_value(
-                core.apply_desired_state(expected_revision, management_request_id, *desired)
-                    .await?,
-            )?)
+            let outcome = core
+                .apply_definition(
+                    &candidate.definition,
+                    ApplyOptions {
+                        mode,
+                        request_id: Some(id.to_string()),
+                        expected_revision,
+                        directives,
+                    },
+                )
+                .await?;
+            Ok(serde_json::json!({
+                "receipt": outcome.receipt,
+                "change": outcome.change,
+            }))
         }
         ControlCommand::Reconcile => {
             Ok(serde_json::to_value(core.reconcile_desired_state().await?)?)
@@ -1049,9 +1065,12 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     let mut ingress: BTreeMap<String, Ingress> = BTreeMap::new();
     let mut egress: BTreeMap<String, BridgeConfig> = BTreeMap::new();
     let mut revision = None;
+    // Without DrasiLib nothing runs that a stage could cut; every child is
+    // stopped below.
+    let mut stages = Vec::new();
     if let Some(core) = &core {
         let desired: DesiredInstance = core.desired_configuration()?.desired;
-        shared.config.validate_stop_plan(&desired)?;
+        stages = shared.config.stop_plan(&desired)?;
         let resources = shared
             .resources
             .read_recover()
@@ -1099,9 +1118,9 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     shared.phase(HostPhase::Stopping, None);
     let timeout = Duration::from_millis(shared.config.runtime.operation_timeout_ms);
     let mut inlet_cuts = BTreeMap::new();
-    for stage in &shared.config.stop_stages {
+    for stage in &stages {
         match stage {
-            StopStage::Quiesce { components } => {
+            ResolvedStage::Quiesce(components) => {
                 let control = core
                     .as_ref()
                     .context("DrasiLib is unavailable for the configured stop cut")?
@@ -1158,7 +1177,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                     }
                 }
             }
-            StopStage::StopChild { component } => {
+            ResolvedStage::StopChild(component) => {
                 let children = shared.supervisor.observations();
                 let child = children
                     .iter()

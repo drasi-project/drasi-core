@@ -8,9 +8,11 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
+use drasi_contracts::configuration_change::Directive;
 use drasi_lib::{
+    definition::GraphDefinition,
     graph::ComponentId,
-    management::{CommittedConfiguration, DesiredInstance},
+    management::{ApplyMode, CommittedConfiguration},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -106,10 +108,18 @@ pub enum ControlCommand {
     Operation {
         operation_id: Uuid,
     },
+    /// Applies a definition as the instance's desired state
+    /// (`DrasiLib::apply_definition`). The control request ID is the apply's
+    /// request ID, so a replayed request returns the original outcome.
     Apply {
-        expected_revision: u64,
-        management_request_id: String,
-        desired: Box<DesiredInstance>,
+        definition: Box<GraphDefinition>,
+        #[serde(default)]
+        mode: ApplyMode,
+        /// Refuse the request unless the configuration is at this revision.
+        expected_revision: Option<u64>,
+        /// One-time directives, naming components and stores by name.
+        #[serde(default)]
+        directives: Vec<Directive>,
     },
     Reconcile,
     Start,

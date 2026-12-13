@@ -63,7 +63,7 @@ fn other_manifest_versions_and_reserved_provider_names_are_refused() -> Result<(
     Ok(())
 }
 
-/// A version 2 manifest's providers: a dynamically loaded file secret store,
+/// A manifest's providers: a dynamically loaded file secret store,
 /// a dynamically loaded identity provider whose username is a stored secret,
 /// and statically linked RocksDB indexes under the state directory.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -72,7 +72,8 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     let secrets = directory.path().join("secrets.json");
     std::fs::write(&secrets, r#"{"token":"s3cret","user":"provider-user"}"#)?;
     let manifest = serde_json::json!({
-        "version": 2, "instanceId": "providers", "stateDir": directory.path().join("state"),
+        "version": crate::config::MANIFEST_VERSION, "instanceId": "providers",
+        "stateDir": directory.path().join("state"), "definition": {"version": 1},
         "providers": {
             "local": {"kind": drasi_index_rocksdb::provider::ROCKSDB_INDEXES, "configurationVersion": 1},
             "identity": {"kind": "drasi.test/identity", "configurationVersion": 1,

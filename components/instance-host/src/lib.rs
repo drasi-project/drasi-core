@@ -5,13 +5,14 @@
 //! instances as owned processes.
 //!
 //! [`main_entry`] runs the same executable at any level of an instance
-//! hierarchy: it reads a [`HostConfig`] manifest, builds the instance with the
-//! manifest's plugins and providers, and serves a local control channel
-//! ([`ControlClient`]). The supervisor component (`drasi.host/local-child`,
-//! [`SupervisorFactory`]) starts and stops child instances. Process supervision
-//! is a portless service; data flows only through separately configured
-//! components, such as the bridge source and reaction. Hosting child processes
-//! requires Unix.
+//! hierarchy: it reads a [`HostConfig`] manifest, builds the instance from the
+//! manifest's graph definition with the manifest's plugins and providers, and
+//! serves a local control channel ([`ControlClient`]). The supervisor
+//! component (`drasi.host/local-child`, [`SupervisorFactory`]) starts and
+//! stops child instances, each from a nested definition the child compiles.
+//! Process supervision is a portless service; data flows only through
+//! separately configured components, such as the bridge source and reaction.
+//! Hosting child processes requires Unix.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -56,8 +57,10 @@ pub use unsupported::SupervisorFactory;
 
 /// Returns the component factories this crate provides: the supervisor.
 ///
-/// Embedding hosts supply the supervisor's declared `owner` resource; no
-/// process-global owner is created.
+/// Its `owner` slot is bound to the graph's `childSupervisor` entry, which
+/// an embedding host resolves with
+/// [`InstanceResources::with_child_supervisor`]; no process-global owner is
+/// created.
 pub fn factories() -> Vec<std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>> {
     vec![std::sync::Arc::new(SupervisorFactory::default())]
 }

@@ -234,48 +234,6 @@ fn tls(root: &Path, name: &str, role: TlsRole, pin: String) -> TlsResourceRecipe
     }
 }
 
-fn resource(
-    config: &mut HostConfig,
-    name: &str,
-    role: ResourceRole,
-    recipe: serde_json::Value,
-) -> Result<ResourceId> {
-    let id = ResourceId::try_new(name)?;
-    config
-        .desired
-        .topology
-        .resources
-        .push(ResourceSpecification {
-            id: id.clone(),
-            role,
-            ownership: ResourceOwnership::Graph,
-            binding: name.into(),
-        });
-    config
-        .desired
-        .topology
-        .resource_configurations
-        .insert(id.clone(), serde_json::from_value(recipe)?);
-    Ok(id)
-}
-
-fn dependency(config: &mut HostConfig, component: &ComponentId, name: &str, resource: ResourceId) {
-    let ComponentConstruction::Factory(specification) = &mut config
-        .desired
-        .topology
-        .components
-        .iter_mut()
-        .find(|value| value.descriptor.id() == component)
-        .unwrap()
-        .construction
-    else {
-        panic!("network fixture requires a factory");
-    };
-    specification
-        .dependencies
-        .insert(name.into(), vec![resource]);
-}
-
 fn definition(stream: &str) -> Result<QosChannelDefinition> {
     Ok(QosChannelDefinition {
         stream: StreamId::try_new(stream)?,
@@ -478,27 +436,44 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             1,
         ),
     );
+    external_ids(&mut config)?;
+    config.definition.storage.insert(
+        "persistent".into(),
+        serde_json::from_value(json!({"kind": "application"}))?,
+    );
     bridge(
         &mut config,
-        ComponentName::try_new("bridge-in")?,
+        "bridge-in",
         &incoming,
         ComponentRole::Source,
+        &[],
+    )?;
+    config
+        .definition
+        .sources
+        .get_mut("bridge-in")
+        .context("bridge source")?
+        .admission = Some(serde_json::from_value(json!({
+        "storage": "persistent", "capacity": 2, "failureScope": "processRestart",
+        "maxProducers": 1, "receiptsPerProducer": 1
+    }))?);
+    standard(
+        &mut config,
+        RoleSection::Transformers,
+        "arithmetic",
+        json!({
+            "kind": "drasi.standard/arithmetic", "config": {"add": 10},
+            "inputs": ["bridge-in"], "streams": {"out": "right/output"}
+        }),
     )?;
     standard(
         &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-0000000003c0")?,
-        ComponentName::try_new("arithmetic")?,
-        "drasi.standard/arithmetic",
-        ComponentRole::Transformer,
-        json!({"stream":"right/output","add":10}),
-    )?;
-    standard(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-000000000365")?,
-        ComponentName::try_new("capture")?,
-        "drasi.standard/capture",
-        ComponentRole::Reaction,
-        json!({"path":format!("{root}/results")}),
+        RoleSection::Reactions,
+        "capture",
+        json!({
+            "kind": "drasi.standard/capture", "config": {"path": format!("{root}/results")},
+            "inputs": ["arithmetic"]
+        }),
     )?;
     for plugin in &mut config.plugins {
         let filename = plugin.path.file_name().context("plugin filename")?;
@@ -506,54 +481,19 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             .join(filename)
             .with_extension("so");
     }
-    let journal_definition = definition("receiver/in")?;
-    let journal = resource(
-        &mut config,
-        "journal",
-        ResourceRole::StateStore,
-        json!({
-            "kind":"qos", "channel":journal_definition.settings(None), "provider":"persistent",
-            "recovery":admission_recovery(&incoming.receiver_endpoint)
-        }),
-    )?;
-    dependency(
-        &mut config,
-        &ComponentId::try_new("00000000-0000-0000-0000-00000000032e")?,
-        "admission",
-        journal.clone(),
-    );
-    connect(
-        &mut config,
-        &ComponentId::try_new("00000000-0000-0000-0000-00000000032e")?,
-        &ComponentId::try_new("00000000-0000-0000-0000-0000000003c0")?,
-    )?;
-    config
-        .desired
-        .topology
-        .relationships
-        .last_mut()
-        .unwrap()
-        .pipe = DesiredPipe::Qos(journal_definition.pipe(
-        journal,
-        "arithmetic",
-        SubscriptionStart::Earliest,
-    ));
-    connect(
-        &mut config,
-        &ComponentId::try_new("00000000-0000-0000-0000-0000000003c0")?,
-        &ComponentId::try_new("00000000-0000-0000-0000-000000000365")?,
-    )?;
     child(
         &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-0000000003c1")?,
-        ComponentName::try_new("local-child")?,
+        "local-child",
         &HostConfig::empty("leaf", format!("{root}/leaf")),
     )?;
+    let name = |value: &str| ComponentName::try_new(value);
     config.stop_stages = vec![
         StopStage::Quiesce {
-            components: vec![id(814), id(960), id(869)],
+            components: vec![name("bridge-in")?, name("arithmetic")?, name("capture")?],
         },
-        StopStage::StopChild { component: id(961) },
+        StopStage::StopChild {
+            component: name("local-child")?,
+        },
     ];
     output(
         Command::new("podman").args([

@@ -5,7 +5,6 @@
 #![allow(clippy::unwrap_used)]
 
 use std::{
-    collections::BTreeMap,
     fs::{File, OpenOptions},
     io::Write,
     os::unix::{
@@ -23,9 +22,9 @@ use drasi_instance_host::{
     config::{ConfigurationStorage, PluginLibrary},
     protocol::{OperationPhase, OperationStatus},
     ChildPhase, ControlClient, ControlCommand, ControlReply, Credentials, HostConfig,
-    HostObservation, HostPhase, StopStage, SupervisorFactory,
+    HostObservation, HostPhase, StopStage, HOST_LOCAL_CHILD,
 };
-use drasi_lib::graph::*;
+use drasi_lib::{definition::RoleSection, graph::*, management::ApplyMode};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -214,31 +213,51 @@ fn id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }
 
-fn add(config: &mut HostConfig, name: ComponentName, specification: ComponentSpecification) {
-    config.desired.topology.components.push(DesiredComponent {
-        name,
-        descriptor: specification.descriptor.clone(),
-        role: specification.role,
-        completion: specification.completion,
-        streams: BTreeMap::new(),
-        lifecycle: LifecyclePolicy::default(),
-        input_merge: InputMergePolicy::default(),
-        construction: ComponentConstruction::Factory(specification),
-    });
+fn insert(
+    config: &mut HostConfig,
+    section: RoleSection,
+    name: &str,
+    entry: serde_json::Value,
+) -> Result<()> {
+    config
+        .definition
+        .section_mut(section)
+        .insert(name.into(), serde_json::from_value(entry)?);
+    Ok(())
 }
 
-fn child(
-    parent: &mut HostConfig,
-    component: ComponentId,
-    name: ComponentName,
-    config: &HostConfig,
-) -> Result<()> {
-    add(
-        parent,
-        name,
-        SupervisorFactory::specification(component, config)?,
-    );
+/// Lets the definition fix component IDs, as bridge endpoints need.
+fn external_ids(config: &mut HostConfig) -> Result<()> {
+    config.definition.instance = Some(serde_json::from_value(
+        json!({"allowExternalComponentIds": true}),
+    )?);
     Ok(())
+}
+
+fn child(parent: &mut HostConfig, name: &str, config: &HostConfig) -> Result<()> {
+    insert(
+        parent,
+        RoleSection::Services,
+        name,
+        json!({"kind": HOST_LOCAL_CHILD, "config": {"manifest": config}}),
+    )
+}
+
+/// The ID the instance behind `client` gave its component `name`.
+fn component_id(client: &ControlClient, name: &str) -> Result<ComponentId> {
+    let ControlReply::Configuration { configuration } =
+        client.request(Uuid::new_v4(), ControlCommand::Configuration)?
+    else {
+        anyhow::bail!("configuration reply");
+    };
+    configuration
+        .desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == name)
+        .map(|component| component.descriptor.id().clone())
+        .with_context(|| format!("no component {name}"))
 }
 
 fn fixture() -> Result<PathBuf> {
@@ -267,45 +286,33 @@ fn fixture() -> Result<PathBuf> {
 fn fixture_component(
     config: &mut HostConfig,
     mode: &str,
-    marker: &Path,
+    marker: impl serde::Serialize,
     start_ms: u64,
     stop_ms: u64,
 ) -> Result<()> {
-    config.plugins.push(PluginLibrary {
-        path: fixture()?,
-        sha256: None,
-    });
-    let mut implementation = ImplementationIdentity::try_new("fixture/instance-host", "1")?;
-    implementation.plugin = Some(PluginIdentity {
-        id: "instance-host-fixture".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-    });
-    add(
+    fixture_service(config, "plugin", mode, marker, start_ms, stop_ms)
+}
+
+fn fixture_service(
+    config: &mut HostConfig,
+    name: &str,
+    mode: &str,
+    marker: impl serde::Serialize,
+    start_ms: u64,
+    stop_ms: u64,
+) -> Result<()> {
+    let path = fixture()?;
+    if !config.plugins.iter().any(|plugin| plugin.path == path) {
+        config.plugins.push(PluginLibrary { path, sha256: None });
+    }
+    insert(
         config,
-        ComponentName::try_new("plugin")?,
-        ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id(466), Vec::new())?
-                .with_plugin_identity(implementation.plugin.clone().expect("fixture provenance"))?,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation,
-            configuration_version: 1,
-            configuration: BTreeMap::from([
-                ("mode".into(), ConfigurationValue::Literal(json!(mode))),
-                ("marker".into(), ConfigurationValue::Literal(json!(marker))),
-                (
-                    "start_delay_ms".into(),
-                    ConfigurationValue::Literal(json!(start_ms)),
-                ),
-                (
-                    "stop_delay_ms".into(),
-                    ConfigurationValue::Literal(json!(stop_ms)),
-                ),
-            ]),
-            dependencies: BTreeMap::new(),
-        },
-    );
-    Ok(())
+        RoleSection::Services,
+        name,
+        json!({"kind": "fixture/instance-host", "config": {
+            "mode": mode, "marker": marker, "start_delay_ms": start_ms, "stop_delay_ms": stop_ms
+        }}),
+    )
 }
 
 fn gone(pid: u32) -> Result<()> {
@@ -325,21 +332,20 @@ fn gone(pid: u32) -> Result<()> {
 fn same_normal_host_hierarchy_uses_child_only_library_and_stable_namespaces() -> Result<()> {
     let directory = Directory::new()?;
     let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
-    fixture_component(&mut grandchild, "healthy", &directory.join("plugin"), 0, 0)?;
+    fixture_component(&mut grandchild, "healthy", directory.join("plugin"), 0, 0)?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
-    child(
-        &mut child_config,
-        ComponentId::try_new("00000000-0000-0000-0000-000000000463")?,
-        ComponentName::try_new("grandchild-owner")?,
-        &grandchild,
-    )?;
+    child(&mut child_config, "grandchild-owner", &grandchild)?;
     let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut config, "child-owner", &child_config)?;
+    // A memory instance assigns new IDs at each start; the supervisor keeps a
+    // child's stopped intent under its service's ID, so the ID is fixed.
+    external_ids(&mut config)?;
+    config
+        .definition
+        .services
+        .get_mut("child-owner")
+        .context("child service")?
+        .id = Some(id(796));
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let status = parent.wait(|status| status.ready)?;
     assert!(status.loaded_plugins.is_empty());
@@ -383,6 +389,76 @@ fn same_normal_host_hierarchy_uses_child_only_library_and_stable_namespaces() ->
     restarted.stop()
 }
 
+/// The child is seeded from the nested definition in its parent's
+/// definition, with the parent's parameters filled in, and a change to that
+/// definition is applied to the running child, in the same process. The
+/// parent never compiles the nested definition: it has no factory for the
+/// child's kind and never loads the child's library.
+#[test]
+fn a_change_to_a_nested_definition_is_applied_to_the_running_child() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut child_config = HostConfig::empty("child", directory.join("b"));
+    fixture_component(&mut child_config, "healthy", "${param:marker}", 0, 0)?;
+    let mut config = HostConfig::empty("parent", directory.join("a"));
+    config.definition.parameters.insert(
+        "marker".into(),
+        serde_json::from_value(json!({"default": directory.join("first")}))?,
+    );
+    child(&mut config, "child-owner", &child_config)?;
+    let mut parent = HostProcess::spawn(&config, &directory)?;
+    let status = parent.wait(|status| status.ready)?;
+    assert!(status.loaded_plugins.is_empty());
+    let seeded = status.children[0].clone();
+    let pid = seeded.pid.context("child process")?.to_string();
+    assert_eq!(std::fs::read_to_string(directory.join("first"))?, pid);
+    let child_client = ControlClient::new(Credentials::load(&child_config.state_dir)?);
+    component_id(&child_client, "plugin")?;
+
+    fixture_service(
+        &mut child_config,
+        "second",
+        "healthy",
+        directory.join("second"),
+        0,
+        0,
+    )?;
+    let mut changed = config.clone();
+    child(&mut changed, "child-owner", &child_config)?;
+    let apply = parent.operation(ControlCommand::Apply {
+        definition: Box::new(changed.definition),
+        mode: ApplyMode::Replace,
+        expected_revision: None,
+        directives: Vec::new(),
+    })?;
+    let applied = parent.wait_operation(apply)?;
+    assert_eq!(applied.phase, OperationPhase::Completed, "{applied:?}");
+    let deadline = Instant::now() + WATCHDOG;
+    while std::fs::read_to_string(directory.join("second")).unwrap_or_default() != pid {
+        ensure!(
+            Instant::now() < deadline,
+            "the running child did not apply the changed definition; status={:?}",
+            parent.status()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    component_id(&child_client, "second")?;
+    // The child's next launch reads the changed definition too.
+    let launch = std::fs::read_dir(directory.join("a/children"))?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path().join("manifest.json"))
+        .find(|path| path.is_file())
+        .context("the child's launch manifest")?;
+    let launch: HostConfig = serde_json::from_slice(&std::fs::read(launch)?)?;
+    assert!(launch.definition.services.contains_key("second"));
+    let status = parent.wait(|status| status.ready)?;
+    assert_eq!(status.children[0].generation, seeded.generation);
+    assert_eq!(
+        status.children[0].manifest_fingerprint,
+        seeded.manifest_fingerprint
+    );
+    parent.stop()
+}
+
 #[test]
 fn initialization_failure_is_not_readiness_and_keeps_desired_definition() -> Result<()> {
     let directory = Directory::new()?;
@@ -390,17 +466,12 @@ fn initialization_failure_is_not_readiness_and_keeps_desired_definition() -> Res
     fixture_component(
         &mut child_config,
         "start-error",
-        &directory.join("failed"),
+        directory.join("failed"),
         0,
         0,
     )?;
     let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut config, "child-owner", &child_config)?;
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let status = parent.wait(|status| {
         status
@@ -444,28 +515,24 @@ fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() 
     fixture_component(
         &mut child_config,
         "pending-stop",
-        &directory.join("pending"),
+        directory.join("pending"),
         0,
         0,
     )?;
     let mut config = HostConfig::empty("parent", directory.join("a"));
     config.runtime.operation_timeout_ms = 500;
-    child(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut config, "child-owner", &child_config)?;
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let status = parent.wait(|status| status.ready)?;
     let generation = status.children[0].generation.unwrap();
     let pid = status.children[0].pid.unwrap();
+    let owner = status.children[0].component.clone();
     let credentials = parent.client()?.credentials;
     let operation_id = Uuid::new_v4();
     let request = serde_json::to_vec(&json!({
         "version":1, "instance_id":credentials.instance_id, "generation":credentials.generation,
         "token":credentials.token, "request_id":operation_id,
-        "command":{"kind":"stop_child", "component":id(796).to_string(), "generation":generation}
+        "command":{"kind":"stop_child", "component":owner.to_string(), "generation":generation}
     }))?;
     let mut socket = UnixStream::connect(&credentials.endpoint)?;
     socket.write_all(&(request.len() as u32).to_be_bytes())?;
@@ -477,7 +544,7 @@ fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() 
         "timed-out stop must retain, not silently kill"
     );
     let forced = parent.operation(ControlCommand::ForceChild {
-        component: id(796).clone(),
+        component: owner.clone(),
         generation,
     })?;
     let outcome = parent.wait_operation(forced)?;
@@ -494,12 +561,7 @@ fn terminal_crash_requires_explicit_repair_and_stale_generation_cannot_kill_repl
     let directory = Directory::new()?;
     let child_config = HostConfig::empty("child", directory.join("b"));
     let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut config, "child-owner", &child_config)?;
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let status = parent.wait(|status| status.ready)?;
     let old = status.children[0].clone();
@@ -511,7 +573,7 @@ fn terminal_crash_requires_explicit_repair_and_stale_generation_cannot_kill_repl
         status.children[0].phase == ChildPhase::Failed && status.children[0].reaped
     })?;
     let repair = parent.operation(ControlCommand::RepairChild {
-        component: id(796).clone(),
+        component: old.component.clone(),
         generation: old.generation.unwrap(),
     })?;
     let operation = parent.wait_operation(repair)?;
@@ -526,7 +588,7 @@ fn terminal_crash_requires_explicit_repair_and_stale_generation_cannot_kill_repl
         .request(Uuid::new_v4(), ControlCommand::StopTree)
         .is_err());
     let stale = parent.operation(ControlCommand::ForceChild {
-        component: id(796).clone(),
+        component: old.component.clone(),
         generation: old.generation.unwrap(),
     })?;
     assert_ne!(
@@ -546,21 +608,11 @@ fn abrupt_parent_death_terminates_noncooperative_grandchild_without_graph_heartb
     let directory = Directory::new()?;
     let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
     grandchild.runtime.worker_threads = 1;
-    fixture_component(&mut grandchild, "block", &directory.join("busy"), 0, 0)?;
+    fixture_component(&mut grandchild, "block", directory.join("busy"), 0, 0)?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
-    child(
-        &mut child_config,
-        ComponentId::try_new("00000000-0000-0000-0000-000000000463")?,
-        ComponentName::try_new("grandchild-owner")?,
-        &grandchild,
-    )?;
+    child(&mut child_config, "grandchild-owner", &grandchild)?;
     let mut config = HostConfig::empty("parent", directory.join("a"));
-    child(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut config, "child-owner", &child_config)?;
     let mut parent = HostProcess::spawn(&config, &directory)?;
     let deadline = Instant::now() + WATCHDOG;
     while !directory.join("busy.blocked").exists() && Instant::now() < deadline {
@@ -604,10 +656,13 @@ fn plugin_allowlist_failure_remains_an_observable_host_not_a_ready_listening_soc
     host.stop()
 }
 
+/// A durable host seeds its configuration once and applies its manifest's
+/// definition as the desired state at every later start: an accepted
+/// configuration that the manifest also holds is kept as it is, failed state
+/// included, and a manifest without it removes it.
 #[test]
-fn persisted_normal_management_keeps_waiting_and_failed_state_and_excludes_duplicate_owner(
-) -> Result<()> {
-    for mode in ["missing-factory", "unknown-mode", "start-error"] {
+fn persisted_management_applies_the_manifest_and_excludes_duplicate_owner() -> Result<()> {
+    for mode in ["unknown-mode", "start-error"] {
         let directory = Directory::new()?;
         let key_path = directory.join("key");
         OpenOptions::new()
@@ -619,27 +674,8 @@ fn persisted_normal_management_keeps_waiting_and_failed_state_and_excludes_dupli
         let mut config = HostConfig::empty("persistent", directory.join("a"));
         config.configuration_store = Some(ConfigurationStorage { key_file: key_path });
         let mut changed = config.clone();
-        let component = if mode == "missing-factory" {
-            add(
-                &mut changed,
-                ComponentName::try_new("unavailable")?,
-                ComponentSpecification {
-                    descriptor: ComponentDescriptor::try_new(id(797), Vec::new())?,
-                    role: ComponentRole::Service,
-                    completion: None,
-                    implementation: ImplementationIdentity::try_new("not-installed/service", "1")?,
-                    configuration_version: 1,
-                    configuration: BTreeMap::new(),
-                    dependencies: BTreeMap::new(),
-                },
-            );
-            id(797).to_string()
-        } else {
-            fixture_component(&mut changed, mode, &directory.join("plugin"), 0, 0)?;
-            config.plugins = changed.plugins.clone();
-            id(466).to_string()
-        };
-        let expected = changed.desired.clone();
+        fixture_component(&mut changed, mode, directory.join("plugin"), 0, 0)?;
+        config.plugins = changed.plugins.clone();
         let mut host = HostProcess::spawn(&config, &directory)?;
         let ready = host.wait(|status| status.ready)?;
         assert!(ready.configuration_persistent);
@@ -650,9 +686,10 @@ fn persisted_normal_management_keeps_waiting_and_failed_state_and_excludes_dupli
             .success());
         assert_eq!(host.status()?.generation, ready.generation);
         let apply = host.operation(ControlCommand::Apply {
-            expected_revision: ready.configuration_revision.unwrap(),
-            management_request_id: format!("persist-{mode}"),
-            desired: Box::new(changed.desired),
+            definition: Box::new(changed.definition.clone()),
+            mode: ApplyMode::Replace,
+            expected_revision: ready.configuration_revision,
+            directives: Vec::new(),
         })?;
         let applied = host.wait_operation(apply)?;
         assert_eq!(
@@ -660,61 +697,50 @@ fn persisted_normal_management_keeps_waiting_and_failed_state_and_excludes_dupli
             OperationPhase::Completed,
             "{mode}: {applied:?}"
         );
-        assert_eq!(applied.result.as_ref().unwrap()["durable"], true);
-        let revision = applied.result.as_ref().unwrap()["revision"]
-            .as_u64()
-            .unwrap();
+        let receipt = &applied.result.as_ref().unwrap()["receipt"];
+        assert_eq!(receipt["durable"], true);
+        let revision = receipt["revision"].as_u64().unwrap();
+        let ControlReply::Configuration {
+            configuration: expected,
+        } = host
+            .client()?
+            .request(Uuid::new_v4(), ControlCommand::Configuration)?
+        else {
+            panic!("configuration response")
+        };
+        let component = component_id(&host.client()?, "plugin")?.to_string();
         host.stop()
             .with_context(|| format!("{mode}: stop after apply; status={:?}", host.status()))?;
-        let mut restored = HostProcess::spawn(&config, &directory)?;
+        let mut restored = HostProcess::spawn(&changed, &directory)?;
         let observed = restored.wait(|status| {
-            status.configuration_revision == Some(revision)
-                && if mode == "missing-factory" {
-                    status.phase == HostPhase::Running
-                        && status.components.iter().any(|node| {
-                            node.id == component.as_str() && node.realization == "Blocked"
-                        })
-                } else {
-                    status.phase == HostPhase::Failed
-                }
+            status.configuration_revision == Some(revision) && status.phase == HostPhase::Failed
         })?;
         assert!(!observed.ready, "{mode}");
+        assert!(!observed.healthy);
         let state = observed
             .components
             .iter()
             .find(|node| node.id == component.as_str())
             .context("persisted component observation")?;
-        if mode == "missing-factory" {
-            assert!(observed.healthy);
-            assert!(state.failure.is_none());
-            assert_eq!(state.lifecycle, "Stopped");
-        } else {
-            assert!(!observed.healthy);
-            assert!(state.failure.is_some(), "{mode}: {state:?}");
-        }
+        assert!(state.failure.is_some(), "{mode}: {state:?}");
         let ControlReply::Configuration { configuration } = restored
             .client()?
             .request(Uuid::new_v4(), ControlCommand::Configuration)?
         else {
             panic!("configuration response")
         };
-        assert_eq!(configuration.desired, expected, "{mode}");
-        if mode == "missing-factory" {
-            let reconcile = restored.operation(ControlCommand::Reconcile)?;
-            let reconciled = restored.wait_operation(reconcile)?;
-            assert_eq!(
-                reconciled.phase,
-                OperationPhase::Completed,
-                "{mode}: {reconciled:?}"
-            );
-            assert!(!restored.status()?.ready);
-        }
+        assert_eq!(configuration.desired, expected.desired, "{mode}");
         restored.stop().with_context(|| {
             format!(
                 "{mode}: stop after reconstruction; status={:?}",
                 restored.status()
             )
         })?;
+        let mut reverted = HostProcess::spawn(&config, &directory)?;
+        let status = reverted.wait(|status| status.ready)?;
+        assert_eq!(status.configuration_revision, Some(revision + 1), "{mode}");
+        assert!(component_id(&reverted.client()?, "plugin").is_err());
+        reverted.stop()?;
     }
     Ok(())
 }
@@ -724,12 +750,7 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
     let directory = Directory::new()?;
     let mut config = HostConfig::empty("embedded", directory.join("a"));
     let child_config = HostConfig::empty("child", directory.join("b"));
-    child(
-        &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut config, "child-owner", &child_config)?;
     let credentials = Credentials::new(&config)?;
     let client = ControlClient::new(credentials.clone());
     let task = tokio::spawn(drasi_instance_host::run(
@@ -810,146 +831,60 @@ fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     Ok((package, path))
 }
 
+/// A component of a standard plugin, with its library in the allowlist.
 fn standard(
     config: &mut HostConfig,
-    component: ComponentId,
-    name: ComponentName,
-    implementation: &str,
-    role: ComponentRole,
-    values: serde_json::Value,
+    section: RoleSection,
+    name: &str,
+    entry: serde_json::Value,
 ) -> Result<()> {
-    let (package, plugin) = standard_plugin(implementation)?;
+    let (_, plugin) = standard_plugin(entry["kind"].as_str().context("kind")?)?;
     if !config.plugins.iter().any(|value| value.path == plugin) {
         config.plugins.push(PluginLibrary {
             path: plugin,
             sha256: None,
         });
     }
-    let mut identity = ImplementationIdentity::try_new(implementation, "1")?;
-    identity.plugin = Some(PluginIdentity {
-        id: package.into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-    });
-    let mut ports = Vec::new();
-    if role != ComponentRole::Source {
-        ports.push(PortDescriptor::new(
-            PortId::try_new("in")?,
-            PortDirection::Input,
-            GraphChangeCodec::schema().descriptor().clone(),
-            PipeRequirements::default(),
-        ));
-    }
-    if role != ComponentRole::Reaction {
-        ports.push(PortDescriptor::new(
-            PortId::try_new("out")?,
-            PortDirection::Output,
-            GraphChangeCodec::schema().descriptor().clone(),
-            PipeRequirements::default(),
-        ));
-    }
-    if role == ComponentRole::Source {
-        // The graph bootstrap ports the host adds to every source.
-        for (port, direction) in [
-            ("bootstrap", PortDirection::Input),
-            ("snapshot", PortDirection::Output),
-        ] {
-            ports.push(PortDescriptor::bootstrap(
-                PortId::try_new(port)?,
-                direction,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            ));
-        }
-    }
-    add(
-        config,
-        name,
-        ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(component, ports)?.with_plugin_identity(
-                identity
-                    .plugin
-                    .clone()
-                    .expect("component plugin provenance"),
-            )?,
-            role,
-            completion: (role == ComponentRole::Reaction).then_some(ReactionCompletion::Handled),
-            implementation: identity,
-            configuration_version: 1,
-            configuration: values
-                .as_object()
-                .unwrap()
-                .iter()
-                .map(|(key, value)| {
-                    (
-                        key.as_str().into(),
-                        ConfigurationValue::Literal(value.clone()),
-                    )
-                })
-                .collect(),
-            dependencies: BTreeMap::new(),
-        },
-    );
-    if let Some(stream) = values.get("stream").and_then(|value| value.as_str()) {
-        config
-            .desired
-            .topology
-            .components
-            .last_mut()
-            .unwrap()
-            .streams
-            .insert(PortId::try_new("out")?, StreamId::try_new(stream)?);
-    }
-    Ok(())
+    insert(config, section, name, entry)
 }
 
-fn connect(config: &mut HostConfig, producer: &ComponentId, consumer: &ComponentId) -> Result<()> {
-    config
-        .desired
-        .topology
-        .relationships
-        .push(DesiredRelationship {
-            definition: EdgeDefinition::new(
-                Endpoint::new(producer.clone(), PortId::try_new("out")?),
-                Endpoint::new(consumer.clone(), PortId::try_new("in")?),
-            ),
-            policy: RelationshipPolicy::default(),
-            pipe: DesiredPipe::Bounded { capacity: 8 },
-        });
-    Ok(())
-}
-
-/// A bridge endpoint specification from its statically linked plugin.
+/// A bridge endpoint with its configured component ID. The source's output
+/// keeps the link's stream; the reaction reads `inputs`.
 fn bridge(
     config: &mut HostConfig,
-    name: ComponentName,
+    name: &str,
     value: &drasi_bridge_common::BridgeConfig,
     role: ComponentRole,
+    inputs: &[&str],
 ) -> Result<()> {
-    let (definition, id) = if role == ComponentRole::Source {
-        (
-            drasi_source_bridge::plugin()?,
-            value.receiver_endpoint.clone(),
-        )
+    let source = role == ComponentRole::Source;
+    let mut settings = value.settings(role);
+    let members = settings.as_object_mut().context("bridge settings")?;
+    let derived: &[&str] = if source {
+        &["receiverInstance", "receiverEndpoint", "stream"]
     } else {
-        (
-            drasi_reaction_bridge::plugin()?,
-            value.sender_endpoint.clone(),
-        )
+        &["senderInstance", "senderEndpoint"]
     };
-    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(definition)?;
-    let specification = plugin.factories()[0].specification(id, value.settings(role))?;
-    add(config, name, specification);
-    if role == ComponentRole::Source {
-        config
-            .desired
-            .topology
-            .components
-            .last_mut()
-            .unwrap()
-            .streams
-            .insert(PortId::try_new("out")?, value.stream.clone());
+    for key in derived {
+        members.remove(*key);
     }
-    Ok(())
+    let entry = if source {
+        json!({
+            "kind": drasi_bridge_common::BRIDGE_SOURCE, "id": value.receiver_endpoint,
+            "config": settings, "streams": {"out": value.stream}
+        })
+    } else {
+        json!({
+            "kind": drasi_bridge_common::BRIDGE_REACTION, "id": value.sender_endpoint,
+            "config": settings, "inputs": inputs
+        })
+    };
+    let section = if source {
+        RoleSection::Sources
+    } else {
+        RoleSection::Reactions
+    };
+    insert(config, section, name, entry)
 }
 
 #[test]
@@ -1002,83 +937,79 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
     };
     let mut returned = returning.clone();
     std::mem::swap(&mut returned.stream, &mut returned.peer_stream);
+    let name = |value: &str| ComponentName::try_new(value);
+    external_ids(&mut parent_config)?;
+    external_ids(&mut child_config)?;
     standard(
         &mut parent_config,
-        ComponentId::try_new("00000000-0000-0000-0000-0000000003c2")?,
-        ComponentName::try_new("parent/input")?,
-        "drasi.standard/counter",
-        ComponentRole::Source,
-        json!({"stream":"p/input","count":64,"intervalMs":20}),
+        RoleSection::Sources,
+        "input",
+        json!({
+            "kind": "drasi.standard/counter", "id": id(962), "autoStart": false,
+            "config": {"count": 64, "intervalMs": 20}, "streams": {"out": "p/input"}
+        }),
     )?;
-    parent_config
-        .desired
-        .topology
-        .components
-        .last_mut()
-        .unwrap()
-        .lifecycle
-        .auto_start = false;
     let output = directory.join("results");
     standard(
         &mut parent_config,
-        ComponentId::try_new("00000000-0000-0000-0000-0000000003c4")?,
-        ComponentName::try_new("parent/capture")?,
-        "drasi.standard/capture",
-        ComponentRole::Reaction,
-        json!({"path":output}),
+        RoleSection::Reactions,
+        "capture",
+        json!({"kind": "drasi.standard/capture", "config": {"path": output}, "inputs": ["from-child"]}),
     )?;
     bridge(
         &mut parent_config,
-        ComponentName::try_new("to-child")?,
+        "to-child",
         &outgoing,
         ComponentRole::Reaction,
+        &["input"],
     )?;
     bridge(
         &mut parent_config,
-        ComponentName::try_new("from-child")?,
+        "from-child",
         &returned,
         ComponentRole::Source,
+        &[],
     )?;
     bridge(
         &mut child_config,
-        ComponentName::try_new("from-parent")?,
+        "from-parent",
         &incoming,
         ComponentRole::Source,
+        &[],
     )?;
     bridge(
         &mut child_config,
-        ComponentName::try_new("to-parent")?,
+        "to-parent",
         &returning,
         ComponentRole::Reaction,
+        &["arithmetic"],
     )?;
     standard(
         &mut child_config,
-        ComponentId::try_new("00000000-0000-0000-0000-0000000003c3")?,
-        ComponentName::try_new("child/arithmetic")?,
-        "drasi.standard/arithmetic",
-        ComponentRole::Transformer,
-        json!({"stream":"c/output","add":10}),
+        RoleSection::Transformers,
+        "arithmetic",
+        json!({
+            "kind": "drasi.standard/arithmetic", "config": {"add": 10},
+            "inputs": ["from-parent"], "streams": {"out": "c/output"}
+        }),
     )?;
-    connect(&mut parent_config, &id(962), &id(798))?;
-    connect(&mut parent_config, &id(801), &id(964))?;
-    connect(&mut child_config, &id(799), &id(963))?;
-    connect(&mut child_config, &id(963), &id(800))?;
     child_config.stop_stages = vec![StopStage::Quiesce {
-        components: vec![id(799), id(963), id(800)],
+        components: vec![
+            name("from-parent")?,
+            name("arithmetic")?,
+            name("to-parent")?,
+        ],
     }];
-    child(
-        &mut parent_config,
-        ComponentId::try_new("00000000-0000-0000-0000-00000000031c")?,
-        ComponentName::try_new("child-owner")?,
-        &child_config,
-    )?;
+    child(&mut parent_config, "child-owner", &child_config)?;
     parent_config.stop_stages = vec![
         StopStage::Quiesce {
-            components: vec![id(962), id(798)],
+            components: vec![name("input")?, name("to-child")?],
         },
-        StopStage::StopChild { component: id(796) },
+        StopStage::StopChild {
+            component: name("child-owner")?,
+        },
         StopStage::Quiesce {
-            components: vec![id(801), id(964)],
+            components: vec![name("from-child")?, name("capture")?],
         },
     ];
     let mut parent = HostProcess::spawn(&parent_config, &directory)?;
@@ -1186,23 +1117,22 @@ fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Resu
         tls: None,
         mapping_directory: None,
     };
-    bridge(
-        &mut config,
-        ComponentName::try_new("inlet")?,
-        &incoming,
-        ComponentRole::Source,
-    )?;
+    external_ids(&mut config)?;
+    bridge(&mut config, "inlet", &incoming, ComponentRole::Source, &[])?;
     standard(
         &mut config,
-        ComponentId::try_new("00000000-0000-0000-0000-000000000365")?,
-        ComponentName::try_new("capture")?,
-        "drasi.standard/capture",
-        ComponentRole::Reaction,
-        json!({"path":directory.join("output")}),
+        RoleSection::Reactions,
+        "capture",
+        json!({
+            "kind": "drasi.standard/capture", "config": {"path": directory.join("output")},
+            "inputs": ["inlet"]
+        }),
     )?;
-    connect(&mut config, &id(803), &id(869))?;
     config.stop_stages = vec![StopStage::Quiesce {
-        components: vec![id(803), id(869)],
+        components: vec![
+            ComponentName::try_new("inlet")?,
+            ComponentName::try_new("capture")?,
+        ],
     }];
     let mut host = HostProcess::spawn(&config, &directory)?;
     host.wait(|status| status.ready)?;
