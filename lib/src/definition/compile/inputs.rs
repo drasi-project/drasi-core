@@ -728,18 +728,16 @@ impl Compiler<'_, '_> {
                 ..defaults
             };
         };
-        let state_transfer = match lit(&entry.state_transfer) {
+        let max_file_bytes = location
+            .key("stateTransfer")
+            .key("temporaryFile")
+            .key("maxFileBytes");
+        let state_transfer = match &entry.state_transfer {
             None => g::StateTransfer::Stream,
-            Some(transfer) => match references::state_transfer(&transfer) {
+            Some(transfer) => match references::state_transfer(transfer) {
                 Ok(transfer) => transfer,
                 Err(message) => {
-                    let at = location.key("stateTransfer");
-                    let at = if self.expressions.contains_key(at.as_str()) {
-                        at
-                    } else {
-                        at.key("temporaryFile").key("maxFileBytes")
-                    };
-                    self.issue(&at, message);
+                    self.issue(&max_file_bytes, message);
                     g::StateTransfer::Stream
                 }
             },
@@ -773,10 +771,7 @@ impl Compiler<'_, '_> {
         self.connection_sites(
             edge,
             [
-                (
-                    location.key("stateTransfer"),
-                    ConnectionSetting::StateTransfer,
-                ),
+                (max_file_bytes, ConnectionSetting::MaxFileBytes),
                 (
                     window.key("maxEnvelopes"),
                     ConnectionSetting::BootstrapWindowEnvelopes,

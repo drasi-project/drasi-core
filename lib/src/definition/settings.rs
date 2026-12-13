@@ -271,7 +271,14 @@ impl<'r> Settings<'r> {
     }
 
     fn policy(&mut self, policy: &mut PolicyEntry, at: &Location) {
-        self.value(&mut policy.state_transfer, &at.key("stateTransfer"));
+        if let Some(super::StateTransfer::TemporaryFile(file)) = &mut policy.state_transfer {
+            self.one(
+                &mut file.temporary_file.max_file_bytes,
+                &at.key("stateTransfer")
+                    .key("temporaryFile")
+                    .key("maxFileBytes"),
+            );
+        }
         if let Some(window) = &mut policy.bootstrap_window {
             let at = at.key("bootstrapWindow");
             self.value(&mut window.max_envelopes, &at.key("maxEnvelopes"));

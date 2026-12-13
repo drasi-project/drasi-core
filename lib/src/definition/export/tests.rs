@@ -636,7 +636,24 @@ transformers:
     inputs:
     - from: orders
       pipe: {capacity: "${param:TOTAL}"}
+      policy: {stateTransfer: {temporaryFile: {maxFileBytes: "${param:TOTAL}"}}}
 "#,
+    );
+    let InputEntry::Map(input) = &exported.transformers["late"].inputs[0] else {
+        panic!("the input is a map");
+    };
+    assert_eq!(
+        input
+            .policy
+            .as_ref()
+            .and_then(|policy| policy.state_transfer.clone()),
+        Some(drasi_contracts::definition::StateTransfer::TemporaryFile(
+            drasi_contracts::definition::TemporaryFileTransfer {
+                temporary_file: drasi_contracts::definition::TemporaryFileLimits {
+                    max_file_bytes: crate::definition::Setting::Reference("${param:TOTAL}".into()),
+                },
+            }
+        ))
     );
     let text = exported.to_yaml();
     for resolved in ["resolved-host-value", "4343", "resolved-key-value", "4242"] {

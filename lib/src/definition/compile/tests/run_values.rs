@@ -434,3 +434,65 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     assert_eq!(config("history")["enableArchive"], literal(json!(true)));
     assert_eq!(config("main")["path"], literal(json!("/var/drasi/indexes")));
 }
+
+/// A temporary file's limit takes a reference, recorded where it lands and
+/// resolved again for a later run; the state transfer selects a form, so a
+/// reference in its place is refused naming the field (3.10).
+#[test]
+fn a_temporary_files_limit_takes_a_reference_and_the_state_transfer_does_not() {
+    let text = |transfer: &str| {
+        format!(
+            "version: 1\nparameters:\n  BYTES: {{default: 1024}}\nsources:\n  orders: {{kind: test/source}}\n\
+             transformers:\n  late:\n    kind: test/transformer\n    inputs:\n      - from: orders\n        \
+             policy: {{stateTransfer: {transfer}}}\n"
+        )
+    };
+    let stored = compile_with(
+        &text("{temporaryFile: {maxFileBytes: \"${param:BYTES}\"}}"),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let file = |bytes: u64| StateTransfer::TemporaryFile {
+        max_file_bytes: std::num::NonZeroU64::new(bytes).unwrap(),
+    };
+    assert_eq!(
+        relationship(&stored, "orders", "late")
+            .policy
+            .state_transfer,
+        file(1024)
+    );
+    assert_eq!(
+        sites(&stored)
+            ["transformers.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"],
+        vec![ReferenceAddress::Connection {
+            edge: edge(&stored, "orders", "late"),
+            setting: ConnectionSetting::MaxFileBytes,
+        }]
+    );
+    let resolution = resolve(
+        &stored,
+        &BTreeMap::from([("BYTES".to_owned(), json!(2048))]),
+    )
+    .unwrap();
+    assert_eq!(
+        relationship(&resolution.desired, "orders", "late")
+            .policy
+            .state_transfer,
+        file(2048)
+    );
+    let error = compile_with(
+        &text("{temporaryFile: {maxFileBytes: \"${param:BYTES}\"}}"),
+        &BTreeMap::from([("BYTES".to_owned(), json!(0))]),
+    )
+    .unwrap_err();
+    assert!(refused_at(
+        &error,
+        "transformers.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"
+    )
+    .contains("at least 1"));
+    let error = compile_with(&text("\"${env:TRANSFER}\""), &BTreeMap::new()).unwrap_err();
+    assert_eq!(
+        refused_at(&error, "transformers.late.inputs[0].policy.stateTransfer"),
+        "`stateTransfer` takes no reference: it is part of the graph's shape, or a setting written literally"
+    );
+}

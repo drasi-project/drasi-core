@@ -265,12 +265,11 @@ fn shorthand_and_map_forms_read_the_same_settings() {
     );
     assert_eq!(
         input.policy.as_ref().unwrap().state_transfer,
-        Some(
-            StateTransfer::TemporaryFile(TemporaryFileTransfer {
-                temporary_file: TemporaryFileLimits { max_file_bytes: 9 },
-            })
-            .into()
-        )
+        Some(StateTransfer::TemporaryFile(TemporaryFileTransfer {
+            temporary_file: TemporaryFileLimits {
+                max_file_bytes: Setting::Value(9)
+            },
+        }))
     );
     assert_eq!(
         parse(&yaml_serde::to_string(&definition).unwrap()).unwrap(),

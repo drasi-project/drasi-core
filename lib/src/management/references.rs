@@ -430,15 +430,19 @@ pub(crate) fn activation(activation: d::Activation) -> g::ActivationCoupling {
     }
 }
 
-/// The stored state transfer; a temporary file's limit is at least 1.
+/// The stored state transfer, once a temporary file's limit is resolved; the
+/// limit is at least 1.
 pub(crate) fn state_transfer(transfer: &d::StateTransfer) -> Result<g::StateTransfer, String> {
     match transfer {
         d::StateTransfer::Named(d::StateTransferName::Stream) => Ok(g::StateTransfer::Stream),
-        d::StateTransfer::TemporaryFile(file) => {
-            NonZeroU64::new(file.temporary_file.max_file_bytes)
-                .map(|max_file_bytes| g::StateTransfer::TemporaryFile { max_file_bytes })
-                .ok_or_else(|| "maxFileBytes is at least 1".to_owned())
-        }
+        d::StateTransfer::TemporaryFile(file) => file
+            .temporary_file
+            .max_file_bytes
+            .value()
+            .copied()
+            .and_then(NonZeroU64::new)
+            .map(|max_file_bytes| g::StateTransfer::TemporaryFile { max_file_bytes })
+            .ok_or_else(|| "maxFileBytes is at least 1".to_owned()),
     }
 }
 
@@ -731,10 +735,15 @@ fn connection(
             P::Qos(config) => set(&mut config.start, subscription_start(&convert(value)?)),
             _ => none("subscription start"),
         },
-        S::StateTransfer => set(
-            &mut policy.state_transfer,
-            state_transfer(&convert(value)?)?,
-        ),
+        S::MaxFileBytes => match &mut policy.state_transfer {
+            g::StateTransfer::TemporaryFile { max_file_bytes } => {
+                let bytes: u64 = convert(value)?;
+                let bytes = NonZeroU64::new(bytes)
+                    .ok_or_else(|| format!("resolves to {bytes}; it is at least 1"))?;
+                set(max_file_bytes, bytes)
+            }
+            g::StateTransfer::Stream => Err("the connection has no temporary file".into()),
+        },
         S::BootstrapWindowEnvelopes => {
             set(&mut policy.bootstrap_window.max_envelopes, positive(value)?)
         }

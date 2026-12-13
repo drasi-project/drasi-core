@@ -626,10 +626,9 @@ fn clear<T: PartialEq>(setting: &mut Option<Setting<T>>, default: &T) {
 fn normal_policy(entry: Option<&PolicyEntry>, requires_running: bool) -> Option<PolicyEntry> {
     let mut policy = entry?.clone();
     let defaults = g::RelationshipPolicy::default();
-    clear(
-        &mut policy.state_transfer,
-        &StateTransfer::Named(StateTransferName::Stream),
-    );
+    if policy.state_transfer == Some(StateTransfer::Named(StateTransferName::Stream)) {
+        policy.state_transfer = None;
+    }
     if let Some(window) = &mut policy.bootstrap_window {
         clear(
             &mut window.max_envelopes,

@@ -445,9 +445,9 @@ pub enum QosRecoveryKind {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PolicyEntry {
-    /// How starting state travels. Default `stream`.
+    /// How starting state travels, written literally. Default `stream`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state_transfer: Option<Setting<StateTransfer>>,
+    pub state_transfer: Option<StateTransfer>,
     /// What is kept for a subscriber while it subscribes. Default 1024
     /// envelopes and 16 MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -480,7 +480,7 @@ pub struct PolicyEntry {
 }
 
 /// How starting state travels: `stream` or `{temporaryFile: {maxFileBytes}}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum StateTransfer {
     /// `stream`.
@@ -499,7 +499,7 @@ pub enum StateTransferName {
 }
 
 /// Starting state through a temporary file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TemporaryFileTransfer {
@@ -508,12 +508,12 @@ pub struct TemporaryFileTransfer {
 }
 
 /// A temporary file's limits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TemporaryFileLimits {
     /// The largest file.
-    pub max_file_bytes: u64,
+    pub max_file_bytes: Setting<u64>,
 }
 
 impl<'de> Deserialize<'de> for StateTransfer {

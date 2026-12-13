@@ -1597,18 +1597,9 @@
           "then": true
         },
         "stateTransfer": {
-          "description": "How starting state travels. Default `stream`.",
+          "description": "How starting state travels, written literally. Default `stream`.",
           "else": {
-            "else": {
-              "$ref": "#/definitions/StateTransfer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
+            "$ref": "#/definitions/StateTransfer"
           },
           "if": {
             "type": "null"
@@ -2401,9 +2392,18 @@
       "properties": {
         "maxFileBytes": {
           "description": "The largest file.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "else": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "if": {
+            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+            "type": "string"
+          },
+          "then": {
+            "type": "string"
+          }
         }
       },
       "required": [

@@ -28,9 +28,8 @@ use super::{
     GraphDefinition, Guarantee, IdentityProviderEntry, InputEntry, InputMerge, InputSettings,
     InstanceSettings, LagPolicy, PipeEntry, PipeKind, PluginConfig, PolicyEntry, ProviderSection,
     QosRecovery, QosRecoveryKind, RecoveryEntry, Retention, RoleSection, SecretStoreEntry, Setting,
-    StartAfter, StateTransfer, StateTransferName, StepEntry, StoreEntry, SubscriptionStart,
-    SubscriptionStartName, TemporaryFileLimits, TemporaryFileTransfer, APPLICATION_KIND,
-    MEMORY_STORE, REFERENCE_WORDS,
+    StartAfter, StateTransfer, StepEntry, StoreEntry, SubscriptionStart, SubscriptionStartName,
+    TemporaryFileLimits, TemporaryFileTransfer, APPLICATION_KIND, MEMORY_STORE, REFERENCE_WORDS,
 };
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references::escape;
@@ -1141,22 +1140,18 @@ impl<'a> Exporter<'a> {
             ),
         };
         let entry = PolicyEntry {
-            state_transfer: self.setting(
-                edge,
-                S::StateTransfer,
-                match policy.state_transfer {
-                    g::StateTransfer::Stream => StateTransfer::Named(StateTransferName::Stream),
-                    g::StateTransfer::TemporaryFile { max_file_bytes } => {
-                        StateTransfer::TemporaryFile(TemporaryFileTransfer {
-                            temporary_file: TemporaryFileLimits {
-                                max_file_bytes: max_file_bytes.get(),
-                            },
-                        })
-                    }
-                },
-                Some(&StateTransfer::Named(StateTransferName::Stream)),
-                &[],
-            ),
+            state_transfer: match policy.state_transfer {
+                g::StateTransfer::Stream => None,
+                g::StateTransfer::TemporaryFile { max_file_bytes } => {
+                    Some(StateTransfer::TemporaryFile(TemporaryFileTransfer {
+                        temporary_file: TemporaryFileLimits {
+                            max_file_bytes: self
+                                .setting(edge, S::MaxFileBytes, max_file_bytes.get(), None, &[])
+                                .unwrap_or(Setting::Value(max_file_bytes.get())),
+                        },
+                    }))
+                }
+            },
             bootstrap_window: (window != BootstrapWindow::default()).then_some(window),
             required_for_creation: flag(
                 S::RequiredForCreation,

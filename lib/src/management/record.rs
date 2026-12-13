@@ -392,8 +392,8 @@ pub enum ConnectionSetting {
     Subscriber,
     /// A `qos` pipe's subscription start.
     Start,
-    /// `policy.stateTransfer`.
-    StateTransfer,
+    /// `policy.stateTransfer.temporaryFile.maxFileBytes`.
+    MaxFileBytes,
     /// `policy.bootstrapWindow.maxEnvelopes`.
     BootstrapWindowEnvelopes,
     /// `policy.bootstrapWindow.maxBytes`.
