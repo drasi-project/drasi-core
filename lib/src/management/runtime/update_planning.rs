@@ -42,6 +42,29 @@ async fn settle_creation(control: &GraphControl, components: &BTreeSet<Component
     .await;
 }
 
+/// How long a directive waits for a start or stop in flight to settle.
+const LIFECYCLE_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The change a directive follows may have begun starting or stopping its
+/// component. A preview taken during that transition is stale once it
+/// finishes, so a directive acts on the settled state. A transition that
+/// outlasts the bound is acted on as is.
+async fn settle_lifecycle(control: &GraphControl, id: &ComponentId) {
+    let mut observed = control.subscribe_observed();
+    let _ = tokio::time::timeout(
+        LIFECYCLE_SETTLE,
+        observed.wait_for(|state| {
+            state.components.get(id).is_none_or(|node| {
+                !matches!(
+                    node.lifecycle,
+                    ComponentLifecycle::Starting | ComponentLifecycle::Stopping
+                )
+            })
+        }),
+    )
+    .await;
+}
+
 fn operation_id(request: &str, component: &ComponentId) -> String {
     let mut digest = Sha256::new();
     digest.update(b"drasi/component-update/1\0");
@@ -271,6 +294,7 @@ impl Driver {
                 (DirectiveAction::Erase, _) => continue,
                 (_, None) => {}
                 (action, Some(node)) => {
+                    settle_lifecycle(&control, id).await;
                     let observed = control.observed();
                     let state = observed.components.get(id);
                     let change = match action {
