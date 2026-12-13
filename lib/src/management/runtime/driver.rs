@@ -346,6 +346,28 @@ impl Driver {
             self.protect(&control, &self.current.desired).await?;
             return Err(error);
         }
+        // A newer update of a component replaces the one it holds for its
+        // next start, which is complete once the newer one is accepted (7.3).
+        let superseded: Vec<_> = self
+            .current
+            .pending_updates
+            .iter()
+            .filter(|pending| {
+                !retry
+                    && updates
+                        .iter()
+                        .any(|update| update.component_id == pending.component_id)
+            })
+            .map(crate::management::AcceptedComponentUpdate::completion)
+            .collect();
+        if !superseded.is_empty() {
+            let result = self
+                .store
+                .complete_updates(self.current.revision, &superseded)
+                .await;
+            self.refresh_committed().await?;
+            result?;
+        }
         if let Some(required) = required_transition {
             match required
                 .prepare(&control, &self.current.desired.topology, allow_pending)

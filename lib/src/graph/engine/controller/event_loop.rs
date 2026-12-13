@@ -199,6 +199,7 @@ pub(super) fn handle_command<'a>(
                 Command::ReconcileComponents { .. }
                     | Command::StopForShutdown { .. }
                     | Command::CompletedUpdates { .. }
+                    | Command::HeldUpdates { .. }
                     | Command::ConfirmUpdates { .. }
             ) && graph.pending_exclusive_commands.len() < COMMAND_CAPACITY
             {
@@ -543,6 +544,18 @@ pub(super) fn handle_command<'a>(
                                 completed.push(expected);
                                 continue;
                             }
+                            // So does an in-place update accepted while its
+                            // component is stopped; one restored after a
+                            // restart stays pending until it is applied.
+                            if held_update(graph, &expected.component_id, &lease)
+                                && !operations.active.contains_key(&index)
+                                && lease.pending_update.as_ref().is_some_and(|update|
+                                    update.operation_id.as_ref() == expected.operation_id
+                                        && !update.require_confirmation)
+                            {
+                                completed.push(expected);
+                                continue;
+                            }
                             if lease.applied_update.as_deref() == Some(expected.operation_id.as_str())
                                 && !operations.active.contains_key(&index)
                                 && graph.observed().components[&expected.component_id].failure.is_none()
@@ -561,13 +574,33 @@ pub(super) fn handle_command<'a>(
                     })();
                     let _ = reply.send(result);
                 }
+                Some(Command::HeldUpdates { components, reply }) => {
+                    let result = (|| {
+                        let mut held = BTreeMap::new();
+                        for id in components {
+                            let Some(&index) = graph.ids.get(&id) else { continue };
+                            let lease = match graph.components[index].take() {
+                                Ok(lease) => lease,
+                                Err(GraphError::OperationInProgress) => continue,
+                                Err(error) => return Err(error),
+                            };
+                            if held_update(graph, &id, &lease) && !operations.active.contains_key(&index) {
+                                if let Some(update) = &lease.pending_update {
+                                    held.insert(id, update.current.clone());
+                                }
+                            }
+                        }
+                        Ok(held)
+                    })();
+                    let _ = reply.send(result);
+                }
                 Some(Command::ConfirmUpdates { completed, reply }) => {
                     let result = (|| {
                         let mut resume = BTreeSet::new();
                         for completed in completed {
                             let Some(&index) = graph.ids.get(&completed.component_id) else { continue };
                             let mut lease = graph.components[index].take()?;
-                            let deferred = deferred_update(graph, &completed.component_id, &lease);
+                            let deferred = held_update(graph, &completed.component_id, &lease);
                             if let Some(update) = lease.pending_update.as_mut().filter(|update|
                                 deferred && update.operation_id.as_ref() == completed.operation_id)
                             {
@@ -994,4 +1027,24 @@ fn deferred_update(graph: &Graph, id: &ComponentId, lease: &super::instance::Ins
         }
         _ => false,
     }
+}
+
+/// Whether the built, stopped component `id` holds an update it applies when
+/// it next starts: a deferred recreation ([`deferred_update`]), or an
+/// in-place update, which needs a running object.
+fn held_update(graph: &Graph, id: &ComponentId, lease: &super::instance::Instance) -> bool {
+    deferred_update(graph, id, lease)
+        || lease.pending_update.as_ref().is_some_and(|update| {
+            update.plan.mode == crate::graph::ComponentUpdateMode::InPlace
+                && lease.applied_update.as_ref() != Some(&update.operation_id)
+                && lease.initialized
+                && !lease.attempted
+                && !lease.disposed
+                && lease.component.is_constructed()
+                && graph.observed().components.get(id).is_some_and(|node| {
+                    node.lifecycle == ComponentLifecycle::Stopped
+                        && node.realization == RealizationState::Created
+                        && node.failure.is_none()
+                })
+        })
 }

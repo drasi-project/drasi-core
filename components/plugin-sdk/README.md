@@ -1123,7 +1123,11 @@ stream }` per validated, declared incoming edge, ordered by input port and
 producer. The host holds creation until every incoming output has a declared
 stream, and reconstructs the component with new bindings when an incoming edge
 or stream changes, so a component never serves stale ones. A component that
-does not opt in receives no inputs, and supplying inputs to one is an error. A
+does not opt in receives no inputs at construction, and supplying inputs to one
+is an error. Every factory's update planner receives the bindings before and
+after in its `UpdateRequest`, so that it sees a change of the inputs: a
+component that keeps state built from its inputs plans its rebuild from the
+new ones (`update_planning::inputs_changed`). A
 component must never infer its producer from payloads or stream spelling; a
 reaction needing several outputs per producer names them by alias (see the
 `ReactionOutputs::from_inputs` helper in `drasi-contracts`). Programmatic

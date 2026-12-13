@@ -349,6 +349,9 @@ pub struct OutputBindingState {
 struct StandaloneOwner {
     provider: Weak<dyn drasi_core::graph::IndexProvider>,
     transaction: Weak<drasi_core::graph::Transaction>,
+    /// The owner closed its transaction at a clean stop with no scheduled
+    /// work.
+    drained: bool,
 }
 
 impl std::fmt::Debug for StandaloneOwner {
@@ -374,9 +377,58 @@ impl OutputBindingState {
             *self.standalone.lock_checked("output binding standalone")? = Some(StandaloneOwner {
                 provider: Arc::downgrade(provider),
                 transaction,
+                drained: false,
             });
         }
         Ok(())
+    }
+
+    /// Closes the standalone owner `transaction` at a clean stop, recording
+    /// whether it closed with no scheduled work, so that a change of its
+    /// recovery domain while it is stopped can verify it drained.
+    pub async fn close_standalone_owner(
+        &self,
+        transaction: &drasi_core::graph::Transaction,
+    ) -> anyhow::Result<()> {
+        // Work it cannot read (its storage scope already closed) is not
+        // known to be drained.
+        let drained = transaction
+            .resources()
+            .indexes()
+            .future_queue
+            .peek_due_time()
+            .await
+            .is_ok_and(|due| due.is_none());
+        transaction.shutdown().await?;
+        if let Some(owner) = self
+            .standalone
+            .lock_checked("output binding standalone")?
+            .as_mut()
+            .filter(|owner| std::ptr::eq(owner.transaction.as_ptr(), transaction))
+        {
+            owner.drained = drained;
+        }
+        Ok(())
+    }
+
+    /// Whether the standalone owner over `provider` closed its transaction
+    /// at a clean stop with no scheduled work, nothing failed since, and no
+    /// output is pending: a stopped producer that drained, not an
+    /// interrupted one.
+    pub(crate) fn standalone_drained(
+        &self,
+        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+    ) -> Result<bool, OutputBindingError> {
+        let drained = self
+            .standalone
+            .lock_checked("output binding standalone")?
+            .as_ref()
+            .is_some_and(|owner| {
+                owner.drained
+                    && owner.provider.ptr_eq(&Arc::downgrade(provider))
+                    && owner.transaction.strong_count() == 0
+            });
+        Ok(drained && self.validate_unresolved().is_ok())
     }
 
     /// Whether the standalone owner over `provider` has closed its

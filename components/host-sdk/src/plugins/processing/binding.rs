@@ -572,7 +572,10 @@ impl ProcessingBinding {
                 }
                 return Ok(());
             }
-            owner.shutdown().await?;
+            match &self.state.output {
+                Some(output) => output.publication.close_standalone_owner(&owner).await?,
+                None => owner.shutdown().await?,
+            }
             self.state.live.lock_checked("processing state")?.owner = None;
         }
         if let Some(progress) = &self.state.progress {

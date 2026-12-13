@@ -387,12 +387,19 @@ pub(super) async fn realize(
             {
                 continue;
             }
+            // Neither end failed to build, and the producer's own inputs
+            // bound: a consumer of a producer whose inputs failed to bind
+            // is not connected.
             if [from, to].iter().any(|index| {
                 graph.observed().components[graph.nodes[*index].descriptor.id()]
                     .failure
                     .as_ref()
                     .is_some_and(|failure| failure.phase == FailurePhase::Creation)
-            }) {
+            }) || graph.observed().components[&edge.definition.from.component]
+                .failure
+                .as_ref()
+                .is_some_and(|failure| failure.phase == FailurePhase::Binding)
+            {
                 continue;
             }
             if [from, to].iter().any(|index| {

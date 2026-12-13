@@ -442,7 +442,18 @@ pub(super) fn commit_desired(
                 let lease = leases
                     .get_mut(&index)
                     .expect("prepared retained update lease");
-                lease.pending_update = Some(update.clone());
+                let mut update = update.clone();
+                // A newer update replaces one the stopped component holds for
+                // its next start, planned from the configuration its object
+                // was built from (7.3).
+                if let Some(held) = lease
+                    .pending_update
+                    .as_ref()
+                    .filter(|held| lease.applied_update.as_ref() != Some(&held.operation_id))
+                {
+                    update.current = held.current.clone();
+                }
+                lease.pending_update = Some(update);
             }
         }
     }

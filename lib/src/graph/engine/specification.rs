@@ -1002,6 +1002,24 @@ pub trait ComponentFactory: Send + Sync {
             self.descriptor().implementation.name
         )
     }
+    /// Plans the update of a component whose data input bindings change from
+    /// `current_inputs` to `proposed_inputs`, with its configuration
+    /// changing from `current` to `proposed` or staying as it is. Asked only
+    /// of a factory that does not bind its own inputs ([`Self::binds_inputs`]).
+    /// `None`, the default, means the component keeps nothing built from its
+    /// inputs: it reads the new ones as it read the old ones, and only a
+    /// configuration change is planned ([`Self::plan_update`]). A component
+    /// that keeps state built from its inputs plans its rebuild from the new
+    /// ones. Pure, like [`Self::plan_update`].
+    fn plan_input_update(
+        &self,
+        _current: &ComponentSpecification,
+        _proposed: &ComponentSpecification,
+        _current_inputs: &[InputBinding],
+        _proposed_inputs: &[InputBinding],
+    ) -> anyhow::Result<Option<crate::graph::ComponentUpdatePlan>> {
+        Ok(None)
+    }
     /// Whether this registered factory rebuilds its components' own state
     /// during controlled startup, without processing live inputs. Any stateful
     /// component may; defaults to rejecting data resets.

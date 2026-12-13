@@ -43,7 +43,8 @@ use crate::graph::ComponentId;
 /// ([`super::diff`]): the journal records the stored configuration, so
 /// folding [`super::apply_change`] over it from an empty configuration gives
 /// the stored state. Each accepted component update's plan is attached to
-/// its component's `updated` operation. The directives are kept as given
+/// its component's `updated` operation; a component whose plan comes from a
+/// change of its connections alone gets one with equal images. The directives are kept as given
 /// (7.5): a `replace` or `restart` of a component with a planned update is
 /// part of its plan, and every other is executed after the commit
 /// ([`accepted_directives`]), as is the erasure of each component the change
@@ -66,6 +67,33 @@ pub fn configuration_change(
         return Ok(None);
     }
     let mut operations = super::diff(&current.desired, proposed)?;
+    // A component whose own record is unchanged is updated in the change
+    // when its plan comes from a change of its inputs (its connections).
+    let mut records = None;
+    for update in updates {
+        let key = RecordKey::Component(update.component_id.clone());
+        if operations.iter().any(|operation| operation.key() == key) {
+            continue;
+        }
+        let (before, after) = match &records {
+            Some(records) => records,
+            None => records.insert((
+                super::configuration_records(&current.desired)?,
+                super::configuration_records(proposed)?,
+            )),
+        };
+        if let (Some(before), Some(after)) = (before.get(&key), after.get(&key)) {
+            let position = operations.partition_point(|operation| operation.key() < key);
+            operations.insert(
+                position,
+                ConfigurationOperation::Updated {
+                    before: before.clone(),
+                    after: after.clone(),
+                    plan: None,
+                },
+            );
+        }
+    }
     for update in updates {
         let operation = operations
             .iter_mut()

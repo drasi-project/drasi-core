@@ -84,9 +84,10 @@ pub struct CreateRequest {
     pub configuration: serde_json::Value,
     /// Where the component is created, if known.
     pub scope: Option<Scope>,
-    /// The graph's declared incoming edges, supplied only to factories whose
-    /// capabilities set `binds_inputs`. Each names the receiving input port, the
-    /// producer's actual output port and that output's stream.
+    /// The graph's declared incoming edges, supplied at construction only to
+    /// factories whose capabilities set `binds_inputs`, and in every update
+    /// planning request. Each names the receiving input port, the producer's
+    /// actual output port and that output's stream.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<InputBinding>,
     /// Local SDK annotation set only by the negotiated activation-credentials

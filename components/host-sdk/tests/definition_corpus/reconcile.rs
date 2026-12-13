@@ -541,3 +541,51 @@ async fn every_variant_there_and_back_shard_6() {
 async fn every_variant_there_and_back_shard_7() {
     shard(7).await;
 }
+
+/// A consumer of a producer whose own inputs failed to bind is neither
+/// connected nor built, at seeding and when a change replaces it, whatever
+/// the timing: in `coverage/components.yaml` the query `late-orders` cannot
+/// catch up with its inputs, so the reaction `dashboard` reading it stays
+/// blocked, and renaming the query with its ID and back is accepted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_of_a_producer_whose_inputs_failed_to_bind_is_not_connected() -> anyhow::Result<()>
+{
+    use drasi_lib::graph::{ComponentName, RealizationState};
+    let run = Run::new("coverage/components.yaml");
+    let definition = run.definition.clone();
+    let core = run.build().await?;
+    harness::settle(&core).await?;
+    let blocked = |core: &DrasiLib, when: &str| -> anyhow::Result<()> {
+        let observed = core
+            .component_by_name(&ComponentName::try_new("dashboard")?)?
+            .observed()?;
+        anyhow::ensure!(
+            observed.realization == RealizationState::Blocked,
+            "{when}: `dashboard` is {:?}, not blocked",
+            observed.realization
+        );
+        Ok(())
+    };
+    blocked(&core, "seeded")?;
+    let seeded = core.desired_configuration()?.desired;
+    let variant = variants(&definition, &seeded)
+        .into_iter()
+        .find(|variant| {
+            variant.operator == "rename a named component with id"
+                && variant.target == "late-orders"
+        })
+        .ok_or_else(|| anyhow::anyhow!("no rename of `late-orders`"))?;
+    core.apply_definition(&variant.definition, ApplyOptions::default())
+        .await?;
+    harness::settle(&core).await?;
+    blocked(&core, "renamed")?;
+    core.apply_definition(
+        &with_ids(&definition, &seeded, &core)?,
+        ApplyOptions::default(),
+    )
+    .await?;
+    harness::settle(&core).await?;
+    blocked(&core, "renamed back")?;
+    core.shutdown().await?;
+    Ok(())
+}

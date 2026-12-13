@@ -342,9 +342,12 @@ impl RecoveryTransitionRequired {
                     for (provider, initialized) in &mut providers {
                         // A stopped owner closed its transaction: nothing
                         // can write, and the frozen generation cannot reopen
-                        // it. Its scheduled work is unknown, so only an
-                        // explicit retirement accepts it.
-                        if allow_pending && output.standalone_closed(provider)? {
+                        // it. One that closed cleanly with no scheduled work
+                        // drained; otherwise its scheduled work is unknown,
+                        // so only an explicit retirement accepts it.
+                        if output.standalone_drained(provider)?
+                            || allow_pending && output.standalone_closed(provider)?
+                        {
                             *initialized = true;
                             standalone = true;
                             break;

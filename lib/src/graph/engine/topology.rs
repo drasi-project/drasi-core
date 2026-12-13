@@ -494,6 +494,35 @@ impl DesiredPipe {
 }
 
 impl DesiredTopology {
+    /// The data input bindings of `component`, ordered as its factory
+    /// receives them; a producer output without a declared stream is
+    /// returned as the error.
+    pub(crate) fn input_bindings(
+        &self,
+        component: &ComponentId,
+    ) -> Result<Vec<crate::graph::InputBinding>, super::Endpoint> {
+        let node = |id: &ComponentId| {
+            self.components
+                .iter()
+                .find(|node| node.descriptor.id() == id)
+        };
+        super::specification::collect_input_bindings(
+            component,
+            self.relationships
+                .iter()
+                .chain(&self.boundary_relationships)
+                .map(|edge| &edge.definition),
+            |endpoint| {
+                node(&endpoint.component).and_then(|node| node.streams.get(&endpoint.port).cloned())
+            },
+            |endpoint| {
+                node(&endpoint.component).is_some_and(|node| {
+                    super::specification::is_bootstrap_port(&node.descriptor, &endpoint.port)
+                })
+            },
+        )
+    }
+
     /// Reconstructing a component discards the history its output published.
     /// Every downstream transformer maintains or projects state derived from
     /// that history, so none may follow the reconstructed output.

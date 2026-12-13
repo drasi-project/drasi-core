@@ -398,6 +398,20 @@ impl Operations {
             }
             match operation {
                 Operation::Create | Operation::Reconfigure => {
+                    // A stopped component keeps an in-place update, complete
+                    // once accepted, and applies it when it next starts.
+                    if operation == Operation::Reconfigure
+                        && lease.initialized
+                        && !lease.attempted
+                        && !lease.disposal_started
+                    {
+                        if let Some(update) = lease.pending_update.as_mut().filter(|update|
+                            update.plan.mode == crate::graph::ComponentUpdateMode::InPlace)
+                        {
+                            update.require_confirmation = false;
+                            return Ok(());
+                        }
+                    }
                     let construction_deadline = tokio::time::Instant::now() + construction_timeout;
                     super::super::validate_role(&node.descriptor, node.role, node.completion).map_err(
                         |error| super::super::addition::validation_failure(node.descriptor.id(), error),
@@ -781,6 +795,21 @@ impl Operations {
                             progress.start_at(cuts).map_err(|source| component_error(&node, "start input progress", source))?;
                         }
                     }
+                    // A component binds its output destinations while it
+                    // processes, before it pauses for a restored update.
+                    {
+                        let Instance {
+                            component, outputs, ..
+                        } = &mut *lease;
+                        super::super::bind_output_destinations(
+                            component,
+                            &node,
+                            outputs,
+                            &admission_snapshot,
+                            &resources,
+                        )
+                        .await?;
+                    }
                     if let Some(update) = lease.pending_update.clone() {
                         if update.plan.mode != crate::graph::ComponentUpdateMode::Recreate
                             && !lease.processing_paused {
@@ -814,19 +843,6 @@ impl Operations {
                             ).await.map_err(|error| component_error(&node, "resolve update", error.source))?;
                             apply_component_update(&mut lease, &node, &hooks, HookScopes::after(activation_timeout), update, context).await?;
                         }
-                    }
-                    {
-                        let Instance {
-                            component, outputs, ..
-                        } = &mut *lease;
-                        super::super::bind_output_destinations(
-                            component,
-                            &node,
-                            outputs,
-                            &admission_snapshot,
-                            &resources,
-                        )
-                        .await?;
                     }
                     if lease.pending_update.as_ref().is_some_and(|update|
                         update.plan.mode == crate::graph::ComponentUpdateMode::Recreate)

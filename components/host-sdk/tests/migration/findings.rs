@@ -45,36 +45,6 @@ pub const FINDINGS: &[Finding] = &[
         marks: &["restart", "received after its mark"],
     },
     Finding {
-        label: "F7: an in-place update of a component of a stopped instance is refused: InPlace requires an activated component",
-        cases: &[],
-        store: None,
-        marks: &["inplace requires an activated component"],
-    },
-    Finding {
-        label: "F8: moving a transformer's input to another producer is not planned; it keeps the state it built from the old input",
-        cases: &["an_input_moves_to_another_source"],
-        store: Some(Store::Memory),
-        marks: &["`totals` was planned none, not recreate/rebootstrap"],
-    },
-    Finding {
-        label: "F14: on a stopped durable instance, a reader cannot be added: recover the interrupted producer before changing its output bindings (a cleanly stopped producer counts as interrupted)",
-        cases: &[],
-        store: Some(Store::Durable),
-        marks: &["recover the interrupted producer before changing its output bindings"],
-    },
-    Finding {
-        label: "F9: on a running durable graph, a change to the recovery domain other than a factory-planned update, an added or a removed component (re-wiring a reader, a pipe) is refused: recovery configuration cannot change without verified drain or explicit retirement",
-        cases: &[],
-        store: Some(Store::Durable),
-        marks: &["recovery configuration cannot change without verified drain or explicit retirement"],
-    },
-    Finding {
-        label: "F10: after a crash between the commit of an in-place update and its reconciliation, the durable total does not start: component processing is not active",
-        cases: &["migration_crash_recovers_without_loss_or_duplication"],
-        store: None,
-        marks: &["component processing is not active"],
-    },
-    Finding {
         label: "F11: a total and its recorder added together by a merge to a running memory graph: the recorder (intermittently) receives none of the total's later changes",
         cases: &["a_merge_adds_a_total"],
         store: Some(Store::Memory),
@@ -82,7 +52,11 @@ pub const FINDINGS: &[Finding] = &[
     },
     Finding {
         label: "F12: a total rebuilt from its input (Recreate/Rebootstrap) publishes nothing to its reader, which keeps the old totals",
-        cases: &["a_total_is_rebuilt_from_its_input", "walk"],
+        cases: &[
+            "a_total_is_rebuilt_from_its_input",
+            "a_waiting_rebuild_is_superseded",
+            "walk",
+        ],
         store: None,
         marks: &["rebootstrap", "holds"],
     },

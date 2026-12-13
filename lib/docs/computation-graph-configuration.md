@@ -218,10 +218,13 @@ Other factories reject data reconstruction by default. Downstream query state
 resynchronization remains unsupported and is rejected before reset. Initial
 bootstrap capability alone does not authorize a general graph-wide reset.
 Core never synthesizes `reset_configuration` to bypass this boundary.
-Live changes to input bindings or resource recipes also require an
-assessment that represents those bindings. The specification-only planner cannot
-establish that contract, so such changes are rejected rather than silently
-reconstructing a live component from creation support alone.
+A factory that does not bind its own inputs plans a change of them through
+`ComponentFactory::plan_input_update`, which receives the input bindings before
+and after; one that keeps no state built from its inputs plans nothing. Live
+changes to the inputs of a factory that binds them, or to resource recipes,
+require an assessment that represents those bindings. The specification-only
+planner cannot establish that contract, so such changes are rejected rather
+than silently reconstructing a live component from creation support alone.
 
 ## Declare before dependencies are available
 

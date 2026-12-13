@@ -56,6 +56,12 @@ pub(in crate::graph::engine) enum Command {
         completed: Vec<crate::management::ComponentUpdateCompletion>,
         reply: oneshot::Sender<GraphResult<()>>,
     },
+    HeldUpdates {
+        components: BTreeSet<ComponentId>,
+        reply: oneshot::Sender<
+            GraphResult<BTreeMap<ComponentId, Arc<crate::graph::ComponentSpecification>>>,
+        >,
+    },
     ProtectComponents {
         components: BTreeSet<ComponentId>,
         resources: BTreeSet<super::super::ResourceId>,
@@ -245,6 +251,9 @@ impl Command {
                 let _ = reply.send(Err(error));
             }
             Self::CompletedUpdates { reply, .. } => {
+                let _ = reply.send(Err(error));
+            }
+            Self::HeldUpdates { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::RecoveryReport { reply, .. } => {

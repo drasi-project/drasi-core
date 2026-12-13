@@ -10,7 +10,7 @@ use std::future::Future;
 use drasi_contracts::configuration_change::{ConfigurationChange, Directive};
 use drasi_lib::definition::RoleSection;
 use drasi_lib::graph::ComponentId;
-use drasi_lib::management::{ComponentDefinition, ComponentRemoval};
+use drasi_lib::management::{ApplyMode, ComponentDefinition, ComponentRemoval};
 use drasi_lib::test_support::reconciliation::harness;
 
 use crate::findings::judge;
@@ -484,6 +484,55 @@ async fn stopped_instance_in_place(store: Store) -> anyhow::Result<()> {
     finish(run).await
 }
 
+/// Two edits of the total on a stopped instance: the newer replaces the
+/// update still waiting for the next start, so only the latest plan runs
+/// when the instance starts (7.3).
+async fn stopped_instance_edited_twice(store: Store, rebuild: bool) -> anyhow::Result<()> {
+    let mut run = seeded(store).await?;
+    run.lab.stop().await?;
+    let total = run.model.spec.totals.get_mut("totals").expect("totals");
+    if rebuild {
+        total.scale = 3;
+    } else {
+        total.label = "First".into();
+    }
+    let change = run.apply(Vec::new()).await?;
+    ensure_plan(
+        &change,
+        "totals",
+        if rebuild {
+            "Recreate/Rebootstrap"
+        } else {
+            "InPlace/Preserve"
+        },
+    )?;
+    run.model
+        .spec
+        .totals
+        .get_mut("totals")
+        .expect("totals")
+        .label = "Second".into();
+    let change = run.apply(Vec::new()).await?;
+    ensure_plan(
+        &change,
+        "totals",
+        if rebuild {
+            "Recreate/Rebootstrap"
+        } else {
+            "InPlace/Preserve"
+        },
+    )?;
+    run.lab.start().await?;
+    if rebuild {
+        run.model.start_total("totals", false);
+        let held = run.model.total_state("totals");
+        run.converge("sums", held)
+            .await
+            .map_err(|error| error.context("after the rebootstrap"))?;
+    }
+    finish(run).await
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_adds_a_reader() -> anyhow::Result<()> {
     both("a_merge_adds_a_reader", merge_adds_a_reader).await
@@ -563,6 +612,22 @@ async fn reopened() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_update_is_superseded() -> anyhow::Result<()> {
+    both("a_waiting_update_is_superseded", |store| {
+        stopped_instance_edited_twice(store, false)
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_rebuild_is_superseded() -> anyhow::Result<()> {
+    both("a_waiting_rebuild_is_superseded", |store| {
+        stopped_instance_edited_twice(store, true)
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_in_place_change_on_a_stopped_instance() -> anyhow::Result<()> {
     both(
         "an_in_place_change_on_a_stopped_instance",
@@ -631,4 +696,24 @@ async fn readers_added_while_stopped() -> anyhow::Result<()> {
     run.model.attach_recorder("tail");
     run.restart_mark("late")?;
     finish(run).await
+}
+
+/// On a stopped durable instance, the total moves to a new store: its
+/// recovery domain changes, which a cleanly stopped producer with nothing
+/// pending allows without `retire` (7.2); a clean stop is not an
+/// interruption.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_change_on_a_stopped_durable_graph() -> anyhow::Result<()> {
+    let run = seeded(Store::Durable).await?;
+    run.lab.stop().await?;
+    let mut json = run.model.spec.to_json();
+    json["storage"]["scratch"] =
+        serde_json::json!({"kind": "drasi.rocksdb/indexes", "config": {"path": "scratch"}});
+    json["transformers"]["totals"]["storage"] = serde_json::json!("scratch");
+    let definition: drasi_lib::definition::GraphDefinition = serde_json::from_value(json)?;
+    run.lab
+        .apply(&definition, ApplyMode::Replace, Vec::new())
+        .await?;
+    run.lab.core.shutdown().await?;
+    Ok(())
 }

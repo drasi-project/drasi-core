@@ -24,14 +24,12 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
             && current.activation_credentials_bound == proposed.activation_credentials_bound,
         "update must retain UUID, scope, implementation and configuration version"
     );
+    // A planning request carries the input bindings for every factory, so
+    // that a planner sees a change of the inputs.
     for request in [current, proposed] {
         validate_create_request(state, request)?;
         let metadata = state.plugin.definition.metadata.factories[state.index]
             .for_configuration(&request.configuration)?;
-        anyhow::ensure!(
-            metadata.capabilities.binds_inputs || request.inputs.is_empty(),
-            "update supplies undeclared construction-time input bindings"
-        );
         let mut bindings = std::collections::BTreeSet::new();
         for binding in &request.inputs {
             anyhow::ensure!(
@@ -105,10 +103,13 @@ fn validate_mode(
     if mode != ComponentUpdateMode::Recreate {
         let current = metadata.for_configuration(&request.current.configuration)?;
         let proposed = metadata.for_configuration(&request.proposed.configuration)?;
+        // The graph rebinds the inputs of a component that does not bind
+        // them itself.
         anyhow::ensure!(
             current.ports == proposed.ports
                 && current.capabilities == proposed.capabilities
-                && request.current.inputs == request.proposed.inputs,
+                && (!current.capabilities.binds_inputs
+                    || request.current.inputs == request.proposed.inputs),
             "retained updates cannot replace fixed ports, capabilities or construction bindings"
         );
     }

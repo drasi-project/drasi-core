@@ -617,6 +617,12 @@ impl Driver {
                 .get(id)
                 .is_some_and(|node| node.realization == RealizationState::Created)
         };
+        // A stopped component holds an update for its next start; a newer one
+        // replaces it, planned from what the component was built from (7.3).
+        let held = control
+            .management_control()
+            .held_updates(self.changed_components(desired))
+            .await?;
         let mut updates = Vec::new();
         for proposed in &desired.topology.components {
             let id = proposed.descriptor.id();
@@ -659,8 +665,39 @@ impl Driver {
                 && current.descriptor == proposed.descriptor
                 && current.role == proposed.role
                 && current.streams == proposed.streams;
+            // A change of the inputs of a component whose factory does not
+            // bind them is the factory's to plan: one that keeps state built
+            // from its inputs rebuilds it from the new ones.
+            let input_plan = match (&current.construction, &proposed.construction) {
+                (ComponentConstruction::Factory(before), ComponentConstruction::Factory(after)) => {
+                    match (
+                        self.factories
+                            .get(&before.implementation)
+                            .filter(|factory| !factory.binds_inputs()),
+                        self.current.desired.topology.input_bindings(id),
+                        desired.topology.input_bindings(id),
+                    ) {
+                        // A retained object whose configuration stays has
+                        // nothing to apply in place.
+                        (Some(factory), Ok(old), Ok(new)) if old != new => factory
+                            .plan_input_update(before, after, &old, &new)
+                            .map(|plan| {
+                                plan.filter(|plan| {
+                                    !unchanged
+                                        || *plan
+                                            != ComponentUpdatePlan {
+                                                mode: ComponentUpdateMode::InPlace,
+                                                data: ComponentUpdateData::Preserve,
+                                            }
+                                })
+                            }),
+                        _ => Ok(None),
+                    }
+                }
+                _ => Ok(None),
+            };
             // A directive for an unchanged component runs after the commit.
-            if unchanged {
+            if unchanged && matches!(input_plan, Ok(None)) {
                 continue;
             }
             let realization = publication
@@ -683,11 +720,12 @@ impl Driver {
             // that plan for the controller to apply.
             let blocked = realization != Some(RealizationState::Created);
             anyhow::ensure!(
-                !self
-                    .current
-                    .pending_updates
-                    .iter()
-                    .any(|pending| &pending.component_id == id),
+                held.contains_key(id)
+                    || !self
+                        .current
+                        .pending_updates
+                        .iter()
+                        .any(|pending| &pending.component_id == id),
                 "component `{}` ({id}) already has an incomplete accepted update",
                 current.name
             );
@@ -700,9 +738,14 @@ impl Driver {
                 .factories
                 .get(&current.implementation)
                 .ok_or_else(|| anyhow::anyhow!("update factory is not registered"))?;
+            let built = held.get(id).map_or(current, |held| held.as_ref());
+            let inputs_planned = matches!(input_plan, Ok(Some(_)));
             let mut plan = {
-                match control.assess_component_update(id, || factory.plan_update(current, proposed))
-                {
+                match control.assess_component_update(id, || match input_plan {
+                    Ok(Some(plan)) => Ok(plan),
+                    Ok(None) => factory.plan_update(built, proposed),
+                    Err(error) => Err(error),
+                }) {
                     Ok(plan) => plan,
                     // `replace` recreates a component whose factory cannot
                     // plan the change in place, such as new inputs of one
@@ -739,7 +782,7 @@ impl Driver {
                 plan.data = ComponentUpdateData::Preserve;
             }
             validate_plan(plan)?;
-            factory.validate_update_plan(current, proposed, plan)?;
+            factory.validate_update_plan(built, proposed, plan)?;
             if resource_users.contains(id) {
                 anyhow::ensure!(
                     plan.mode == ComponentUpdateMode::Recreate
@@ -749,13 +792,16 @@ impl Driver {
             }
             if plan.data != ComponentUpdateData::Preserve {
                 desired.topology.validate_state_reset_consumers(id)?;
+                // Only a plan its factory made seeing the new inputs rebuilds
+                // the state from them.
                 anyhow::ensure!(
-                    input_descriptions(&self.current.desired.topology, id)
-                        == input_descriptions(&desired.topology, id),
+                    inputs_planned
+                        || input_descriptions(&self.current.desired.topology, id)
+                            == input_descriptions(&desired.topology, id),
                     "initialized state reconstruction cannot change live inputs"
                 );
             }
-            retained_interface(current, proposed, plan)?;
+            retained_interface(built, proposed, plan)?;
             self.validate_live_update(&publication, id, plan)?;
             updates.push(AcceptedComponentUpdate {
                 component_id: id.clone(),
@@ -803,8 +849,10 @@ impl Driver {
     }
 
     /// The planned updates of a request whose change to a protected recovery
-    /// domain is only components the planner updates,
-    /// components it adds and components it removes, else None.
+    /// domain is only components the planner updates (or that are not built,
+    /// and are built from their new configuration), components it adds,
+    /// components it removes and connections between the components that
+    /// stay, else None.
     ///
     /// A factory-planned update keeps the component's resources and lets the
     /// component itself rebuild or reset its own state (for example a
@@ -813,11 +861,12 @@ impl Driver {
     /// with its connections and its own resources built over the stores that
     /// stay ([`without_membership_changes`]): a new one starts with fresh
     /// state, and a removed one is disposed with everything it holds erased.
-    /// The rest of the domain keeps running. The
-    /// resolver's own policy decides: the current configuration without the
-    /// removed components, to the request without the added ones and with
-    /// each planned component put back as it is now, must be a transition
-    /// the resolver accepts.
+    /// A changed connection is drained before it changes, as any is (7.7).
+    /// The rest of the domain keeps running. The resolver's own policy
+    /// decides: the current configuration without the removed components, to
+    /// the request without the added ones, with each kept component and the
+    /// current connections put back, must be a transition the resolver
+    /// accepts.
     pub(super) async fn accepted_domain_changes(
         &mut self,
         desired: &DesiredInstance,
@@ -830,20 +879,26 @@ impl Driver {
             .ok()?;
         let current = &self.current.desired.topology;
         let (remaining, mut unchanged) = without_membership_changes(current, &desired.topology);
-        if updates.is_empty() && remaining == *current && unchanged == desired.topology {
-            return None;
-        }
-        for update in &updates {
-            let before = current
+        // The planner accepted the change of each component the request
+        // keeps: as an update, or, for one that is not built, as the
+        // configuration it is built from.
+        for node in &mut unchanged.components {
+            if let Some(before) = current
                 .components
                 .iter()
-                .find(|node| node.descriptor.id() == &update.component_id)?;
-            let node = unchanged
-                .components
-                .iter_mut()
-                .find(|node| node.descriptor.id() == &update.component_id)?;
-            *node = before.clone();
+                .find(|before| before.descriptor.id() == node.descriptor.id())
+            {
+                *node = before.clone();
+            }
         }
+        // Connections change between the components that stay: a reader
+        // rewired, a pipe or a policy changed (7.3). The reconciliation
+        // drains each changed connection before it changes it (7.7).
+        unchanged.relationships = remaining.relationships.clone();
+        unchanged.boundary_relationships = remaining.boundary_relationships.clone();
+        unchanged.subscriptions = remaining.subscriptions.clone();
+        unchanged.control_connections = remaining.control_connections.clone();
+        unchanged.recovery_requirements = remaining.recovery_requirements.clone();
         self.resolver
             .validate_transition(&remaining, &unchanged)
             .is_ok()
@@ -876,10 +931,22 @@ impl Driver {
         id: &ComponentId,
         plan: ComponentUpdatePlan,
     ) -> Result<()> {
+        // A stopped component keeps an in-place update and applies it when
+        // it next starts.
         if plan.mode == ComponentUpdateMode::InPlace {
-            anyhow::ensure!(publication.observed.components.get(id).is_some_and(|node|
-                matches!(node.lifecycle, ComponentLifecycle::Running | ComponentLifecycle::Quiesced)),
-                "InPlace requires an activated component; the factory must assess a stopped-instance strategy");
+            anyhow::ensure!(
+                publication
+                    .observed
+                    .components
+                    .get(id)
+                    .is_some_and(|node| matches!(
+                        node.lifecycle,
+                        ComponentLifecycle::Running
+                            | ComponentLifecycle::Quiesced
+                            | ComponentLifecycle::Stopped
+                    )),
+                "InPlace requires an activated or stopped component"
+            );
         }
         Ok(())
     }

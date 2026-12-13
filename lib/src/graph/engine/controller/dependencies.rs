@@ -101,6 +101,24 @@ pub(super) fn creation_dependencies(
                 node.realization == RealizationState::Created && node.failure.is_none()
             })
         })
+        // A consumer of a producer whose own inputs failed to bind is not
+        // built until they bind.
+        .chain(
+            graph
+                .snapshot
+                .edges
+                .iter()
+                .filter(|edge| &edge.definition.to.component == id)
+                .map(|edge| &edge.definition.from.component)
+                .filter(|producer| {
+                    *producer != id
+                        && observed.components.get(*producer).is_some_and(|node| {
+                            node.failure
+                                .as_ref()
+                                .is_some_and(|failure| failure.phase == FailurePhase::Binding)
+                        })
+                }),
+        )
         .cloned()
         .collect();
     let factory = graph

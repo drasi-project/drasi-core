@@ -73,9 +73,6 @@ struct Case {
     expect: &'static [&'static str],
     /// The mutations of the way back, when they are not the inverse.
     expect_back: Option<&'static [&'static str]>,
-    /// Only on a running instance (an in-place plan needs an activated
-    /// component; a restart of a stopped one does nothing).
-    running_only: bool,
     /// The definition whose normal form the export must be.
     export: Option<String>,
     /// The definition of the way back, when it is not [`BASE`].
@@ -92,7 +89,6 @@ impl Case {
             back: Vec::new(),
             expect,
             expect_back: None,
-            running_only: false,
             export: None,
             back_to: None,
         }
@@ -111,11 +107,6 @@ impl Case {
 
     fn back_to(mut self, yaml: String) -> Self {
         self.back_to = Some(yaml);
-        self
-    }
-
-    fn running_only(mut self) -> Self {
-        self.running_only = true;
         self
     }
 
@@ -265,8 +256,7 @@ fn catalogue() -> Vec<Case> {
         ),
         // Plans.
         Case::new("in place, preserve", probe("inPlace", "preserve"), &["update probe"])
-            .back(Vec::new(), &["replace probe"])
-            .running_only(),
+            .back(Vec::new(), &["replace probe"]),
         Case::new("restart, preserve", probe("restart", "preserve"), &["restart probe", "update probe"])
             .back(Vec::new(), &["replace probe"]),
         Case::new("recreate, preserve", probe("recreate", "preserve"), &["replace probe"]),
@@ -752,20 +742,6 @@ async fn run_catalogue(running: bool) -> anyhow::Result<Tally> {
     let mut tally = Tally::default();
     let mut failures = Vec::new();
     for case in catalogue() {
-        if case.running_only && !running {
-            // An in-place plan needs an activated component.
-            let refused = instance
-                .core
-                .apply_definition(&resolve(&case.to, &instance.core)?, ApplyOptions::default())
-                .await;
-            if refused.is_ok() {
-                failures.push(format!(
-                    "{} ({id}): accepted on a stopped instance",
-                    case.name
-                ));
-            }
-            continue;
-        }
         let outcome = async {
             let to = resolve(&case.to, &instance.core)?;
             let export = match &case.export {

@@ -131,11 +131,34 @@ pub(super) async fn deploy(
     let mut controls = PipeGuard(BTreeMap::new());
     let unconstructed = unavailable.clone();
     let mut binding_failures = BTreeMap::new();
-    for (&edge_index, edge) in &graph.edges {
+    // Connections are made in data order (7.7), so that a producer's inputs
+    // are bound before its outputs, and a consumer of a producer whose own
+    // inputs failed to bind is not connected.
+    let position: BTreeMap<usize, usize> = graph
+        .order
+        .iter()
+        .enumerate()
+        .map(|(position, index)| (*index, position))
+        .collect();
+    let mut edges: Vec<(usize, EdgeSnapshot)> = graph
+        .edges
+        .iter()
+        .map(|(index, edge)| (*index, edge.clone()))
+        .collect();
+    edges.sort_by_key(|(index, edge)| {
+        (
+            position[&graph.ids[&edge.definition.from.component]],
+            position[&graph.ids[&edge.definition.to.component]],
+            *index,
+        )
+    });
+    for (edge_index, edge) in &edges {
+        let edge_index = *edge_index;
         let from = graph.ids[&edge.definition.from.component];
         let to = graph.ids[&edge.definition.to.component];
         if unconstructed.contains(&from)
             || unconstructed.contains(&to)
+            || binding_failures.contains_key(&from)
             || edge
                 .resources
                 .keys()

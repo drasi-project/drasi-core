@@ -252,6 +252,20 @@ impl GraphControl {
         result.await.map_err(|_| GraphError::ControllerClosed)?
     }
 
+    /// The specification each of `components` was built from, for a stopped
+    /// component that holds an update it applies when it next starts.
+    pub(crate) async fn held_updates(
+        &self,
+        components: BTreeSet<ComponentId>,
+    ) -> GraphResult<BTreeMap<ComponentId, Arc<crate::graph::ComponentSpecification>>> {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(Command::HeldUpdates { components, reply })
+            .await
+            .map_err(|_| GraphError::ControllerClosed)?;
+        result.await.map_err(|_| GraphError::ControllerClosed)?
+    }
+
     pub(crate) async fn confirm_updates(
         &self,
         completed: Vec<crate::management::ComponentUpdateCompletion>,
