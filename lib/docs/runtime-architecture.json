@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:f24dbb2f46eabb2e",
+  "source_fingerprint": "fnv1a64:9e018f0af78ce3a0",
   "source_files": [
     "components/contracts/src/bootstrap.rs",
     "components/contracts/src/bootstrap/session.rs",
@@ -23986,14 +23986,14 @@
       "name": "drasi_lib::application::reaction::Stalled",
       "kind": "struct",
       "file": "lib/src/application/reaction.rs",
-      "line": 520,
+      "line": 517,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "& 'a AtomicBool",
           "variant": "",
-          "line": 520,
+          "line": 517,
           "condition": ""
         }
       ]
@@ -24065,31 +24065,17 @@
       "condition": "",
       "fields": [
         {
-          "name": "released",
-          "declaration": "AtomicBool",
-          "variant": "",
-          "line": 500,
-          "condition": ""
-        },
-        {
-          "name": "changed",
-          "declaration": "tokio :: sync :: Notify",
-          "variant": "",
-          "line": 501,
-          "condition": ""
-        },
-        {
           "name": "stalled",
           "declaration": "AtomicBool",
           "variant": "",
-          "line": 502,
+          "line": 499,
           "condition": ""
         },
         {
           "name": "wake",
           "declaration": "std :: sync :: Mutex < Option < Arc < dyn Fn () + Send + Sync > > >",
           "variant": "",
-          "line": 504,
+          "line": 501,
           "condition": ""
         }
       ]
@@ -29445,7 +29431,7 @@
       "name": "drasi_lib::graph::component::contract::ObserverDelivery",
       "kind": "trait",
       "file": "lib/src/graph/component/contract.rs",
-      "line": 384,
+      "line": 389,
       "condition": "",
       "fields": []
     },
@@ -29469,7 +29455,7 @@
       "name": "drasi_lib::graph::component::contract::WorkerFailures",
       "kind": "trait",
       "file": "lib/src/graph/component/contract.rs",
-      "line": 370,
+      "line": 375,
       "condition": "",
       "fields": []
     },
@@ -32980,575 +32966,589 @@
         {
           "name": "components",
           "declaration": "BTreeSet < ComponentId >",
-          "variant": "ProtectComponents",
+          "variant": "HeldUpdates",
           "line": 60,
+          "condition": ""
+        },
+        {
+          "name": "reply",
+          "declaration": "oneshot :: Sender < GraphResult < BTreeMap < ComponentId , Arc < crate :: graph :: ComponentSpecification > > > , >",
+          "variant": "HeldUpdates",
+          "line": 61,
+          "condition": ""
+        },
+        {
+          "name": "components",
+          "declaration": "BTreeSet < ComponentId >",
+          "variant": "ProtectComponents",
+          "line": 66,
           "condition": ""
         },
         {
           "name": "resources",
           "declaration": "BTreeSet < super :: super :: ResourceId >",
           "variant": "ProtectComponents",
-          "line": 61,
+          "line": 67,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "ProtectComponents",
-          "line": 62,
+          "line": 68,
           "condition": ""
         },
         {
           "name": "connections",
           "declaration": "Vec < (ComponentId , ComponentId) >",
           "variant": "ControlConnections",
-          "line": 65,
+          "line": 71,
           "condition": ""
         },
         {
           "name": "subscriptions",
           "declaration": "bool",
           "variant": "ControlConnections",
-          "line": 66,
+          "line": 72,
           "condition": ""
         },
         {
           "name": "consumer",
           "declaration": "Option < (ComponentId , ComponentGeneration) >",
           "variant": "ControlConnections",
-          "line": 67,
+          "line": 73,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "ControlConnections",
-          "line": 68,
+          "line": 74,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "ControlConnections",
-          "line": 69,
+          "line": 75,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "ControlHandler",
-          "line": 72,
+          "line": 78,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "ControlHandler",
-          "line": 73,
+          "line": 79,
           "condition": ""
         },
         {
           "name": "handler",
           "declaration": "Arc < dyn crate :: graph :: ControlHandler >",
           "variant": "ControlHandler",
-          "line": 74,
+          "line": 80,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "ControlHandler",
-          "line": 75,
+          "line": 81,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "ControlHandler",
-          "line": 76,
+          "line": 82,
           "condition": ""
         },
         {
           "name": "factory",
           "declaration": "Arc < dyn crate :: graph :: ComponentFactory >",
           "variant": "RegisterFactory",
-          "line": 79,
+          "line": 85,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "RegisterFactory",
-          "line": 80,
+          "line": 86,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "HandleStart",
-          "line": 83,
-          "condition": ""
-        },
-        {
-          "name": "generation",
-          "declaration": "ComponentGeneration",
-          "variant": "HandleStart",
-          "line": 84,
-          "condition": ""
-        },
-        {
-          "name": "reply",
-          "declaration": "oneshot :: Sender < GraphResult < StartReport > >",
-          "variant": "HandleStart",
-          "line": 85,
-          "condition": ""
-        },
-        {
-          "name": "component",
-          "declaration": "ComponentId",
-          "variant": "HandleStop",
-          "line": 88,
-          "condition": ""
-        },
-        {
-          "name": "generation",
-          "declaration": "ComponentGeneration",
-          "variant": "HandleStop",
           "line": 89,
           "condition": ""
         },
         {
+          "name": "generation",
+          "declaration": "ComponentGeneration",
+          "variant": "HandleStart",
+          "line": 90,
+          "condition": ""
+        },
+        {
+          "name": "reply",
+          "declaration": "oneshot :: Sender < GraphResult < StartReport > >",
+          "variant": "HandleStart",
+          "line": 91,
+          "condition": ""
+        },
+        {
+          "name": "component",
+          "declaration": "ComponentId",
+          "variant": "HandleStop",
+          "line": 94,
+          "condition": ""
+        },
+        {
+          "name": "generation",
+          "declaration": "ComponentGeneration",
+          "variant": "HandleStop",
+          "line": 95,
+          "condition": ""
+        },
+        {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < StopReport > >",
           "variant": "HandleStop",
-          "line": 90,
+          "line": 96,
           "condition": ""
         },
         {
           "name": "members",
           "declaration": "BTreeMap < ComponentId , ComponentGeneration >",
           "variant": "StartMembers",
-          "line": 93,
+          "line": 99,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < StartReport > >",
           "variant": "StartMembers",
-          "line": 94,
+          "line": 100,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "PrepareStateRebuild",
-          "line": 97,
+          "line": 103,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < StartReport > >",
           "variant": "PrepareStateRebuild",
-          "line": 98,
+          "line": 104,
           "condition": ""
         },
         {
           "name": "members",
           "declaration": "BTreeMap < ComponentId , ComponentGeneration >",
           "variant": "StopMembers",
-          "line": 101,
+          "line": 107,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < StopReport > >",
           "variant": "StopMembers",
-          "line": 102,
+          "line": 108,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "ReadinessPolicy",
-          "line": 105,
+          "line": 111,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "ReadinessPolicy",
-          "line": 106,
+          "line": 112,
           "condition": ""
         },
         {
           "name": "required",
           "declaration": "bool",
           "variant": "ReadinessPolicy",
-          "line": 107,
+          "line": 113,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "ReadinessPolicy",
-          "line": 108,
+          "line": 114,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "ReadinessPolicy",
-          "line": 109,
+          "line": 115,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "Rename",
-          "line": 112,
+          "line": 118,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "Rename",
-          "line": 113,
+          "line": 119,
           "condition": ""
         },
         {
           "name": "name",
           "declaration": "ComponentName",
           "variant": "Rename",
-          "line": 114,
+          "line": 120,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "Rename",
-          "line": 115,
+          "line": 121,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "Rename",
-          "line": 116,
+          "line": 122,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "ObserveResources",
-          "line": 119,
+          "line": 125,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "ObserveResources",
-          "line": 120,
+          "line": 126,
           "condition": ""
         },
         {
           "name": "bindings",
           "declaration": "Vec < (super :: super :: ResourceSpecification , super :: super :: ResourceHandle ,) >",
           "variant": "ObserveResources",
-          "line": 121,
+          "line": 127,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "ObservePlugin",
-          "line": 127,
+          "line": 133,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "ObservePlugin",
-          "line": 128,
+          "line": 134,
           "condition": ""
         },
         {
           "name": "plugin",
           "declaration": "super :: super :: PluginIdentity",
           "variant": "ObservePlugin",
-          "line": 129,
+          "line": 135,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "BindStream",
-          "line": 132,
+          "line": 138,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "BindStream",
-          "line": 133,
+          "line": 139,
           "condition": ""
         },
         {
           "name": "port",
           "declaration": "PortId",
           "variant": "BindStream",
-          "line": 134,
+          "line": 140,
           "condition": ""
         },
         {
           "name": "stream",
           "declaration": "crate :: graph :: StreamId",
           "variant": "BindStream",
-          "line": 135,
+          "line": 141,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "BindStream",
-          "line": 136,
+          "line": 142,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "BindStream",
-          "line": 137,
+          "line": 143,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
           "variant": "Preview",
-          "line": 140,
+          "line": 146,
           "condition": ""
         },
         {
           "name": "changes",
           "declaration": "Vec < reconcile :: DesiredMutation >",
           "variant": "Preview",
-          "line": 141,
+          "line": 147,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < reconcile :: ReconciliationPreview > >",
           "variant": "Preview",
-          "line": 142,
+          "line": 148,
           "condition": ""
         },
         {
           "name": "requirement",
           "declaration": "crate :: graph :: RecoveryRequirement",
           "variant": "RecoveryReport",
-          "line": 145,
+          "line": 151,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < crate :: graph :: RecoveryPathReport > >",
           "variant": "RecoveryReport",
-          "line": 146,
+          "line": 152,
           "condition": ""
         },
         {
           "name": "preview",
           "declaration": "reconcile :: ReconciliationPreview",
           "variant": "Reconcile",
-          "line": 149,
+          "line": 155,
           "condition": ""
         },
         {
           "name": "bindings",
           "declaration": "super :: super :: TopologyBindings",
           "variant": "Reconcile",
-          "line": 150,
+          "line": 156,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "Reconcile",
-          "line": 151,
+          "line": 157,
           "condition": ""
         },
         {
           "name": "activation",
           "declaration": "Option < (ComponentId , crate :: graph :: instance :: StartupCancellation) >",
           "variant": "Reconcile",
-          "line": 152,
+          "line": 158,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < reconcile :: ReconciliationReport > >",
           "variant": "Reconcile",
-          "line": 153,
-          "condition": ""
-        },
-        {
-          "name": "revision",
-          "declaration": "GraphRevision",
-          "variant": "Start",
-          "line": 156,
-          "condition": ""
-        },
-        {
-          "name": "selection",
-          "declaration": "GraphSelection",
-          "variant": "Start",
-          "line": 157,
-          "condition": ""
-        },
-        {
-          "name": "force",
-          "declaration": "bool",
-          "variant": "Start",
-          "line": 158,
-          "condition": ""
-        },
-        {
-          "name": "reply",
-          "declaration": "oneshot :: Sender < GraphResult < StartReport > >",
-          "variant": "Start",
           "line": 159,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
-          "variant": "Stop",
+          "variant": "Start",
           "line": 162,
           "condition": ""
         },
         {
           "name": "selection",
           "declaration": "GraphSelection",
-          "variant": "Stop",
+          "variant": "Start",
           "line": 163,
+          "condition": ""
+        },
+        {
+          "name": "force",
+          "declaration": "bool",
+          "variant": "Start",
+          "line": 164,
+          "condition": ""
+        },
+        {
+          "name": "reply",
+          "declaration": "oneshot :: Sender < GraphResult < StartReport > >",
+          "variant": "Start",
+          "line": 165,
+          "condition": ""
+        },
+        {
+          "name": "revision",
+          "declaration": "GraphRevision",
+          "variant": "Stop",
+          "line": 168,
+          "condition": ""
+        },
+        {
+          "name": "selection",
+          "declaration": "GraphSelection",
+          "variant": "Stop",
+          "line": 169,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < StopReport > >",
           "variant": "Stop",
-          "line": 164,
+          "line": 170,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
           "variant": "StopForShutdown",
-          "line": 167,
+          "line": 173,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < StopReport > >",
           "variant": "StopForShutdown",
-          "line": 168,
+          "line": 174,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
           "variant": "ForceCancel",
-          "line": 171,
+          "line": 177,
           "condition": ""
         },
         {
           "name": "selection",
           "declaration": "GraphSelection",
           "variant": "ForceCancel",
-          "line": 172,
+          "line": 178,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < crate :: graph :: ForceCancellationReport > >",
           "variant": "ForceCancel",
-          "line": 173,
+          "line": 179,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
           "variant": "Quiesce",
-          "line": 176,
+          "line": 182,
           "condition": ""
         },
         {
           "name": "selection",
           "declaration": "GraphSelection",
           "variant": "Quiesce",
-          "line": 177,
+          "line": 183,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < Vec < ComponentId > > >",
           "variant": "Quiesce",
-          "line": 178,
+          "line": 184,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
           "variant": "Policy",
-          "line": 181,
+          "line": 187,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "Policy",
-          "line": 182,
+          "line": 188,
           "condition": ""
         },
         {
           "name": "policy",
           "declaration": "LifecyclePolicy",
           "variant": "Policy",
-          "line": 183,
+          "line": 189,
           "condition": ""
         },
         {
           "name": "management_access",
           "declaration": "bool",
           "variant": "Policy",
-          "line": 184,
+          "line": 190,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < GraphRevision > >",
           "variant": "Policy",
-          "line": 185,
+          "line": 191,
           "condition": ""
         },
         {
           "name": "revision",
           "declaration": "GraphRevision",
           "variant": "Health",
-          "line": 188,
+          "line": 194,
           "condition": ""
         },
         {
           "name": "observation",
           "declaration": "HealthObservation",
           "variant": "Health",
-          "line": 189,
+          "line": 195,
           "condition": ""
         },
         {
           "name": "reply",
           "declaration": "oneshot :: Sender < GraphResult < () > >",
           "variant": "Health",
-          "line": 190,
+          "line": 196,
           "condition": ""
         }
       ]
@@ -33557,35 +33557,35 @@
       "name": "drasi_lib::graph::engine::controller::command::CommandReceiver",
       "kind": "struct",
       "file": "lib/src/graph/engine/controller/command.rs",
-      "line": 292,
+      "line": 301,
       "condition": "",
       "fields": [
         {
           "name": "regular",
           "declaration": "mpsc :: Receiver < ContextualCommand >",
           "variant": "",
-          "line": 293,
+          "line": 302,
           "condition": ""
         },
         {
           "name": "construction",
           "declaration": "mpsc :: Receiver < ContextualCommand >",
           "variant": "",
-          "line": 294,
+          "line": 303,
           "condition": ""
         },
         {
           "name": "construction_first",
           "declaration": "bool",
           "variant": "",
-          "line": 295,
+          "line": 304,
           "condition": ""
         },
         {
           "name": "context",
           "declaration": "crate :: observability :: ExecutionContext",
           "variant": "",
-          "line": 296,
+          "line": 305,
           "condition": ""
         }
       ]
@@ -33594,21 +33594,21 @@
       "name": "drasi_lib::graph::engine::controller::command::CommandSender",
       "kind": "struct",
       "file": "lib/src/graph/engine/controller/command.rs",
-      "line": 281,
+      "line": 290,
       "condition": "",
       "fields": [
         {
           "name": "regular",
           "declaration": "mpsc :: Sender < ContextualCommand >",
           "variant": "",
-          "line": 283,
+          "line": 292,
           "condition": ""
         },
         {
           "name": "construction",
           "declaration": "mpsc :: Sender < ContextualCommand >",
           "variant": "",
-          "line": 284,
+          "line": 293,
           "condition": ""
         }
       ]
@@ -33617,21 +33617,21 @@
       "name": "drasi_lib::graph::engine::controller::command::ContextualCommand",
       "kind": "struct",
       "file": "lib/src/graph/engine/controller/command.rs",
-      "line": 287,
+      "line": 296,
       "condition": "",
       "fields": [
         {
           "name": "command",
           "declaration": "Command",
           "variant": "",
-          "line": 288,
+          "line": 297,
           "condition": ""
         },
         {
           "name": "context",
           "declaration": "crate :: observability :: ExecutionContext",
           "variant": "",
-          "line": 289,
+          "line": 298,
           "condition": ""
         }
       ]
@@ -38526,35 +38526,35 @@
       "name": "drasi_lib::graph::engine::specification::ComponentUpdateContext",
       "kind": "struct",
       "file": "lib/src/graph/engine/specification.rs",
-      "line": 1203,
+      "line": 1221,
       "condition": "",
       "fields": [
         {
           "name": "operation_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 1206,
+          "line": 1224,
           "condition": ""
         },
         {
           "name": "plan",
           "declaration": "crate :: graph :: ComponentUpdatePlan",
           "variant": "",
-          "line": 1210,
+          "line": 1228,
           "condition": ""
         },
         {
           "name": "current",
           "declaration": "Arc < ComponentSpecification >",
           "variant": "",
-          "line": 1212,
+          "line": 1230,
           "condition": ""
         },
         {
           "name": "proposed",
           "declaration": "ConstructionContext",
           "variant": "",
-          "line": 1214,
+          "line": 1232,
           "condition": ""
         }
       ]
@@ -38563,42 +38563,42 @@
       "name": "drasi_lib::graph::engine::specification::ComponentUpdateExecution",
       "kind": "struct",
       "file": "lib/src/graph/engine/specification.rs",
-      "line": 1218,
+      "line": 1236,
       "condition": "",
       "fields": [
         {
           "name": "operation_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 1220,
+          "line": 1238,
           "condition": ""
         },
         {
           "name": "plan",
           "declaration": "crate :: graph :: ComponentUpdatePlan",
           "variant": "",
-          "line": 1221,
+          "line": 1239,
           "condition": ""
         },
         {
           "name": "current",
           "declaration": "Arc < ComponentSpecification >",
           "variant": "",
-          "line": 1222,
+          "line": 1240,
           "condition": ""
         },
         {
           "name": "proposed",
           "declaration": "Arc < ComponentSpecification >",
           "variant": "",
-          "line": 1223,
+          "line": 1241,
           "condition": ""
         },
         {
           "name": "require_confirmation",
           "declaration": "bool",
           "variant": "",
-          "line": 1224,
+          "line": 1242,
           "condition": ""
         }
       ]
@@ -38644,7 +38644,7 @@
       "name": "drasi_lib::graph::engine::specification::ConfigurationResolver",
       "kind": "trait",
       "file": "lib/src/graph/engine/specification.rs",
-      "line": 1079,
+      "line": 1097,
       "condition": "",
       "fields": []
     },
@@ -38652,14 +38652,14 @@
       "name": "drasi_lib::graph::engine::specification::ConfigurationResolverResource",
       "kind": "struct",
       "file": "lib/src/graph/engine/specification.rs",
-      "line": 1094,
+      "line": 1112,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < dyn ConfigurationResolver >",
           "variant": "",
-          "line": 1094,
+          "line": 1112,
           "condition": ""
         }
       ]
@@ -38715,49 +38715,49 @@
       "name": "drasi_lib::graph::engine::specification::ConstructionBindings",
       "kind": "struct",
       "file": "lib/src/graph/engine/specification.rs",
-      "line": 1227,
+      "line": 1245,
       "condition": "",
       "fields": [
         {
           "name": "name",
           "declaration": "ComponentName",
           "variant": "",
-          "line": 1228,
+          "line": 1246,
           "condition": ""
         },
         {
           "name": "inputs",
           "declaration": "Vec < InputBinding >",
           "variant": "",
-          "line": 1230,
+          "line": 1248,
           "condition": ""
         },
         {
           "name": "bootstrap_producers",
           "declaration": "Vec < ComponentId >",
           "variant": "",
-          "line": 1231,
+          "line": 1249,
           "condition": ""
         },
         {
           "name": "data_inputs",
           "declaration": "bool",
           "variant": "",
-          "line": 1232,
+          "line": 1250,
           "condition": ""
         },
         {
           "name": "replacement",
           "declaration": "bool",
           "variant": "",
-          "line": 1233,
+          "line": 1251,
           "condition": ""
         },
         {
           "name": "update",
           "declaration": "Option < crate :: graph :: ComponentUpdateDirective >",
           "variant": "",
-          "line": 1234,
+          "line": 1252,
           "condition": ""
         }
       ]
@@ -38766,112 +38766,112 @@
       "name": "drasi_lib::graph::engine::specification::ConstructionContext",
       "kind": "struct",
       "file": "lib/src/graph/engine/specification.rs",
-      "line": 1183,
+      "line": 1201,
       "condition": "",
       "fields": [
         {
           "name": "instance_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 1186,
+          "line": 1204,
           "condition": ""
         },
         {
           "name": "graph_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 1187,
+          "line": 1205,
           "condition": ""
         },
         {
           "name": "component_id",
           "declaration": "ComponentId",
           "variant": "",
-          "line": 1188,
+          "line": 1206,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "",
-          "line": 1189,
+          "line": 1207,
           "condition": ""
         },
         {
           "name": "specification",
           "declaration": "Arc < ComponentSpecification >",
           "variant": "",
-          "line": 1190,
+          "line": 1208,
           "condition": ""
         },
         {
           "name": "component_name",
           "declaration": "ComponentName",
           "variant": "",
-          "line": 1191,
+          "line": 1209,
           "condition": ""
         },
         {
           "name": "configuration",
           "declaration": "BTreeMap < Arc < str > , serde_json :: Value >",
           "variant": "",
-          "line": 1192,
+          "line": 1210,
           "condition": ""
         },
         {
           "name": "resources",
           "declaration": "BTreeMap < ResourceId , ResourceHandle >",
           "variant": "",
-          "line": 1193,
+          "line": 1211,
           "condition": ""
         },
         {
           "name": "output_catalogue",
           "declaration": "crate :: graph :: OutputCatalogue",
           "variant": "",
-          "line": 1194,
+          "line": 1212,
           "condition": ""
         },
         {
           "name": "input_bindings",
           "declaration": "Vec < InputBinding >",
           "variant": "",
-          "line": 1195,
+          "line": 1213,
           "condition": ""
         },
         {
           "name": "bootstrap_producers",
           "declaration": "Vec < ComponentId >",
           "variant": "",
-          "line": 1196,
+          "line": 1214,
           "condition": ""
         },
         {
           "name": "data_inputs",
           "declaration": "bool",
           "variant": "",
-          "line": 1197,
+          "line": 1215,
           "condition": ""
         },
         {
           "name": "replacement",
           "declaration": "bool",
           "variant": "",
-          "line": 1198,
+          "line": 1216,
           "condition": ""
         },
         {
           "name": "observability",
           "declaration": "crate :: observability :: RuntimeObservability",
           "variant": "",
-          "line": 1199,
+          "line": 1217,
           "condition": ""
         },
         {
           "name": "update_directive",
           "declaration": "Option < crate :: graph :: ComponentUpdateDirective >",
           "variant": "",
-          "line": 1200,
+          "line": 1218,
           "condition": ""
         }
       ]
@@ -41314,6 +41314,13 @@
           "declaration": "Weak < drasi_core :: graph :: Transaction >",
           "variant": "",
           "line": 351,
+          "condition": ""
+        },
+        {
+          "name": "drained",
+          "declaration": "bool",
+          "variant": "",
+          "line": 352,
           "condition": ""
         }
       ]
@@ -51191,63 +51198,63 @@
       "name": "drasi_lib::management::journal::StoredConfiguration",
       "kind": "struct",
       "file": "lib/src/management/journal.rs",
-      "line": 375,
+      "line": 403,
       "condition": "",
       "fields": [
         {
           "name": "revision",
           "declaration": "u64",
           "variant": "",
-          "line": 388,
+          "line": 416,
           "condition": ""
         },
         {
           "name": "desired",
           "declaration": "DesiredInstance",
           "variant": "",
-          "line": 389,
+          "line": 417,
           "condition": ""
         },
         {
           "name": "entries",
           "declaration": "VecDeque < ConfigurationChange >",
           "variant": "",
-          "line": 390,
+          "line": 418,
           "condition": ""
         },
         {
           "name": "completed",
           "declaration": "BTreeSet < String >",
           "variant": "",
-          "line": 391,
+          "line": 419,
           "condition": ""
         },
         {
           "name": "dropped_through",
           "declaration": "u64",
           "variant": "",
-          "line": 393,
+          "line": 421,
           "condition": ""
         },
         {
           "name": "receipts",
           "declaration": "BTreeMap < String , (DesiredInstance , AcceptanceReceipt) >",
           "variant": "",
-          "line": 395,
+          "line": 423,
           "condition": ""
         },
         {
           "name": "retention",
           "declaration": "Option < NonZeroUsize >",
           "variant": "",
-          "line": 396,
+          "line": 424,
           "condition": ""
         },
         {
           "name": "durable",
           "declaration": "bool",
           "variant": "",
-          "line": 397,
+          "line": 425,
           "condition": ""
         }
       ]
@@ -74460,7 +74467,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "borrow",
-      "line": 520,
+      "line": 517,
       "condition": ""
     },
     {
@@ -74530,17 +74537,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Mutex / Option / shared strong / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
-      "line": 504,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::application::reaction::UnreadApplication",
-      "to": "std::sync::atomic::AtomicBool",
-      "field": "released",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 500,
+      "line": 501,
       "condition": ""
     },
     {
@@ -74550,17 +74547,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 502,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::application::reaction::UnreadApplication",
-      "to": "tokio::sync::Notify",
-      "field": "changed",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 501,
+      "line": 499,
       "condition": ""
     },
     {
@@ -82690,7 +82677,7 @@
       "variant": "ObservePlugin",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 129,
+      "line": 135,
       "condition": ""
     },
     {
@@ -82700,7 +82687,7 @@
       "variant": "BindStream",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 134,
+      "line": 140,
       "condition": ""
     },
     {
@@ -82720,7 +82707,7 @@
       "variant": "ProtectComponents",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 61,
+      "line": 67,
       "condition": ""
     },
     {
@@ -82750,7 +82737,7 @@
       "variant": "BindStream",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 132,
+      "line": 138,
       "condition": ""
     },
     {
@@ -82760,7 +82747,7 @@
       "variant": "ControlConnections",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 65,
+      "line": 71,
       "condition": ""
     },
     {
@@ -82770,7 +82757,7 @@
       "variant": "ControlConnections",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 65,
+      "line": 71,
       "condition": ""
     },
     {
@@ -82780,7 +82767,7 @@
       "variant": "ControlConnections",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 67,
+      "line": 73,
       "condition": ""
     },
     {
@@ -82790,7 +82777,7 @@
       "variant": "ControlHandler",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 72,
+      "line": 78,
       "condition": ""
     },
     {
@@ -82810,7 +82797,7 @@
       "variant": "HandleStart",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 83,
+      "line": 89,
       "condition": ""
     },
     {
@@ -82820,54 +82807,14 @@
       "variant": "HandleStop",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 88,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::graph::engine::controller::command::Command",
-      "to": "drasi_core_types::component_identity::ComponentId",
-      "field": "component",
-      "variant": "ObservePlugin",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 127,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::graph::engine::controller::command::Command",
-      "to": "drasi_core_types::component_identity::ComponentId",
-      "field": "component",
-      "variant": "ObserveResources",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 119,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::graph::engine::controller::command::Command",
-      "to": "drasi_core_types::component_identity::ComponentId",
-      "field": "component",
-      "variant": "Policy",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 182,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::graph::engine::controller::command::Command",
-      "to": "drasi_core_types::component_identity::ComponentId",
-      "field": "component",
-      "variant": "PrepareStateRebuild",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 97,
+      "line": 94,
       "condition": ""
     },
     {
       "from": "drasi_lib::graph::engine::controller::command::Command",
       "to": "drasi_core_types::component_identity::ComponentId",
       "field": "components",
-      "variant": "ProtectComponents",
+      "variant": "HeldUpdates",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
       "line": 60,
@@ -82877,10 +82824,70 @@
       "from": "drasi_lib::graph::engine::controller::command::Command",
       "to": "drasi_core_types::component_identity::ComponentId",
       "field": "reply",
+      "variant": "HeldUpdates",
+      "cardinality": "0..*",
+      "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative / BTreeMap entries",
+      "line": 61,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "component",
+      "variant": "ObservePlugin",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 133,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "component",
+      "variant": "ObserveResources",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 125,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "component",
+      "variant": "Policy",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 188,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "component",
+      "variant": "PrepareStateRebuild",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 103,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "components",
+      "variant": "ProtectComponents",
+      "cardinality": "0..*",
+      "relationship": "BTreeSet entries",
+      "line": 66,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "reply",
       "variant": "Quiesce",
       "cardinality": "0..*",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative / Vec entries",
-      "line": 178,
+      "line": 184,
       "condition": ""
     },
     {
@@ -82890,7 +82897,7 @@
       "variant": "ReadinessPolicy",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 105,
+      "line": 111,
       "condition": ""
     },
     {
@@ -82900,7 +82907,7 @@
       "variant": "Reconcile",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 152,
+      "line": 158,
       "condition": ""
     },
     {
@@ -82940,7 +82947,7 @@
       "variant": "Rename",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 112,
+      "line": 118,
       "condition": ""
     },
     {
@@ -82950,7 +82957,7 @@
       "variant": "StartMembers",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 93,
+      "line": 99,
       "condition": ""
     },
     {
@@ -82960,7 +82967,7 @@
       "variant": "StopMembers",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 101,
+      "line": 107,
       "condition": ""
     },
     {
@@ -82970,7 +82977,7 @@
       "variant": "Rename",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 114,
+      "line": 120,
       "condition": ""
     },
     {
@@ -82980,7 +82987,7 @@
       "variant": "BindStream",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 135,
+      "line": 141,
       "condition": ""
     },
     {
@@ -83000,7 +83007,7 @@
       "variant": "BindStream",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 133,
+      "line": 139,
       "condition": ""
     },
     {
@@ -83010,7 +83017,7 @@
       "variant": "ControlConnections",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 67,
+      "line": 73,
       "condition": ""
     },
     {
@@ -83020,7 +83027,7 @@
       "variant": "ControlHandler",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 73,
+      "line": 79,
       "condition": ""
     },
     {
@@ -83030,7 +83037,7 @@
       "variant": "HandleStart",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 84,
+      "line": 90,
       "condition": ""
     },
     {
@@ -83040,7 +83047,7 @@
       "variant": "HandleStop",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 89,
+      "line": 95,
       "condition": ""
     },
     {
@@ -83050,7 +83057,7 @@
       "variant": "ObservePlugin",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 128,
+      "line": 134,
       "condition": ""
     },
     {
@@ -83060,7 +83067,7 @@
       "variant": "ObserveResources",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 120,
+      "line": 126,
       "condition": ""
     },
     {
@@ -83070,7 +83077,7 @@
       "variant": "ReadinessPolicy",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 106,
+      "line": 112,
       "condition": ""
     },
     {
@@ -83080,7 +83087,7 @@
       "variant": "Rename",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 113,
+      "line": 119,
       "condition": ""
     },
     {
@@ -83090,7 +83097,7 @@
       "variant": "StartMembers",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 93,
+      "line": 99,
       "condition": ""
     },
     {
@@ -83100,7 +83107,7 @@
       "variant": "StopMembers",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 101,
+      "line": 107,
       "condition": ""
     },
     {
@@ -83110,7 +83117,7 @@
       "variant": "ForceCancel",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 173,
+      "line": 179,
       "condition": ""
     },
     {
@@ -83120,7 +83127,7 @@
       "variant": "ForceCancel",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 171,
+      "line": 177,
       "condition": ""
     },
     {
@@ -83130,7 +83137,7 @@
       "variant": "Health",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 188,
+      "line": 194,
       "condition": ""
     },
     {
@@ -83140,7 +83147,7 @@
       "variant": "Policy",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 185,
+      "line": 191,
       "condition": ""
     },
     {
@@ -83150,7 +83157,7 @@
       "variant": "Policy",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 181,
+      "line": 187,
       "condition": ""
     },
     {
@@ -83160,7 +83167,7 @@
       "variant": "Preview",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 140,
+      "line": 146,
       "condition": ""
     },
     {
@@ -83170,7 +83177,7 @@
       "variant": "Quiesce",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 176,
+      "line": 182,
       "condition": ""
     },
     {
@@ -83178,16 +83185,6 @@
       "to": "drasi_lib::graph::component::lifecycle::GraphRevision",
       "field": "revision",
       "variant": "Start",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 156,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::graph::engine::controller::command::Command",
-      "to": "drasi_lib::graph::component::lifecycle::GraphRevision",
-      "field": "revision",
-      "variant": "Stop",
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 162,
@@ -83197,10 +83194,20 @@
       "from": "drasi_lib::graph::engine::controller::command::Command",
       "to": "drasi_lib::graph::component::lifecycle::GraphRevision",
       "field": "revision",
+      "variant": "Stop",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 168,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_lib::graph::component::lifecycle::GraphRevision",
+      "field": "revision",
       "variant": "StopForShutdown",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 167,
+      "line": 173,
       "condition": ""
     },
     {
@@ -83210,7 +83217,7 @@
       "variant": "ForceCancel",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 172,
+      "line": 178,
       "condition": ""
     },
     {
@@ -83220,7 +83227,7 @@
       "variant": "Quiesce",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 177,
+      "line": 183,
       "condition": ""
     },
     {
@@ -83230,7 +83237,7 @@
       "variant": "Start",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 157,
+      "line": 163,
       "condition": ""
     },
     {
@@ -83240,7 +83247,7 @@
       "variant": "Stop",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 163,
+      "line": 169,
       "condition": ""
     },
     {
@@ -83250,7 +83257,7 @@
       "variant": "Health",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 189,
+      "line": 195,
       "condition": ""
     },
     {
@@ -83260,7 +83267,7 @@
       "variant": "Policy",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 183,
+      "line": 189,
       "condition": ""
     },
     {
@@ -83270,7 +83277,7 @@
       "variant": "HandleStart",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 85,
+      "line": 91,
       "condition": ""
     },
     {
@@ -83280,7 +83287,7 @@
       "variant": "PrepareStateRebuild",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 98,
+      "line": 104,
       "condition": ""
     },
     {
@@ -83290,7 +83297,7 @@
       "variant": "Start",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 159,
+      "line": 165,
       "condition": ""
     },
     {
@@ -83300,7 +83307,7 @@
       "variant": "StartMembers",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 94,
+      "line": 100,
       "condition": ""
     },
     {
@@ -83310,7 +83317,7 @@
       "variant": "HandleStop",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 90,
+      "line": 96,
       "condition": ""
     },
     {
@@ -83320,7 +83327,7 @@
       "variant": "Stop",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 164,
+      "line": 170,
       "condition": ""
     },
     {
@@ -83330,7 +83337,7 @@
       "variant": "StopForShutdown",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 168,
+      "line": 174,
       "condition": ""
     },
     {
@@ -83340,7 +83347,7 @@
       "variant": "StopMembers",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 102,
+      "line": 108,
       "condition": ""
     },
     {
@@ -83350,7 +83357,7 @@
       "variant": "ControlHandler",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 74,
+      "line": 80,
       "condition": ""
     },
     {
@@ -83370,7 +83377,7 @@
       "variant": "Preview",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 141,
+      "line": 147,
       "condition": ""
     },
     {
@@ -83380,7 +83387,7 @@
       "variant": "Preview",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 142,
+      "line": 148,
       "condition": ""
     },
     {
@@ -83390,7 +83397,7 @@
       "variant": "Reconcile",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 149,
+      "line": 155,
       "condition": ""
     },
     {
@@ -83400,7 +83407,7 @@
       "variant": "Reconcile",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 153,
+      "line": 159,
       "condition": ""
     },
     {
@@ -83430,7 +83437,7 @@
       "variant": "BindStream",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 137,
+      "line": 143,
       "condition": ""
     },
     {
@@ -83460,7 +83467,7 @@
       "variant": "ControlConnections",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 69,
+      "line": 75,
       "condition": ""
     },
     {
@@ -83470,7 +83477,7 @@
       "variant": "ControlHandler",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 76,
+      "line": 82,
       "condition": ""
     },
     {
@@ -83480,7 +83487,7 @@
       "variant": "ForceCancel",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 173,
+      "line": 179,
       "condition": ""
     },
     {
@@ -83500,7 +83507,7 @@
       "variant": "HandleStart",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 85,
+      "line": 91,
       "condition": ""
     },
     {
@@ -83510,7 +83517,7 @@
       "variant": "HandleStop",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 90,
+      "line": 96,
       "condition": ""
     },
     {
@@ -83520,7 +83527,17 @@
       "variant": "Health",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 190,
+      "line": 196,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_lib::graph::engine::error::GraphError",
+      "field": "reply",
+      "variant": "HeldUpdates",
+      "cardinality": "0..1",
+      "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
+      "line": 61,
       "condition": ""
     },
     {
@@ -83530,7 +83547,7 @@
       "variant": "Policy",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 185,
+      "line": 191,
       "condition": ""
     },
     {
@@ -83540,7 +83557,7 @@
       "variant": "PrepareStateRebuild",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 98,
+      "line": 104,
       "condition": ""
     },
     {
@@ -83550,7 +83567,7 @@
       "variant": "Preview",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 142,
+      "line": 148,
       "condition": ""
     },
     {
@@ -83560,7 +83577,7 @@
       "variant": "ProtectComponents",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 62,
+      "line": 68,
       "condition": ""
     },
     {
@@ -83570,7 +83587,7 @@
       "variant": "Quiesce",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 178,
+      "line": 184,
       "condition": ""
     },
     {
@@ -83580,7 +83597,7 @@
       "variant": "ReadinessPolicy",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 109,
+      "line": 115,
       "condition": ""
     },
     {
@@ -83590,7 +83607,7 @@
       "variant": "Reconcile",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 153,
+      "line": 159,
       "condition": ""
     },
     {
@@ -83610,7 +83627,7 @@
       "variant": "RecoveryReport",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 146,
+      "line": 152,
       "condition": ""
     },
     {
@@ -83620,7 +83637,7 @@
       "variant": "RegisterFactory",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 80,
+      "line": 86,
       "condition": ""
     },
     {
@@ -83630,7 +83647,7 @@
       "variant": "Rename",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 116,
+      "line": 122,
       "condition": ""
     },
     {
@@ -83640,7 +83657,7 @@
       "variant": "Start",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 159,
+      "line": 165,
       "condition": ""
     },
     {
@@ -83650,7 +83667,7 @@
       "variant": "StartMembers",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 94,
+      "line": 100,
       "condition": ""
     },
     {
@@ -83660,7 +83677,7 @@
       "variant": "Stop",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 164,
+      "line": 170,
       "condition": ""
     },
     {
@@ -83670,7 +83687,7 @@
       "variant": "StopForShutdown",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 168,
+      "line": 174,
       "condition": ""
     },
     {
@@ -83680,7 +83697,7 @@
       "variant": "StopMembers",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 102,
+      "line": 108,
       "condition": ""
     },
     {
@@ -83700,7 +83717,17 @@
       "variant": "RegisterFactory",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 79,
+      "line": 85,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::Command",
+      "to": "drasi_lib::graph::engine::specification::ComponentSpecification",
+      "field": "reply",
+      "variant": "HeldUpdates",
+      "cardinality": "0..*",
+      "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative / BTreeMap entries / shared strong",
+      "line": 61,
       "condition": ""
     },
     {
@@ -83720,7 +83747,7 @@
       "variant": "ObserveResources",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 121,
+      "line": 127,
       "condition": ""
     },
     {
@@ -83730,7 +83757,7 @@
       "variant": "ObserveResources",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 121,
+      "line": 127,
       "condition": ""
     },
     {
@@ -83760,7 +83787,7 @@
       "variant": "Reconcile",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 150,
+      "line": 156,
       "condition": ""
     },
     {
@@ -83780,7 +83807,7 @@
       "variant": "Reconcile",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 152,
+      "line": 158,
       "condition": ""
     },
     {
@@ -83800,7 +83827,7 @@
       "variant": "RecoveryReport",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::graph::engine::error::GraphResult / Result alternative",
-      "line": 146,
+      "line": 152,
       "condition": ""
     },
     {
@@ -83810,7 +83837,7 @@
       "variant": "RecoveryReport",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 145,
+      "line": 151,
       "condition": ""
     },
     {
@@ -83850,7 +83877,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 296,
+      "line": 305,
       "condition": ""
     },
     {
@@ -83860,13 +83887,23 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "channel payload access (not exclusive ownership)",
-      "line": 294,
+      "line": 303,
       "condition": ""
     },
     {
       "from": "drasi_lib::graph::engine::controller::command::CommandReceiver",
       "to": "drasi_lib::graph::engine::controller::command::ContextualCommand",
       "field": "regular",
+      "variant": "",
+      "cardinality": "0..*",
+      "relationship": "channel payload access (not exclusive ownership)",
+      "line": 302,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::graph::engine::controller::command::CommandSender",
+      "to": "drasi_lib::graph::engine::controller::command::ContextualCommand",
+      "field": "construction",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "channel payload access (not exclusive ownership)",
@@ -83876,21 +83913,11 @@
     {
       "from": "drasi_lib::graph::engine::controller::command::CommandSender",
       "to": "drasi_lib::graph::engine::controller::command::ContextualCommand",
-      "field": "construction",
-      "variant": "",
-      "cardinality": "0..*",
-      "relationship": "channel payload access (not exclusive ownership)",
-      "line": 284,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::graph::engine::controller::command::CommandSender",
-      "to": "drasi_lib::graph::engine::controller::command::ContextualCommand",
       "field": "regular",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "channel payload access (not exclusive ownership)",
-      "line": 283,
+      "line": 292,
       "condition": ""
     },
     {
@@ -83900,7 +83927,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 289,
+      "line": 298,
       "condition": ""
     },
     {
@@ -83910,7 +83937,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 288,
+      "line": 297,
       "condition": ""
     },
     {
@@ -89230,7 +89257,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1210,
+      "line": 1228,
       "condition": ""
     },
     {
@@ -89240,7 +89267,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 1212,
+      "line": 1230,
       "condition": ""
     },
     {
@@ -89250,7 +89277,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1214,
+      "line": 1232,
       "condition": ""
     },
     {
@@ -89260,7 +89287,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1221,
+      "line": 1239,
       "condition": ""
     },
     {
@@ -89270,7 +89297,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 1222,
+      "line": 1240,
       "condition": ""
     },
     {
@@ -89280,7 +89307,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 1223,
+      "line": 1241,
       "condition": ""
     },
     {
@@ -89310,7 +89337,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 1094,
+      "line": 1112,
       "condition": ""
     },
     {
@@ -89340,7 +89367,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 1230,
+      "line": 1248,
       "condition": ""
     },
     {
@@ -89350,7 +89377,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 1231,
+      "line": 1249,
       "condition": ""
     },
     {
@@ -89360,7 +89387,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1228,
+      "line": 1246,
       "condition": ""
     },
     {
@@ -89370,7 +89397,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 1234,
+      "line": 1252,
       "condition": ""
     },
     {
@@ -89380,7 +89407,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 1193,
+      "line": 1211,
       "condition": ""
     },
     {
@@ -89390,7 +89417,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 1195,
+      "line": 1213,
       "condition": ""
     },
     {
@@ -89400,7 +89427,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 1196,
+      "line": 1214,
       "condition": ""
     },
     {
@@ -89410,7 +89437,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1188,
+      "line": 1206,
       "condition": ""
     },
     {
@@ -89420,7 +89447,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1191,
+      "line": 1209,
       "condition": ""
     },
     {
@@ -89430,7 +89457,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 1200,
+      "line": 1218,
       "condition": ""
     },
     {
@@ -89440,7 +89467,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1189,
+      "line": 1207,
       "condition": ""
     },
     {
@@ -89450,7 +89477,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 1190,
+      "line": 1208,
       "condition": ""
     },
     {
@@ -89460,7 +89487,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 1193,
+      "line": 1211,
       "condition": ""
     },
     {
@@ -89470,7 +89497,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1194,
+      "line": 1212,
       "condition": ""
     },
     {
@@ -89480,7 +89507,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1199,
+      "line": 1217,
       "condition": ""
     },
     {
@@ -89490,7 +89517,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 1192,
+      "line": 1210,
       "condition": ""
     },
     {
@@ -100130,7 +100157,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "VecDeque entries",
-      "line": 390,
+      "line": 418,
       "condition": ""
     },
     {
@@ -100140,7 +100167,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 389,
+      "line": 417,
       "condition": ""
     },
     {
@@ -100150,7 +100177,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 395,
+      "line": 423,
       "condition": ""
     },
     {
@@ -100160,7 +100187,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 395,
+      "line": 423,
       "condition": ""
     },
     {
@@ -100170,7 +100197,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 396,
+      "line": 424,
       "condition": ""
     },
     {
@@ -100180,7 +100207,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 391,
+      "line": 419,
       "condition": ""
     },
     {
@@ -100190,7 +100217,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 395,
+      "line": 423,
       "condition": ""
     },
     {
@@ -108021,7 +108048,7 @@
     },
     {
       "name": "drasi_lib::application::reaction",
-      "code_lines": 427,
+      "code_lines": 411,
       "types": 8,
       "files": [
         "lib/src/application/reaction.rs"
@@ -108557,7 +108584,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::command",
-      "code_lines": 348,
+      "code_lines": 357,
       "types": 4,
       "files": [
         "lib/src/graph/engine/controller/command.rs"
@@ -108589,7 +108616,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::dependencies",
-      "code_lines": 478,
+      "code_lines": 494,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/dependencies.rs"
@@ -108597,7 +108624,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::deploy",
-      "code_lines": 298,
+      "code_lines": 318,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/deploy.rs"
@@ -108605,7 +108632,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::drain",
-      "code_lines": 514,
+      "code_lines": 530,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/drain.rs"
@@ -108613,7 +108640,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::event_loop",
-      "code_lines": 944,
+      "code_lines": 990,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/event_loop.rs"
@@ -108621,7 +108648,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::graph_control",
-      "code_lines": 403,
+      "code_lines": 414,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/graph_control.rs"
@@ -108645,7 +108672,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::launch",
-      "code_lines": 1138,
+      "code_lines": 1150,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/launch.rs"
@@ -108685,7 +108712,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::reconcile::commit",
-      "code_lines": 794,
+      "code_lines": 802,
       "types": 1,
       "files": [
         "lib/src/graph/engine/controller/reconcile/commit.rs"
@@ -108717,7 +108744,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::reconcile::realize",
-      "code_lines": 486,
+      "code_lines": 490,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/reconcile/realize.rs"
@@ -108893,7 +108920,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::reaction_batching",
-      "code_lines": 693,
+      "code_lines": 722,
       "types": 4,
       "files": [
         "lib/src/graph/engine/reaction_batching.rs"
@@ -108965,7 +108992,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::specification",
-      "code_lines": 1285,
+      "code_lines": 1294,
       "types": 27,
       "files": [
         "lib/src/graph/engine/specification.rs"
@@ -108981,7 +109008,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::topology",
-      "code_lines": 928,
+      "code_lines": 953,
       "types": 8,
       "files": [
         "lib/src/graph/engine/topology.rs"
@@ -109061,7 +109088,7 @@
     },
     {
       "name": "drasi_lib::graph::output::bindings",
-      "code_lines": 403,
+      "code_lines": 442,
       "types": 8,
       "files": [
         "lib/src/graph/output/bindings.rs"
@@ -109749,7 +109776,7 @@
     },
     {
       "name": "drasi_lib::management::journal",
-      "code_lines": 443,
+      "code_lines": 468,
       "types": 1,
       "files": [
         "lib/src/management/journal.rs"
@@ -109805,7 +109832,7 @@
     },
     {
       "name": "drasi_lib::management::runtime::driver",
-      "code_lines": 1109,
+      "code_lines": 1129,
       "types": 2,
       "files": [
         "lib/src/management/runtime/driver.rs"
@@ -109845,7 +109872,7 @@
     },
     {
       "name": "drasi_lib::management::runtime::update_planning",
-      "code_lines": 815,
+      "code_lines": 862,
       "types": 0,
       "files": [
         "lib/src/management/runtime/update_planning.rs"
@@ -109877,7 +109904,7 @@
     },
     {
       "name": "drasi_lib::management::transitions",
-      "code_lines": 627,
+      "code_lines": 629,
       "types": 3,
       "files": [
         "lib/src/management/transitions.rs"

@@ -257,7 +257,10 @@ impl Operations {
             }
             return;
         };
-        self.draining[position].waiting.remove(&index);
+        if self.draining[position].waiting.remove(&index).is_none() {
+            // A drain abandoned for a stalled reader (advance_drains).
+            return;
+        }
         match completion.result {
             Ok(()) => self.pause_for_drain(
                 graph,
@@ -398,6 +401,23 @@ impl Operations {
                 // Removing an upstream must unblock its consumers in this pass.
                 for index in graph.order.iter().copied() {
                     if !group.pending.contains(&index) {
+                        continue;
+                    }
+                    // A stop does not wait for a reader that is not reading:
+                    // it stops at once, and what it has not handled stays
+                    // unconfirmed for its next start.
+                    if matches!(group.reply, DrainReply::Stop(_))
+                        && !self.quiescing.contains(&index)
+                        && graph.components[index].observers_stalled()
+                        && self
+                            .active
+                            .get(&index)
+                            .is_some_and(|active| active.operation == Operation::Process)
+                    {
+                        if let Some(abort) = group.waiting.remove(&index) {
+                            abort.abort();
+                        }
+                        self.pause_for_drain(graph, index, false);
                         continue;
                     }
                     if group.waiting.contains_key(&index) {

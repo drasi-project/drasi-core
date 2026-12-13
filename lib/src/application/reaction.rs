@@ -174,10 +174,10 @@ impl ApplicationReaction {
     /// Dropping it closes admission. Stop does not drain this application-owned
     /// queue; close/drain it explicitly when the application no longer needs it.
     /// Cancelling a send before capacity is available publishes nothing.
-    /// A stop does not wait for an application that is not reading: once a
-    /// stop is requested, a change the full queue cannot take is dropped. A
-    /// reaction with a snapshot input receives its inputs' current contents
-    /// again when it next starts.
+    /// A stop does not wait for an application that is not reading: the
+    /// graph interrupts a send the full queue cannot take and keeps the
+    /// change unconfirmed; it is handed over again when the reaction next
+    /// processes (through its pipe, at the next start).
     pub fn channel(
         id: ComponentId,
         schema: SchemaDescriptor,
@@ -493,12 +493,9 @@ impl EnvelopeReaction for ApplicationReaction {
     }
 }
 
-/// The application side of a channel reaction, which a stop releases
-/// (see [`ObserverDelivery`]).
+/// The application side of a channel reaction (see [`ObserverDelivery`]).
 #[derive(Default)]
 struct UnreadApplication {
-    released: AtomicBool,
-    changed: tokio::sync::Notify,
     /// A delivery waits for capacity the application has not made.
     stalled: AtomicBool,
     wake: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -526,14 +523,11 @@ impl Drop for Stalled<'_> {
 }
 
 impl ObserverDelivery for UnreadApplication {
-    fn release_observers(&self) {
-        self.released.store(true, Ordering::Release);
-        self.changed.notify_waiters();
-    }
+    // Nothing to release: the graph interrupts a waiting delivery when the
+    // reaction quiesces, and the input stays unconfirmed.
+    fn release_observers(&self) {}
 
-    fn reclaim_observers(&self) {
-        self.released.store(false, Ordering::Release);
-    }
+    fn reclaim_observers(&self) {}
 
     fn stalled(&self) -> bool {
         self.stalled.load(Ordering::Acquire)
@@ -549,14 +543,10 @@ impl ApplicationReaction {
     async fn deliver(&mut self, input: InputEnvelope) -> Result<()> {
         match &mut self.delivery {
             Delivery::Channel(sender, unread) => {
-                // A stop does not wait for an application that is not
-                // reading: while the reaction stops, a change its full
-                // channel cannot take is dropped. A snapshot input gives
-                // the application its inputs' current contents again at
-                // the next start.
-                let released = unread.changed.notified();
-                tokio::pin!(released);
-                released.as_mut().enable();
+                // Cancel-safe: a stop does not wait for an application that
+                // is not reading. The graph abandons this call when the
+                // reaction quiesces; nothing is sent then, and the input
+                // stays unconfirmed, to be handed over again.
                 let input = match sender.try_send(input) {
                     Ok(()) => return Ok(()),
                     Err(mpsc::error::TrySendError::Closed(_)) => {
@@ -564,19 +554,13 @@ impl ApplicationReaction {
                     }
                     Err(mpsc::error::TrySendError::Full(input)) => input,
                 };
-                if unread.released.load(Ordering::Acquire) {
-                    return Ok(());
-                }
                 let _stalled = unread.stall();
-                tokio::select! {
-                    permit = sender.reserve() => {
-                        permit
-                            .map_err(|_| anyhow::Error::from(ApplicationReactionError::ReceiverClosed))?
-                            .send(input);
-                        Ok(())
-                    }
-                    () = released => Ok(()),
-                }
+                sender
+                    .reserve()
+                    .await
+                    .map_err(|_| anyhow::Error::from(ApplicationReactionError::ReceiverClosed))?
+                    .send(input);
+                Ok(())
             }
             Delivery::Callback(callback) => {
                 self.state = State::CleanupRequired;

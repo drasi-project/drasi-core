@@ -3400,3 +3400,210 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
     tokio::time::timeout(Duration::from_secs(2), core.shutdown()).await??;
     Ok(())
 }
+
+/// An application channel reaction whose application stops reading holds no
+/// stop back, and loses and repeats nothing because of it: a stop of the
+/// reaction, of the instance or of its query interrupts the delivery the
+/// full channel cannot take and keeps it unconfirmed.
+mod unread_channel_reaction {
+    use super::*;
+
+    const CHANGES: i64 = 8;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Stop {
+        Shutdown,
+        Reaction,
+        Query,
+    }
+
+    fn yaml(pipe: &str) -> String {
+        format!(
+            r#"
+version: 1
+instance: {{id: unread-channel}}
+storage:
+  main: {{kind: drasi.rocksdb/indexes, config: {{path: indexes}}}}
+sources:
+  source: {{kind: test/durable-query-input}}
+transformers:
+  kept:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config: {{query: "MATCH (n:Item) RETURN n.value AS value"}}
+reactions:
+  watch: {{kind: application, completion: accepted, inputs: [{{from: kept, pipe: {pipe}}}]}}
+"#
+        )
+    }
+
+    /// An instance over `directory` whose `watch` reaction hands changes to
+    /// a channel of capacity 1, kept in `outputs`.
+    async fn instance(
+        yaml: &str,
+        directory: &std::path::Path,
+        outputs: &Outputs,
+    ) -> Result<(DrasiLib, Arc<FedInputFactory>)> {
+        let store = Arc::new(RedbConfigurationStore::new(
+            directory.join("config.redb"),
+            [31; 32],
+        )?);
+        let input = Arc::new(FedInputFactory::new()?);
+        let mut factories = lib_integration_tests::query_registry();
+        factories.register(input.clone())?;
+        let mut plugins = drasi_host_sdk::PluginRegistry::new();
+        plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+            drasi_index_rocksdb::provider::plugin()?,
+        )?)?;
+        let resources = drasi_host_sdk::management::HostManagementResources::new(
+            &plugins,
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )?
+        .with_storage_root(directory);
+        let outputs = outputs.clone();
+        let core = DrasiLib::builder()
+            .with_component_factories(factories)
+            .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+            .with_management_resources(Arc::new(resources))
+            .with_configuration_store(store)
+            .with_application_component(
+                "watch",
+                move |context: drasi_lib::application::ApplicationContext| {
+                    let (reaction, receiver) =
+                        drasi_lib::application::ApplicationReaction::channel_for(
+                            &context,
+                            std::num::NonZeroUsize::new(1).expect("capacity"),
+                        )?;
+                    outputs.lock().expect("outputs").push(receiver);
+                    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+                },
+            )
+            .with_definition_yaml(yaml)
+            .build()
+            .await?;
+        start_all(&core, &["source", "kept", "watch"]).await?;
+        Ok((core, input))
+    }
+
+    /// Every value the application can read from its channels now, in
+    /// order of arrival.
+    fn drain(outputs: &Outputs) -> Result<Vec<i64>> {
+        let mut values = Vec::new();
+        for output in outputs.lock().expect("outputs").iter_mut() {
+            while let Ok(input) = output.try_recv() {
+                let envelope = &input.envelope;
+                if QueryChangeCodec::is_progress_only(envelope)
+                    || QueryChangeCodec::is_snapshot(envelope)
+                {
+                    continue;
+                }
+                for row in QueryChangeCodec::to_query_result(envelope)?.results {
+                    if let drasi_lib::query_results::ResultDiff::Add { data, .. } = row {
+                        values.push(data["value"].as_i64().context("a value")?);
+                    }
+                }
+            }
+        }
+        Ok(values)
+    }
+
+    /// Feeds [`CHANGES`] changes while the application reads nothing, stops
+    /// as `stop` says, starts again and reads: returns every value read.
+    async fn stuck_then_restarted(pipe: &str, stop: Stop) -> Result<Vec<i64>> {
+        let directory = tempfile::tempdir()?;
+        let outputs = Outputs::default();
+        let yaml = yaml(pipe);
+        let (core, input) = instance(&yaml, directory.path(), &outputs).await?;
+        for value in 1..=CHANGES {
+            input.send(value).await?;
+        }
+        // The query has evaluated every change; the reaction is stuck on
+        // its full channel behind them.
+        drasi_lib::test_support::results::wait_query_rows_by_name(
+            &core,
+            "kept",
+            Duration::from_secs(15),
+            |rows| rows.len() == CHANGES as usize,
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let bound = Duration::from_secs(10);
+        let restarted = match stop {
+            Stop::Shutdown => {
+                tokio::time::timeout(bound, core.shutdown())
+                    .await
+                    .context("shutdown waited for the unread reaction")??;
+                drop(input);
+                let (core, _input) = instance(&yaml, directory.path(), &outputs).await?;
+                core
+            }
+            Stop::Reaction => {
+                tokio::time::timeout(bound, core.stop_reaction_by_name(&component_name("watch")))
+                    .await
+                    .context("the reaction's stop waited for its application")??;
+                core.start_reaction_by_name(&component_name("watch"))
+                    .await?;
+                core
+            }
+            Stop::Query => {
+                tokio::time::timeout(bound, core.stop_query_by_name(&component_name("kept")))
+                    .await
+                    .context("the query's stop waited for the unread reaction")??;
+                core.start_query_by_name(&component_name("kept")).await?;
+                core
+            }
+        };
+        // The application reads again, until nothing more arrives.
+        let mut values = Vec::new();
+        let mut quiet = 0;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while quiet < 50 && tokio::time::Instant::now() < deadline {
+            let read = drain(&outputs)?;
+            quiet = if read.is_empty() { quiet + 1 } else { 0 };
+            values.extend(read);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        restarted.shutdown().await?;
+        Ok(values)
+    }
+
+    // A channel reaction completes on acceptance, so it reads only memory
+    // pipes: a durable pipe requires explicit acknowledgement, which the
+    // definition refuses for it (drasi_contracts validate_reaction_completion).
+    const PIPE: &str = "{capacity: 64}";
+
+    async fn exactly_once(stop: Stop) -> Result<()> {
+        let mut values = stuck_then_restarted(PIPE, stop).await?;
+        values.sort_unstable();
+        assert_eq!(
+            values,
+            (1..=CHANGES).collect::<Vec<_>>(),
+            "{stop:?}: every change exactly once"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_stop_of_the_reaction_loses_and_repeats_nothing() -> Result<()> {
+        exactly_once(Stop::Reaction).await
+    }
+
+    #[tokio::test]
+    async fn a_stop_of_its_query_loses_and_repeats_nothing() -> Result<()> {
+        exactly_once(Stop::Query).await
+    }
+
+    /// Shutdown ends the process's memory pipes: the application keeps what
+    /// its channel accepted, the changes still in the pipe go with it, and
+    /// the next instance's reaction, a new volatile reader without a
+    /// snapshot input, starts at the query's live position. Nothing arrives
+    /// twice.
+    #[tokio::test]
+    async fn shutdown_keeps_what_the_application_accepted_and_repeats_nothing() -> Result<()> {
+        let values = stuck_then_restarted(PIPE, Stop::Shutdown).await?;
+        assert_eq!(values, [1]);
+        Ok(())
+    }
+}

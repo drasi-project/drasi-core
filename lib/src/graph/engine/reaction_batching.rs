@@ -292,6 +292,10 @@ impl ReactionBatchState {
                     .is_none_or(|inputs| !inputs[index].duplicate)
             };
             self.completion_context = first.input.execution_context.clone();
+            // A reaction with observer-only deliveries is not waited on when it
+            // quiesces: its unfinished call is abandoned and the input stays
+            // retained and unconfirmed (EnvelopeReaction::observer_delivery).
+            let interruptible = reaction.observer_delivery().is_some();
             let (operation, result) = if use_batch {
                 let batch: Vec<_> = self
                     .inputs
@@ -346,7 +350,15 @@ impl ReactionBatchState {
                                 component_error(node, "observe batch", error.into())
                             })?;
                     self.completion_context = observation.context().clone();
-                    let result = observation.run(reaction.handle_batch(batch)).await;
+                    let Some(result) = interruptible_call(
+                        interruptible,
+                        quiesce,
+                        observation.run(reaction.handle_batch(batch)),
+                    )
+                    .await
+                    else {
+                        return Ok(Flushed::Interrupted);
+                    };
                     if result.is_ok() {
                         for branch in handling {
                             branch.finish(None);
@@ -374,10 +386,16 @@ impl ReactionBatchState {
                     },
                 )?;
                 self.completion_context = observation.context().clone();
-                (
-                    "handle",
-                    observation.run(reaction.handle(first.input.clone())).await,
+                let Some(result) = interruptible_call(
+                    interruptible,
+                    quiesce,
+                    observation.run(reaction.handle(first.input.clone())),
                 )
+                .await
+                else {
+                    return Ok(Flushed::Interrupted);
+                };
+                ("handle", result)
             } else {
                 ("handle", Ok(()))
             };
@@ -477,6 +495,23 @@ impl ReactionBatchState {
                 }
             }
         }
+    }
+}
+
+/// Runs `call` to its end, or, when `interruptible`, until the node quiesces
+/// first (`None`).
+async fn interruptible_call<T>(
+    interruptible: bool,
+    quiesce: &mut watch::Receiver<bool>,
+    call: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    if !interruptible {
+        return Some(call.await);
+    }
+    tokio::select! {
+        biased;
+        result = call => Some(result),
+        _ = cancelled(quiesce) => None,
     }
 }
 

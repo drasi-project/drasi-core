@@ -357,6 +357,11 @@ pub trait EnvelopeReaction: Component {
     /// Captured at construction/operation boundaries; `None` (the default) means
     /// every delivery is an obligation that stop drains. Durable obligations,
     /// such as QoS journals and delivery runners, must not use this.
+    ///
+    /// A reaction that declares it keeps [`Self::handle`] cancel-safe: when
+    /// the reaction quiesces (a stop or pause), the graph abandons a `handle`
+    /// call that has not finished, confirms and acknowledges nothing for it,
+    /// and hands the input over again when the reaction next processes.
     fn observer_delivery(&self) -> Option<std::sync::Arc<dyn ObserverDelivery>> {
         None
     }
@@ -385,9 +390,12 @@ pub trait WorkerFailures: Send + Sync {
 /// subscribers) that backpressure while the component runs but are not
 /// delivery obligations. When a stop of the component is requested the graph
 /// releases them, so the stop's drain never waits for an observer that is not
-/// reading. What an observer that falls behind while released misses is the
-/// implementation's documented contract (the application channel reaction
-/// drops it; a snapshot input restores current contents at the next start). The graph reclaims them when
+/// reading; an observer that falls behind while released is reported a typed
+/// gap instead of silently missing deliveries. A delivery that waits for an
+/// observer without capacity reports itself [`Self::stalled`]: the graph then
+/// does not wait for that reader, and interrupts the delivery when the reaction
+/// stops, keeping its input unconfirmed (see
+/// [`EnvelopeReaction::observer_delivery`]). The graph reclaims them when
 /// the stop is withdrawn or the component starts again.
 pub trait ObserverDelivery: Send + Sync {
     /// A stop was requested: stop waiting for observers without capacity.

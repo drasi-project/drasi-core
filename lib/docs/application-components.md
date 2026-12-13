@@ -127,13 +127,17 @@ Connect it to any output with the same full schema.
 
 The pipe and application channel have separate, explicit capacities. A full
 channel backpressures; cancelling a capacity wait publishes nothing. A stop
-does not wait for an application that is not reading: once a stop of the
-reaction (or of the instance) is requested, a change the full channel cannot
-take is dropped, so the stop completes. A reaction with a snapshot input
-receives its inputs' current contents again when it next starts; any other
-channel reaction misses those changes. Nor does a stop of a producer (for
-example the query) wait for it: the producer abandons the send its reaction
-cannot take and publishes it again when it next starts. Stop does
+does not wait for an application that is not reading, and loses nothing
+because of it. A stop of the reaction interrupts the delivery its full
+channel cannot take: nothing is confirmed for it, and the reaction hands it
+over, then the rest of its pipe, when it starts again. A stop of a producer
+(for example the query) abandons the send the reaction cannot take, and the
+producer publishes it again when it starts. Channel mode completes on
+acceptance, so it reads only memory pipes (a durable pipe requires explicit
+acknowledgement): at shutdown what the channel has not accepted goes with the
+process, like any change in a memory pipe, and the next instance's reaction
+starts at its producer's live position, or with its inputs' current contents
+when it has a snapshot input. Stop does
 not drain or close the application-owned queue. Queued values and the receiver
 survive a soft component restart; explicitly close/drain the receiver when done.
 A closed receiver produces a typed error, never successful delivery.
