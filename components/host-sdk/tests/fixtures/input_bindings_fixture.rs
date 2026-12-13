@@ -302,7 +302,7 @@ impl sdk::Factory for ConsumerFactory {
                 },
                 ..Default::default()
             },
-            kind_capabilities: Default::default(),
+            kind_capabilities: drasi_plugin_sdk::wire::kind_lists::delivery_reaction(),
             fingerprint_version: 1,
         }
     }
