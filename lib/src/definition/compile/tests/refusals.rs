@@ -209,3 +209,54 @@ fn application_components_take_no_version_and_need_a_constructor() {
     .unwrap_err();
     assert!(refused_at(&error, "reactions.mine.completion").contains("`accepted` or `handled`"));
 }
+
+/// A setting keyed by input label (`x-drasi-keys`) is refused at a key that
+/// selects no input, fully or by its last dotted segment: a producer renamed
+/// under a reader whose routes still name it is refused before anything is
+/// committed.
+#[test]
+fn keys_that_select_no_input() {
+    const GRAPH: &str = r#"
+version: 1
+sources:
+  orders: {kind: test/feed}
+  returns: {kind: test/feed}
+reactions:
+  notify:
+    kind: test/reaction
+    inputs: [orders, {from: returns, as: east.returns}]
+    config:
+      routes: {orders: {}, returns: {}, east.returns: {}}
+"#;
+    compile_yaml(GRAPH).unwrap();
+    let renamed = GRAPH
+        .replace("  orders: {kind", "  sales: {kind")
+        .replace("inputs: [orders,", "inputs: [sales,");
+    assert_eq!(
+        refusal(&renamed, "reactions.notify.config.routes.orders"),
+        "`orders` selects no input of `notify`: a key is an input's label or the last dotted segment of one (labels: sales, east.returns)"
+    );
+}
+
+#[test]
+fn committed_processing_with_non_atomic_publication() {
+    let text = r#"
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: test/feed}
+transformers:
+  late:
+    kind: test/transformer
+    storage: main
+    publication: nonAtomic
+    recovery: {guarantees: [committedProcessing]}
+    inputs: [orders]
+    config: {query: MATCH (o) RETURN o}
+"#;
+    assert_eq!(
+        refusal(text, "transformers.late.recovery.guarantees[0]"),
+        "`committedProcessing` cannot be met: with `publication: nonAtomic` the component publishes its output outside the commit of its state"
+    );
+}

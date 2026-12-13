@@ -545,12 +545,10 @@ transformers:
   first:
     kind: drasi.query/indexed
     inputs: [feed]
-    bootstrap: none
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
   second:
     kind: drasi.query/indexed
     inputs: [feed]
-    bootstrap: none
     config: {query: "MATCH (n) RETURN count(n) AS n"}
 reactions:
   logger:
@@ -615,6 +613,91 @@ reactions:
         }
     })
     .await??;
+    core.shutdown().await?;
+    Ok(())
+}
+
+/// Starting state (3.6): a source that names no bootstrap provider is
+/// working and has no state, so a query reading it with the default
+/// `bootstrap: inputs` starts with an empty starting state and then follows
+/// the source's changes; a source whose provider fails cannot answer, and
+/// the query reading it does not become ready.
+#[tokio::test]
+async fn a_source_without_a_provider_gives_an_empty_starting_state() -> anyhow::Result<()> {
+    use std::time::Duration;
+    const GRAPH: &str = r#"
+version: 1
+sources:
+  feed:
+    kind: drasi.standard/mock
+    config: {intervalMs: 100, dataType: {type: generic}}
+transformers:
+  everything:
+    kind: drasi.query/indexed
+    inputs: [feed]
+    config: {query: "MATCH (n) RETURN elementId(n) AS id"}
+"#;
+    let directory = temporary_directory();
+    let core = seeded_instance(&GraphDefinition::from_yaml(GRAPH)?, directory.path()).await?;
+    let name = drasi_lib::ComponentName::try_new("everything")?;
+    core.start().await?;
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        core.component_by_name(&name)?.wait_started(),
+    )
+    .await??;
+    // The rows come from the source's changes: a starting state from a
+    // provider would hold `bootstrap_` nodes.
+    let rows = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let rows = core.get_query_results_by_name(&name).await?;
+            if !rows.is_empty() {
+                return anyhow::Ok(rows);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await??;
+    anyhow::ensure!(
+        rows.iter()
+            .all(|row| row["id"].as_str().is_some_and(|id| id.contains("generic_"))),
+        "{rows:?}"
+    );
+    core.shutdown().await?;
+
+    // A provider that cannot answer (nothing listens at its endpoint).
+    let failing = GRAPH.replace(
+        "    config: {intervalMs: 100",
+        "    bootstrap: {provider: broken}\n    config: {intervalMs: 100",
+    ) + r#"
+bootstrapProviders:
+  broken:
+    kind: drasi.network/http-bootstrap
+    config:
+      settings:
+        endpoints:
+        - url: http://127.0.0.1:9/items
+          response:
+            itemsPath: $.items
+            mappings:
+            - elementType: node
+              template: {id: '{{item.id}}', labels: [Item]}
+        timeoutMs: 500
+        maxRetries: 0
+"#;
+    let directory = temporary_directory();
+    let core = seeded_instance(&GraphDefinition::from_yaml(&failing)?, directory.path()).await?;
+    let _ = tokio::time::timeout(Duration::from_secs(10), core.start()).await;
+    let query = core.component_by_name(&name)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        let observed = query.observed()?;
+        anyhow::ensure!(
+            observed.lifecycle != drasi_lib::graph::ComponentLifecycle::Running,
+            "the query is ready although its source cannot answer: {observed:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     core.shutdown().await?;
     Ok(())
 }

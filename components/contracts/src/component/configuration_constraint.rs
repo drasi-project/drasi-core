@@ -111,6 +111,22 @@ impl ConfigurationConstraint {
         .expect("constant output alias schema")
     }
 
+    /// Returns the constraint of an object whose keys select the
+    /// component's inputs by label, fully or by their last dotted segment,
+    /// and whose values match `values` (`x-drasi-keys`).
+    ///
+    /// # Errors
+    ///
+    /// `values` is not a valid JSON Schema.
+    pub fn input_label_keys(values: Value) -> Result<Self> {
+        Self::try_new(json!({
+            "type": "object",
+            crate::definition::KEYS_KEYWORD: crate::definition::DerivedSetting::InputLabels.as_str(),
+            "propertyNames": {"minLength": 1},
+            "additionalProperties": values,
+        }))
+    }
+
     // INVARIANT: constant component reference schema
     #[allow(clippy::expect_used)]
     /// Returns the constraint of a position that names a component of the

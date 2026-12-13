@@ -34,7 +34,7 @@ transformers:
     storage: main
     publication: nonAtomic
     inputMerge: eventTime
-    recovery: {failureScope: powerLoss, guarantees: [committedProcessing]}
+    recovery: {failureScope: powerLoss, guarantees: [replay]}
     inputs:
       - orders
       - from: shipments
@@ -177,7 +177,7 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
         vec![RecoveryRequirement {
             consumer: late.clone(),
             scope: RecoveryScope::Failure(drasi_core_types::interface::FailureMode::PowerLoss),
-            guarantees: [RecoveryGuarantee::CommittedProcessing].into(),
+            guarantees: [RecoveryGuarantee::Replay].into(),
         }]
     );
     assert_eq!(

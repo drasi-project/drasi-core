@@ -233,11 +233,9 @@ impl LogReactionConfig {
                 false,
                 "Templates per output: route name to {added?, updated?, deleted?}, each {template: string}. A route name is an output alias, or its last dotted segment ('orders' matches 'east.orders'); per operation, the full alias wins, then the last segment, then defaultTemplate. Every route must select at least one incoming output.",
             )
-            .try_constraint(constraint(json!({
-                "type": "object",
-                "propertyNames": {"minLength": 1},
-                "additionalProperties": operation_templates_schema(),
-            })))
+            .try_constraint(ConfigurationConstraint::input_label_keys(
+                operation_templates_schema(),
+            ))
             .default(json!({})),
             Field::new(
                 "defaultTemplate",

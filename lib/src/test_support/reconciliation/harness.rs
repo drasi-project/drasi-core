@@ -151,9 +151,23 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
             {
                 return Ok::<_, anyhow::Error>(());
             }
+            let pending: Vec<_> = committed
+                .pending_updates
+                .iter()
+                .map(|update| {
+                    let state = observed.components.get(&update.component_id);
+                    format!(
+                        "{} {:?} ({:?}, {:?})",
+                        update.component_id,
+                        update.plan,
+                        state.map(|state| state.realization),
+                        state.map(|state| state.lifecycle)
+                    )
+                })
+                .collect();
             last = format!(
-                "{status:?}; pending updates {:?}; pending directives {:?}; creating {creating}; binding {binding}",
-                committed.pending_updates, committed.pending_directives
+                "{status:?}; pending updates {pending:?}; pending directives {:?}; creating {creating}; binding {binding}",
+                committed.pending_directives
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

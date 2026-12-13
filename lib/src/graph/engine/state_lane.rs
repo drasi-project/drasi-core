@@ -169,24 +169,19 @@ impl StateLane {
                 });
             }
         }
+        // A producer with no state of its own (no state lane, or a source
+        // relaying from a bootstrap provider it does not name) gives an
+        // empty starting state: the consumer starts empty and follows
+        // changes. A producer that cannot answer when asked (not running, or
+        // its provider failing) still reports that it is not ready through
+        // its lane.
         let missing_provider = lane.as_ref().is_some_and(|lane| {
             producer.bootstrap_output(&lane.output.port).completion
                 == drasi_contracts::BootstrapCompletionKind::Relayed
                 && !Self::has_seed(graph, &lane.output.component)
         });
-        if missing_provider || (requested == Some(true) && lane.is_none()) {
-            return Err(super::GraphError::Incompatible {
-                component: edge.definition.to.component.clone(),
-                phase: crate::graph::FailurePhase::Binding,
-                context: format!(
-                    "initial state for {}:{} from {}:{}",
-                    edge.definition.to.component,
-                    edge.definition.to.port,
-                    edge.definition.from.component,
-                    edge.definition.from.port
-                ),
-                source: drasi_contracts::Incompatibility::InitialStateUnavailable,
-            });
+        if missing_provider {
+            return Ok(None);
         }
         if let (Some(lane), StateTransfer::TemporaryFile { max_file_bytes }) =
             (&mut lane, edge.policy.state_transfer)

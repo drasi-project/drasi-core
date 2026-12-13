@@ -502,6 +502,32 @@ pub(super) fn handle_command<'a>(
                                 Err(GraphError::OperationInProgress) => continue,
                                 Err(error) => return Err(error),
                             };
+                            // An update of a component that is not built has
+                            // nothing to apply to: it is built from the new
+                            // configuration when it is next started.
+                            let built = lease.component.is_constructed()
+                                && !lease.disposed
+                                && graph.observed().components[&expected.component_id].realization
+                                    != RealizationState::CreationFailed;
+                            if !built
+                                && !operations.active.contains_key(&index)
+                                && lease.pending_update.as_ref().is_none_or(|update|
+                                    update.operation_id.as_ref() == expected.operation_id)
+                            {
+                                completed.push(expected);
+                                continue;
+                            }
+                            // A state rebuild of a stopped component waits for
+                            // a producer that does not run: the component keeps
+                            // the rebuild and applies it when it next starts.
+                            if deferred_rebuild(graph, &expected.component_id, &lease)
+                                && !operations.active.contains_key(&index)
+                                && lease.pending_update.as_ref().is_some_and(|update|
+                                    update.operation_id.as_ref() == expected.operation_id)
+                            {
+                                completed.push(expected);
+                                continue;
+                            }
                             if lease.applied_update.as_deref() == Some(expected.operation_id.as_str())
                                 && !operations.active.contains_key(&index)
                                 && graph.observed().components[&expected.component_id].failure.is_none()
@@ -526,9 +552,21 @@ pub(super) fn handle_command<'a>(
                         for completed in completed {
                             let Some(&index) = graph.ids.get(&completed.component_id) else { continue };
                             let mut lease = graph.components[index].take()?;
+                            let deferred = deferred_rebuild(graph, &completed.component_id, &lease);
+                            if let Some(update) = lease.pending_update.as_mut().filter(|update|
+                                deferred && update.operation_id.as_ref() == completed.operation_id)
+                            {
+                                update.require_confirmation = false;
+                                continue;
+                            }
                             if let Some(update) = &lease.pending_update {
+                                let built = lease.component.is_constructed()
+                                    && !lease.disposed
+                                    && graph.observed().components[&completed.component_id].realization
+                                        != RealizationState::CreationFailed;
                                 if update.operation_id.as_ref() != completed.operation_id
-                                    || lease.applied_update.as_deref() != Some(completed.operation_id.as_str())
+                                    || built
+                                        && lease.applied_update.as_deref() != Some(completed.operation_id.as_str())
                                 {
                                     return Err(topology("update completion does not match the retained execution"));
                                 }
@@ -899,4 +937,31 @@ pub(super) fn handle_command<'a>(
         Ok(())
     })
     .boxed()
+}
+
+/// Whether the built component `id` holds a state rebuild it has not applied
+/// and cannot apply yet: it is stopped and its start waits for a producer
+/// that does not run. It applies the rebuild when it next starts.
+fn deferred_rebuild(graph: &Graph, id: &ComponentId, lease: &super::instance::Instance) -> bool {
+    let observed = graph.observed();
+    lease.component.is_constructed()
+        && !lease.disposed
+        && lease.pending_update.as_ref().is_some_and(|update| {
+            update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
+                && update.plan.data != crate::graph::ComponentUpdateData::Preserve
+                && lease.applied_update.as_ref() != Some(&update.operation_id)
+        })
+        && observed.components.get(id).is_some_and(|node| {
+            node.realization == RealizationState::Created
+                && node.lifecycle == ComponentLifecycle::Stopped
+                && node.failure.is_none()
+        })
+        && graph.snapshot.edges.iter().any(|edge| {
+            &edge.definition.to.component == id
+                && edge.policy.activation == crate::graph::ActivationCoupling::RequiresRunning
+                && observed
+                    .components
+                    .get(&edge.definition.from.component)
+                    .is_none_or(|node| node.lifecycle != ComponentLifecycle::Running)
+        })
 }

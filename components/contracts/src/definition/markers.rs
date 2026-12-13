@@ -14,6 +14,8 @@
 //! - [`LOCATION_KEYWORD`] (`x-drasi-location`): a store plugin's location
 //!   setting. DrasiLib fills it for a `temporary` store, where an author never
 //!   writes it.
+//! - [`KEYS_KEYWORD`] (`x-drasi-keys`): an object whose keys select the
+//!   component's inputs by label, such as a reaction's routes.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +31,12 @@ pub const NESTED_KEYWORD: &str = "x-drasi-nested";
 /// The keyword, with the value `true`, that marks a store plugin's location
 /// setting.
 pub const LOCATION_KEYWORD: &str = "x-drasi-location";
+
+/// The keyword, with the value `inputLabels`, that marks an object whose
+/// keys select the component's inputs: each key is an input's label
+/// ([`DerivedSetting::InputLabels`]) or the last dotted segment of one. A
+/// definition whose key selects no input is refused at that key.
+pub const KEYS_KEYWORD: &str = "x-drasi-keys";
 
 /// A setting that exists only to tell a plugin what the graph already says.
 /// DrasiLib fills it in; the set is closed, and a new kind needs a contracts

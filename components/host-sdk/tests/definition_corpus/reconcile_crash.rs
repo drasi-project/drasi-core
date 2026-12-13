@@ -15,8 +15,7 @@
 //!
 //! Two directives are checked here too: `retire` of a protected recovery
 //! domain on a durable store, and `replace` of a reaction whose factory
-//! binds its own inputs; each records the refusal it meets today (reported)
-//! and checks the full transition once it is accepted.
+//! binds its own inputs.
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -43,8 +42,8 @@ const KEY: [u8; 32] = [43; 32];
 const REQUEST: &str = "crash-request";
 
 /// A mock source, a query reading it and a log reaction reading the query.
-/// The query reads the source without its initial state: the mock source
-/// keeps none.
+/// The mock source names no bootstrap provider, so the query starts with an
+/// empty starting state (3.6).
 const SEED: &str = r#"
 version: 1
 instance: {id: crash}
@@ -55,7 +54,6 @@ sources:
 transformers:
   first:
     kind: drasi.query/indexed
-    bootstrap: none
     inputs: [feed]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
 reactions:
@@ -68,7 +66,7 @@ reactions:
 fn changed() -> String {
     SEED.replace(
         "reactions:",
-        "  second:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [feed]\n    config: {query: \"MATCH (n) RETURN count(n) AS n\"}\nreactions:",
+        "  second:\n    kind: drasi.query/indexed\n    inputs: [feed]\n    config: {query: \"MATCH (n) RETURN count(n) AS n\"}\nreactions:",
     )
     .replace("RETURN elementId(n) AS id", "RETURN elementId(n) AS key")
 }
@@ -232,9 +230,7 @@ fn request(crash: Crash) -> Result<(GraphDefinition, ApplyOptions)> {
 }
 
 /// The component of each crash's directive: a `restart` of the source
-/// after a commit, a `replace` of the query before its completion. (A
-/// `replace` of the log reaction, whose factory binds its own inputs, is
-/// refused by the graph's update planning; reported.)
+/// after a commit, a `replace` of the query before its completion.
 const TARGET: [&str; 2] = ["feed", "first"];
 
 #[tokio::test]
@@ -384,7 +380,6 @@ sources:
 transformers:
   kept:
     kind: drasi.query/indexed
-    bootstrap: none
     storage: durable
     inputs: [feed]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
@@ -438,7 +433,7 @@ reactions:
         )
         .await;
     anyhow::ensure!(refused.is_err(), "the removal needs `retire`");
-    let checked = match harness::apply(
+    let checked = harness::apply(
         &core,
         &recording,
         &removed,
@@ -448,21 +443,7 @@ reactions:
         },
         Some(&removed),
     )
-    .await
-    {
-        Ok(checked) => checked,
-        // Reported: the retirement transition takes the declared store's
-        // resource for a query index provider
-        // (`management/transitions.rs`, `RecoveryTransitionRequired::prepare`)
-        // and refuses. Once it retires, the rest of this test checks the
-        // removal and the domain put back.
-        Err(error) if format!("{error:#}").contains("incompatible concrete interface") => {
-            eprintln!("finding: {error:#}");
-            core.shutdown().await?;
-            return Ok(());
-        }
-        Err(error) => return Err(error),
-    };
+    .await?;
     let removals = checked
         .correspondence
         .executed
@@ -513,7 +494,7 @@ async fn replace_of_a_reaction_that_binds_its_inputs() -> Result<()> {
     core.start().await?;
     harness::settle(&core).await?;
     let seed = GraphDefinition::from_yaml(SEED)?;
-    let outcome = harness::apply(
+    let checked = harness::apply(
         &core,
         &recording,
         &seed,
@@ -523,17 +504,21 @@ async fn replace_of_a_reaction_that_binds_its_inputs() -> Result<()> {
         },
         Some(&seed),
     )
-    .await;
-    match outcome {
-        Ok(checked) => anyhow::ensure!(checked.violations.is_empty(), "{:#?}", checked.violations),
-        // Reported: the controller plans the forced replacement through the
-        // factory (`preview.rs`), and the log reaction's factory refuses to
-        // plan without the actual input bindings, so the directive never
-        // completes. Once it does, this test checks it.
-        Err(error) if format!("{error:#}").contains("actual input bindings") => {
-            eprintln!("finding: {error:#}");
-        }
-        Err(error) => return Err(error),
+    .await?;
+    anyhow::ensure!(checked.violations.is_empty(), "{:#?}", checked.violations);
+    let logger = core
+        .component_by_name(&drasi_lib::ComponentName::try_new("logger")?)?
+        .id()
+        .clone();
+    for wanted in [ComponentOperation::Create, ComponentOperation::Start] {
+        anyhow::ensure!(
+            checked.steps.iter().any(|step| matches!(
+                step,
+                Step::Launched { component, operation } if *component == logger && *operation == wanted
+            )),
+            "logger was not {wanted:?}: {:#?}",
+            checked.steps
+        );
     }
     core.shutdown().await?;
     Ok(())

@@ -877,11 +877,17 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     component: id.clone(),
                     source,
                 };
-                // An explicit replacement of an unchanged recipe is planned by
-                // the factory; the live object would assess it as a no-op.
-                let live = if forced.contains(id) && !definition_changed {
-                    None
-                } else {
+                // An explicit replacement of an unchanged recipe recreates the
+                // component by definition: neither the live object (a no-op)
+                // nor the factory (which may need the actual input bindings)
+                // plans it.
+                if forced.contains(id) && !definition_changed {
+                    return Ok(crate::graph::ComponentUpdatePlan {
+                        mode: ComponentUpdateMode::Recreate,
+                        data: ComponentUpdateData::Preserve,
+                    });
+                }
+                let live = {
                     graph
                         .ids
                         .get(id)

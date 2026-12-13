@@ -728,7 +728,7 @@ async fn a_replay_and_its_reaction_share_the_reactions_progress() -> anyhow::Res
 /// `drasi-server/examples/gpu-cluster-lab/embedded.yaml`: fixed IDs, control
 /// inputs and a transformer with several inputs.
 #[tokio::test]
-#[ignore = "its PostgreSQL source and paired provider need a PostgreSQL server, and with the lab's kinds as stand-ins the queries that ask the lab's transformers for starting state are refused at binding (\"the connected output cannot supply the requested initial state\")"]
+#[ignore = "its PostgreSQL source and paired provider need a PostgreSQL server"]
 async fn the_gpu_cluster_lab_runs() -> anyhow::Result<()> {
     within("the GPU cluster lab", async {
         let run = Run::new("drasi-server/examples/gpu-cluster-lab/embedded.yaml");

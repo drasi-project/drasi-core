@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use drasi_contracts::definition::{NestedKind, NESTED_KEYWORD};
+use drasi_contracts::definition::{NestedKind, KEYS_KEYWORD, NESTED_KEYWORD};
 use serde_json::{json, Value};
 
 use super::super::{error::Location, DefinitionIssue, DerivedSetting, InputEntry, Publication};
@@ -605,6 +605,39 @@ impl Compiler<'_, '_> {
                     self.issue(&at, message);
                     continue;
                 }
+                let labels: Vec<String> = self
+                    .resolved_views(index)
+                    .into_iter()
+                    .map(|view| view.label)
+                    .collect();
+                let mut unselected = Vec::new();
+                let authored = self.members[index].entry.config.clone().unwrap_or_default();
+                for (field, schema) in &factory.descriptor().configuration.fields {
+                    if let (Some(constraint), Some(value)) =
+                        (&schema.constraint, authored.get(field.as_ref()))
+                    {
+                        label_keys(
+                            constraint.schema(),
+                            value,
+                            &location.key(field),
+                            &labels,
+                            &mut unselected,
+                        );
+                    }
+                }
+                if !unselected.is_empty() {
+                    for (at, key) in unselected {
+                        self.issue(
+                            &at,
+                            format!(
+                                "`{key}` selects no input of `{}`: a key is an input's label or the last dotted segment of one (labels: {})",
+                                self.members[index].name,
+                                labels.join(", ")
+                            ),
+                        );
+                    }
+                    continue;
+                }
             }
             self.members[index].specification = Some(specification);
         }
@@ -776,5 +809,51 @@ pub(super) fn json_type(value_type: g::ConfigurationType) -> Option<&'static str
         g::ConfigurationType::Object => Some("object"),
         g::ConfigurationType::Array => Some("array"),
         g::ConfigurationType::Json => None,
+    }
+}
+
+/// The keys of each object `schema` marks [`KEYS_KEYWORD`] in `value` that
+/// select no input: a key selects an input whose label is the key or ends in
+/// `.` and the key (4.3).
+fn label_keys(
+    schema: &serde_json::Map<String, Value>,
+    value: &Value,
+    at: &Location,
+    labels: &[String],
+    unselected: &mut Vec<(Location, String)>,
+) {
+    let Some(object) = value.as_object() else {
+        return;
+    };
+    if schema.get(KEYS_KEYWORD).and_then(Value::as_str)
+        == Some(DerivedSetting::InputLabels.as_str())
+    {
+        for key in object.keys() {
+            let selects = labels.iter().any(|label| {
+                label == key
+                    || label
+                        .rsplit_once('.')
+                        .is_some_and(|(_, segment)| segment == key)
+            });
+            if !selects {
+                unselected.push((at.key(key), key.clone()));
+            }
+        }
+    }
+    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+        for (name, property) in properties {
+            if let (Some(property), Some(member)) = (property.as_object(), object.get(name)) {
+                label_keys(property, member, &at.key(name), labels, unselected);
+            }
+        }
+    }
+    for schema in schema
+        .get("allOf")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+    {
+        label_keys(schema, value, at, labels, unselected);
     }
 }

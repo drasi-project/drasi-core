@@ -49,32 +49,12 @@ const WALK: usize = 8;
 /// failure fails the test.
 const FINDINGS: &[(&str, &[&str])] = &[
     (
-        "the graph refuses an edit configuration management accepted (validation at reconcile)",
-        &["validation failed"],
+        "a state rebuild of a component of the stopped instance waits for its producers to run (it completes at the next start)",
+        &["did not settle", "data: Rebootstrap"],
     ),
     (
-        "the controller updates in place a component the change gives no plan (not built when planned)",
-        &["unexpected UpdateComponent"],
-    ),
-    (
-        "an in-place plan cannot be reverted on a stopped instance",
-        &["InPlace requires an activated component"],
-    ),
-    (
-        "an accepted update of a component that is not built never completes on a stopped instance",
-        &["error: None, applied: true", "pending updates [AcceptedComponentUpdate"],
-    ),
-    (
-        "a later request is refused while that update is incomplete",
-        &["has an incomplete accepted update"],
-    ),
-    (
-        "a state rebuild of a blocked component fails its activation",
-        &["activation failed", "Blocked"],
-    ),
-    (
-        "recovery verification fails when a reconciliation touches a domain whose members are not built",
-        &["recovery requirement for"],
+        "a state rebuild of a component of the stopped instance waits for its producers to run (it completes at the next start)",
+        &["did not settle", "data: Reset"],
     ),
 ];
 

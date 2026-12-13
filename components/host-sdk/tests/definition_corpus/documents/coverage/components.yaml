@@ -28,10 +28,19 @@ transformers:
     publication: nonAtomic
     inputMerge: eventTime
     waitForReaders: true
-    recovery: {failureScope: processRestart, guarantees: [committedProcessing]}
     inputs: [orders, shipments]
     config:
       query: MATCH (o:orders) WHERE o.status = 'late' RETURN o.id AS id
+  # `recovery` is on a query whose only input is a source with `admission`:
+  # the PostgreSQL source does not keep what it accepted, and
+  # `committedProcessing` needs `publication: atomic`.
+  shipped:
+    kind: drasi.query/indexed
+    storage: main
+    recovery: {failureScope: processRestart, guarantees: [committedProcessing]}
+    inputs: [shipments]
+    config:
+      query: MATCH (s:shipments) RETURN s.id AS id
 reactions:
   dashboard:
     kind: drasi.network/sse-reaction

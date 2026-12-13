@@ -328,7 +328,13 @@ pub(crate) fn factories() -> FactoryRegistry {
     let reaction = Fixture::new("test/reaction", "1", Reaction, vec![data("in", Input)])
         .field("outputs", derived("inputLabels"))
         .field("streams", derived("inputStreams"))
-        .field("routes", field(T::Object, None));
+        .field(
+            "routes",
+            field(
+                T::Object,
+                Some(json!({"type": "object", "x-drasi-keys": "inputLabels"})),
+            ),
+        );
     let plain = Fixture::new(
         "test/plain-reaction",
         "1",

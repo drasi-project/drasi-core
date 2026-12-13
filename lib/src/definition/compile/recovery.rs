@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use super::super::{FailureScope, Guarantee, RoleSection};
+use super::super::{FailureScope, Guarantee, Publication, RoleSection};
 use super::Compiler;
 use crate::graph::{self as g};
 
@@ -42,6 +42,14 @@ impl Compiler<'_, '_> {
             let store = member.store.clone();
             let mut issues = Vec::new();
             for (position, guarantee) in recovery.guarantees.iter().enumerate() {
+                if *guarantee == Guarantee::CommittedProcessing
+                    && member.entry.publication == Some(Publication::NonAtomic)
+                {
+                    issues.push((
+                        location.key("guarantees").index(position),
+                        "`committedProcessing` cannot be met: with `publication: nonAtomic` the component publishes its output outside the commit of its state".to_owned(),
+                    ));
+                }
                 if *guarantee == Guarantee::ExternalEffects {
                     issues.push((
                         location.key("guarantees").index(position),

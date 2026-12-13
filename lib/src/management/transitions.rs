@@ -219,7 +219,19 @@ impl RecoveryTransitionRequired {
             }
             let mut journals = Vec::new();
             let mut providers = Vec::new();
-            for resource in prepared.graph.resources.values() {
+            // A resource built over stores of the domain (a plugin's
+            // processing, or a checkpoint its owner does not hold) keeps its
+            // data in those stores, which retire with the domain.
+            let store_backed = |id: &ResourceId| {
+                previous.resource_dependencies.get(id).is_some_and(|stores| {
+                    !stores.is_empty()
+                        && stores.iter().all(|(store, role)| {
+                            *role == ResourceRole::IndexBackend
+                                && prepared.graph.resources.contains_key(store)
+                        })
+                })
+            };
+            for (id, resource) in &prepared.graph.resources {
                 match resource.role() {
                     ResourceRole::IndexBackend => {
                         let provider = if resource.is::<DeliveryReactionResource>() {
@@ -236,8 +248,17 @@ impl RecoveryTransitionRequired {
                             .iter()
                             .any(|(actual, _)| std::sync::Arc::ptr_eq(actual, &provider))
                         {
-                            providers.push((provider, false));
+                            // A volatile store keeps nothing to retire, so it
+                            // needs no processing owner.
+                            let volatile = provider.is_volatile();
+                            providers.push((provider, volatile));
                         }
+                    }
+                    ResourceRole::StateStore if !resource.is::<QosChannel>() => {
+                        anyhow::ensure!(
+                            store_backed(id),
+                            "state resource {id} is not built over a store of the retired domain"
+                        );
                     }
                     ResourceRole::StateStore => {
                         let journal = resource.get::<QosChannel>()?;
@@ -260,7 +281,7 @@ impl RecoveryTransitionRequired {
                         let progress = resource.get::<crate::graph::QuerySourceProgressResource>()?;
                         anyhow::ensure!(prepared.graph.contracts.iter().any(|contract|
                             contract.committed_progress.as_ref().is_some_and(|actual|
-                                std::sync::Arc::ptr_eq(actual, &progress.0))),
+                                std::sync::Arc::ptr_eq(actual, &progress.0))) || store_backed(id),
                             "checkpoint resource requires its actual processing owner");
                     }
                     ResourceRole::QueryCatalog => {
@@ -319,6 +340,15 @@ impl RecoveryTransitionRequired {
                 } else if let Some(output) = &contract.output_bindings {
                     let mut standalone = false;
                     for (provider, initialized) in &mut providers {
+                        // A stopped owner closed its transaction: nothing
+                        // can write, and the frozen generation cannot reopen
+                        // it. Its scheduled work is unknown, so only an
+                        // explicit retirement accepts it.
+                        if allow_pending && output.standalone_closed(provider)? {
+                            *initialized = true;
+                            standalone = true;
+                            break;
+                        }
                         if let Some(owner) = output.freeze_standalone(provider)? {
                             prepared.standalone.push(owner);
                             *initialized = true;

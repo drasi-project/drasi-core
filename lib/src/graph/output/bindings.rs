@@ -379,6 +379,22 @@ impl OutputBindingState {
         Ok(())
     }
 
+    /// Whether the standalone owner over `provider` has closed its
+    /// transaction, as a stopped producer does.
+    pub(crate) fn standalone_closed(
+        &self,
+        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+    ) -> Result<bool, OutputBindingError> {
+        Ok(self
+            .standalone
+            .lock_checked("output binding standalone")?
+            .as_ref()
+            .is_some_and(|owner| {
+                owner.provider.ptr_eq(&Arc::downgrade(provider))
+                    && owner.transaction.strong_count() == 0
+            }))
+    }
+
     pub(crate) fn freeze_standalone(
         &self,
         provider: &Arc<dyn drasi_core::graph::IndexProvider>,

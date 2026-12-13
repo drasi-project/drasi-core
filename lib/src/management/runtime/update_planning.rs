@@ -160,9 +160,10 @@ impl Driver {
         }
         let public_control = self.graph.get().await?.control();
         for update in &self.current.pending_updates {
+            let observed = public_control.observed();
             if update.plan.data != ComponentUpdateData::Preserve
-                && public_control
-                    .observed()
+                && !rebuild_waits_for_producers(&self.current.desired.topology, &observed, update)
+                && observed
                     .components
                     .get(&update.component_id)
                     .is_some_and(|node| {
@@ -516,14 +517,25 @@ impl Driver {
             if unchanged {
                 continue;
             }
-            if publication.observed.components.get(id).is_some_and(|node| {
-                matches!(
-                    node.realization,
-                    RealizationState::Pending | RealizationState::Blocked
-                )
-            }) {
+            let realization = publication
+                .observed
+                .components
+                .get(id)
+                .map(|node| node.realization);
+            // A component that was never built has nothing to update: the
+            // graph builds it from its new configuration.
+            let constructed = publication
+                .source_schema_admission(id)
+                .is_some_and(|(_, constructed)| constructed);
+            if realization == Some(RealizationState::Pending)
+                || realization == Some(RealizationState::Blocked) && !constructed
+            {
                 continue;
             }
+            // A built component that does not run (blocked, or failed) is
+            // built again from its new configuration, and the change records
+            // that plan for the controller to apply.
+            let blocked = realization != Some(RealizationState::Created);
             anyhow::ensure!(
                 !self
                     .current
@@ -553,10 +565,19 @@ impl Driver {
                         mode: ComponentUpdateMode::Recreate,
                         data: ComponentUpdateData::Preserve,
                     },
+                    // A component that does not run is built again from a
+                    // valid configuration, whatever an update in place of it
+                    // would allow.
+                    Err(_) if blocked && factory.validate(proposed).is_ok() => {
+                        ComponentUpdatePlan {
+                            mode: ComponentUpdateMode::Recreate,
+                            data: ComponentUpdateData::Preserve,
+                        }
+                    }
                     Err(error) => return Err(error.into()),
                 }
             };
-            if replace.contains(id) {
+            if replace.contains(id) || blocked {
                 plan.mode = ComponentUpdateMode::Recreate;
             } else if restart.contains(id) && plan.mode == ComponentUpdateMode::InPlace {
                 plan.mode = ComponentUpdateMode::Restart;
@@ -666,6 +687,30 @@ impl Driver {
         }
         Ok(())
     }
+}
+
+/// Whether `update` rebuilds the state of a stopped component whose start
+/// waits for a producer that does not run: the rebuild reads the component's
+/// inputs, so it happens when the component next starts (on a stopped
+/// instance, when the instance starts).
+pub(super) fn rebuild_waits_for_producers(
+    topology: &crate::graph::DesiredTopology,
+    observed: &crate::graph::ObservedGraph,
+    update: &AcceptedComponentUpdate,
+) -> bool {
+    update.plan.data != ComponentUpdateData::Preserve
+        && observed
+            .components
+            .get(&update.component_id)
+            .is_some_and(|node| node.lifecycle == ComponentLifecycle::Stopped)
+        && topology.relationships.iter().any(|edge| {
+            edge.definition.to.component == update.component_id
+                && edge.policy.activation == crate::graph::ActivationCoupling::RequiresRunning
+                && observed
+                    .components
+                    .get(&edge.definition.from.component)
+                    .is_none_or(|node| node.lifecycle != ComponentLifecycle::Running)
+        })
 }
 
 #[cfg(test)]

@@ -44,12 +44,10 @@ sources:
 transformers:
   late:
     kind: drasi.query/indexed
-    bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
     kind: drasi.query/indexed
-    bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
 reactions:
@@ -138,7 +136,7 @@ fn edit(from: &str, to: &str) -> String {
 const PROBE: &str =
     "  probe:\n    kind: test/probe\n    config: {plan: recreate, data: preserve, value: 1}\n";
 const KEEPER: &str = "  keeper:\n    kind: test/probe\n    storage: main\n    config: {plan: recreate, data: preserve, value: 1}\n";
-const TOTALS: &str = "  totals:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
+const TOTALS: &str = "  totals:\n    kind: drasi.query/indexed\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
 
 fn probe(plan: &str, data: &str) -> String {
     edit(
@@ -173,7 +171,7 @@ fn catalogue() -> Vec<Case> {
         // Components added, deleted, renamed and updated.
         Case::new(
             "add a component",
-            edit("reactions:\n", "  big:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [returns]\n    config: {query: \"MATCH (r) RETURN count(r) AS n\"}\nreactions:\n"),
+            edit("reactions:\n", "  big:\n    kind: drasi.query/indexed\n    inputs: [returns]\n    config: {query: \"MATCH (r) RETURN count(r) AS n\"}\nreactions:\n"),
             &["bind returns->big", "put big", "putResource processing/big"],
         )
         .back(Vec::new(), &["remove big", "removeResource processing/big", "unbind returns->big"]),
@@ -900,13 +898,11 @@ transformers:
   late:
     id: 20000000-0000-4000-8000-000000000000
     kind: drasi.query/indexed
-    bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   later:
     id: 10000000-0000-4000-8000-000000000000
     kind: drasi.query/indexed
-    bootstrap: none
     inputs: [late]
     config: {query: "MATCH (o) RETURN o.id AS id"}
 "#;
