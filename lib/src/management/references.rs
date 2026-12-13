@@ -207,6 +207,64 @@ pub(crate) fn fill_parameters(text: &str, run: &Run<'_>) -> Result<Value, String
     Ok(Value::String(filled))
 }
 
+/// `expression` with the references `selected` picks replaced by their
+/// values in this run, or None when it picks none. A whole reference becomes
+/// its value; in a longer string each picked parameter becomes its text and
+/// everything else stays as written.
+pub(crate) fn make_permanent(
+    expression: &str,
+    run: &Run<'_>,
+    mut selected: impl FnMut(&str, &str) -> bool,
+) -> Result<Option<Value>, String> {
+    let pieces = scan(expression)?;
+    if !pieces.iter().any(
+        |piece| matches!(piece, Piece::Reference { word, body } if selected(word, env_name(word, body))),
+    ) {
+        return Ok(None);
+    }
+    if let [Piece::Reference { word, body }] = pieces.as_slice() {
+        return reference(word, body, run).map(Some);
+    }
+    let mut text = String::new();
+    for piece in &pieces {
+        match piece {
+            Piece::Reference {
+                word: "param:",
+                body,
+            } if selected("param:", body) => text.push_str(&as_text(run.parameter(body)?, body)?),
+            other => text.push_str(&other.written()),
+        }
+    }
+    Ok(Some(Value::String(text)))
+}
+
+/// The variable or parameter a reference names: `NAME` of
+/// `${env:NAME:-default}`, else its body.
+fn env_name<'b>(word: &str, body: &'b str) -> &'b str {
+    match (word, body.split_once(":-")) {
+        ("env:", Some((name, _))) => name,
+        _ => body,
+    }
+}
+
+/// The parameters `text` references.
+pub(crate) fn parameters_of(text: &str) -> Vec<String> {
+    scan(text)
+        .map(|pieces| {
+            pieces
+                .into_iter()
+                .filter_map(|piece| match piece {
+                    Piece::Reference {
+                        word: "param:",
+                        body,
+                    } => Some(body.to_owned()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Whether `text` holds a parameter reference.
 pub(crate) fn has_parameter(text: &str) -> bool {
     scan(text).is_ok_and(|pieces| {

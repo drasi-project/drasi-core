@@ -229,8 +229,13 @@ async fn next_output(
     .await?
 }
 
+/// A semantic change of a durable query, which its plugin plans as a reset,
+/// applies through the generic path while the instance runs and while it is
+/// stopped; a reopened instance continues the reset query's output without
+/// resetting it again.
 #[tokio::test]
-async fn durable_definition_query_reopens_its_output_without_a_reset() -> Result<()> {
+async fn durable_query_semantic_update_completes_and_reopens_without_repeating_reset() -> Result<()>
+{
     let directory = tempfile::tempdir()?;
     let store = Arc::new(RedbConfigurationStore::new(
         directory.path().join("config.redb"),
@@ -269,7 +274,6 @@ async fn durable_definition_query_reopens_its_output_without_a_reset() -> Result
             )
             .with_definition_yaml(DURABLE_QUERY))
     };
-    let outputs = Outputs::default();
     let started = |core: &DrasiLib| {
         let core = core.clone();
         async move {
@@ -281,31 +285,273 @@ async fn durable_definition_query_reopens_its_output_without_a_reset() -> Result
             Ok::<_, anyhow::Error>(())
         }
     };
+    let settled = |core: &DrasiLib| {
+        let core = core.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    let status = core.reconcile_desired_state().await?;
+                    if status.error.is_none()
+                        && status.applied
+                        && core.desired_configuration()?.pending_updates.is_empty()
+                    {
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?
+        }
+    };
+    let with_query = |query: &str| {
+        drasi_lib::definition::GraphDefinitionExt::from_yaml(
+            &DURABLE_QUERY.replace("MATCH (n:Item) RETURN n.value AS value", query),
+        )
+        .expect("a definition")
+    };
+    let planned = |change: &ConfigurationChange| {
+        change
+            .operations
+            .iter()
+            .find_map(|operation| match operation {
+                drasi_contracts::configuration_change::ConfigurationOperation::Updated {
+                    plan: Some(plan),
+                    ..
+                } => Some(plan.data),
+                _ => None,
+            })
+    };
+    let outputs = Outputs::default();
     let core = open(&outputs)?.build().await?;
-    assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
     core.start().await?;
     started(&core).await?;
     let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
     input.send(2).await?;
-    let (seeded, seeded_generation, seeded_sequence) = next_output(&mut output).await?;
-    assert!(core.desired_configuration()?.pending_updates.is_empty());
+    let (seeded, seeded_generation, _) = next_output(&mut output).await?;
+
+    // While the instance runs.
+    let outcome = core
+        .apply_definition(
+            &with_query("MATCH (n:Item) WHERE n.value > 1 RETURN n.value AS value"),
+            drasi_lib::management::ApplyOptions::default(),
+        )
+        .await?;
+    assert!(
+        planned(&outcome.change).is_some_and(|data| data != ComponentUpdateData::Preserve),
+        "the plugin plans a semantic change as a reset: {:?}",
+        outcome.change
+    );
+    settled(&core).await?;
+    started(&core).await?;
+    input.send(3).await?;
+    let (reset, reset_generation, reset_sequence) = next_output(&mut output).await?;
+    assert_ne!(reset.configuration_hash(), seeded.configuration_hash());
+    assert!(reset_generation > seeded_generation);
     core.shutdown().await?;
     drop(output);
 
+    // A reopened instance continues the reset output.
     let reopened = open(&outputs)?.build().await?;
-    assert!(matches!(
-        reopened.seed_outcome(),
-        SeedOutcome::Stored { .. }
-    ));
     assert!(reopened.desired_configuration()?.pending_updates.is_empty());
     reopened.start().await?;
     started(&reopened).await?;
     let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
-    input.send(3).await?;
+    input.send(4).await?;
     let (recovered, recovered_generation, recovered_sequence) = next_output(&mut output).await?;
-    assert_eq!(recovered.configuration_hash(), seeded.configuration_hash());
-    assert_eq!(recovered_generation, seeded_generation);
-    assert_eq!(recovered_sequence, seeded_sequence + 1);
+    assert_eq!(recovered.configuration_hash(), reset.configuration_hash());
+    assert_eq!(recovered_generation, reset_generation);
+    assert_eq!(recovered_sequence, reset_sequence + 1);
+    reopened.shutdown().await?;
+    drop(output);
+
+    // While the instance is stopped.
+    let stopped = open(&outputs)?.build().await?;
+    let outcome = stopped
+        .apply_definition(
+            &with_query("MATCH (n:Item) WHERE n.value > 2 RETURN n.value AS value"),
+            drasi_lib::management::ApplyOptions::default(),
+        )
+        .await?;
+    assert!(planned(&outcome.change).is_some_and(|data| data != ComponentUpdateData::Preserve));
+    settled(&stopped).await?;
+    stopped.start().await?;
+    started(&stopped).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    input.send(5).await?;
+    let (again, again_generation, _) = next_output(&mut output).await?;
+    assert_ne!(again.configuration_hash(), recovered.configuration_hash());
+    assert!(again_generation > recovered_generation);
+    stopped.shutdown().await?;
+    Ok(())
+}
+
+/// Directives and values made permanent on a durable configuration store:
+/// each directive runs once and its completion is recorded, and a reopened
+/// instance has nothing pending.
+#[tokio::test]
+async fn directives_and_permanent_values_on_a_durable_store() -> Result<()> {
+    use drasi_contracts::configuration_change::{
+        ChangeDirective, DataTarget, DataTargetId, Directive,
+    };
+    use drasi_lib::management::{ApplyOptions, PermanentValues};
+    const GRAPH: &str = r#"
+version: 1
+instance: {id: durable-directives}
+parameters:
+  LIMIT: {default: 1}
+storage:
+  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+sources:
+  source: {kind: test/durable-query-input}
+  spare: {kind: application}
+transformers:
+  query:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config: {query: "MATCH (n:Item) WHERE n.value > ${param:LIMIT} RETURN n.value AS value"}
+reactions:
+  watch: {kind: application, completion: accepted, inputs: [query]}
+"#;
+    let directory = tempfile::tempdir()?;
+    let store = Arc::new(RedbConfigurationStore::new(
+        directory.path().join("config.redb"),
+        [29; 32],
+    )?);
+    let input = Arc::new(FedInputFactory::new()?);
+    let built = Arc::new(AtomicUsize::new(0));
+    // The program supplies `spare` while the configuration declares it.
+    let open = |spare: bool| -> Result<drasi_lib::DrasiLibBuilder> {
+        let mut factories = lib_integration_tests::query_registry();
+        factories.register(input.clone())?;
+        let mut plugins = drasi_host_sdk::PluginRegistry::new();
+        plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+            drasi_index_rocksdb::provider::plugin()?,
+        )?)?;
+        let resources = drasi_host_sdk::management::HostManagementResources::new(
+            &plugins,
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )?
+        .with_storage_root(directory.path());
+        let built = built.clone();
+        let outputs = Outputs::default();
+        let builder = DrasiLib::builder()
+            .with_component_factories(factories)
+            .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+            .with_management_resources(Arc::new(resources))
+            .with_configuration_store(store.clone())
+            .with_application_component(
+                "watch",
+                move |context: drasi_lib::application::ApplicationContext| {
+                    built.fetch_add(1, Ordering::SeqCst);
+                    let (reaction, receiver) =
+                        drasi_lib::application::ApplicationReaction::channel_for(
+                            &context,
+                            std::num::NonZeroUsize::new(64).expect("capacity"),
+                        )?;
+                    outputs.lock().expect("outputs").push(receiver);
+                    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+                },
+            )
+            .with_definition_yaml(GRAPH);
+        if !spare {
+            return Ok(builder);
+        }
+        let handles = Arc::new(std::sync::Mutex::new(Vec::new()));
+        Ok(builder.with_application_component(
+            "spare",
+            move |context: drasi_lib::application::ApplicationContext| {
+                let (source, handle) = drasi_lib::application::ApplicationSource::channel_for(
+                    &context,
+                    std::num::NonZeroUsize::new(8).expect("capacity"),
+                )?;
+                handles.lock().expect("handles").push(handle);
+                Ok(ConstructedComponent::source(Box::new(source)))
+            },
+        ))
+    };
+    let settled = |core: &DrasiLib| {
+        let core = core.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    let status = core.reconcile_desired_state().await?;
+                    let committed = core.desired_configuration()?;
+                    if status.converged() && committed.pending_directives.is_empty() {
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?
+        }
+    };
+    let core = open(true)?.build().await?;
+    core.start().await?;
+    settled(&core).await?;
+    let seeded = core.desired_configuration()?.revision;
+    let watch = core
+        .component_by_name(&component_name("watch"))?
+        .id()
+        .clone();
+    let spare = core
+        .component_by_name(&component_name("spare"))?
+        .id()
+        .clone();
+    let before = built.load(Ordering::SeqCst);
+    let mut definition = core
+        .export_definition(drasi_lib::definition::ExportOptions::default())
+        .await?;
+    definition.sources.remove("spare");
+    let outcome = core
+        .apply_definition(
+            &definition,
+            ApplyOptions {
+                directives: vec![
+                    Directive::Replace(vec!["watch".into()]),
+                    Directive::EraseData(vec![DataTarget::Component("spare".into())]),
+                ],
+                ..ApplyOptions::default()
+            },
+        )
+        .await?;
+    assert_eq!(
+        outcome.change.directives,
+        [
+            ChangeDirective::Replace(vec![watch]),
+            ChangeDirective::EraseData(vec![DataTargetId::Component(spare)]),
+        ]
+    );
+    settled(&core).await?;
+    assert_eq!(built.load(Ordering::SeqCst), before + 1, "replaced once");
+    let permanent = core
+        .make_values_permanent(
+            PermanentValues::Parameters(vec!["LIMIT".into()]),
+            ApplyOptions::default(),
+        )
+        .await?;
+    assert_eq!(permanent.receipt.revision, outcome.receipt.revision + 1);
+    settled(&core).await?;
+    core.shutdown().await?;
+
+    let rebuilt = built.load(Ordering::SeqCst);
+    let reopened = open(false)?.build().await?;
+    let committed = reopened.desired_configuration()?;
+    assert!(committed.pending_directives.is_empty());
+    assert!(committed.pending_updates.is_empty());
+    assert!(committed.desired.parameters.is_empty());
+    assert_eq!(
+        reopened.configuration_changes(seeded).await?,
+        [outcome.change, permanent.change]
+    );
+    reopened.start().await?;
+    settled(&reopened).await?;
+    assert_eq!(
+        built.load(Ordering::SeqCst),
+        rebuilt + 1,
+        "a reopened instance builds `watch` once, and does not replace it again"
+    );
     reopened.shutdown().await?;
     Ok(())
 }

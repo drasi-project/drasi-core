@@ -10,8 +10,8 @@
 //! - Law 3: compiling an export of a stored state gives that state back,
 //!   apart from the IDs DrasiLib assigns; with an exact export, including
 //!   them.
-//! - Law 4 (applying `export(current)` to its own instance is an empty
-//!   change) needs the apply of section 8.2; its diff side is in `diff`.
+//! - Law 4: applying `export(current)` to the instance it came from, as a
+//!   whole graph or as a merge, is an empty change and keeps the revision.
 //!
 //! Seeding is compiling and storing: the stored state is the compiled one in
 //! the form the configuration store keeps ([`DesiredInstance::normalized`]).
@@ -388,4 +388,233 @@ fn the_normal_form_document_exports_in_normal_form() {
         value["reactions"]["log"]["inputs"],
         serde_json::json!(["late-orders"])
     );
+}
+
+/// An instance seeded from `definition` in the test host, without starting
+/// it: application components are declared with constructors that build
+/// nothing, and application stores and secret stores are supplied.
+async fn seeded_instance(
+    definition: &GraphDefinition,
+    directory: &std::path::Path,
+) -> anyhow::Result<drasi_lib::DrasiLib> {
+    use drasi_host_sdk::management::{ApplicationProvider, HostManagementResources};
+    use drasi_lib::definition::APPLICATION_KIND;
+    let host = host();
+    let mut resources =
+        HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?
+            .with_storage_root(directory.join("storage"));
+    for (name, store) in &definition.storage {
+        if store.kind == APPLICATION_KIND {
+            resources = resources.with_application_provider(
+                name,
+                ApplicationProvider::Indexes(std::sync::Arc::new(
+                    drasi_index_rocksdb::testing::provider(directory.join(name)),
+                )),
+            )?;
+        }
+    }
+    for (name, store) in &definition.secret_stores {
+        if store.kind == APPLICATION_KIND {
+            resources = resources.with_application_provider(
+                name,
+                ApplicationProvider::SecretStore(std::sync::Arc::new(NoSecrets)),
+            )?;
+        }
+    }
+    let temporary = directory.join("temporary");
+    std::fs::create_dir_all(&temporary)?;
+    let mut builder = drasi_lib::DrasiLib::builder()
+        .with_component_factories(host.factories.clone())
+        .with_provider_registry(host.plugins.provider_registry()?.definition_registry()?)
+        .with_management_resources(std::sync::Arc::new(resources))
+        .with_temporary_directory(temporary)
+        .with_parameters(parameters(definition))
+        .with_definition(definition.clone());
+    for name in application_components(definition) {
+        builder = builder.with_application_component(
+            &name,
+            |_: drasi_lib::application::ApplicationContext| {
+                anyhow::bail!("law 4 builds no application component")
+            },
+        );
+    }
+    Ok(builder.build().await?)
+}
+
+/// The documents whose `instance.telemetry` needs a host metric
+/// registration or a distributed trace adapter, which this process does not
+/// have, so no instance of them is built here; their export and diff are
+/// checked by the other laws and by `diff`.
+const UNRUNNABLE_TELEMETRY: &[&str] = &[
+    "coverage/instance.yaml",
+    "drasi-core/examples/lib/observability.follow.yaml",
+    "drasi-core/examples/lib/observability.latency.yaml",
+    "drasi-core/examples/lib/observability.postgres.yaml",
+    "drasi-server/examples/observability/drasi-server.yaml",
+    "drasi-server/examples/observability/postgres-config.yaml",
+];
+
+/// An application secret store with no secrets: law 4 builds no component
+/// that reads one.
+struct NoSecrets;
+
+#[async_trait::async_trait]
+impl drasi_lib::graph::ConfigurationResolver for NoSecrets {
+    fn validate_reference(&self, _key: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn resolve(&self, key: &str) -> anyhow::Result<Value> {
+        anyhow::bail!("no secret `{key}`")
+    }
+}
+
+#[tokio::test]
+async fn law_4_applying_the_export_of_an_instance_changes_nothing() {
+    use drasi_lib::management::{ApplyMode, ApplyOptions};
+    let documents = tier_two();
+    let mut failures = Vec::new();
+    for document in &documents {
+        let definition = document.load();
+        let directory = temporary_directory();
+        let outcome = async {
+            let core = match seeded_instance(&definition, directory.path()).await {
+                Ok(core) => core,
+                Err(error)
+                    if UNRUNNABLE_TELEMETRY.contains(&document.name.as_str())
+                        && format!("{error:#}").contains("invalid telemetry settings") =>
+                {
+                    return Ok(Vec::new())
+                }
+                Err(error) => return Err(error),
+            };
+            let revision = core.desired_configuration()?.revision;
+            let export = core.export_definition(ExportOptions::default()).await?;
+            let mut problems = Vec::new();
+            for mode in [ApplyMode::Replace, ApplyMode::Merge] {
+                let options = ApplyOptions {
+                    mode,
+                    ..ApplyOptions::default()
+                };
+                let preview = core.preview_definition(&export, &options).await?;
+                let applied = core.apply_definition(&export, options).await?;
+                for (what, change) in [("preview", &preview), ("apply", &applied.change)] {
+                    if !change.operations.is_empty() {
+                        problems.push(format!(
+                            "{mode:?} {what}: {}",
+                            serde_json::to_string(&change.operations)?
+                        ));
+                    }
+                }
+                if applied.receipt.revision != revision {
+                    problems.push(format!(
+                        "{mode:?}: the revision moved from {revision} to {}",
+                        applied.receipt.revision
+                    ));
+                }
+            }
+            core.shutdown().await?;
+            Ok::<_, anyhow::Error>(problems)
+        }
+        .await;
+        match outcome {
+            Ok(problems) if problems.is_empty() => {}
+            Ok(problems) => {
+                failures.push(format!("{}:\n  {}", document.name, problems.join("\n  ")))
+            }
+            Err(error) => failures.push(format!("{}: {error:#}", document.name)),
+        }
+    }
+    report("law 4", documents.len(), failures);
+}
+
+/// A reaction whose factory binds its own inputs cannot change its inputs
+/// once it is built (7.3): the apply is refused at the inputs, and the
+/// `replace` directive recreates it with them.
+#[tokio::test]
+async fn new_inputs_of_a_built_reaction_need_replace() -> anyhow::Result<()> {
+    use drasi_contracts::configuration_change::{ChangeDirective, Directive};
+    use drasi_lib::management::ApplyOptions;
+    const GRAPH: &str = r#"
+version: 1
+sources:
+  feed:
+    kind: drasi.standard/mock
+    config: {intervalMs: 60000, dataType: {type: generic}}
+transformers:
+  first:
+    kind: drasi.query/indexed
+    inputs: [feed]
+    bootstrap: none
+    config: {query: "MATCH (n) RETURN elementId(n) AS id"}
+  second:
+    kind: drasi.query/indexed
+    inputs: [feed]
+    bootstrap: none
+    config: {query: "MATCH (n) RETURN count(n) AS n"}
+reactions:
+  logger:
+    kind: drasi.standard/log
+    inputs: [first]
+"#;
+    let directory = temporary_directory();
+    let definition = GraphDefinition::from_yaml(GRAPH)?;
+    let core = seeded_instance(&definition, directory.path()).await?;
+    let logger = core
+        .component_by_name(&drasi_lib::ComponentName::try_new("logger")?)?
+        .id()
+        .clone();
+    // The refusal is for a running reaction, so start it and wait until it runs.
+    core.start().await?;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while core.get_reaction_status_by_id(&logger).await? != drasi_lib::ComponentStatus::Running
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    let moved = GraphDefinition::from_yaml(&GRAPH.replace("inputs: [first]", "inputs: [second]"))?;
+    let error = core
+        .apply_definition(&moved, ApplyOptions::default())
+        .await
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("new inputs of a built reaction are refused"))?;
+    let refusal = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<drasi_lib::definition::DefinitionError>())
+        .ok_or_else(|| anyhow::anyhow!("a located refusal: {error:#}"))?;
+    assert_eq!(
+        refusal
+            .issues
+            .iter()
+            .map(|issue| issue.location.as_str())
+            .collect::<Vec<_>>(),
+        ["reactions.logger.inputs"]
+    );
+    let outcome = core
+        .apply_definition(
+            &moved,
+            ApplyOptions {
+                directives: vec![Directive::Replace(vec!["logger".into()])],
+                ..ApplyOptions::default()
+            },
+        )
+        .await?;
+    assert_eq!(
+        outcome.change.directives,
+        [ChangeDirective::Replace(vec![logger])]
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            let status = core.reconcile_desired_state().await?;
+            anyhow::ensure!(status.error.is_none(), "{status:?}");
+            if core.desired_configuration()?.pending_updates.is_empty() {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await??;
+    core.shutdown().await?;
+    Ok(())
 }

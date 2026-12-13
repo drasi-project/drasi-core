@@ -285,13 +285,15 @@ impl Factory {
 
     fn definition(&self, label: &str, setting: &str) -> drasi_lib::management::ComponentDefinition {
         drasi_lib::management::ComponentDefinition {
-            id: None,
+            section: drasi_lib::definition::RoleSection::Services,
             name: drasi_lib::ComponentName::try_new(label).expect("fixture component name"),
-            implementation: self.descriptor.implementation.clone(),
-            configuration: json!({"setting": setting}).into(),
-            dependencies: BTreeMap::new(),
-            streams: BTreeMap::new(),
-            lifecycle: LifecyclePolicy { auto_start: false },
+            entry: drasi_lib::definition::ComponentEntry {
+                kind: self.descriptor.implementation.name.to_string(),
+                version: Some(self.descriptor.implementation.version.to_string()),
+                config: json!({"setting": setting}).as_object().cloned(),
+                auto_start: Some(false),
+                ..Default::default()
+            },
         }
     }
 }

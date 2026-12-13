@@ -377,13 +377,15 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         0,
         "create",
         ComponentDefinition {
+            section: drasi_lib::definition::RoleSection::Services,
             name: name("consumer"),
-            id: None,
-            implementation: factory.0.implementation.clone(),
-            configuration: serde_json::json!({}).into(),
-            dependencies: BTreeMap::new(),
-            streams: BTreeMap::new(),
-            lifecycle: LifecyclePolicy { auto_start: false },
+            entry: drasi_lib::definition::ComponentEntry {
+                kind: factory.0.implementation.name.to_string(),
+                version: Some(factory.0.implementation.version.to_string()),
+                config: serde_json::json!({}).as_object().cloned(),
+                auto_start: Some(false),
+                ..Default::default()
+            },
         },
     )
     .await?;

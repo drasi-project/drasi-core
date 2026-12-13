@@ -58,9 +58,14 @@ validation, acceptance and realization:
 
 - `apply_configuration(revision, request_id, ConfigurationRequest)` accepts
   optional replacement `desired` records plus `additions`. Each addition is a
-  `NewComponentDefinition::Component` or `::Ordinary` with an optional ID.
-- `create_managed_component` and `create_managed_ordinary_component` submit
-  one-element batches through that path.
+  `NewComponentDefinition::Component`: a graph definition's component entry
+  under its name and role section (`ComponentDefinition`), with an optional
+  `id`, applied as a one-entry merge, so it may name the instance's
+  components, stores and providers.
+- `create_managed_component` submits a one-element batch through that path.
+- `apply_definition`, `preview_definition` and `make_values_permanent` compile
+  a whole definition (or a merge) against the current configuration and take
+  the same path (specification 7, 8.2).
 - `create_managed_components(revision, request_id, |ids| ...)` builds a complete
   `DesiredTopology` of factory/resource recipes. Its callback declares
   configuration only; actual construction follows acceptance.
@@ -275,8 +280,8 @@ component recipes is separate from selecting an query default.
 An empty/source-only instance needs no query factory. See the
 [query plugin guide](../../components/transformers/query/README.md).
 
-`create_component` accepts a `ComponentDefinition`, assigning
-its UUID before factory construction. `add_component` accepts a
+`create_component` accepts a `ComponentDefinition` (a definition's component
+entry), assigning its UUID before factory construction. `add_component` accepts a
 `ComponentAddition` declaration whose caller-chosen UUID requires external-ID
 opt-in. Handles can represent declarations
 waiting for dependencies. `ComponentAddition::declaration` can precede factory registration.

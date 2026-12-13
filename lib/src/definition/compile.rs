@@ -72,7 +72,7 @@ mod values;
 
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
 pub(super) use normal::{input_entry, secret_reference};
-pub(super) use values::CONFIGURATION_RESOURCE;
+pub(crate) use values::CONFIGURATION_RESOURCE;
 
 /// The kinds DrasiLib generates itself; a definition never names one.
 pub(super) const INTERNAL_KINDS: [&str; 2] =
@@ -104,6 +104,10 @@ pub struct CompileContext<'a> {
     /// The directory where this instance may create temporary content, when
     /// the program gave one.
     pub temporary_directory: Option<&'a Path>,
+    /// Whether this process accepts component IDs DrasiLib did not
+    /// allocate, which a builder call may set for the process (3.8); `None`
+    /// takes the definition's `instance.allowExternalComponentIds`.
+    pub(crate) external_ids: Option<bool>,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
@@ -123,7 +127,14 @@ impl<'a> CompileContext<'a> {
             application_components: &NO_NAMES,
             parameters: &NO_VALUES,
             temporary_directory: None,
+            external_ids: None,
         }
+    }
+
+    /// This process's policy for component IDs DrasiLib did not allocate.
+    pub(crate) fn with_external_ids(mut self, allowed: bool) -> Self {
+        self.external_ids = Some(allowed);
+        self
     }
 
     /// The parameter values given for this run
@@ -175,7 +186,7 @@ pub fn compile(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
 ) -> Result<DesiredInstance, DefinitionError> {
-    compile_into(definition, context, None, Mode::Compile).map(|(desired, _)| desired)
+    compile_into(definition, context, None, Mode::Compile, &[]).map(|(desired, _)| desired)
 }
 
 /// The normal form of `definition` (3.13): the definition as written, with
@@ -199,7 +210,7 @@ pub fn normalize(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
 ) -> Result<GraphDefinition, DefinitionError> {
-    compile_into(definition, context, None, Mode::Normalize).map(|(_, normal)| normal)
+    compile_into(definition, context, None, Mode::Normalize, &[]).map(|(_, normal)| normal)
 }
 
 /// Whether a compile is for a run, or only to learn a definition's normal
@@ -229,7 +240,194 @@ pub fn compile_with_ids(
     context: &CompileContext<'_>,
     ids: &mut g::ComponentIds,
 ) -> Result<DesiredInstance, DefinitionError> {
-    compile_into(definition, context, Some(ids), Mode::Compile).map(|(desired, _)| desired)
+    compile_into(definition, context, Some(ids), Mode::Compile, &[]).map(|(desired, _)| desired)
+}
+
+/// A component of the current state that a merge keeps as it is (7.8):
+/// the merged entries may name it. Its entry holds what naming it needs.
+pub(crate) struct Kept {
+    section: RoleSection,
+    name: String,
+    entry: ComponentEntry,
+    component: g::DesiredComponent,
+    journal: Option<inputs::Journal>,
+}
+
+/// Compiles the entries of `definition` merged into the current state of
+/// `context` (7.8): nothing the definition does not mention is compiled
+/// again. A name in `inputs`, `controlInputs`, `bootstrap`, `storage`,
+/// `identity` or a position that names a component resolves to the
+/// definition's entry, else to what the instance has: its components (by
+/// their stored IDs, ports and streams), its declared stores and providers
+/// and its parameters. The stored `defaults` and `instance` apply; the
+/// definition may write them only as they are.
+///
+/// The result holds the instance-wide parts of the merged state (providers,
+/// parameters, `defaults`, `instance`) and, for the entries only, their
+/// components, generated components, connections, resources and records;
+/// the caller lays it over the current state.
+///
+/// # Errors
+///
+/// As for [`compile_with_ids`]; also `instance` or `defaults` that differ
+/// from the stored ones, and a name an entry takes from a kept component.
+pub(crate) fn compile_merge(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+    ids: &mut g::ComponentIds,
+) -> Result<DesiredInstance, DefinitionError> {
+    let Some(current) = context.current else {
+        return compile_with_ids(definition, context, ids);
+    };
+    let frame = super::frame(current, context);
+    let mut merged = definition.clone();
+    merged.parameters = frame.parameters;
+    merged.parameters.extend(definition.parameters.clone());
+    merged.instance = definition.instance.clone().or(frame.instance);
+    merged.defaults = definition.defaults.clone().or(frame.defaults);
+    let named: BTreeSet<&String> = definition
+        .storage
+        .keys()
+        .chain(definition.secret_stores.keys())
+        .chain(definition.identity_providers.keys())
+        .collect();
+    for (name, entry) in frame.storage {
+        if !named.contains(&name) {
+            merged.storage.insert(name, entry);
+        }
+    }
+    for (name, entry) in frame.secret_stores {
+        if !named.contains(&name) {
+            merged.secret_stores.insert(name, entry);
+        }
+    }
+    for (name, entry) in frame.identity_providers {
+        if !named.contains(&name) {
+            merged.identity_providers.insert(name, entry);
+        }
+    }
+    let kept = kept(current);
+    let (desired, _) = compile_into(&merged, context, Some(ids), Mode::Compile, &kept)?;
+    let mut issues = Vec::new();
+    if definition.instance.is_some() && desired.instance != current.instance {
+        issues.push(DefinitionIssue::new(
+            "instance",
+            "`instance` describes the whole instance: a merge may write it only as the instance has it; apply the whole definition to change it",
+        ));
+    }
+    if definition.defaults.is_some() && desired.defaults != current.defaults {
+        issues.push(DefinitionIssue::new(
+            "defaults",
+            "`defaults` describes the whole instance: a merge may write it only as the instance has it; apply the whole definition to change it",
+        ));
+    }
+    if issues.is_empty() {
+        Ok(desired)
+    } else {
+        Err(DefinitionError { issues })
+    }
+}
+
+/// The declared components of `current`, as a merge can name them.
+fn kept(current: &DesiredInstance) -> Vec<Kept> {
+    let topology = &current.topology;
+    let names: BTreeMap<&g::ComponentId, &g::DesiredComponent> = topology
+        .components
+        .iter()
+        .map(|component| (component.descriptor.id(), component))
+        .collect();
+    topology
+        .components
+        .iter()
+        .filter(|component| {
+            current
+                .configuration
+                .origin(component.descriptor.id())
+                .is_none()
+        })
+        .map(|component| {
+            let id = component.descriptor.id();
+            let section = RoleSection::of(component.role);
+            let bindings = current
+                .configuration
+                .components
+                .get(id)
+                .map(|record| record.bindings.clone())
+                .unwrap_or_default();
+            let (kind, version) = match &component.construction {
+                g::ComponentConstruction::Factory(specification)
+                    if !crate::application::kinds::is_application(
+                        &specification.implementation,
+                    ) =>
+                {
+                    (
+                        specification.implementation.name.to_string(),
+                        Some(specification.implementation.version.to_string()),
+                    )
+                }
+                _ => (APPLICATION_KIND.to_owned(), None),
+            };
+            let bootstrap = topology.relationships.iter().find_map(|edge| {
+                let provider = names.get(&edge.definition.from.component)?;
+                (edge.definition.to.component == *id
+                    && provider.role == g::ComponentRole::BootstrapProvider)
+                    .then(|| {
+                        super::BootstrapEntry::Provider(super::BootstrapProvider {
+                            provider: provider.name.to_string(),
+                            pipe: None,
+                        })
+                    })
+            });
+            let journal =
+                current
+                    .configuration
+                    .resource_origins
+                    .iter()
+                    .find_map(|(resource, origin)| {
+                        let ResourceOrigin::Channel { component, .. } = origin else {
+                            return None;
+                        };
+                        let Some(g::ResourceEntry::Qos {
+                            channel,
+                            recovery:
+                                Some(drasi_contracts::resources::QosRecovery::Admission { .. }),
+                            ..
+                        }) = topology.resource_configurations.get(resource)
+                        else {
+                            return None;
+                        };
+                        (component == id).then(|| inputs::Journal {
+                            resource: resource.clone(),
+                            definition: g::QosChannelDefinition {
+                                stream: channel.stream.clone(),
+                                capacity: channel.capacity,
+                                durable: channel.durable,
+                                retention: channel.retention.into(),
+                            },
+                            field: Location::root()
+                                .key(section.key())
+                                .key(component.as_str())
+                                .key("admission"),
+                        })
+                    });
+            Kept {
+                section,
+                name: component.name.to_string(),
+                entry: ComponentEntry {
+                    kind,
+                    version,
+                    id: Some(id.clone()),
+                    storage: bindings.storage,
+                    admission: bindings.admission,
+                    publication: bindings.publication,
+                    bootstrap,
+                    ..ComponentEntry::default()
+                },
+                component: component.clone(),
+                journal,
+            }
+        })
+        .collect()
 }
 
 fn compile_into(
@@ -237,6 +435,7 @@ fn compile_into(
     context: &CompileContext<'_>,
     ids: Option<&mut g::ComponentIds>,
     mode: Mode,
+    kept: &[Kept],
 ) -> Result<(DesiredInstance, GraphDefinition), DefinitionError> {
     let run = Run {
         declarations: &definition.parameters,
@@ -247,6 +446,7 @@ fn compile_into(
     settings.definition(&mut resolved);
     let mut compiler = Compiler::new(&resolved, definition, context);
     compiler.mode = mode;
+    compiler.kept = kept;
     compiler.issues.extend(run.undeclared());
     compiler.issues.extend(settings.issues);
     compiler.expressions = settings.expressions;
@@ -257,6 +457,7 @@ fn compile_into(
     compiler.declare();
     let mut ids = ids;
     compiler.identify(ids.as_deref_mut());
+    compiler.keep();
     compiler.describe();
     compiler.admission();
     compiler.connect();
@@ -317,6 +518,9 @@ struct Member<'d> {
     facts: Vec<inputs::InputFacts>,
     /// The input connections in rank order, when nothing else keeps it.
     order: Vec<g::EdgeDefinition>,
+    /// A component of the current state a merge keeps as it is: it can be
+    /// named, and is compiled no further.
+    kept: bool,
 }
 
 impl Member<'_> {
@@ -387,6 +591,8 @@ pub(super) struct Compiler<'d, 'c> {
     /// name, so that every description of the component gives it one ID.
     new_step_ids: std::cell::RefCell<BTreeMap<(usize, String), g::ComponentId>>,
     mode: Mode,
+    /// The components of the current state a merge keeps.
+    kept: &'d [Kept],
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
@@ -423,6 +629,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             scheduled: Vec::new(),
             new_step_ids: Default::default(),
             mode: Mode::Compile,
+            kept: &[],
         }
     }
 
@@ -488,6 +695,13 @@ impl<'d, 'c> Compiler<'d, 'c> {
     }
 
     fn allows_external_ids(&self) -> bool {
+        self.context
+            .external_ids
+            .unwrap_or_else(|| self.written_external_ids())
+    }
+
+    /// The definition's `instance.allowExternalComponentIds`.
+    fn written_external_ids(&self) -> bool {
         self.definition
             .instance
             .as_ref()
@@ -520,7 +734,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 .as_ref()
                 .and_then(|instance| instance.allow_external_component_ids)
                 .unwrap_or(false);
-            if stored != self.allows_external_ids() {
+            if stored != self.written_external_ids() {
                 self.issue(
                     &location.key("allowExternalComponentIds"),
                     format!(
@@ -634,6 +848,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 journal: None,
                 facts: Vec::new(),
                 order: Vec::new(),
+                kept: false,
             };
             if let Err(error) = g::ComponentName::try_new(name.as_str()) {
                 self.issue(&location, format!("invalid component name: {error}"));
@@ -997,6 +1212,74 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
     }
 
+    /// Adds the components of the current state a merge keeps, which no
+    /// entry matched, so that the entries can name them (7.8).
+    fn keep(&mut self) {
+        let claimed: BTreeSet<g::ComponentId> = self
+            .members
+            .iter()
+            .filter_map(|member| member.id.clone())
+            .collect();
+        let kept = self.kept;
+        for kept in kept {
+            let id = kept.component.descriptor.id();
+            if claimed.contains(id) {
+                continue;
+            }
+            if let Some(&other) = self.by_name.get(&kept.name) {
+                let location = self.members[other].location.clone();
+                self.issue(
+                    &location,
+                    format!(
+                        "`{}` is the name of component {id}, which the merge keeps; a name belongs to one component",
+                        kept.name
+                    ),
+                );
+                continue;
+            }
+            let (factory, specification) = match &kept.component.construction {
+                g::ComponentConstruction::Factory(specification) => (
+                    self.context
+                        .factories
+                        .get(&specification.implementation)
+                        .cloned(),
+                    Some(specification.clone()),
+                ),
+                g::ComponentConstruction::External { .. } => (None, None),
+            };
+            let store = kept
+                .entry
+                .storage
+                .clone()
+                .unwrap_or_else(|| self.default_store(kept.section));
+            self.by_name.insert(kept.name.clone(), self.members.len());
+            self.ids.insert(kept.name.clone(), id.clone());
+            self.members.push(Member {
+                section: kept.section,
+                name: &kept.name,
+                entry: &kept.entry,
+                location: Location::root().key(kept.section.key()).key(&kept.name),
+                factory,
+                application: kept.entry.kind == APPLICATION_KIND,
+                valid: true,
+                config_refused: false,
+                id: Some(id.clone()),
+                config: BTreeMap::new(),
+                derived: BTreeMap::new(),
+                specification,
+                descriptor: Some(kept.component.descriptor.clone()),
+                streams: kept.component.streams.clone(),
+                inputs: Vec::new(),
+                bootstrap: false,
+                store,
+                journal: kept.journal.clone(),
+                facts: Vec::new(),
+                order: Vec::new(),
+                kept: true,
+            });
+        }
+    }
+
     /// Records a generated resource entry.
     fn resource(
         &mut self,
@@ -1064,6 +1347,9 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
         let mut locations = BTreeMap::new();
         for member in std::mem::take(&mut self.members) {
+            if member.kept {
+                continue;
+            }
             let (Some(id), Some(descriptor)) = (member.id.clone(), member.descriptor.clone())
             else {
                 continue;
@@ -1194,8 +1480,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
         topology
             .components
             .sort_by(|left, right| left.descriptor.id().cmp(right.descriptor.id()));
-        if let Err(error) = topology.validate_structure() {
-            return Err(self.graph_error(&topology, &error.to_string(), &locations));
+        // A merge's topology holds only its entries; the state it is laid
+        // over is checked whole.
+        if self.kept.is_empty() {
+            if let Err(error) = topology.validate_structure() {
+                return Err(self.graph_error(&topology, &error.to_string(), &locations));
+            }
         }
         let mut providers = std::mem::take(&mut self.providers);
         providers
@@ -1203,7 +1493,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
         let desired = DesiredInstance {
             version: crate::management::DESIRED_INSTANCE_VERSION,
             topology,
-            retirement: None,
             providers,
             defaults: normal.defaults.clone(),
             instance: normal.instance.clone(),

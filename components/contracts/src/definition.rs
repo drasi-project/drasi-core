@@ -85,8 +85,10 @@ pub struct GraphDefinition {
 }
 
 /// A role section of a definition. Each section is a role of
-/// [`crate::ComponentRole`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// [`crate::ComponentRole`]. It serializes as its key in a definition
+/// (`sources`, `bootstrapProviders`, ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum RoleSection {
     /// `sources`.
     Sources,

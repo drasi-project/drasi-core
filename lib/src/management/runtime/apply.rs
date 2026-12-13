@@ -1,0 +1,292 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Preparing a definition request against the current configuration: the
+//! compile (7.2), its directives and the refusals of 7.3, and the preview
+//! that stops before the commit.
+
+use super::*;
+use crate::definition::{CompileContext, DefinitionError, DefinitionIssue};
+use crate::management::apply::{self as requests, ApplyMode, DefinitionRequest};
+use drasi_contracts::configuration_change::DataTargetId;
+
+/// A definition request compiled against the current configuration.
+pub(super) struct Prepared {
+    /// The whole proposed desired state.
+    pub(super) desired: DesiredInstance,
+    /// The request's directives, by ID.
+    pub(super) directives: Vec<ChangeDirective>,
+    /// The removed components whose data the request erases.
+    pub(super) erase: BTreeSet<ComponentId>,
+}
+
+impl Driver {
+    /// Compiles `request` against the current configuration, taking new IDs
+    /// from `ids`, and checks it: its directives name what they apply to,
+    /// it removes no durable data without a directive (7.2), and it makes
+    /// none of the changes 7.3 refuses. Every problem is reported at its
+    /// place in the definition.
+    pub(super) fn prepare_definition(
+        &self,
+        request: &DefinitionRequest,
+        ids: &mut ComponentIds,
+        control: &GraphControl,
+    ) -> Result<Prepared> {
+        let current = &self.current.desired;
+        let providers = &self.temporary.providers;
+        let proposed = match request {
+            DefinitionRequest::Apply {
+                definition, mode, ..
+            } => self.compile_definition(
+                definition,
+                current,
+                *mode == ApplyMode::Merge,
+                control,
+                ids,
+            )?,
+            DefinitionRequest::Permanent { selection, .. } => {
+                let run = super::super::references::Run {
+                    declarations: &current.parameters,
+                    parameters: &self.parameters,
+                };
+                requests::make_permanent(current, &self.factories, providers, &run, selection)?
+            }
+        };
+        let directives = requests::directive_ids(request.directives(), current, &proposed)?;
+        let mut issues = self.refused_updates(&proposed, &directives, control);
+        if let Err(error) = requests::check_removed_data(current, &proposed, &directives, providers)
+        {
+            issues.extend(error.issues);
+        }
+        if !issues.is_empty() {
+            return Err(DefinitionError { issues }.into());
+        }
+        let erase = directives
+            .iter()
+            .flat_map(|directive| match directive {
+                ChangeDirective::EraseData(targets) => targets
+                    .iter()
+                    .filter_map(|target| match target {
+                        DataTargetId::Component(id) => Some(id.clone()),
+                        DataTargetId::Store(_) => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        Ok(Prepared {
+            desired: proposed,
+            directives,
+            erase,
+        })
+    }
+
+    /// Compiles `definition` against `base`: as the whole graph, or merged
+    /// into it (7.8) and laid over it. Parameter values and application
+    /// constructors count only for what the compiled definition declares: a
+    /// constructor stays supplied after its component is removed.
+    pub(super) fn compile_definition(
+        &self,
+        definition: &crate::definition::GraphDefinition,
+        base: &DesiredInstance,
+        merge: bool,
+        control: &GraphControl,
+        ids: &mut ComponentIds,
+    ) -> Result<DesiredInstance> {
+        let declared = |name: &String| {
+            definition.parameters.contains_key(name) || merge && base.parameters.contains_key(name)
+        };
+        let parameters: BTreeMap<String, serde_json::Value> = self
+            .parameters
+            .iter()
+            .filter(|(name, _)| declared(name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let applications: BTreeSet<String> = self
+            .applications
+            .names()
+            .into_iter()
+            .filter(|name| {
+                definition.components().any(|(_, each, entry)| {
+                    each == name && entry.kind == crate::definition::APPLICATION_KIND
+                })
+            })
+            .collect();
+        let directory = self
+            .temporary
+            .area
+            .as_ref()
+            .map(|area| area.directory().to_path_buf());
+        let mut context = CompileContext::new(&self.factories, &self.instance_id)
+            .with_provider_registry(&self.temporary.providers)
+            .with_parameters(&parameters)
+            .with_application_components(&applications)
+            .with_current(base)
+            .with_external_ids(control.allows_external_component_ids());
+        if let Some(directory) = &directory {
+            context = context.with_temporary_directory(directory);
+        }
+        if merge {
+            let compiled = crate::definition::compile_merge(definition, &context, ids)?;
+            Ok(requests::overlay(base, compiled))
+        } else {
+            Ok(crate::definition::compile_with_ids(
+                definition, &context, ids,
+            )?)
+        }
+    }
+
+    /// The changes of a request to `proposed` that 7.3 refuses, each at the
+    /// component it changes: a version-only change; an application
+    /// component changed other than by a rename, unless `replace` builds it
+    /// again; a second update of a component whose earlier update is
+    /// incomplete; and new inputs of a created component whose factory binds
+    /// its own inputs, unless `replace` recreates it.
+    fn refused_updates(
+        &self,
+        proposed: &DesiredInstance,
+        directives: &[ChangeDirective],
+        control: &GraphControl,
+    ) -> Vec<DefinitionIssue> {
+        let current = &self.current.desired;
+        let directed = |replace: bool| -> BTreeSet<&ComponentId> {
+            directives
+                .iter()
+                .flat_map(|directive| match (directive, replace) {
+                    (ChangeDirective::Replace(ids), true)
+                    | (ChangeDirective::Restart(ids), false) => ids.iter().collect(),
+                    _ => Vec::new(),
+                })
+                .collect()
+        };
+        let (replace, restart) = (directed(true), directed(false));
+        let publication = control.registry_snapshot();
+        let mut issues = Vec::new();
+        for after in &proposed.topology.components {
+            let id = after.descriptor.id();
+            let Some(before) = current
+                .topology
+                .components
+                .iter()
+                .find(|component| component.descriptor.id() == id)
+            else {
+                continue;
+            };
+            let (ComponentConstruction::Factory(old), ComponentConstruction::Factory(new)) =
+                (&before.construction, &after.construction)
+            else {
+                continue;
+            };
+            let location = requests::component_location(proposed, id).unwrap_or_default();
+            let name = &after.name;
+            if old.implementation.name == new.implementation.name
+                && old.implementation.version != new.implementation.version
+            {
+                issues.push(DefinitionIssue::new(
+                    format!("{location}.version"),
+                    format!(
+                        "component `{name}` is version {} of kind `{}`; a component's version cannot change in place (CW-95)",
+                        old.implementation.version, old.implementation.name
+                    ),
+                ));
+                continue;
+            }
+            let changed = old != new
+                || before.descriptor != after.descriptor
+                || before.role != after.role
+                || before.streams != after.streams;
+            if changed
+                && !replace.contains(id)
+                && crate::application::kinds::is_application(&old.implementation)
+            {
+                issues.push(DefinitionIssue::new(
+                    location.clone(),
+                    format!(
+                        "application component `{name}` cannot change in place, only be renamed; the `replace` directive builds it again"
+                    ),
+                ));
+                continue;
+            }
+            if changed || replace.contains(id) || restart.contains(id) {
+                if let Some(pending) = self
+                    .current
+                    .pending_updates
+                    .iter()
+                    .find(|pending| &pending.component_id == id)
+                {
+                    issues.push(DefinitionIssue::new(
+                        location.clone(),
+                        format!(
+                            "component `{name}` has an incomplete accepted update (operation {}); it can be updated again once that update completes",
+                            pending.operation_id
+                        ),
+                    ));
+                    continue;
+                }
+            }
+            let created = publication
+                .observed
+                .components
+                .get(id)
+                .is_some_and(|node| node.realization == RealizationState::Created);
+            if created
+                && !replace.contains(id)
+                && self
+                    .factories
+                    .get(&old.implementation)
+                    .is_some_and(|factory| factory.binds_inputs())
+                && update_planning::input_descriptions(&current.topology, id)
+                    != update_planning::input_descriptions(&proposed.topology, id)
+            {
+                issues.push(DefinitionIssue::new(
+                    format!("{location}.inputs"),
+                    format!(
+                        "component `{name}` binds its own inputs, which cannot change while it is built (CW-94); the `replace` directive recreates it with its new inputs"
+                    ),
+                ));
+            }
+        }
+        issues
+    }
+
+    /// The change `request` would make, computed as an accepted request's
+    /// is, without committing anything or allocating IDs for good.
+    pub(super) async fn preview(
+        &mut self,
+        request: DefinitionRequest,
+        expected: Option<u64>,
+        request_id: Option<String>,
+    ) -> Result<ConfigurationChange> {
+        anyhow::ensure!(
+            !self.shutdown.load(Ordering::Acquire),
+            ManagementError::Closed
+        );
+        self.settle_realization().await?;
+        self.refresh_committed().await?;
+        if let Some(expected) = expected {
+            anyhow::ensure!(
+                expected == self.current.revision,
+                ManagementError::RevisionConflict {
+                    expected,
+                    actual: self.current.revision,
+                }
+            );
+        }
+        let request_id = request_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let control = self.graph.get().await?.control();
+        let mut ids = ComponentIds::for_request(control.allows_external_component_ids(), None);
+        let prepared = self.prepare_definition(&request, &mut ids, &control)?;
+        let desired = self.normalize_desired(prepared.desired)?;
+        let (updates, _) = self
+            .assess_transition(&desired, &request_id, &prepared.directives)
+            .await?;
+        let change = super::super::configuration_change(
+            &self.current,
+            &desired,
+            &request_id,
+            &updates,
+            prepared.directives,
+        )?;
+        Ok(change.unwrap_or_else(|| requests::empty_change(self.current.revision, &request_id)))
+    }
+}

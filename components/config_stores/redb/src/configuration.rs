@@ -20,9 +20,9 @@ use chacha20poly1305::{
 use drasi_contracts::configuration_change::ConfigurationChange;
 use drasi_lib::management::{
     journal, AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate,
-    CommittedConfiguration, ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
-    ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
-    DesiredInstance, InitialConfiguration, ManagementError,
+    AcceptedDirective, CommittedConfiguration, ComponentUpdateCompletion, ConfigurationSeed,
+    ConfigurationSession, ConfigurationSnapshotSummary, ConfigurationStore,
+    ConfigurationStoreGuarantees, DesiredInstance, InitialConfiguration, ManagementError,
 };
 use redb::{Database, Durability, ReadableTable, TableDefinition};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -315,15 +315,16 @@ fn unseal_bytes(cipher: &XChaCha20Poly1305, context: &str, bytes: &[u8]) -> Resu
 }
 
 /// An instance's committed state as stored. Its incomplete component updates
-/// are not a list of their own: they are the planned updates of the journal
-/// entries `open` names, less the operations marked complete there.
+/// and erasures are not lists of their own: they are the planned updates and
+/// erasures of the journal entries `open` names, less the operations marked
+/// complete there.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CurrentRecord {
     revision: u64,
     desired: DesiredInstance,
-    /// For each journal entry with an incomplete component update, by
-    /// revision, the operations of it that completed.
+    /// For each journal entry with an incomplete component update or
+    /// erasure, by revision, the operations of it that completed.
     open: BTreeMap<u64, BTreeSet<String>>,
 }
 
@@ -375,6 +376,42 @@ fn incomplete(
     Ok(incomplete)
 }
 
+/// The incomplete erasures of `record`, by component.
+fn incomplete_directives(
+    owner: &DatabaseOwner,
+    changes: &impl ReadableTable<&'static str, &'static [u8]>,
+    instance: &str,
+    record: &CurrentRecord,
+) -> Result<Vec<AcceptedDirective>> {
+    let mut incomplete = Vec::new();
+    for (revision, completed) in &record.open {
+        let entry = change(owner, changes, instance, *revision)?;
+        incomplete.extend(
+            journal::accepted_directives(&entry)
+                .into_iter()
+                .filter(|erasure| !completed.contains(&erasure.operation_id)),
+        );
+    }
+    incomplete.sort_by(|left, right| left.component_id.cmp(&right.component_id));
+    Ok(incomplete)
+}
+
+fn committed(
+    owner: &DatabaseOwner,
+    changes: &impl ReadableTable<&'static str, &'static [u8]>,
+    instance: &str,
+    record: CurrentRecord,
+) -> Result<CommittedConfiguration> {
+    let pending_updates = incomplete(owner, changes, instance, &record)?;
+    let pending_directives = incomplete_directives(owner, changes, instance, &record)?;
+    Ok(CommittedConfiguration {
+        revision: record.revision,
+        desired: record.desired,
+        pending_updates,
+        pending_directives,
+    })
+}
+
 fn current(
     owner: &DatabaseOwner,
     table: &impl ReadableTable<&'static str, &'static [u8]>,
@@ -382,12 +419,7 @@ fn current(
     id: &str,
 ) -> Result<CommittedConfiguration> {
     let record = stored(owner, table, id)?;
-    let pending_updates = incomplete(owner, changes, id, &record)?;
-    Ok(CommittedConfiguration {
-        revision: record.revision,
-        desired: record.desired,
-        pending_updates,
-    })
+    committed(owner, changes, id, record)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -575,7 +607,7 @@ impl ConfigurationSession for Session {
                 let mut open = BTreeMap::new();
                 if let Some(change) = &change {
                     let incomplete = incomplete(&lease.owner, &changes, &lease.instance, &old)?;
-                    if !journal::new_updates(&incomplete, change)?.is_empty() {
+                    if journal::new_work(&incomplete, change)? {
                         open.insert(change.revision, BTreeSet::new());
                     }
                 }
@@ -655,16 +687,14 @@ impl ConfigurationSession for Session {
                 );
                 let completed = journal::completed_operations(
                     &incomplete(&lease.owner, &changes, &lease.instance, &record)?,
+                    &incomplete_directives(&lease.owner, &changes, &lease.instance, &record)?,
                     &updates,
                 )?;
                 if !completed.is_empty() {
                     let mut settled = Vec::new();
                     for (revision, marks) in &mut record.open {
                         let entry = change(&lease.owner, &changes, &lease.instance, *revision)?;
-                        let operations: Vec<_> = journal::accepted_updates(&entry)?
-                            .into_iter()
-                            .map(|update| update.operation_id)
-                            .collect();
+                        let operations = journal::accepted_operations(&entry)?;
                         marks.extend(
                             operations
                                 .iter()
@@ -685,12 +715,7 @@ impl ConfigurationSession for Session {
                     )?;
                     table.insert(lease.instance.as_str(), bytes.as_slice())?;
                 }
-                let pending_updates = incomplete(&lease.owner, &changes, &lease.instance, &record)?;
-                configuration = CommittedConfiguration {
-                    revision: record.revision,
-                    desired: record.desired,
-                    pending_updates,
-                };
+                configuration = committed(&lease.owner, &changes, &lease.instance, record)?;
             }
             transaction.commit().context(
                 "confirm component update completion; reload before resuming graph processing",
@@ -811,7 +836,7 @@ fn test_change(
         &CommittedConfiguration {
             revision: expected,
             desired: current.clone(),
-            pending_updates: Vec::new(),
+            ..Default::default()
         },
         desired,
         request,

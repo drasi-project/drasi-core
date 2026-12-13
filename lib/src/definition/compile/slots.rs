@@ -137,6 +137,9 @@ impl Compiler<'_, '_> {
     pub(super) fn admission(&mut self) {
         for index in 0..self.members.len() {
             let member = &self.members[index];
+            if member.kept {
+                continue;
+            }
             let Some(admission) = member.entry.admission.clone() else {
                 continue;
             };
@@ -309,7 +312,7 @@ impl Compiler<'_, '_> {
     /// fields that do not apply to it (3.3) and records `waitForReaders`.
     pub(super) fn bind(&mut self) {
         for index in 0..self.members.len() {
-            if !self.members[index].valid {
+            if !self.members[index].valid || self.members[index].kept {
                 continue;
             }
             self.wait_for_readers(index);

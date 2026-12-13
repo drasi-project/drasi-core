@@ -137,13 +137,15 @@ fn steps() -> Vec<(&'static str, On, Step)> {
             Box::pin(async move {
                 let revision = core.desired_configuration()?.revision;
                 let definition = ComponentDefinition {
+                    section: drasi_lib::definition::RoleSection::Services,
                     name: name("audit"),
-                    id: None,
-                    implementation: factory.0.implementation.clone(),
-                    configuration: serde_json::json!({}).into(),
-                    dependencies: BTreeMap::new(),
-                    streams: BTreeMap::new(),
-                    lifecycle: LifecyclePolicy { auto_start: false },
+                    entry: drasi_lib::definition::ComponentEntry {
+                        kind: factory.0.implementation.name.to_string(),
+                        version: Some(factory.0.implementation.version.to_string()),
+                        config: serde_json::json!({}).as_object().cloned(),
+                        auto_start: Some(false),
+                        ..Default::default()
+                    },
                 };
                 Ok(Some(
                     core.create_managed_component(revision, "create", definition)

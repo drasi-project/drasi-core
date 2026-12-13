@@ -19,6 +19,9 @@ impl Compiler<'_, '_> {
     pub(super) fn recovery(&mut self) {
         for index in 0..self.members.len() {
             let member = &self.members[index];
+            if member.kept {
+                continue;
+            }
             let (Some(recovery), Some(id)) = (member.entry.recovery.clone(), member.id.clone())
             else {
                 continue;

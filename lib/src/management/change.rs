@@ -29,8 +29,8 @@
 //!
 //! A record is added or deleted when its key appears or goes, and updated
 //! when any part of it differs. Generated components and resources are
-//! records like any other. The retirement authorization a state may hold is
-//! not part of the change: it is the one-time `retire` directive (7.5).
+//! records like any other. Retiring a recovery domain is not a stored
+//! fact: it is the one-time `retire` directive (7.5).
 //!
 //! Both states must be resolved with the values of one run: a setting an
 //! environment or parameter reference fills holds the value it last
@@ -117,8 +117,8 @@ pub fn configuration_records(
 
 /// `before` with `operations` applied: each addition adds a record it does
 /// not have, and each update and deletion finds the record exactly as its
-/// before-image says. The retirement authorization, the format versions and
-/// the graph revision are kept from `before`.
+/// before-image says. The format versions and the graph revision are kept
+/// from `before`.
 ///
 /// # Errors
 ///
@@ -562,8 +562,8 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
     Ok(record)
 }
 
-/// The desired state `records` describe, with the versions, revision and
-/// retirement authorization of `base`.
+/// The desired state `records` describe, with the versions and revision of
+/// `base`.
 fn compose(
     base: &DesiredInstance,
     records: BTreeMap<RecordKey, ChangeRecord>,
@@ -588,7 +588,6 @@ fn compose(
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
         },
-        retirement: base.retirement.clone(),
         providers: Vec::new(),
         defaults: None,
         instance: None,

@@ -12,6 +12,42 @@ fn digest(kind: &[u8], value: &impl serde::Serialize) -> Result<[u8; 32]> {
     Ok(digest.finalize().into())
 }
 
+/// Refuses a new component of a compiled definition whose ID the graph
+/// already has, or whose name a component holds that the request does not
+/// remove or rename: a name the request frees may be taken by a new
+/// component in the same request.
+fn check_compiled_component(
+    control: &GraphControl,
+    current: &DesiredInstance,
+    proposed: &DesiredInstance,
+    id: &ComponentId,
+    name: &ComponentName,
+) -> Result<()> {
+    let publication = control.registry_snapshot();
+    anyhow::ensure!(
+        publication.desired.component_by_id(id).is_none(),
+        "the graph already has a component {id}"
+    );
+    if let Some(node) = publication.desired.component_by_name(name) {
+        let holder = node.descriptor.id();
+        let managed = current
+            .topology
+            .components
+            .iter()
+            .any(|component| component.descriptor.id() == holder);
+        let kept = proposed
+            .topology
+            .components
+            .iter()
+            .any(|component| component.descriptor.id() == holder && &component.name == name);
+        anyhow::ensure!(
+            managed && !kept,
+            "component name `{name}` is already held by component {holder}"
+        );
+    }
+    Ok(())
+}
+
 fn prior_creation(receipt: &AcceptanceReceipt) -> Result<&AcceptedComponentCreation> {
     receipt
         .creation
@@ -44,6 +80,7 @@ impl Driver {
         let mut cleanup = BTreeSet::new();
         let mut updated_helpers = BTreeSet::new();
         let mut directives = Vec::new();
+        let mut compiled = false;
         let (input, graph_topology, request_digest) = match operation {
             AuthoringOperation::Definitions(input) => {
                 let request_digest = digest(b"definitions\0", &input)?;
@@ -71,6 +108,31 @@ impl Driver {
                 }
                 directives = requested;
                 (input, None, request_digest)
+            }
+            AuthoringOperation::Definition(request) => {
+                let request_digest = digest(b"definition\0", &request)?;
+                if let Some(receipt) = &prior {
+                    anyhow::ensure!(
+                        prior_creation(receipt)?.request_digest == request_digest,
+                        ManagementError::RequestConflict
+                    );
+                    return Ok(receipt.clone());
+                }
+                if !self.confirmed.load(Ordering::Acquire) {
+                    self.refresh_committed().await?;
+                }
+                let prepared = self.prepare_definition(&request, &mut ids, &control)?;
+                compiled = true;
+                directives = prepared.directives;
+                cleanup = prepared.erase;
+                (
+                    ConfigurationRequest {
+                        desired: Some(prepared.desired),
+                        additions: Vec::new(),
+                    },
+                    None,
+                    request_digest,
+                )
             }
             AuthoringOperation::Topology(construct) => {
                 let mut graph_topology = construct(&mut ids).map_err(|error| {
@@ -391,8 +453,21 @@ impl Driver {
         let mut components = Vec::new();
         for component in super::super::declarations::identities(&desired) {
             if !existing.contains(&component.id) {
-                let assigned = updated_helpers.contains(&component.id);
-                control.check_new_component(&component.id, &component.name, assigned)?;
+                // A compiled definition's new components have the IDs its
+                // compile allocated in this request.
+                let assigned = updated_helpers.contains(&component.id)
+                    || compiled && ids.require_owned(&component.id).is_ok();
+                if compiled {
+                    check_compiled_component(
+                        &control,
+                        &self.current.desired,
+                        &desired,
+                        &component.id,
+                        &component.name,
+                    )?;
+                } else {
+                    control.check_new_component(&component.id, &component.name, assigned)?;
+                }
                 if !assigned {
                     ids.allocate_requested(Some(component.id.clone()))?;
                 }
@@ -403,44 +478,22 @@ impl Driver {
             }
         }
 
-        let mut additions = Vec::new();
-        for definition in input.additions {
-            let NewComponentDefinition::Component(component) = &definition;
-            let (name, requested) = (&component.name, &component.id);
-            if let Some(id) = requested {
-                control.check_new_component(id, name, false)?;
+        if !input.additions.is_empty() {
+            let merged = self.compile_additions(&input.additions, &desired, &control, &mut ids)?;
+            let before: BTreeSet<_> = super::super::declarations::identities(&desired)
+                .into_iter()
+                .map(|identity| identity.id)
+                .collect();
+            for component in super::super::declarations::identities(&merged) {
+                if !before.contains(&component.id) {
+                    control.check_new_component(&component.id, &component.name, true)?;
+                    components.push(AcceptedComponentIdentity {
+                        id: component.id,
+                        name: component.name,
+                    });
+                }
             }
-            let id = ids.allocate_requested(requested.clone())?;
-            control.check_new_component(&id, name, requested.is_none())?;
-            components.push(AcceptedComponentIdentity {
-                id: id.clone(),
-                name: name.clone(),
-            });
-            additions.push((id, definition));
-        }
-        for (id, definition) in additions {
-            let NewComponentDefinition::Component(definition) = definition;
-            let factory = self
-                .factories
-                .get(&definition.implementation)
-                .ok_or_else(|| anyhow::anyhow!("creation requires a registered factory"))?;
-            let mut specification =
-                factory.specification_from_config(id.clone(), definition.configuration)?;
-            anyhow::ensure!(
-                specification.descriptor.id() == &id,
-                "factory substituted its assigned UUID"
-            );
-            specification.dependencies = definition.dependencies;
-            desired.topology.components.push(DesiredComponent {
-                name: definition.name,
-                descriptor: specification.descriptor.clone(),
-                role: specification.role,
-                completion: specification.completion,
-                streams: definition.streams,
-                lifecycle: definition.lifecycle,
-                input_merge: InputMergePolicy::default(),
-                construction: ComponentConstruction::Factory(specification),
-            });
+            desired = merged;
         }
         if let Some(graph_topology) = graph_topology {
             for component in &graph_topology.components {
@@ -535,6 +588,57 @@ impl Driver {
             }
         }
         result
+    }
+
+    /// The whole state `desired` becomes with the components a request adds:
+    /// a merge of their entries (7.1), so that they may name what the
+    /// instance has, with IDs from `ids`. An added component is new: a name
+    /// `desired` already has is refused.
+    fn compile_additions(
+        &self,
+        additions: &[NewComponentDefinition],
+        desired: &DesiredInstance,
+        control: &GraphControl,
+        ids: &mut ComponentIds,
+    ) -> Result<DesiredInstance> {
+        let taken: BTreeSet<_> = super::super::declarations::identities(desired)
+            .into_iter()
+            .map(|identity| identity.name)
+            .collect();
+        let mut definition = crate::definition::GraphDefinition::new();
+        let mut issues = Vec::new();
+        for NewComponentDefinition::Component(component) in additions {
+            if let Some(id) = &component.entry.id {
+                if !control.allows_external_component_ids() {
+                    return Err(GraphError::ExternalComponentId {
+                        component: id.clone(),
+                    }
+                    .into());
+                }
+            }
+            let location = format!("{}.{}", component.section.key(), component.name);
+            let name = component.name.to_string();
+            if taken.contains(&component.name) {
+                issues.push(crate::definition::DefinitionIssue::new(
+                    location,
+                    format!("the instance already has a component named `{name}`; an addition is a new component"),
+                ));
+            } else if definition.components().any(|(_, each, _)| each == &name) {
+                issues.push(crate::definition::DefinitionIssue::new(
+                    location,
+                    format!("the request adds two components named `{name}`"),
+                ));
+            } else {
+                definition
+                    .section_mut(component.section)
+                    .insert(name, component.entry.clone());
+            }
+        }
+        if !issues.is_empty() {
+            return Err(crate::definition::DefinitionError { issues }.into());
+        }
+        // A partial edit is a merge of its entries (7.1).
+        self.compile_definition(&definition, desired, true, control, ids)
     }
 
     pub(super) fn normalize_desired(&self, desired: DesiredInstance) -> Result<DesiredInstance> {

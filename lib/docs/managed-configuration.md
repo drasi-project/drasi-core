@@ -314,15 +314,16 @@ acceptance still does not promise that the replacement can become ready.
 
 ### Explicit loss-authorized removal
 
-`DesiredInstance.retirement: Option<RecoveryRetirementAuthorization>` permits
-abandonment of pending obligations only when removing complete recovery domains.
-Set `allow_data_loss: true`, `from_revision` to the current configuration revision,
-and `resources`/`components` to the exact members of every changed domain.
-All named members must be absent from the new topology; connected unmanaged
-users, omitted members, extra members and in-place reuse are refused.
-The authorization requires a durable store and commits with the existing
-definition and idempotency receipt. The identical request remains retryable;
-carrying accepted permission forward grants no new authorization.
+The one-time `retire` directive of an apply request
+(`ApplyOptions::directives`, `Directive::Retire`) permits abandonment of
+pending obligations only when removing complete recovery domains: it
+authorizes, at the current configuration revision, exactly the members of
+every domain the request changes. All of them must be absent from the new
+topology; connected unmanaged users and in-place reuse are refused. The
+authorization requires a durable store and is recorded in the request's
+journaled change and idempotency receipt, never in the desired state. The
+identical request remains retryable; a later request grants itself no
+permission.
 
 The same actual storage gates and graph freeze remain mandatory. Permission
 relaxes pending-work checks and permits a previously failed processing operation

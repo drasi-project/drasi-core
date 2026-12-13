@@ -22,6 +22,7 @@ use crate::graph::{ConfigurationValue, ResourceEntry, ResourceId};
 /// This run's area of the temporary directory. It is created on first use.
 #[derive(Debug)]
 pub(crate) struct TemporaryArea {
+    directory: PathBuf,
     run: PathBuf,
     removed: AtomicBool,
 }
@@ -29,9 +30,15 @@ pub(crate) struct TemporaryArea {
 impl TemporaryArea {
     pub(crate) fn new(directory: &Path) -> Arc<Self> {
         Arc::new(Self {
+            directory: directory.to_path_buf(),
             run: directory.join(format!("drasi-{}", uuid::Uuid::new_v4())),
             removed: AtomicBool::new(false),
         })
+    }
+
+    /// The directory the program gave.
+    pub(crate) fn directory(&self) -> &Path {
+        &self.directory
     }
 
     /// The private location of the store of `resource`, created empty the

@@ -197,6 +197,9 @@ impl Compiler<'_, '_> {
     pub(super) fn connect(&mut self) {
         for index in 0..self.members.len() {
             let member = &self.members[index];
+            if member.kept {
+                continue;
+            }
             let described = member.valid && member.descriptor.is_some();
             if !described && !member.config_refused {
                 continue;
@@ -1299,7 +1302,7 @@ impl Compiler<'_, '_> {
     /// The input connections and control inputs (5.2).
     pub(super) fn wire(&mut self) {
         let mut issues = Vec::new();
-        for member in &mut self.members {
+        for member in self.members.iter_mut().filter(|member| !member.kept) {
             let keeps_order = member.derived.values().any(|setting| {
                 matches!(
                     setting,

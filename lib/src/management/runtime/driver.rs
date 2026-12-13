@@ -35,6 +35,8 @@ pub(super) struct Driver {
     pub(super) parameters: BTreeMap<String, serde_json::Value>,
     pub(super) temporary: super::super::temporary::TemporaryStores,
     pub(super) application_stores: super::ApplicationStores,
+    /// The constructors of application components the program supplies.
+    pub(super) applications: crate::application::ApplicationComponents,
 }
 
 pub(super) struct PendingRealization {
@@ -108,6 +110,17 @@ impl Driver {
             }
         }
         self.current = committed;
+        // An accepted erasure is executed by the reconciliation that removes
+        // its component, also after a restart.
+        self.pending_deprovision.extend(
+            self.current
+                .pending_directives
+                .iter()
+                .filter(|directive| {
+                    directive.action == crate::management::DirectiveAction::EraseData
+                })
+                .map(|directive| directive.component_id.clone()),
+        );
         self.desired.send_replace(self.current.clone());
         let was_confirmed = self.confirmed.swap(true, Ordering::AcqRel);
         if changed || !was_confirmed {
@@ -253,38 +266,22 @@ impl Driver {
                 }
             }
         }
+        let retire = directives.contains(&ChangeDirective::Retire);
         let mut required_transition = None;
-        if !retry {
-            if expected != self.current.revision {
-                return Err(ManagementError::RevisionConflict {
-                    expected,
-                    actual: self.current.revision,
-                }
-                .into());
-            }
-            if let Err(error) = self
-                .resolver
-                .validate_transition(&self.current.desired.topology, &desired.topology)
-            {
-                let Some(required) = error.downcast_ref::<RecoveryTransitionRequired>() else {
-                    return Err(error);
-                };
-                if *self.running.read().await
-                    || !equivalent(&self.applied, &self.current.desired.topology)?
-                {
-                    return Err(error);
-                }
-                required_transition = Some(required.clone());
-            }
-        }
-        // A verified-drain transition retires and reconstructs its recovery
-        // domain, so its resources are not live updates.
         let (updates, change) = match &prior_receipt {
             Some(receipt) => (receipt.updates()?, receipt.change.clone()),
             None => {
-                let updates = self
-                    .plan_updates(&desired, &request, required_transition.as_ref())
+                if expected != self.current.revision {
+                    return Err(ManagementError::RevisionConflict {
+                        expected,
+                        actual: self.current.revision,
+                    }
+                    .into());
+                }
+                let (updates, required) = self
+                    .assess_transition(&desired, &request, &directives)
                     .await?;
+                required_transition = required;
                 let change = super::super::configuration_change(
                     &self.current,
                     &desired,
@@ -296,19 +293,26 @@ impl Driver {
             }
         };
         let control = graph.get().await?.control();
-        let allow_pending = match &desired.retirement {
-            Some(authorization)
-                if !retry && desired.retirement != self.current.desired.retirement =>
-            {
-                authorization.validate_transition(
-                    self.guarantees.durable,
-                    self.current.revision,
-                    &self.current.desired.topology,
-                    required_transition.as_ref(),
-                )?;
-                true
-            }
-            _ => false,
+        let allow_pending = if retire && !retry {
+            let required = required_transition.as_ref().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "`retire`: the request retires no recovery domain; retiring one needs a stopped instance and a request that removes the whole domain"
+                )
+            })?;
+            let authorization = super::super::transitions::RecoveryRetirementAuthorization::retire(
+                self.current.revision,
+                required,
+            );
+            authorization.validate_removed(&desired.topology)?;
+            authorization.validate_transition(
+                self.guarantees.durable,
+                self.current.revision,
+                &self.current.desired.topology,
+                Some(required),
+            )?;
+            true
+        } else {
+            false
         };
         self.protect(&control, &desired).await?;
         let admission =
@@ -381,6 +385,56 @@ impl Driver {
             self.pending();
         }
         result
+    }
+
+    /// The component updates of a request to `desired`, and the recovery
+    /// transition it needs, if any.
+    ///
+    /// When the request changes a recovery domain the resolver protects, it
+    /// is accepted as planned component updates if those are all it changes
+    /// there ([`Self::planned_domain_updates`]); otherwise, while the
+    /// instance is stopped and applied, it needs a verified-drain transition
+    /// that retires and reconstructs the domain (or abandons it under the
+    /// `retire` directive), whose resources are then not live updates.
+    pub(super) async fn assess_transition(
+        &mut self,
+        desired: &DesiredInstance,
+        request: &str,
+        directives: &[ChangeDirective],
+    ) -> Result<(
+        Vec<crate::management::AcceptedComponentUpdate>,
+        Option<RecoveryTransitionRequired>,
+    )> {
+        if let Err(error) = self
+            .resolver
+            .validate_transition(&self.current.desired.topology, &desired.topology)
+        {
+            let Some(required) = error.downcast_ref::<RecoveryTransitionRequired>() else {
+                return Err(error);
+            };
+            if !directives.contains(&ChangeDirective::Retire) {
+                if let Some(updates) = self
+                    .planned_domain_updates(desired, request, directives)
+                    .await
+                {
+                    return Ok((updates, None));
+                }
+            }
+            if *self.running.read().await
+                || !equivalent(&self.applied, &self.current.desired.topology)?
+            {
+                return Err(error);
+            }
+            let required = required.clone();
+            let updates = self
+                .plan_updates(desired, request, Some(&required), directives)
+                .await?;
+            return Ok((updates, Some(required)));
+        }
+        let updates = self
+            .plan_updates(desired, request, None, directives)
+            .await?;
+        Ok((updates, None))
     }
 
     pub(super) fn protect<'a>(
@@ -653,6 +707,7 @@ impl Driver {
                 anyhow::bail!("component transition did not commit: {:?}", report.failures);
             }
             self.finish_ready_updates().await?;
+            self.finish_directives().await?;
             self.protect(&public_control, configuration).await?;
             let observed = control.observed();
             status.resource_errors = resource_errors(&observed, desired);
@@ -951,6 +1006,14 @@ impl Driver {
                             });
                         }
                     }
+                }
+                Command::Preview {
+                    request,
+                    expected,
+                    request_id,
+                    reply,
+                } => {
+                    let _ = reply.send(self.preview(request, expected, request_id).await);
                 }
                 Command::Reconcile(cancellation, reply) => {
                     let _ = reply.send(self.reconcile_cancellable(cancellation).await);

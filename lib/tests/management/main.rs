@@ -6,6 +6,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod apply_definition;
 mod component_api_parity;
 mod component_creation_identity;
 mod configuration_batch_identity;

@@ -82,6 +82,45 @@ impl AcceptedComponentUpdate {
     }
 }
 
+/// One component's part of a one-time directive an accepted request carried
+/// (7.5) that is executed after the request is committed: `eraseData` of a
+/// removed component, and `replace` or `restart` of a component the request
+/// gives no planned update (a planned update carries those itself). Like an
+/// accepted update it is the journal entry's own record: it is incomplete
+/// until [`super::ConfigurationSession::complete_updates`] marks its
+/// operation, so it runs once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptedDirective {
+    /// The component the directive applies to.
+    pub component_id: ComponentId,
+    /// Stable execution identity across retries and process recovery.
+    pub operation_id: String,
+    /// What is done to the component.
+    pub action: DirectiveAction,
+}
+
+/// What an accepted directive does to its component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DirectiveAction {
+    /// Recreate it (`replace`).
+    Replace,
+    /// Restart it without reconstruction (`restart`).
+    Restart,
+    /// Erase the durable data of the removed component (`eraseData`).
+    EraseData,
+}
+
+impl AcceptedDirective {
+    pub(crate) fn completion(&self) -> ComponentUpdateCompletion {
+        ComponentUpdateCompletion {
+            component_id: self.component_id.clone(),
+            operation_id: self.operation_id.clone(),
+        }
+    }
+}
+
 /// Exact execution acknowledged after its hook completes and before processing resumes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

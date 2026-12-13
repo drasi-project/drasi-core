@@ -92,7 +92,7 @@ fn changed_resource_recipes(
         .collect()
 }
 
-fn input_descriptions(
+pub(super) fn input_descriptions(
     topology: &DesiredTopology,
     component: &ComponentId,
 ) -> BTreeSet<(EdgeDefinition, Option<StreamId>)> {
@@ -222,6 +222,96 @@ impl Driver {
         }) {
             result?;
             anyhow::bail!("configuration store did not confirm completed update intent");
+        }
+        Ok(())
+    }
+
+    /// Executes the accepted directives of the current configuration that
+    /// run after their commit, and confirms each through the configuration
+    /// store, so that each runs once (7.5). `replace` recreates its component
+    /// and `restart` restarts it without reconstruction, through the
+    /// controller's own mutations; a component that was never built, or a
+    /// `restart` of one that is not running, has nothing to do. An
+    /// `eraseData` is complete once a committed reconciliation removed its
+    /// component with its data.
+    pub(super) async fn finish_directives(&mut self) -> Result<()> {
+        use crate::management::DirectiveAction;
+        if self.current.pending_directives.is_empty() {
+            return Ok(());
+        }
+        let control = self.graph.get().await?.control().management_control();
+        let mut completed = Vec::new();
+        for directive in self.current.pending_directives.clone() {
+            let id = &directive.component_id;
+            let node = self
+                .applied
+                .components
+                .iter()
+                .find(|node| node.descriptor.id() == id)
+                .cloned();
+            match (directive.action, node) {
+                (DirectiveAction::EraseData, None) if !self.pending_deprovision.contains(id) => {}
+                (DirectiveAction::EraseData, _) => continue,
+                (_, None) => {}
+                (action, Some(node)) => {
+                    let observed = control.observed();
+                    let state = observed.components.get(id);
+                    let change = match action {
+                        DirectiveAction::Replace
+                            if state.is_some_and(|state| {
+                                state.realization == RealizationState::Created
+                            }) =>
+                        {
+                            Some(DesiredMutation::ReplaceComponent(node))
+                        }
+                        DirectiveAction::Restart
+                            if state.is_some_and(|state| {
+                                state.realization == RealizationState::Created
+                                    && state.lifecycle == ComponentLifecycle::Running
+                            }) =>
+                        {
+                            Some(DesiredMutation::Restart(GraphSelection::Exact(vec![
+                                id.clone()
+                            ])))
+                        }
+                        _ => None,
+                    };
+                    if let Some(change) = change {
+                        let preview = control
+                            .preview(control.desired_snapshot().revision, vec![change])
+                            .await?;
+                        let bindings = TopologyBindings {
+                            factories: self.effective_factories().await?,
+                            ..Default::default()
+                        };
+                        let report = control.reconcile(preview, bindings).await?;
+                        anyhow::ensure!(
+                            report.committed,
+                            "the `{action:?}` directive of component {id} did not complete: {:?}",
+                            report.failures
+                        );
+                    }
+                }
+            }
+            completed.push(directive.completion());
+        }
+        if completed.is_empty() {
+            return Ok(());
+        }
+        let result = self
+            .store
+            .complete_updates(self.current.revision, &completed)
+            .await;
+        // A readback resolves an acknowledgement lost after durable completion.
+        self.refresh_committed().await?;
+        if completed.iter().any(|completed| {
+            self.current
+                .pending_directives
+                .iter()
+                .any(|pending| pending.operation_id == completed.operation_id)
+        }) {
+            result?;
+            anyhow::bail!("configuration store did not confirm completed directives");
         }
         Ok(())
     }
@@ -359,12 +449,36 @@ impl Driver {
         desired: &DesiredInstance,
         request: &str,
         drained: Option<&RecoveryTransitionRequired>,
+        directives: &[ChangeDirective],
     ) -> Result<Vec<AcceptedComponentUpdate>> {
+        let directed = |pick: fn(&ChangeDirective) -> Option<&Vec<ComponentId>>| {
+            directives
+                .iter()
+                .filter_map(pick)
+                .flatten()
+                .cloned()
+                .collect::<BTreeSet<_>>()
+        };
+        let replace = directed(|directive| match directive {
+            ChangeDirective::Replace(components) => Some(components),
+            _ => None,
+        });
+        let restart = directed(|directive| match directive {
+            ChangeDirective::Restart(components) => Some(components),
+            _ => None,
+        });
         let control = self.graph.get().await?.control();
         settle_creation(&control, &self.changed_components(desired)).await;
         let publication = control.registry_snapshot();
         let resource_users =
             self.assess_resource_updates(desired, &control, &publication, drained)?;
+        let created = |id: &ComponentId| {
+            publication
+                .observed
+                .components
+                .get(id)
+                .is_some_and(|node| node.realization == RealizationState::Created)
+        };
         let mut updates = Vec::new();
         for proposed in &desired.topology.components {
             let id = proposed.descriptor.id();
@@ -381,12 +495,7 @@ impl Driver {
             else {
                 continue;
             };
-            if publication
-                .observed
-                .components
-                .get(id)
-                .is_some_and(|node| node.realization == RealizationState::Created)
-            {
+            if created(id) && !replace.contains(id) {
                 if let ComponentConstruction::Factory(specification) = &current.construction {
                     if self
                         .factories
@@ -394,15 +503,17 @@ impl Driver {
                         .is_some_and(|factory| factory.binds_inputs())
                     {
                         anyhow::ensure!(input_descriptions(&self.current.desired.topology, id) == input_descriptions(&desired.topology, id),
-                            "live input-binding changes require current/proposed graph bindings; the specification-only update planner cannot establish them");
+                            "component `{}` binds its own inputs, which cannot change while it runs; the `replace` directive recreates it with its new inputs",
+                            current.name);
                     }
                 }
             }
-            if current.construction == proposed.construction
+            let unchanged = current.construction == proposed.construction
                 && current.descriptor == proposed.descriptor
                 && current.role == proposed.role
-                && current.streams == proposed.streams
-            {
+                && current.streams == proposed.streams;
+            // A directive for an unchanged component runs after the commit.
+            if unchanged {
                 continue;
             }
             if publication.observed.components.get(id).is_some_and(|node| {
@@ -419,7 +530,8 @@ impl Driver {
                     .pending_updates
                     .iter()
                     .any(|pending| &pending.component_id == id),
-                "component {id} already has an incomplete accepted update"
+                "component `{}` ({id}) already has an incomplete accepted update",
+                current.name
             );
             let (ComponentConstruction::Factory(current), ComponentConstruction::Factory(proposed)) =
                 (&current.construction, &proposed.construction)
@@ -430,8 +542,25 @@ impl Driver {
                 .factories
                 .get(&current.implementation)
                 .ok_or_else(|| anyhow::anyhow!("update factory is not registered"))?;
-            let plan =
-                control.assess_component_update(id, || factory.plan_update(current, proposed))?;
+            let mut plan = {
+                match control.assess_component_update(id, || factory.plan_update(current, proposed))
+                {
+                    Ok(plan) => plan,
+                    // `replace` recreates a component whose factory cannot
+                    // plan the change in place, such as new inputs of one
+                    // that binds its own inputs (7.3), keeping its data.
+                    Err(_) if replace.contains(id) => ComponentUpdatePlan {
+                        mode: ComponentUpdateMode::Recreate,
+                        data: ComponentUpdateData::Preserve,
+                    },
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            if replace.contains(id) {
+                plan.mode = ComponentUpdateMode::Recreate;
+            } else if restart.contains(id) && plan.mode == ComponentUpdateMode::InPlace {
+                plan.mode = ComponentUpdateMode::Restart;
+            }
             validate_plan(plan)?;
             factory.validate_update_plan(current, proposed, plan)?;
             if resource_users.contains(id) {
@@ -461,6 +590,47 @@ impl Driver {
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));
         Ok(updates)
+    }
+
+    /// The planned updates of a request whose change to a protected recovery
+    /// domain is only components the planner updates, else None.
+    ///
+    /// A factory-planned update keeps the component's resources and lets the
+    /// component itself rebuild or reset its own state (for example a
+    /// durable query's semantic change), so it neither retires nor rebinds
+    /// the domain's storage. The resolver's own policy decides: the request
+    /// with each planned component put back as it is now must be a transition
+    /// the resolver accepts.
+    pub(super) async fn planned_domain_updates(
+        &mut self,
+        desired: &DesiredInstance,
+        request: &str,
+        directives: &[ChangeDirective],
+    ) -> Option<Vec<AcceptedComponentUpdate>> {
+        let updates = self
+            .plan_updates(desired, request, None, directives)
+            .await
+            .ok()?;
+        if updates.is_empty() {
+            return None;
+        }
+        let current = &self.current.desired.topology;
+        let mut unchanged = desired.topology.clone();
+        for update in &updates {
+            let before = current
+                .components
+                .iter()
+                .find(|node| node.descriptor.id() == &update.component_id)?;
+            let node = unchanged
+                .components
+                .iter_mut()
+                .find(|node| node.descriptor.id() == &update.component_id)?;
+            *node = before.clone();
+        }
+        self.resolver
+            .validate_transition(current, &unchanged)
+            .is_ok()
+            .then_some(updates)
     }
 
     /// Components whose saved definition this request changes.

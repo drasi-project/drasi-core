@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use drasi_contracts::configuration_change::ConfigurationChange;
 
-use super::{AcceptedComponentUpdate, ComponentUpdateCompletion, DesiredInstance};
+use super::{
+    AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion, DesiredInstance,
+};
 
 /// Storage guarantees chosen by the instance creator, never by component data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,11 @@ pub struct CommittedConfiguration {
     /// that no completion has marked ([`ConfigurationSession::complete_updates`]).
     /// Restoration must retain these exact descriptions, plans and identities.
     pub pending_updates: Vec<AcceptedComponentUpdate>,
+    /// Accepted directives not yet confirmed complete, by component. Like
+    /// the updates, they are the journal's own records less the operations a
+    /// completion marked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_directives: Vec<AcceptedDirective>,
 }
 
 /// Idempotent acceptance of one desired-configuration request.
@@ -314,7 +321,9 @@ pub trait ConfigurationSession: Send + Sync {
     ) -> anyhow::Result<Option<AcceptanceReceipt>>;
 
     /// Atomically acknowledge exact accepted executions before graph processing
-    /// resumes, by marking their operations complete. Do not advance the
+    /// resumes, by marking their operations complete: accepted component
+    /// updates and accepted directives ([`CommittedConfiguration::pending_directives`]).
+    /// Do not advance the
     /// desired revision or change definitions, journal entries, receipts or
     /// snapshots. Check the revision and reject a different pending
     /// operation for the same component. Repeating an already completed operation

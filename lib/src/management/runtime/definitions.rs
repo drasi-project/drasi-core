@@ -178,9 +178,6 @@ pub(in crate::management) fn normalize_for_store(
         }
         .into());
     }
-    if let Some(authorization) = &desired.retirement {
-        authorization.validate_removed(&desired.topology)?;
-    }
     desired
         .providers
         .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));

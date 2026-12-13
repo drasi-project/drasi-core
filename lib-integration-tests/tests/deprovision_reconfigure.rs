@@ -336,13 +336,16 @@ async fn create_managed(
     probe_key: &str,
 ) -> (ComponentId, LifecycleProbe) {
     let probe = probes.register(probe_key);
-    let streams = if kind == SOURCE_KIND {
-        BTreeMap::from([(
-            PortId::try_new("out").expect("port"),
-            StreamId::try_new(format!("{name}/out")).expect("stream"),
-        )])
+    let (section, streams) = if kind == SOURCE_KIND {
+        (
+            drasi_lib::definition::RoleSection::Sources,
+            BTreeMap::from([("out".to_owned(), format!("{name}/out"))]),
+        )
     } else {
-        BTreeMap::new()
+        (
+            drasi_lib::definition::RoleSection::Reactions,
+            BTreeMap::new(),
+        )
     };
     let receipt = drasi
         .create_managed_component(
@@ -352,13 +355,16 @@ async fn create_managed(
                 .revision,
             format!("create-{name}"),
             ComponentDefinition {
+                section,
                 name: component_name(name),
-                id: None,
-                implementation: ImplementationIdentity::try_new(kind, "1").expect("implementation"),
-                configuration: json!({"probe": probe_key}).into(),
-                dependencies: BTreeMap::new(),
-                streams,
-                lifecycle: LifecyclePolicy { auto_start: true },
+                entry: drasi_lib::definition::ComponentEntry {
+                    kind: kind.to_owned(),
+                    version: Some("1".to_owned()),
+                    config: json!({"probe": probe_key}).as_object().cloned(),
+                    auto_start: Some(true),
+                    streams,
+                    ..Default::default()
+                },
             },
         )
         .await

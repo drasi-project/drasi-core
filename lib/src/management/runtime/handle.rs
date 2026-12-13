@@ -77,7 +77,14 @@ impl Management {
             applied: DesiredInstance::default().topology,
             pending_realization: None,
             pending_bindings: Vec::new(),
-            pending_deprovision: BTreeSet::new(),
+            pending_deprovision: current
+                .pending_directives
+                .iter()
+                .filter(|directive| {
+                    directive.action == crate::management::DirectiveAction::EraseData
+                })
+                .map(|directive| directive.component_id.clone())
+                .collect(),
             pending_cleanup_target: None,
             pending_activation_guard: None,
             current,
@@ -89,6 +96,7 @@ impl Management {
             parameters: options.parameters,
             temporary: options.temporary,
             application_stores: options.application_stores,
+            applications: options.applications,
         };
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
@@ -360,6 +368,38 @@ impl Management {
             }
         }
     }
+    /// Accepts a definition request (8.2) against `expected`, or the current
+    /// revision, under `request`, or a fresh request ID.
+    pub(crate) async fn apply_definition(
+        &self,
+        request: super::super::DefinitionRequest,
+        expected: Option<u64>,
+        request_id: Option<String>,
+    ) -> Result<AcceptanceReceipt> {
+        self.accept_with(
+            expected,
+            request_id,
+            AuthoringOperation::Definition(request),
+        )
+        .await
+    }
+
+    /// The change a definition request would make, committing nothing.
+    pub(crate) async fn preview_definition(
+        &self,
+        request: super::super::DefinitionRequest,
+        expected: Option<u64>,
+        request_id: Option<String>,
+    ) -> Result<ConfigurationChange> {
+        self.request(|reply| Command::Preview {
+            request,
+            expected,
+            request_id,
+            reply,
+        })
+        .await
+    }
+
     pub(crate) async fn restore_snapshot(
         &self,
         name: String,

@@ -18,7 +18,7 @@ use crate::graph::{
     BindingToken, ComponentConstruction, DesiredRelationship, EdgeDefinition, Endpoint,
     PluginIdentity, RecoveryGuarantee, RecoveryRequirement, RecoveryScope,
 };
-use crate::management::{configuration_records, RecoveryRetirementAuthorization};
+use crate::management::configuration_records;
 
 const SITES: &str = r#"
 version: 1
@@ -176,12 +176,6 @@ fn hand_built(base: &DesiredInstance) -> DesiredInstance {
             guarantees,
         });
     }
-    desired.retirement = Some(RecoveryRetirementAuthorization {
-        from_revision: 3,
-        allow_data_loss: true,
-        resources: BTreeSet::from([ResourceId::try_new("gone").unwrap()]),
-        components: BTreeSet::new(),
-    });
     desired
 }
 
@@ -227,14 +221,8 @@ fn every_fact_of_a_low_level_state_is_in_a_record() {
     ] {
         assert!(text.contains(fact), "{fact} in {text}");
     }
-    // The change leaves the retirement authorization to the `retire`
-    // directive: applying it keeps the one the state has.
-    let applied = apply_change(&base, &operations).unwrap();
-    assert_eq!(applied.retirement, None);
-    let mut without = built.clone();
-    without.retirement = None;
-    assert_eq!(applied, without);
-    check_laws(&base, &without, &operations);
+    assert_eq!(apply_change(&base, &operations).unwrap(), built);
+    check_laws(&base, &built, &operations);
 }
 
 #[test]

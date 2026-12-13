@@ -392,13 +392,15 @@ async fn add_counter(core: &DrasiLib, factory: &Factory) -> anyhow::Result<Compo
             0,
             "counter",
             ComponentDefinition {
+                section: drasi_lib::definition::RoleSection::Services,
                 name: name("counter"),
-                id: None,
-                implementation: factory.descriptor.implementation.clone(),
-                configuration: serde_json::json!({"factor": 1}).into(),
-                dependencies: BTreeMap::new(),
-                streams: BTreeMap::new(),
-                lifecycle: LifecyclePolicy { auto_start: true },
+                entry: drasi_lib::definition::ComponentEntry {
+                    kind: factory.descriptor.implementation.name.to_string(),
+                    version: Some(factory.descriptor.implementation.version.to_string()),
+                    config: serde_json::json!({"factor": 1}).as_object().cloned(),
+                    auto_start: Some(true),
+                    ..Default::default()
+                },
             },
         )
         .await?;

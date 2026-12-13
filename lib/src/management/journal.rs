@@ -26,11 +26,14 @@ use drasi_contracts::configuration_change::{
     DataTargetId, RecordKey,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::{
-    AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, CommittedConfiguration,
-    ComponentUpdateCompletion, ComponentUpdateDefinition, DesiredInstance, ManagementError,
+    AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, AcceptedDirective,
+    CommittedConfiguration, ComponentUpdateCompletion, ComponentUpdateDefinition, DesiredInstance,
+    DirectiveAction, ManagementError,
 };
+use crate::graph::ComponentId;
 
 /// The change request `request_id` makes from `current` to `proposed`, or
 /// None when `proposed` equals the current desired state and the request
@@ -40,9 +43,10 @@ use super::{
 /// ([`super::diff`]): the journal records the stored configuration, so
 /// folding [`super::apply_change`] over it from an empty configuration gives
 /// the stored state. Each accepted component update's plan is attached to
-/// its component's `updated` operation. The directives are kept as given,
-/// with `retire` added when `proposed` carries a new retirement
-/// authorization (7.5).
+/// its component's `updated` operation. The directives are kept as given
+/// (7.5): a `replace` or `restart` of a component with a planned update is
+/// part of its plan, and every other is executed after the commit
+/// ([`accepted_directives`]).
 ///
 /// # Errors
 ///
@@ -55,12 +59,8 @@ pub fn configuration_change(
     proposed: &DesiredInstance,
     request_id: &str,
     updates: &[AcceptedComponentUpdate],
-    mut directives: Vec<ChangeDirective>,
+    directives: Vec<ChangeDirective>,
 ) -> crate::error::Result<Option<ConfigurationChange>> {
-    let retire = proposed.retirement.is_some() && proposed.retirement != current.desired.retirement;
-    if retire && !directives.contains(&ChangeDirective::Retire) {
-        directives.push(ChangeDirective::Retire);
-    }
     if current.desired == *proposed && directives.is_empty() {
         return Ok(None);
     }
@@ -199,6 +199,101 @@ pub fn accepted_updates(
     Ok(updates)
 }
 
+/// The directives `change` accepts that are executed after its commit, one
+/// for each component: `eraseData` of each component it names, and
+/// `replace` or `restart` of each component the change gives no planned
+/// update. Each has an operation ID derived from the request, the action and
+/// the component.
+pub fn accepted_directives(change: &ConfigurationChange) -> Vec<AcceptedDirective> {
+    let planned: BTreeSet<&ComponentId> = change
+        .operations
+        .iter()
+        .filter_map(|operation| match operation {
+            ConfigurationOperation::Updated {
+                after: ChangeRecord::Component(component),
+                plan: Some(_),
+                ..
+            } => Some(&component.id),
+            _ => None,
+        })
+        .collect();
+    let mut accepted: Vec<AcceptedDirective> = Vec::new();
+    for directive in &change.directives {
+        let (action, components): (DirectiveAction, Vec<&ComponentId>) = match directive {
+            ChangeDirective::Replace(components) => {
+                (DirectiveAction::Replace, components.iter().collect())
+            }
+            ChangeDirective::Restart(components) => {
+                (DirectiveAction::Restart, components.iter().collect())
+            }
+            ChangeDirective::EraseData(targets) => (
+                DirectiveAction::EraseData,
+                targets
+                    .iter()
+                    .filter_map(|target| match target {
+                        DataTargetId::Component(component) => Some(component),
+                        DataTargetId::Store(_) => None,
+                    })
+                    .collect(),
+            ),
+            ChangeDirective::KeepData(_) | ChangeDirective::Retire => continue,
+        };
+        for component in components {
+            if action != DirectiveAction::EraseData && planned.contains(component)
+                || accepted
+                    .iter()
+                    .any(|each| &each.component_id == component && each.action == action)
+            {
+                continue;
+            }
+            let mut digest = Sha256::new();
+            digest.update(b"drasi/directive/1\0");
+            digest.update(change.request_id.as_bytes());
+            digest.update(b"\0");
+            digest.update(format!("{action:?}").as_bytes());
+            digest.update(b"\0");
+            digest.update(component.as_str().as_bytes());
+            accepted.push(AcceptedDirective {
+                component_id: component.clone(),
+                operation_id: format!("{:x}", digest.finalize()),
+                action,
+            });
+        }
+    }
+    accepted
+}
+
+/// The operations `change` accepts that complete later: its component
+/// updates and its directives.
+///
+/// # Errors
+///
+/// As for [`accepted_updates`].
+pub fn accepted_operations(change: &ConfigurationChange) -> anyhow::Result<Vec<String>> {
+    Ok(accepted_updates(change)?
+        .into_iter()
+        .map(|update| update.operation_id)
+        .chain(
+            accepted_directives(change)
+                .into_iter()
+                .map(|directive| directive.operation_id),
+        )
+        .collect())
+}
+
+/// Whether `change` accepts work that completes later, refusing a component
+/// update for a component whose earlier update is still `incomplete`.
+///
+/// # Errors
+///
+/// As for [`new_updates`].
+pub fn new_work(
+    incomplete: &[AcceptedComponentUpdate],
+    change: &ConfigurationChange,
+) -> anyhow::Result<bool> {
+    Ok(!new_updates(incomplete, change)?.is_empty() || !accepted_directives(change).is_empty())
+}
+
 /// The revision a commit of `desired` with `change` stores, when the store
 /// is at `current_revision` with `current`: the same revision when `change`
 /// is None and `desired` equals `current`, else the change's revision,
@@ -264,7 +359,8 @@ pub fn new_updates(
 }
 
 /// The operations of `completions` that complete one of the `incomplete`
-/// updates. A completion of an already completed operation is harmless.
+/// updates or `directives`. A completion of an already completed operation
+/// is harmless.
 ///
 /// # Errors
 ///
@@ -272,10 +368,18 @@ pub fn new_updates(
 /// component whose incomplete update has a different operation.
 pub fn completed_operations(
     incomplete: &[AcceptedComponentUpdate],
+    directives: &[AcceptedDirective],
     completions: &[ComponentUpdateCompletion],
 ) -> anyhow::Result<BTreeSet<String>> {
     let mut completed = BTreeSet::new();
     for completion in completions {
+        if directives.iter().any(|directive| {
+            directive.component_id == completion.component_id
+                && directive.operation_id == completion.operation_id
+        }) {
+            completed.insert(completion.operation_id.clone());
+            continue;
+        }
         if let Some(pending) = incomplete
             .iter()
             .find(|pending| pending.component_id == completion.component_id)
@@ -297,7 +401,7 @@ pub fn completed_operations(
 /// [`super::ConfigurationSession`] operations.
 ///
 /// With a retention bound the journal keeps at most that many entries, and
-/// more only while its oldest entry has an incomplete update; changes after
+/// more only while its oldest entry has an incomplete update or directive; changes after
 /// a revision it no longer holds are refused
 /// ([`ManagementError::ChangesNotRetained`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -347,7 +451,19 @@ impl StoredConfiguration {
             revision: self.revision,
             desired: self.desired.clone(),
             pending_updates: self.incomplete()?,
+            pending_directives: self.incomplete_directives(),
         })
+    }
+
+    fn incomplete_directives(&self) -> Vec<AcceptedDirective> {
+        let mut incomplete: Vec<_> = self
+            .entries
+            .iter()
+            .flat_map(accepted_directives)
+            .filter(|directive| !self.completed.contains(&directive.operation_id))
+            .collect();
+        incomplete.sort_by(|left, right| left.component_id.cmp(&right.component_id));
+        incomplete
     }
 
     fn incomplete(&self) -> anyhow::Result<Vec<AcceptedComponentUpdate>> {
@@ -431,7 +547,11 @@ impl StoredConfiguration {
                 actual: self.revision
             }
         );
-        let completed = completed_operations(&self.incomplete()?, completions)?;
+        let completed = completed_operations(
+            &self.incomplete()?,
+            &self.incomplete_directives(),
+            completions,
+        )?;
         self.completed.extend(completed);
         self.retain()?;
         self.load()
@@ -471,7 +591,7 @@ impl StoredConfiguration {
     }
 
     /// Drops the oldest entries beyond the retention bound, stopping at one
-    /// with an incomplete update.
+    /// with an incomplete update or directive.
     fn retain(&mut self) -> anyhow::Result<()> {
         let Some(bound) = self.retention else {
             return Ok(());
@@ -480,10 +600,7 @@ impl StoredConfiguration {
             let Some(oldest) = self.entries.front() else {
                 break;
             };
-            let operations: Vec<_> = accepted_updates(oldest)?
-                .into_iter()
-                .map(|update| update.operation_id)
-                .collect();
+            let operations = accepted_operations(oldest)?;
             if !operations
                 .iter()
                 .all(|operation| self.completed.contains(operation))

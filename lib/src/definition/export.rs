@@ -107,6 +107,22 @@ struct Exporter<'a> {
     secret_stores: BTreeMap<&'a g::ResourceId, &'a str>,
 }
 
+/// The parts of `desired` that describe the instance as a whole, as a
+/// definition would write them: its parameters, `instance` (without `id`),
+/// `defaults` and declared stores, secret stores and identity providers, in
+/// normal form. They are always written as authored, so this never refuses.
+pub(crate) fn frame(desired: &DesiredInstance, context: &CompileContext<'_>) -> GraphDefinition {
+    let mut exporter = Exporter::new(desired, context, ExportOptions { exact: false });
+    let mut definition = GraphDefinition::new();
+    definition.parameters = desired.parameters.clone();
+    definition.instance = exporter.instance();
+    definition.defaults = desired.defaults.clone();
+    for provider in &desired.providers {
+        exporter.provider(provider, &mut definition);
+    }
+    definition
+}
+
 /// One connection into a component, with what the export knows of it.
 struct Incoming<'a> {
     relationship: &'a g::DesiredRelationship,

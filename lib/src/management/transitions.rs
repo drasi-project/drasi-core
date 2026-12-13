@@ -1,7 +1,6 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::graph::{
@@ -26,23 +25,36 @@ impl RecoveryTransitionRequired {
     }
 }
 
-/// One explicit removal authorization, recorded with the accepted definition and
-/// request receipt. Every resource and component in the protected domain must be
-/// named and removed. Reusing a prior authorization grants no new permission.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecoveryRetirementAuthorization {
+/// The removal authorization a request's `retire` directive gives (7.5): the
+/// recovery domains the request changes, retired at the revision it was
+/// computed against. The directive is recorded in the request's journaled
+/// change and receipt; it is one-time, so a later request grants itself no
+/// permission by carrying the state forward. Every resource and component
+/// of the domain must be removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RecoveryRetirementAuthorization {
     /// The configuration revision the authorization applies to.
-    pub from_revision: u64,
-    /// Must be `true`: the caller accepts losing the domain's pending obligations.
-    pub allow_data_loss: bool,
+    pub(super) from_revision: u64,
+    /// The caller accepts losing the domain's pending obligations.
+    pub(super) allow_data_loss: bool,
     /// Every resource of the protected recovery domain.
-    pub resources: BTreeSet<ResourceId>,
+    pub(super) resources: BTreeSet<ResourceId>,
     /// Every component that uses the domain.
-    pub components: BTreeSet<ComponentId>,
+    pub(super) components: BTreeSet<ComponentId>,
 }
 
 impl RecoveryRetirementAuthorization {
+    /// The authorization of a `retire` directive for the domains `required`
+    /// names, at revision `revision`.
+    pub(super) fn retire(revision: u64, required: &RecoveryTransitionRequired) -> Self {
+        Self {
+            from_revision: revision,
+            allow_data_loss: true,
+            resources: required.resources.clone(),
+            components: required.components.clone(),
+        }
+    }
+
     pub(super) fn validate_removed(&self, desired: &DesiredTopology) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.allow_data_loss && !self.resources.is_empty(),
@@ -675,18 +687,9 @@ mod tests {
         let mut false_permission = authorization.clone();
         false_permission.allow_data_loss = false;
         assert!(false_permission.validate_removed(&next.topology).is_err());
-        let without_retirement = serde_json::to_value(&next).unwrap();
-        assert!(without_retirement.get("retirement").is_none());
         assert_eq!(
-            serde_json::from_value::<DesiredInstance>(without_retirement).unwrap(),
-            next
-        );
-        next.retirement = Some(authorization);
-        let normalized = next.normalized().unwrap();
-        assert_eq!(
-            serde_json::from_value::<DesiredInstance>(serde_json::to_value(&normalized).unwrap())
-                .unwrap(),
-            normalized
+            RecoveryRetirementAuthorization::retire(7, required),
+            authorization
         );
     }
 

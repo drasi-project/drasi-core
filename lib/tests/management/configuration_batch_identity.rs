@@ -59,14 +59,17 @@ impl Factory {
 
     fn definition(&self, name: &str) -> ComponentDefinition {
         ComponentDefinition {
+            section: drasi_lib::definition::RoleSection::Services,
             name: ComponentName::try_new(name).expect("configuration batch identity fixture"),
-            id: None,
-            implementation: self.descriptor.implementation.clone(),
-            configuration:
-                serde_json::json!({"business_key":"00000000-0000-4000-8000-000000000001"}).into(),
-            dependencies: BTreeMap::new(),
-            streams: BTreeMap::new(),
-            lifecycle: LifecyclePolicy { auto_start: false },
+            entry: drasi_lib::definition::ComponentEntry {
+                kind: self.descriptor.implementation.name.to_string(),
+                version: Some(self.descriptor.implementation.version.to_string()),
+                config: serde_json::json!({"business_key":"00000000-0000-4000-8000-000000000001"})
+                    .as_object()
+                    .cloned(),
+                auto_start: Some(false),
+                ..Default::default()
+            },
         }
     }
 }
@@ -569,7 +572,7 @@ async fn explicit_ids_reject_by_default_and_are_preserved_exactly_when_opted_in(
         let core = core(&factory, false, external).await?;
         let chosen = ComponentId::generate();
         let mut definition = factory.definition("chosen");
-        definition.id = Some(chosen.clone());
+        definition.entry.id = Some(chosen.clone());
         let result = core
             .create_managed_component(0, "explicit", definition)
             .await;

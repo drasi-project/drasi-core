@@ -30,7 +30,7 @@ impl Compiler<'_, '_> {
     /// its ports and its output streams.
     pub(super) fn describe(&mut self) {
         for index in 0..self.members.len() {
-            if !self.members[index].valid {
+            if !self.members[index].valid || self.members[index].kept {
                 continue;
             }
             if self.members[index].application {
@@ -534,7 +534,7 @@ impl Compiler<'_, '_> {
         let declarations = self.declarations();
         for index in 0..self.members.len() {
             let member = &self.members[index];
-            if !member.valid || member.application {
+            if !member.valid || member.application || member.kept {
                 continue;
             }
             let Some(first) = member.specification.clone() else {
@@ -611,6 +611,7 @@ impl Compiler<'_, '_> {
         for index in 0..self.members.len() {
             let member = &self.members[index];
             if !member.valid
+                || member.kept
                 || !member.application
                 || !matches!(
                     member.section,

@@ -18,6 +18,7 @@ use crate::error::{OperationFailures, RetainedError};
 use crate::graph::{instance::InstanceGraph, *};
 use drasi_contracts::configuration_change::{ChangeDirective, ConfigurationChange};
 
+mod apply;
 mod prepare;
 mod update_planning;
 
@@ -32,9 +33,12 @@ use driver::*;
 
 pub(crate) enum AuthoringOperation {
     Definitions(ConfigurationRequest),
-    /// A request with one-time directives, which the configuration change
-    /// carries. Constructed only by tests until applying a definition takes
-    /// directives.
+    /// A graph definition applied, or the selected references of the
+    /// current configuration made permanent (8.2).
+    Definition(super::DefinitionRequest),
+    /// A whole desired state with one-time directives already by ID, which
+    /// the configuration change carries. Constructed only by tests; a
+    /// definition request resolves its directives itself.
     #[cfg(test)]
     Directed {
         input: ConfigurationRequest,
@@ -88,6 +92,13 @@ enum Command {
         expected: u64,
         request: String,
         reply: oneshot::Sender<Result<AcceptanceReceipt>>,
+    },
+    /// The change a definition request would make, without committing it.
+    Preview {
+        request: super::DefinitionRequest,
+        expected: Option<u64>,
+        request_id: Option<String>,
+        reply: oneshot::Sender<Result<ConfigurationChange>>,
     },
     Reconcile(
         crate::graph::instance::StartupCancellation,

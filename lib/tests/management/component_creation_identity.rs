@@ -241,13 +241,15 @@ impl ServiceFactory {
 
     fn definition(&self, label: &str) -> ComponentDefinition {
         ComponentDefinition {
+            section: drasi_lib::definition::RoleSection::Services,
             name: name(label),
-            id: None,
-            implementation: self.0.implementation.clone(),
-            configuration: serde_json::json!({}).into(),
-            dependencies: BTreeMap::new(),
-            streams: BTreeMap::new(),
-            lifecycle: LifecyclePolicy { auto_start: false },
+            entry: drasi_lib::definition::ComponentEntry {
+                kind: self.0.implementation.name.to_string(),
+                version: Some(self.0.implementation.version.to_string()),
+                config: serde_json::json!({}).as_object().cloned(),
+                auto_start: Some(false),
+                ..Default::default()
+            },
         }
     }
 
@@ -978,13 +980,15 @@ impl ComponentFactory for Factory {
 
 fn definition(factory: &Factory) -> ComponentDefinition {
     ComponentDefinition {
+        section: drasi_lib::definition::RoleSection::Services,
         name: name("managed"),
-        id: None,
-        implementation: factory.descriptor.implementation.clone(),
-        configuration: serde_json::json!({}).into(),
-        dependencies: BTreeMap::new(),
-        streams: BTreeMap::new(),
-        lifecycle: LifecyclePolicy { auto_start: false },
+        entry: drasi_lib::definition::ComponentEntry {
+            kind: factory.descriptor.implementation.name.to_string(),
+            version: Some(factory.descriptor.implementation.version.to_string()),
+            config: serde_json::json!({}).as_object().cloned(),
+            auto_start: Some(false),
+            ..Default::default()
+        },
     }
 }
 
@@ -1113,7 +1117,7 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
     );
     assert!(factory.creations.load(Ordering::SeqCst) >= 3);
     let mut external_definition = definition(&factory);
-    external_definition.id = Some(ComponentId::generate());
+    external_definition.entry.id = Some(ComponentId::generate());
     assert!(external(
         &restarted
             .create_managed_component(

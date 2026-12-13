@@ -18,6 +18,9 @@
 //! ([`crate::DrasiLibBuilder::with_configuration_store`]); plugin loading
 //! stays outside DrasiLib.
 
+mod apply;
+pub(crate) use apply::DefinitionRequest;
+pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
 mod store;
 pub use store::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentIdentity,
@@ -33,9 +36,7 @@ pub use journal::{configuration_change, StoredConfiguration};
 pub(crate) mod memory;
 pub use authoring::{ConfigurationRequest, NewComponentDefinition};
 mod transitions;
-pub use transitions::{
-    validate_recovery_resource_changes, RecoveryRetirementAuthorization, RecoveryTransitionRequired,
-};
+pub use transitions::{validate_recovery_resource_changes, RecoveryTransitionRequired};
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
@@ -50,7 +51,10 @@ pub(crate) mod seed;
 pub use seed::SeedOutcome;
 pub(crate) mod temporary;
 mod updates;
-pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
+pub use updates::{
+    AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion,
+    ComponentUpdateDefinition, DirectiveAction,
+};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -63,41 +67,33 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::graph::{
     ComponentId, ComponentName, ConfigurationValue, DesiredTopology, FactoryRegistry,
-    ImplementationIdentity, LifecyclePolicy, PortId, ResourceEntry, ResourceHandle, ResourceId,
-    ResourceSpecification, StreamId,
+    ResourceEntry, ResourceHandle, ResourceId, ResourceSpecification,
 };
 use drasi_contracts::definition::{
-    Defaults, InstanceSettings, ParameterDefinition, ProviderSection,
+    ComponentEntry, Defaults, InstanceSettings, ParameterDefinition, ProviderSection, RoleSection,
 };
 
-/// A reconstructible component definition: a factory kind and its configuration.
+/// A new component for the partial edits ([`crate::DrasiLib::create_managed_component`],
+/// [`ConfigurationRequest::additions`]): a definition's component entry (7.1)
+/// under its name, in its role section, so that a partial edit and a
+/// definition share one authoring type. It is applied as a merge of that one
+/// entry (7.1, 7.8): its inputs, store and identity may name the instance's
+/// components, stores and providers. An addition is a new component: a name
+/// the instance has is refused.
 ///
-/// Management assigns the UUID and commits it with the request receipt
-/// before any factory runs.
+/// Management assigns the component's UUID, unless the entry gives an `id`
+/// the instance allows, and commits it with the request receipt before any
+/// factory runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentDefinition {
+    /// The section that declares the component, which its kind's role must
+    /// match.
+    pub section: RoleSection,
     /// The component's case-sensitive name, unique in the instance.
     pub name: ComponentName,
-    /// A caller-chosen UUID; accepted only when the instance allows external
-    /// component IDs. `None` lets management assign one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<ComponentId>,
-    /// The factory kind and version that constructs the component.
-    pub implementation: ImplementationIdentity,
-    /// The factory's configuration as stored: literals and unresolved
-    /// references, validated by the factory.
-    pub configuration: ConfigurationValue,
-    /// The resources bound to each named dependency the factory declares.
-    #[serde(default)]
-    pub dependencies: BTreeMap<Arc<str>, Vec<ResourceId>>,
-    /// The output stream bound to each output port; ports not listed get
-    /// generated streams.
-    #[serde(default)]
-    pub streams: BTreeMap<PortId, StreamId>,
-    /// Whether the component starts automatically.
-    #[serde(default)]
-    pub lifecycle: LifecyclePolicy,
+    /// The component as a definition writes it.
+    pub entry: ComponentEntry,
 }
 
 /// The stored format of [`DesiredInstance`] this release reads and writes.
@@ -131,10 +127,6 @@ pub struct DesiredInstance {
     pub version: u32,
     /// The desired components, resources and connections.
     pub topology: DesiredTopology,
-    /// A revision-bound, persisted authorization to abandon a removed domain's
-    /// pending obligations. This neither deletes nor resets its stored data.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retirement: Option<RecoveryRetirementAuthorization>,
     /// The declared stores, secret stores and identity providers, as
     /// authored; at most one per section and name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -188,7 +180,6 @@ impl<'de> Deserialize<'de> for DesiredInstance {
         const FIELDS: &[&str] = &[
             "version",
             "topology",
-            "retirement",
             "providers",
             "defaults",
             "instance",
@@ -216,7 +207,6 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 // format is refused before any of its other fields is decoded.
                 let mut version = None;
                 let mut topology = None;
-                let mut retirement = None;
                 let mut providers = None;
                 let mut defaults = None;
                 let mut instance = None;
@@ -233,9 +223,6 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                             version = Some(DESIRED_INSTANCE_VERSION);
                         }
                         "topology" if topology.is_none() => topology = Some(map.next_value()?),
-                        "retirement" if retirement.is_none() => {
-                            retirement = Some(map.next_value()?)
-                        }
                         "providers" if providers.is_none() => providers = Some(map.next_value()?),
                         "defaults" if defaults.is_none() => defaults = Some(map.next_value()?),
                         "instance" if instance.is_none() => instance = Some(map.next_value()?),
@@ -245,8 +232,8 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                         "configuration" if configuration.is_none() => {
                             configuration = Some(map.next_value()?)
                         }
-                        "topology" | "retirement" | "providers" | "defaults" | "instance"
-                        | "parameters" | "configuration" => {
+                        "topology" | "providers" | "defaults" | "instance" | "parameters"
+                        | "configuration" => {
                             return Err(A::Error::custom(format!("duplicate field `{key}`")));
                         }
                         _ => {
@@ -262,7 +249,6 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 Ok(DesiredInstance {
                     version,
                     topology: topology.ok_or_else(|| A::Error::missing_field("topology"))?,
-                    retirement: retirement.unwrap_or_default(),
                     providers: providers.unwrap_or_default(),
                     defaults: defaults.unwrap_or_default(),
                     instance: instance.unwrap_or_default(),
@@ -282,7 +268,6 @@ impl Default for DesiredInstance {
     fn default() -> Self {
         Self {
             version: DESIRED_INSTANCE_VERSION,
-            retirement: None,
             providers: Vec::new(),
             defaults: None,
             instance: None,
@@ -307,7 +292,6 @@ impl From<DesiredTopology> for DesiredInstance {
         Self {
             version: DESIRED_INSTANCE_VERSION,
             topology,
-            retirement: None,
             providers: Vec::new(),
             defaults: None,
             instance: None,
@@ -1110,7 +1094,8 @@ mod tests {
                 descriptor: crate::graph::ComponentDescriptor::try_new(id, Vec::new()).unwrap(),
                 role: crate::graph::ComponentRole::Service,
                 completion: None,
-                implementation: ImplementationIdentity::try_new("test/service", "1").unwrap(),
+                implementation: crate::graph::ImplementationIdentity::try_new("test/service", "1")
+                    .unwrap(),
                 configuration_version: 1,
                 configuration: BTreeMap::new(),
                 dependencies: BTreeMap::new(),
