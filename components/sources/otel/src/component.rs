@@ -38,7 +38,10 @@ pub(crate) struct OtelSource {
 
 impl OtelSource {
     /// With `admission`, admitted exports are durable and the projection
-    /// state persists through `state`; both are bound together or neither.
+    /// state persists through `state`, which admission requires. Without
+    /// it, ingress and projection state are volatile: a bound `state` (the
+    /// graph binds the component's store whether or not it is durable) is
+    /// not used, because the volatile output restarts its subscribers.
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: OtelSourceConfig,
@@ -48,10 +51,10 @@ impl OtelSource {
     ) -> Result<Self> {
         config.validate_exposure()?;
         anyhow::ensure!(
-            admission.is_some() == state.is_some(),
-            "durable OTLP admission requires the component state service, and state requires \
-             durable admission"
+            admission.is_none() || state.is_some(),
+            "durable OTLP admission requires the component state service"
         );
+        let state = state.filter(|_| admission.is_some());
         let engine = Arc::new(
             Engine::new(descriptor.id().as_str(), config.projection()).with_persistence(state),
         );

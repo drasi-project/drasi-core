@@ -170,7 +170,10 @@ scheduled for the next sweep.
 
 **Durability.** Without an `admission` binding, an acknowledged export means
 admission into the bounded in-memory queue, not persistence or downstream
-completion. With an `admission` binding to a persistent QoS journal (as for
+completion, and the projection state stays in memory even when the graph
+binds the `state` slot to the source's store: the volatile output restarts
+its subscribers, so restored state would hide elements they no longer have.
+Admission without the `state` slot is refused. With an `admission` binding to a persistent QoS journal (as for
 the HTTP and gRPC sources), each group is one admitted event, and the
 projection state shards it changed (seen elements, categories and TTL
 expiries, in 256 component-state keys) commit in the same transaction
