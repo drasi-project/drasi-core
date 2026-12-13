@@ -151,8 +151,9 @@ The `definition` module holds the graph definition types (`GraphDefinition`
 and its entries), plain serializable data that describes a whole DrasiLib
 graph; DrasiLib reads and writes them as YAML and compiles them. It also holds
 the schema markers a plugin's published schema carries: `DerivedSetting`
-(`x-drasi-derived`), `ReferenceTarget` (`x-drasi-ref`) and `NestedKind`
-(`x-drasi-nested`). With the `schema` feature, `graph_definition_schema()`
+(`x-drasi-derived`), `ReferenceTarget` (`x-drasi-ref`), `NestedKind`
+(`x-drasi-nested`) and a store plugin's location setting (`x-drasi-location`).
+With the `schema` feature, `graph_definition_schema()`
 generates the format's JSON Schema; the committed
 `schemas/graph-definition.schema.json` must equal it (a test regenerates it
 with `DRASI_UPDATE_SCHEMAS=1`).

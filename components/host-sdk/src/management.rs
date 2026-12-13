@@ -490,12 +490,37 @@ impl HostManagementResources {
     /// graph-owned provider closed with its resource.
     async fn resolve_provider(
         &self,
+        scope: (&str, &str),
+        specification: &ResourceSpecification,
+        category: crate::plugins::ProviderCategory,
+        provider: &ProviderReference,
+        context: &BTreeMap<String, String>,
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> Result<ResourceHandle> {
+        self.construct_provider(
+            scope,
+            specification,
+            category,
+            provider,
+            context,
+            dependencies,
+            true,
+        )
+        .await
+    }
+
+    /// As [`Self::resolve_provider`]; a graph-owned provider's files go under
+    /// the host's storage root only when `storage_root` is set.
+    #[allow(clippy::too_many_arguments)]
+    async fn construct_provider(
+        &self,
         (instance, graph): (&str, &str),
         specification: &ResourceSpecification,
         category: crate::plugins::ProviderCategory,
         provider: &ProviderReference,
         context: &BTreeMap<String, String>,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+        storage_root: bool,
     ) -> Result<ResourceHandle> {
         self.validate_provider(
             specification,
@@ -510,11 +535,15 @@ impl HostManagementResources {
                 .context("provider instance is not registered")?
                 .handle(context, false),
             ProviderReference::Factory(selector) => {
-                let storage_root = self.storage_root.as_ref().map(|root| {
-                    root.join(instance)
-                        .join(graph)
-                        .join(specification.id.as_str())
-                });
+                let storage_root =
+                    self.storage_root
+                        .as_ref()
+                        .filter(|_| storage_root)
+                        .map(|root| {
+                            root.join(instance)
+                                .join(graph)
+                                .join(specification.id.as_str())
+                        });
                 providers::construct(
                     selector,
                     &self.providers,
@@ -539,6 +568,7 @@ impl HostManagementResources {
             Option<&ImplementationIdentity>,
             Option<u32>,
         ),
+        own_location: bool,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         let (provider, implementation, configuration_version) = entry;
@@ -549,13 +579,14 @@ impl HostManagementResources {
                     "indexes pins apply only to a host provider instance"
                 );
                 return self
-                    .resolve_provider(
+                    .construct_provider(
                         scope,
                         specification,
                         crate::plugins::ProviderCategory::Index,
                         provider,
                         &BTreeMap::new(),
                         dependencies,
+                        !own_location,
                     )
                     .await;
             }
@@ -749,14 +780,48 @@ impl HostManagementResources {
     }
 }
 
-/// Refuses a `temporary` store, whose private location this host cannot
-/// provide yet.
-fn refuse_temporary(temporary: bool) -> Result<()> {
-    anyhow::ensure!(
-        !temporary,
-        "temporary stores are not supported by the Host SDK resource resolver"
-    );
-    Ok(())
+/// The provider of a `temporary` store: a provider factory that marks its
+/// location setting (`x-drasi-location`), which DrasiLib fills with a private
+/// directory when it constructs the store. `filled` requires that location;
+/// otherwise a placeholder stands in for it, for validation before
+/// construction.
+fn temporary_provider(
+    provider: &ProviderReference,
+    registry: &crate::plugins::ProviderRegistry,
+    filled: bool,
+) -> Result<ProviderReference> {
+    let ProviderReference::Factory(selector) = provider else {
+        anyhow::bail!("a temporary store is built by a provider factory, not a host instance");
+    };
+    let entry = providers::selector_entry(selector, registry)?;
+    let location = entry
+        .metadata()
+        .configuration
+        .fields
+        .iter()
+        .find(|(_, field)| field.location)
+        .map(|(name, _)| name.as_str())
+        .with_context(|| {
+            format!(
+                "provider {} marks no location setting (x-drasi-location), so its store cannot be temporary",
+                selector.kind
+            )
+        })?;
+    let mut selector = selector.clone();
+    match selector.configuration.get(location) {
+        Some(drasi_lib::graph::ConfigurationValue::Literal(serde_json::Value::String(path)))
+            if !path.is_empty() => {}
+        _ if filled => anyhow::bail!(
+            "the location `{location}` of a temporary store is filled by DrasiLib from the instance's temporary directory, and this entry has none"
+        ),
+        _ => {
+            selector.configuration.insert(
+                Arc::from(location),
+                drasi_lib::graph::ConfigurationValue::Literal(serde_json::Value::from(".")),
+            );
+        }
+    }
+    Ok(ProviderReference::Factory(selector))
 }
 
 /// The `configuration` entry's resolver: environment values. A program that
@@ -941,7 +1006,10 @@ impl ManagementResourceResolver for HostManagementResources {
                     configuration_version,
                     temporary,
                 } => {
-                    refuse_temporary(*temporary)?;
+                    let temporary_provider = temporary
+                        .then(|| temporary_provider(provider, &self.providers, false))
+                        .transpose()?;
+                    let provider = temporary_provider.as_ref().unwrap_or(provider);
                     if let ProviderReference::Factory(_) = provider {
                         anyhow::ensure!(
                             implementation.is_none() && configuration_version.is_none(),
@@ -1105,11 +1173,18 @@ impl ManagementResourceResolver for HostManagementResources {
                 configuration_version,
                 temporary,
             } => {
-                refuse_temporary(*temporary)?;
+                let temporary_provider = temporary
+                    .then(|| temporary_provider(provider, &self.providers, true))
+                    .transpose()?;
+                // A temporary store's location is DrasiLib's own directory,
+                // not one under the host's storage root.
+                let own_location = temporary_provider.is_some();
+                let provider = temporary_provider.as_ref().unwrap_or(provider);
                 self.resolve_indexes(
                     (instance, graph),
                     specification,
                     (provider, implementation.as_ref(), *configuration_version),
+                    own_location,
                     dependencies,
                 )
                 .await?

@@ -280,11 +280,101 @@ impl Compiler<'_, '_> {
                 continue;
             }
             self.wait_for_readers(index);
-            if self.members[index].application || self.members[index].specification.is_none() {
+            if self.members[index].application {
+                self.bind_application(index);
+                continue;
+            }
+            if self.members[index].specification.is_none() {
                 continue;
             }
             self.bind_slots(index);
         }
+    }
+
+    /// The stored form of an application component (3.12): a component of
+    /// DrasiLib's application kind of its role, which names it, records its
+    /// output streams and binds what the definition gives it. Its
+    /// constructor receives these when DrasiLib creates it.
+    fn bind_application(&mut self, index: usize) {
+        use crate::application::kinds;
+        let member = &self.members[index];
+        let (Some(id), Some(descriptor)) = (member.id.clone(), member.descriptor.clone()) else {
+            return;
+        };
+        let entry = member.entry;
+        let role = member.section.role();
+        let location = member.location.clone();
+        let mut dependencies = std::collections::BTreeMap::new();
+        let storage = if entry.delivery.is_some() {
+            let slot = Arc::from(kinds::STORAGE_SLOT);
+            match self.slot_resource(index, &id, &slot, Binding::Delivery) {
+                Ok(resource) => resource,
+                Err(()) => {
+                    self.members[index].valid = false;
+                    return;
+                }
+            }
+        } else if let Some(store) = &entry.storage {
+            self.use_store(store)
+        } else {
+            None
+        };
+        let identity = self
+            .slot_resource(
+                index,
+                &id,
+                &Arc::from(kinds::IDENTITY_SLOT),
+                Binding::Identity,
+            )
+            .unwrap_or_default();
+        let journal = self.members[index]
+            .journal
+            .as_ref()
+            .map(|journal| journal.resource.clone());
+        for (slot, resource) in [
+            (kinds::STORAGE_SLOT, storage),
+            (kinds::IDENTITY_SLOT, identity),
+            (kinds::ADMISSION_SLOT, journal),
+        ] {
+            if let Some(resource) = resource {
+                dependencies.insert(Arc::from(slot), vec![resource]);
+            }
+        }
+        let streams: serde_json::Map<String, serde_json::Value> = self.members[index]
+            .streams
+            .iter()
+            .map(|(port, stream)| (port.to_string(), serde_json::Value::from(stream.as_str())))
+            .collect();
+        let implementation = match kinds::implementation(role) {
+            Ok(implementation) => implementation,
+            Err(error) => {
+                self.issue(&location.key("kind"), error.to_string());
+                self.members[index].valid = false;
+                return;
+            }
+        };
+        let mut configuration = std::collections::BTreeMap::from([(
+            Arc::from(kinds::NAME_FIELD),
+            g::ConfigurationValue::Literal(serde_json::Value::from(self.members[index].name)),
+        )]);
+        if !streams.is_empty() {
+            configuration.insert(
+                Arc::from(kinds::STREAMS_FIELD),
+                g::ConfigurationValue::Literal(serde_json::Value::Object(streams)),
+            );
+        }
+        self.members[index].specification = Some(g::ComponentSpecification {
+            descriptor,
+            role,
+            completion: entry.completion.map(|completion| match completion {
+                super::super::Completion::Accepted => g::ReactionCompletion::Accepted,
+                super::super::Completion::Handled => g::ReactionCompletion::Handled,
+            }),
+            implementation,
+            configuration_version: 1,
+            configuration,
+            dependencies,
+        });
     }
 
     fn wait_for_readers(&mut self, index: usize) {

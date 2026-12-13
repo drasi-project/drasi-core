@@ -181,15 +181,25 @@ secretStores:
 }
 
 #[test]
-fn application_transformers_and_unsupplied_components_are_refused() {
+fn application_components_take_no_version_and_need_a_constructor() {
     let error = compile_against(
         "version: 1\ntransformers:\n  mine: {kind: application, version: \"1\"}\n",
         None,
         &["mine"],
     )
     .unwrap_err();
-    assert!(refused_at(&error, "transformers.mine.kind").contains("application transformer"));
     assert!(refused_at(&error, "transformers.mine.version").contains("takes no `version`"));
+
+    let error = compile_against(
+        "version: 1\nsources:\n  feed: {kind: application}\n",
+        None,
+        &["other"],
+    )
+    .unwrap_err();
+    assert!(
+        refused_at(&error, "sources.feed.kind").contains("no application component named `feed`")
+    );
+    assert!(refused_at(&error, "").contains("does not declare: other"));
 
     let error = compile_against(
         "version: 1\nreactions:\n  mine: {kind: application}\n",

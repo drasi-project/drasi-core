@@ -1,0 +1,578 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Seeding an instance from a graph definition at build (8.1): memory and
+//! durable stores, instance settings, application components built by the
+//! program's constructors, temporary stores and the host's provider registry.
+
+use std::{
+    collections::BTreeMap,
+    num::NonZeroUsize,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use anyhow::Context;
+use async_trait::async_trait;
+use drasi_config_store_redb::RedbConfigurationStore;
+use drasi_core::models::{ElementMetadata, ElementReference, SourceChange};
+use drasi_lib::application::{
+    ApplicationContext, ApplicationReaction, ApplicationSource, ApplicationSourceHandle,
+    PropertyMapBuilder,
+};
+use drasi_lib::definition::{ProviderDescriptor, ProviderSection};
+use drasi_lib::graph::*;
+use drasi_lib::management::{DesiredInstance, SeedOutcome};
+use drasi_lib::{DrasiLib, DrasiLibBuilder};
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+
+const PIPELINE: &str = r#"
+version: 1
+parameters:
+  CAPACITY: {default: 8}
+instance:
+  id: seeded
+  allowExternalComponentIds: true
+  shutdownTimeoutMs: 30000
+defaults:
+  pipeCapacity: ${param:CAPACITY}
+storage:
+  history: {kind: memory, config: {enableArchive: true}}
+sources:
+  orders: {kind: application, description: Orders from the program.}
+transformers:
+  relay: {kind: application, inputs: [orders]}
+reactions:
+  audit: {kind: application, completion: accepted, inputs: [relay], storage: history}
+"#;
+
+/// What each constructor call received.
+#[derive(Default)]
+struct Calls {
+    contexts: Mutex<Vec<(String, ComponentId, BTreeMap<PortId, StreamId>, bool)>>,
+    sources: Mutex<Vec<ApplicationSourceHandle>>,
+    reactions: Mutex<Vec<mpsc::Receiver<InputEnvelope>>>,
+    /// Constructor calls to fail before succeeding.
+    failures: Mutex<usize>,
+}
+
+impl Calls {
+    fn record(&self, context: &ApplicationContext) {
+        self.contexts.lock().expect("calls").push((
+            context.name.to_string(),
+            context.component_id.clone(),
+            context.streams.clone(),
+            context.storage.is_some(),
+        ));
+    }
+
+    fn of(&self, name: &str) -> Vec<(ComponentId, BTreeMap<PortId, StreamId>, bool)> {
+        self.contexts
+            .lock()
+            .expect("calls")
+            .iter()
+            .filter(|(each, ..)| each == name)
+            .map(|(_, id, streams, storage)| (id.clone(), streams.clone(), *storage))
+            .collect()
+    }
+}
+
+/// A transformer that forwards one record per input on its own stream.
+struct Relay {
+    descriptor: ComponentDescriptor,
+    stream: StreamId,
+}
+
+#[async_trait]
+impl Component for Relay {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl Transformer for Relay {
+    async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+        let sequence = input.envelope.system().sequence();
+        let envelope = GraphChangeCodec::encode_change(
+            SourceChange::Delete {
+                metadata: ElementMetadata {
+                    reference: ElementReference::new("relay", &sequence.to_string()),
+                    labels: Arc::from([]),
+                    effective_from: sequence,
+                },
+            },
+            self.stream.clone(),
+            sequence,
+            None,
+        )?;
+        Ok(vec![OutputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("out")?,
+            envelope,
+        }])
+    }
+}
+
+/// The host's resolver, which resolves the memory stores a definition
+/// declares.
+fn resources() -> Arc<drasi_host_sdk::management::HostManagementResources> {
+    Arc::new(
+        drasi_host_sdk::management::HostManagementResources::new(
+            &drasi_host_sdk::PluginRegistry::new(),
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )
+        .expect("host resources"),
+    )
+}
+
+fn with_constructors(builder: DrasiLibBuilder, calls: &Arc<Calls>) -> DrasiLibBuilder {
+    let (source, relay, audit) = (calls.clone(), calls.clone(), calls.clone());
+    builder
+        .with_management_resources(resources())
+        .with_application_component("orders", move |context: ApplicationContext| {
+            source.record(&context);
+            let (component, handle) = ApplicationSource::channel_for(
+                &context,
+                NonZeroUsize::new(8).context("capacity")?,
+            )?;
+            source.sources.lock().expect("calls").push(handle);
+            Ok(ConstructedComponent::source(Box::new(component)))
+        })
+        .with_application_component("relay", move |context: ApplicationContext| {
+            relay.record(&context);
+            let stream = context.stream("out").context("the relay's stream")?.clone();
+            Ok(ConstructedComponent::transformer(Box::new(Relay {
+                descriptor: context.descriptor().clone(),
+                stream,
+            })))
+        })
+        .with_application_component("audit", move |context: ApplicationContext| {
+            audit.record(&context);
+            {
+                let mut failures = audit.failures.lock().expect("calls");
+                if *failures > 0 {
+                    *failures -= 1;
+                    anyhow::bail!("not yet");
+                }
+            }
+            let (component, receiver) = ApplicationReaction::channel_for(
+                &context,
+                NonZeroUsize::new(8).context("capacity")?,
+            )?;
+            audit.reactions.lock().expect("calls").push(receiver);
+            Ok(ConstructedComponent::reaction(Box::new(component)))
+        })
+}
+
+fn id(desired: &DesiredInstance, name: &str) -> anyhow::Result<ComponentId> {
+    desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == name)
+        .map(|component| component.descriptor.id().clone())
+        .with_context(|| format!("no component {name}"))
+}
+
+/// The capacity of the pipe from `from` to `to`.
+fn capacity(desired: &DesiredInstance, from: &str, to: &str) -> anyhow::Result<usize> {
+    let (from, to) = (id(desired, from)?, id(desired, to)?);
+    desired
+        .topology
+        .relationships
+        .iter()
+        .find(|edge| edge.definition.from.component == from && edge.definition.to.component == to)
+        .and_then(|edge| match edge.pipe {
+            DesiredPipe::Bounded { capacity } => Some(capacity),
+            _ => None,
+        })
+        .context("a bounded pipe")
+}
+
+/// Starts the instance and carries one record from the source to the
+/// reaction.
+async fn carries(core: &DrasiLib, calls: &Calls) -> anyhow::Result<()> {
+    core.start().await?;
+    for name in ["orders", "relay", "audit"] {
+        core.component_by_name(&ComponentName::try_new(name)?)?
+            .wait_started()
+            .await?;
+    }
+    let source = calls
+        .sources
+        .lock()
+        .expect("calls")
+        .last()
+        .cloned()
+        .context("the source was built")?;
+    let mut reaction = calls
+        .reactions
+        .lock()
+        .expect("calls")
+        .pop()
+        .context("the reaction was built")?;
+    source
+        .send_node_insert(
+            "order-1",
+            vec!["Order"],
+            PropertyMapBuilder::new().with_integer("total", 7).build(),
+        )
+        .await?;
+    let received = reaction.recv().await.context("the reaction closed")?;
+    let desired = core.desired_configuration()?.desired;
+    assert_eq!(
+        received.envelope.system().stream().as_str(),
+        format!("{}/out", id(&desired, "relay")?)
+    );
+    Ok(())
+}
+
+async fn memory_seeding() -> anyhow::Result<()> {
+    let calls = Arc::new(Calls::default());
+    *calls.failures.lock().expect("calls") = 1;
+    let core = with_constructors(DrasiLib::builder().with_definition_yaml(PIPELINE), &calls)
+        .build()
+        .await?;
+    assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
+    let desired = core.desired_configuration()?.desired;
+    assert_eq!(core.config().id, "seeded");
+    // The reaction's constructor fails once; a later start creates it again.
+    anyhow::ensure!(core.start().await.is_err(), "the first start fails");
+    core.stop().await?;
+    carries(&core, &calls).await?;
+    // Each constructor receives the ID and streams DrasiLib assigned; the
+    // reaction's constructor was called again after it failed.
+    let orders = calls.of("orders");
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].0, id(&desired, "orders")?);
+    assert_eq!(
+        orders[0].1[&PortId::try_new("out")?].as_str(),
+        format!("{}/out", orders[0].0)
+    );
+    let audit = calls.of("audit");
+    assert_eq!(audit.len(), 2);
+    assert!(audit.iter().all(|(id_, streams, storage)| *id_
+        == id(&desired, "audit").expect("audit")
+        && streams.is_empty()
+        && *storage));
+    // The whole desired instance was seeded in one request.
+    assert!(desired.instance.is_some() && desired.defaults.is_some());
+    assert!(desired.parameters.contains_key("CAPACITY"));
+    assert_eq!(desired.providers.len(), 1);
+    assert!(!desired.configuration.components.is_empty());
+    assert_eq!(capacity(&desired, "orders", "relay")?, 8);
+    core.shutdown().await?;
+
+    // The same definition from a file.
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("graph.yaml");
+    std::fs::write(&path, PIPELINE)?;
+    let calls = Arc::new(Calls::default());
+    let core = with_constructors(DrasiLib::builder().with_definition_file(&path), &calls)
+        .build()
+        .await?;
+    assert!(matches!(core.seed_outcome(), SeedOutcome::Seeded { .. }));
+    carries(&core, &calls).await?;
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_memory_instance_seeds_from_yaml_and_from_a_file() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), memory_seeding())
+        .await
+        .context("the seeded instances did not carry data in time")?
+}
+
+#[tokio::test]
+async fn constructors_must_match_the_declared_application_components() -> anyhow::Result<()> {
+    let calls = Arc::new(Calls::default());
+    let error = with_constructors(
+        DrasiLib::builder().with_definition_yaml(PIPELINE.replace("audit:", "watch:")),
+        &calls,
+    )
+    .build()
+    .await
+    .err()
+    .context("a declared name without a constructor is refused")?;
+    let message = format!("{error:#}");
+    assert!(message.contains("reactions.watch.kind"), "{message}");
+    assert!(message.contains("does not declare: audit"), "{message}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_instance_id_of_another_instance_is_refused_and_builder_settings_override_for_the_process(
+) -> anyhow::Result<()> {
+    let calls = Arc::new(Calls::default());
+    let error = with_constructors(
+        DrasiLib::builder()
+            .with_id("other")
+            .with_definition_yaml(PIPELINE),
+        &calls,
+    )
+    .build()
+    .await
+    .err()
+    .context("a definition for another instance is refused")?;
+    let message = format!("{error:#}");
+    assert!(message.contains("instance.id"), "{message}");
+
+    let core = with_constructors(
+        DrasiLib::builder()
+            .with_allow_external_component_ids(false)
+            .with_definition_yaml(PIPELINE),
+        &calls,
+    )
+    .build()
+    .await?;
+    assert!(!core.allow_external_component_ids());
+    let stored = core.desired_configuration()?.desired.instance;
+    assert_eq!(
+        stored.and_then(|instance| instance.allow_external_component_ids),
+        Some(true)
+    );
+    core.shutdown().await?;
+    Ok(())
+}
+
+async fn open(
+    path: &Path,
+    definition: &str,
+    parameters: BTreeMap<String, Value>,
+    calls: &Arc<Calls>,
+) -> anyhow::Result<DrasiLib> {
+    let store = Arc::new(RedbConfigurationStore::new(path, [9; 32])?);
+    Ok(with_constructors(
+        DrasiLib::builder()
+            .with_configuration_store(store)
+            .with_parameters(parameters)
+            .with_definition_yaml(definition),
+        calls,
+    )
+    .build()
+    .await?)
+}
+
+async fn durable_seeding() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("configuration.redb");
+    let calls = Arc::new(Calls::default());
+    let core = open(&path, PIPELINE, BTreeMap::new(), &calls).await?;
+    assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
+    let seeded = core.desired_configuration()?.desired;
+    carries(&core, &calls).await?;
+    core.shutdown().await?;
+
+    // A later build keeps the stored configuration and ignores its
+    // definition; this run's parameters still apply, and every constructor
+    // is called again with the stored IDs.
+    let other = PIPELINE.replace("shutdownTimeoutMs: 30000", "shutdownTimeoutMs: 1000");
+    let calls = Arc::new(Calls::default());
+    let core = open(
+        &path,
+        &other,
+        BTreeMap::from([("CAPACITY".to_owned(), json!(16))]),
+        &calls,
+    )
+    .await?;
+    assert!(matches!(core.seed_outcome(), SeedOutcome::Stored { .. }));
+    let reopened = core.desired_configuration()?.desired;
+    assert_eq!(reopened, seeded);
+    carries(&core, &calls).await?;
+    assert_eq!(calls.of("orders")[0].0, id(&seeded, "orders")?);
+    let started = core.desired_configuration()?.desired;
+    assert_eq!(capacity(&started, "orders", "relay")?, 16);
+    assert_eq!(started.instance, seeded.instance);
+    assert_eq!(started.defaults, seeded.defaults);
+    assert_eq!(started.parameters, seeded.parameters);
+    assert_eq!(started.providers, seeded.providers);
+    assert_eq!(
+        started.configuration.components,
+        seeded.configuration.components
+    );
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_durable_instance_seeds_once_and_then_uses_its_stored_configuration() -> anyhow::Result<()>
+{
+    tokio::time::timeout(Duration::from_secs(90), durable_seeding())
+        .await
+        .context("the durable instance did not reopen in time")?
+}
+
+const TEMPORARY: &str = r#"
+version: 1
+storage:
+  scratch: {kind: drasi.rocksdb/indexes, temporary: true}
+reactions:
+  keeper: {kind: application, completion: accepted, storage: scratch}
+"#;
+
+fn host() -> anyhow::Result<(
+    drasi_lib::definition::ProviderRegistry,
+    Arc<drasi_host_sdk::management::HostManagementResources>,
+)> {
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_index_rocksdb::provider::plugin()?,
+    )?)?;
+    let resources = drasi_host_sdk::management::HostManagementResources::new(
+        &plugins,
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?;
+    Ok((
+        plugins.provider_registry()?.definition_registry()?,
+        Arc::new(resources),
+    ))
+}
+
+type Seen = Arc<Mutex<(Option<bool>, Vec<mpsc::Receiver<InputEnvelope>>)>>;
+
+fn keeper(builder: DrasiLibBuilder, seen: &Seen) -> DrasiLibBuilder {
+    let seen = seen.clone();
+    builder.with_application_component("keeper", move |context: ApplicationContext| {
+        let (component, receiver) =
+            ApplicationReaction::channel_for(&context, NonZeroUsize::new(1).context("capacity")?)?;
+        let mut seen = seen.lock().expect("seen");
+        seen.0 = Some(context.storage.is_some());
+        seen.1.push(receiver);
+        Ok(ConstructedComponent::reaction(Box::new(component)))
+    })
+}
+
+async fn temporary_store() -> anyhow::Result<()> {
+    let (registry, resources) = host()?;
+    let seen: Seen = Arc::default();
+    let builder = || {
+        keeper(
+            DrasiLib::builder()
+                .with_provider_registry(registry.clone())
+                .with_management_resources(resources.clone()),
+            &seen,
+        )
+    };
+    let error = builder()
+        .with_definition_yaml(TEMPORARY)
+        .build()
+        .await
+        .err()
+        .context("a temporary store needs the temporary directory")?;
+    assert!(
+        format!("{error:#}").contains("storage.scratch.temporary"),
+        "{error:#}"
+    );
+    let written = TEMPORARY.replace("temporary: true}", "temporary: true, config: {path: data}}");
+    let directory = tempfile::tempdir()?;
+    let error = builder()
+        .with_temporary_directory(directory.path())
+        .with_definition_yaml(written)
+        .build()
+        .await
+        .err()
+        .context("an author does not write a temporary store's location")?;
+    assert!(
+        format!("{error:#}").contains("storage.scratch.config.path"),
+        "{error:#}"
+    );
+
+    let core = builder()
+        .with_temporary_directory(directory.path())
+        .with_definition_yaml(TEMPORARY)
+        .build()
+        .await?;
+    core.start().await?;
+    core.component_by_name(&ComponentName::try_new("keeper")?)?
+        .wait_started()
+        .await?;
+    assert_eq!(seen.lock().expect("seen").0, Some(true));
+    let runs: Vec<_> =
+        std::fs::read_dir(directory.path())?.collect::<std::result::Result<_, _>>()?;
+    assert_eq!(runs.len(), 1, "one subdirectory for this run");
+    let store = runs[0].path().join("stores").join("storage_scratch");
+    assert!(store.is_dir(), "{} holds the store", store.display());
+    core.shutdown().await?;
+    assert_eq!(std::fs::read_dir(directory.path())?.count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_temporary_store_gets_a_fresh_subdirectory_removed_at_shutdown() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), temporary_store())
+        .await
+        .context("the temporary store did not open in time")?
+}
+
+#[tokio::test]
+async fn a_temporary_file_transfer_needs_the_temporary_directory() -> anyhow::Result<()> {
+    let calls = Arc::new(Calls::default());
+    let text = PIPELINE.replace(
+        "inputs: [orders]",
+        "inputs: [{from: orders, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 4096}}}}]",
+    );
+    let error = with_constructors(DrasiLib::builder().with_definition_yaml(text), &calls)
+        .build()
+        .await
+        .err()
+        .context("a temporary file transfer needs the temporary directory")?;
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("transformers.relay.inputs[0].policy.stateTransfer"),
+        "{message}"
+    );
+    Ok(())
+}
+
+fn late_provider() -> anyhow::Result<ProviderDescriptor> {
+    Ok(ProviderDescriptor {
+        section: ProviderSection::Storage,
+        implementation: ImplementationIdentity::try_new("test/late-indexes", "1")?,
+        configuration_version: 1,
+        configuration: ConfigurationSchema {
+            fields: BTreeMap::new(),
+            allow_additional: false,
+        },
+        volatile: true,
+    })
+}
+
+#[tokio::test]
+async fn a_provider_registered_after_build_is_visible_to_the_next_compile() -> anyhow::Result<()> {
+    let text = "version: 1\nstorage:\n  late: {kind: test/late-indexes}\n";
+    let registry = drasi_lib::definition::ProviderRegistry::new();
+    let first = DrasiLib::builder()
+        .with_provider_registry(registry.clone())
+        .build()
+        .await?;
+    let error = DrasiLib::builder()
+        .with_provider_registry(registry.clone())
+        .with_definition_yaml(text)
+        .build()
+        .await
+        .err()
+        .context("the kind is not registered yet")?;
+    assert!(
+        format!("{error:#}").contains("storage.late.kind"),
+        "{error:#}"
+    );
+    // The host registers a factory with the running instance's registry.
+    first.provider_registry().register(late_provider()?)?;
+    let second = DrasiLib::builder()
+        .with_provider_registry(registry)
+        .with_definition_yaml(text)
+        .build()
+        .await?;
+    assert_eq!(second.desired_configuration()?.desired.providers.len(), 1);
+    first.shutdown().await?;
+    second.shutdown().await?;
+    Ok(())
+}

@@ -15,11 +15,13 @@
 mod compile;
 mod error;
 mod load;
+mod registry;
 mod settings;
 
-pub(crate) use settings::check_stored_settings;
+pub(crate) use settings::{check_stored_settings, resolved_instance};
 
-pub use compile::{compile, compile_with_ids, CompileContext, ProviderDescriptor};
+pub use compile::{compile, compile_with_ids, CompileContext};
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use load::GraphDefinitionExt;
+pub use registry::{ProviderDescriptor, ProviderRegistry};

@@ -193,6 +193,53 @@ impl ApplicationReaction {
         })
     }
 
+    /// Returns a channel reaction ([`Self::channel`]) for the application
+    /// component `context` describes, with its ID and the input schema its
+    /// connections give it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the component has no input port, or as for
+    /// [`Self::channel`].
+    pub fn channel_for(
+        context: &super::ApplicationContext,
+        capacity: NonZeroUsize,
+    ) -> Result<(Self, mpsc::Receiver<InputEnvelope>)> {
+        Self::channel(
+            context.component_id.clone(),
+            Self::input_schema(context)?,
+            capacity,
+        )
+    }
+
+    /// Returns a callback reaction ([`Self::callback`]) for the application
+    /// component `context` describes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the component has no input port.
+    pub fn callback_for<F, Fut>(context: &super::ApplicationContext, handler: F) -> Result<Self>
+    where
+        F: FnMut(InputEnvelope) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        Self::callback(
+            context.component_id.clone(),
+            Self::input_schema(context)?,
+            handler,
+        )
+    }
+
+    fn input_schema(context: &super::ApplicationContext) -> Result<SchemaDescriptor> {
+        context
+            .descriptor()
+            .ports()
+            .iter()
+            .find(|port| port.direction() == PortDirection::Input)
+            .map(|port| port.schema().clone())
+            .context("an application reaction has the input port `in`")
+    }
+
     /// Expose explicit application metadata, not a serializable receiver or callback.
     pub fn with_properties(mut self, properties: HashMap<String, serde_json::Value>) -> Self {
         self.properties = Some(properties);

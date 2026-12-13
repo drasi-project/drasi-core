@@ -885,7 +885,10 @@ the namespace of a producer's records uses `namespace_reference()`
 (`x-drasi-ref: namespace`). `nested_steps()` and `nested_definition()` mark
 positions holding step entries or another instance's whole definition
 (`x-drasi-nested`). The stateful transformer runtime's `bootstrap`, `volatile`
-and `publication` settings are derived.
+and `publication` settings are derived. A store plugin marks the string setting
+that holds its location with `.location()` (`x-drasi-location`): DrasiLib fills
+it with a private directory for a `temporary` store, where an author never
+writes it.
 
 ### References, secrets and environment defaults
 

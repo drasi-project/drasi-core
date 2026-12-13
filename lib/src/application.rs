@@ -31,12 +31,21 @@
 //!   (a `QueryBootstrapResource`) or connect it to the query's bootstrap input.
 
 mod bootstrap;
+mod constructor;
 mod handle;
 mod property_builder;
 mod reaction;
 mod source;
 
 pub use bootstrap::{ApplicationBootstrapProvider, ApplicationBootstrapProviderBuilder};
+pub(crate) use constructor::ApplicationComponents;
+pub use constructor::{ApplicationConstructor, ApplicationContext};
+pub(crate) mod kinds {
+    pub(crate) use super::constructor::{
+        component_name, implementation, is_application, ADMISSION_SLOT, IDENTITY_SLOT, NAME_FIELD,
+        STORAGE_SLOT, STREAMS_FIELD,
+    };
+}
 pub use handle::ApplicationSourceHandle;
 pub use property_builder::PropertyMapBuilder;
 pub use reaction::{ApplicationReaction, ApplicationReactionError};

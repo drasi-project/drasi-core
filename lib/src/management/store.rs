@@ -158,6 +158,22 @@ pub enum ManagementError {
     SnapshotExists(String),
 }
 
+/// The first configuration of an instance, with the identities its request
+/// assigned.
+#[derive(Debug, Clone)]
+pub struct InitialConfiguration {
+    /// The desired state to store.
+    pub desired: DesiredInstance,
+    /// The components the request added and the IDs it allocated, kept in the
+    /// receipt as a commit keeps them.
+    pub creation: Option<AcceptedComponentCreation>,
+}
+
+/// Builds an instance's first configuration. A store calls it only when it
+/// holds no configuration for the instance.
+pub type ConfigurationSeed<'a> =
+    Box<dyn FnOnce() -> anyhow::Result<InitialConfiguration> + Send + 'a>;
+
 /// External provider for authoritative configuration. Core has no database or
 /// dynamic-library dependency. Implementations must protect credential-bearing
 /// records, including journals, receipts and snapshots, at rest.
@@ -206,6 +222,19 @@ pub trait ConfigurationSession: Send + Sync {
         creation: Option<&AcceptedComponentCreation>,
         updates: &[AcceptedComponentUpdate],
     ) -> anyhow::Result<AcceptanceReceipt>;
+
+    /// Seeds an instance that has no configuration: when no commit was ever
+    /// accepted for it, including an accepted empty definition, calls `seed`
+    /// and commits what it returns at revision zero under `request_id`, as
+    /// [`Self::commit`] does. Otherwise leaves the stored configuration
+    /// unchanged and never calls `seed`, so a stale seed can neither replace
+    /// nor prevent loading it. Returns the receipt when the instance was
+    /// seeded, `None` when it already had a configuration.
+    async fn initialize_if_absent(
+        &self,
+        request_id: &str,
+        seed: ConfigurationSeed<'_>,
+    ) -> anyhow::Result<Option<AcceptanceReceipt>>;
 
     /// Atomically acknowledge exact accepted executions before graph processing
     /// resumes. Do not advance the desired revision or change definitions,

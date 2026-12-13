@@ -19,8 +19,9 @@ use chacha20poly1305::{
 };
 use drasi_lib::management::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, CommittedConfiguration,
-    ComponentUpdateCompletion, ConfigurationSession, ConfigurationSnapshotSummary,
-    ConfigurationStore, ConfigurationStoreGuarantees, DesiredInstance, ManagementError,
+    ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
+    ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
+    DesiredInstance, InitialConfiguration, ManagementError,
 };
 use redb::{Database, Durability, ReadableTable, TableDefinition};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -100,7 +101,8 @@ impl RedbConfigurationStore {
     /// [`Self::initialize_if_absent`], invoking the host's `seed` (and its
     /// validation) only when no accepted definition exists, so a stale startup
     /// seed can neither override nor prevent loading stored state. Returns
-    /// whether the instance was seeded.
+    /// whether the instance was seeded. A session's
+    /// [`ConfigurationSession::initialize_if_absent`] does the same.
     pub async fn initialize_if_absent_with(
         &self,
         instance: &str,
@@ -108,26 +110,18 @@ impl RedbConfigurationStore {
         seed: impl FnOnce() -> Result<DesiredInstance> + Send,
     ) -> Result<bool> {
         let session = self.open(instance).await?;
-        let owner = self.owner.clone();
-        let id = instance.to_owned();
-        let retained_session = session.clone();
-        let initialized = tokio::task::spawn_blocking(move || -> Result<bool> {
-            let _session = retained_session;
-            let transaction = owner.database.begin_read()?;
-            let table = transaction.open_table(CURRENT)?;
-            Ok(table.get(id.as_str())?.is_some())
-        })
-        .await
-        .context("configuration initialization worker failed")??;
-        let result = if initialized {
-            Ok(false)
-        } else {
-            let desired = seed()?.normalized()?;
-            session
-                .commit(0, request_id, &desired, None, &[])
-                .await
-                .map(|_| true)
-        };
+        let result = session
+            .initialize_if_absent(
+                request_id,
+                Box::new(|| {
+                    Ok(InitialConfiguration {
+                        desired: seed()?,
+                        creation: None,
+                    })
+                }),
+            )
+            .await
+            .map(|receipt| receipt.is_some());
         session.close().await?;
         result
     }
@@ -384,6 +378,30 @@ impl ConfigurationSession for Session {
             )
         })
         .await
+    }
+
+    async fn initialize_if_absent(
+        &self,
+        request_id: &str,
+        seed: ConfigurationSeed<'_>,
+    ) -> Result<Option<AcceptanceReceipt>> {
+        // The session owns the instance, so nothing commits between the check
+        // and the commit.
+        let configured = self
+            .run(|lease| {
+                let transaction = lease.owner.database.begin_read()?;
+                let table = transaction.open_table(CURRENT)?;
+                Ok(table.get(lease.instance.as_str())?.is_some())
+            })
+            .await?;
+        if configured {
+            return Ok(None);
+        }
+        let initial = seed()?;
+        let desired = initial.desired.normalized()?;
+        self.commit(0, request_id, &desired, initial.creation.as_ref(), &[])
+            .await
+            .map(Some)
     }
 
     async fn commit(

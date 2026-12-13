@@ -374,3 +374,28 @@ pub(crate) fn check_stored_settings(
     }
     issues.extend(settings.issues);
 }
+
+/// The `instance` settings of a stored desired state, each reference
+/// resolved with the values of this run; `None` when it has none.
+pub(crate) fn resolved_instance(
+    stored: &DesiredInstance,
+    parameters: &BTreeMap<String, serde_json::Value>,
+) -> Result<Option<InstanceSettings>, super::DefinitionError> {
+    let Some(instance) = &stored.instance else {
+        return Ok(None);
+    };
+    let run = Run {
+        declarations: &stored.parameters,
+        parameters,
+    };
+    let mut settings = Settings::new(run, true);
+    let mut resolved = instance.clone();
+    settings.instance(&mut resolved, &Location::root().key("instance"));
+    if settings.issues.is_empty() {
+        Ok(Some(resolved))
+    } else {
+        Err(super::DefinitionError {
+            issues: settings.issues,
+        })
+    }
+}

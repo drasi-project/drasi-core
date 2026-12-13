@@ -27,16 +27,18 @@
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    path::Path,
+    sync::{Arc, LazyLock},
 };
 
 use serde_json::Value;
 
 use super::error::Location;
+use super::registry::{ProviderDescriptor, ProviderRegistry};
 use super::settings::Settings;
 use super::{
-    ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition,
-    ProviderSection, RoleSection, StorageDefault, APPLICATION_KIND, DERIVED_KEYWORD,
+    ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition, RoleSection,
+    StorageDefault, APPLICATION_KIND, DERIVED_KEYWORD,
 };
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
 use crate::management::references::{self, Run};
@@ -65,10 +67,9 @@ const INTERNAL_KINDS: [&str; 2] = [g::LIB_QUERY_RESULTS_OUTLET, g::LIB_QUERY_SCH
 pub struct CompileContext<'a> {
     /// The registered component factories.
     pub factories: &'a FactoryRegistry,
-    /// The provider factories the host offers for stores, secret stores and
-    /// identity providers. DrasiLib has no provider registry of its own, so
-    /// the host describes them here.
-    pub providers: &'a [ProviderDescriptor],
+    /// The registry of the provider factories the host offers for stores,
+    /// secret stores and identity providers, read once per compile.
+    pub providers: &'a ProviderRegistry,
     /// The instance's current desired state, when it has one. Entries are
     /// matched to its components by `id`, then by name (7.2).
     pub current: Option<&'a DesiredInstance>,
@@ -81,10 +82,14 @@ pub struct CompileContext<'a> {
     pub application_components: &'a BTreeSet<String>,
     /// The parameter values given for this run. They are not stored.
     pub parameters: &'a BTreeMap<String, Value>,
+    /// The directory where this instance may create temporary content, when
+    /// the program gave one.
+    pub temporary_directory: Option<&'a Path>,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
 static NO_VALUES: BTreeMap<String, Value> = BTreeMap::new();
+static NO_PROVIDERS: LazyLock<ProviderRegistry> = LazyLock::new(ProviderRegistry::new);
 
 impl<'a> CompileContext<'a> {
     /// A context with the registered `factories` and the instance's ID, no
@@ -92,12 +97,13 @@ impl<'a> CompileContext<'a> {
     pub fn new(factories: &'a FactoryRegistry, instance_id: &'a str) -> Self {
         Self {
             factories,
-            providers: &[],
+            providers: &NO_PROVIDERS,
             current: None,
             instance_id,
             graph_id: g::instance::components::INSTANCE_GRAPH_ID,
             application_components: &NO_NAMES,
             parameters: &NO_VALUES,
+            temporary_directory: None,
         }
     }
 
@@ -108,9 +114,16 @@ impl<'a> CompileContext<'a> {
         self
     }
 
-    /// The provider factories the host offers.
-    pub fn with_providers(mut self, providers: &'a [ProviderDescriptor]) -> Self {
+    /// The registry of the provider factories the host offers.
+    pub fn with_provider_registry(mut self, providers: &'a ProviderRegistry) -> Self {
         self.providers = providers;
+        self
+    }
+
+    /// The directory where this instance may create temporary content
+    /// ([`crate::DrasiLibBuilder::with_temporary_directory`]).
+    pub fn with_temporary_directory(mut self, directory: &'a Path) -> Self {
+        self.temporary_directory = Some(directory);
         self
     }
 
@@ -125,25 +138,6 @@ impl<'a> CompileContext<'a> {
         self.application_components = names;
         self
     }
-}
-
-/// A provider factory the host offers: an index provider for stores, a
-/// secret store or an identity provider. DrasiLib validates a declared
-/// provider's `config` against its schema and reads a store's durability
-/// from it.
-#[derive(Debug, Clone)]
-pub struct ProviderDescriptor {
-    /// The section whose entries this factory builds.
-    pub section: ProviderSection,
-    /// The provider kind and version.
-    pub implementation: g::ImplementationIdentity,
-    /// The version of the provider's configuration format.
-    pub configuration_version: u32,
-    /// The provider's published configuration schema.
-    pub configuration: g::ConfigurationSchema,
-    /// Whether a store from this provider loses its data when the process
-    /// ends.
-    pub volatile: bool,
 }
 
 /// Compiles `definition` into the desired state it describes.
@@ -298,6 +292,8 @@ pub(super) struct Compiler<'d, 'c> {
     identity_providers: BTreeMap<String, g::ResourceId>,
     stores: BTreeMap<String, Store>,
     providers: Vec<DesiredProvider>,
+    /// The provider factories the host offers, read when compiling starts.
+    offered: Vec<ProviderDescriptor>,
     resources: Vec<g::ResourceSpecification>,
     entries: BTreeMap<g::ResourceId, g::ResourceEntry>,
     /// The configuration-only facts of the components and resources.
@@ -336,6 +332,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             identity_providers: BTreeMap::new(),
             stores: BTreeMap::new(),
             providers: Vec::new(),
+            offered: context.providers.descriptors(),
             resources: Vec::new(),
             entries: BTreeMap::new(),
             configuration: ConfigurationRecord::default(),
@@ -590,13 +587,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         format!("the program supplies no application component named `{name}`"),
                     );
                 }
-                if section == RoleSection::Transformers {
-                    self.issue(
-                        &location.key("kind"),
-                        "an application transformer has no factory to declare its ports; register a factory with its own kind",
-                    );
-                    member.valid = false;
-                }
             } else {
                 match self.resolve_kind(&location, &entry.kind, entry.version.as_deref()) {
                     Some(factory) => {
@@ -805,10 +795,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
             })
             .unwrap_or_default();
         let kind_of = |component: &g::DesiredComponent| match &component.construction {
-            g::ComponentConstruction::Factory(specification) => {
+            g::ComponentConstruction::Factory(specification)
+                if !crate::application::kinds::is_application(&specification.implementation) =>
+            {
                 specification.implementation.name.to_string()
             }
-            g::ComponentConstruction::External { .. } => APPLICATION_KIND.to_owned(),
+            _ => APPLICATION_KIND.to_owned(),
         };
         let mut claimed: BTreeMap<g::ComponentId, usize> = BTreeMap::new();
         let allows_external = self.allows_external_ids();
@@ -958,12 +950,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
             };
             locations.insert(id.to_string(), member.location.clone());
             let entry = member.entry;
-            let construction = match member.specification {
-                Some(specification) => g::ComponentConstruction::Factory(specification),
-                None => g::ComponentConstruction::External {
-                    binding: self.binding_token(&id),
-                },
+            let Some(specification) = member.specification else {
+                continue;
             };
+            let construction = g::ComponentConstruction::Factory(specification);
             let role = member.section.role();
             topology.components.push(g::DesiredComponent {
                 name: match g::ComponentName::try_new(member.name) {
@@ -974,12 +964,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 role,
                 completion: match &construction {
                     g::ComponentConstruction::Factory(specification) => specification.completion,
-                    g::ComponentConstruction::External { .. } => {
-                        entry.completion.map(|completion| match completion {
-                            super::Completion::Accepted => g::ReactionCompletion::Accepted,
-                            super::Completion::Handled => g::ReactionCompletion::Handled,
-                        })
-                    }
+                    g::ComponentConstruction::External { .. } => None,
                 },
                 streams: member.streams,
                 lifecycle: g::LifecyclePolicy {
@@ -1101,25 +1086,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
             ));
         }
         Ok(desired)
-    }
-
-    /// The binding token of an application component: the current one when
-    /// the component is kept, so the program's object stays bound to it.
-    fn binding_token(&self, id: &g::ComponentId) -> g::BindingToken {
-        self.context
-            .current
-            .and_then(|current| {
-                current
-                    .topology
-                    .components
-                    .iter()
-                    .find(|component| component.descriptor.id() == id)
-            })
-            .and_then(|component| match &component.construction {
-                g::ComponentConstruction::External { binding } => Some(binding.clone()),
-                g::ComponentConstruction::Factory(_) => None,
-            })
-            .unwrap_or_else(g::BindingToken::generate)
     }
 }
 

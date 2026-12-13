@@ -216,7 +216,7 @@ version: 1
 storage:
   history: {kind: memory, config: {enableArchive: true}}
   scratch: {kind: test/volatile-indexes}
-  shared: {kind: application, temporary: true}
+  shared: {kind: application}
 identityProviders:
   login: {kind: test/identity, context: {tenant: shop}}
 transformers:
@@ -241,7 +241,7 @@ transformers:
             provider: drasi_contracts::resources::ProviderReference::Instance("shared".into()),
             implementation: None,
             configuration_version: None,
-            temporary: true,
+            temporary: false,
         }
     );
     assert!(matches!(

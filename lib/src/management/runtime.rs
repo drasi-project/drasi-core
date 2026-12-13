@@ -205,6 +205,8 @@ pub(super) struct ManagedResource {
     pub(super) graph_id: String,
     pub(super) specification: ResourceSpecification,
     pub(super) entry: crate::graph::ResourceEntry,
+    /// Gives a temporary store its location; `None` outside an instance.
+    pub(super) temporary: Option<super::temporary::TemporaryStores>,
 }
 
 #[async_trait::async_trait]
@@ -226,16 +228,28 @@ impl ResourceConstructor for ManagedResource {
             );
             return Ok(Arc::new(crate::graph::QuerySchedulingResource::default()).resource());
         }
+        let entry = match &self.temporary {
+            Some(temporary) => temporary.fill(&self.specification.id, &self.entry)?,
+            None => self.entry.clone(),
+        };
         self.resolver
             .resolve_with_dependencies(
                 &self.instance_id,
                 &self.graph_id,
                 &self.specification,
-                &self.entry,
+                &entry,
                 dependencies,
             )
             .await
     }
+}
+
+/// Closes a session the builder opened when opening the instance fails.
+pub(super) async fn close_failed_open(
+    store: &dyn ConfigurationSession,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    close_failed_restore(store, error).await
 }
 
 async fn close_failed_restore(

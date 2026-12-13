@@ -87,6 +87,10 @@ pub struct PublishedField {
     /// writes a derived setting (`x-drasi-derived`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derived: Option<drasi_contracts::definition::DerivedSetting>,
+    /// A store plugin's location setting, which DrasiLib fills for a
+    /// `temporary` store (`x-drasi-location`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub location: bool,
 }
 
 impl PublishedField {
@@ -100,6 +104,7 @@ impl PublishedField {
             properties: None,
             items: None,
             derived: None,
+            location: false,
         }
     }
 
@@ -165,6 +170,13 @@ impl PublishedField {
         anyhow::ensure!(
             self.derived_setting().is_none() || !self.secret,
             "configuration field {path} is derived, so it cannot be secret"
+        );
+        anyhow::ensure!(
+            !self.location
+                || self.value_type == ValueType::String
+                    && !self.secret
+                    && self.derived_setting().is_none(),
+            "configuration field {path} is a location, so it is a string that is neither secret nor derived"
         );
         if let Some(properties) = &self.properties {
             anyhow::ensure!(
@@ -891,6 +903,14 @@ impl Field {
         self.field.derived = Some(setting);
         self
     }
+    /// Marks a store plugin's string field as its location: DrasiLib fills
+    /// it with a private directory for a `temporary` store, and an author
+    /// never writes it there. The published schema carries the marker as
+    /// `x-drasi-location`.
+    pub fn location(mut self) -> Self {
+        self.field.location = true;
+        self
+    }
     /// Marks the field secret: hosts accept only an unresolved secret
     /// reference for it, never a literal, and it cannot publish a default.
     pub fn secret(mut self) -> Self {
@@ -1225,6 +1245,12 @@ pub(crate) fn field_json_schema(
         property.insert(
             drasi_contracts::definition::DERIVED_KEYWORD.into(),
             json!(setting.as_str()),
+        );
+    }
+    if field.location {
+        property.insert(
+            drasi_contracts::definition::LOCATION_KEYWORD.into(),
+            json!(true),
         );
     }
     if let Some(constraint) = &field.constraint {

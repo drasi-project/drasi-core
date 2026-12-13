@@ -1134,6 +1134,14 @@ mod close_cancellation {
                 .await
         }
 
+        async fn initialize_if_absent(
+            &self,
+            request_id: &str,
+            seed: drasi_lib::management::ConfigurationSeed<'_>,
+        ) -> Result<Option<AcceptanceReceipt>> {
+            self.inner.initialize_if_absent(request_id, seed).await
+        }
+
         async fn complete_updates(
             &self,
             expected: u64,
@@ -1343,6 +1351,17 @@ mod restore_errors {
             panic!("failed restore must not commit configuration");
         }
 
+        async fn initialize_if_absent(
+            &self,
+            _request_id: &str,
+            _seed: drasi_lib::management::ConfigurationSeed<'_>,
+        ) -> Result<Option<AcceptanceReceipt>> {
+            Err(
+                drasi_lib::management::ManagementError::UnsupportedOperation("initialization")
+                    .into(),
+            )
+        }
+
         async fn complete_updates(
             &self,
             _: u64,
@@ -1533,6 +1552,14 @@ impl ConfigurationSession for FaultSession {
         }
         Ok(receipt)
     }
+    async fn initialize_if_absent(
+        &self,
+        request_id: &str,
+        seed: drasi_lib::management::ConfigurationSeed<'_>,
+    ) -> Result<Option<AcceptanceReceipt>> {
+        self.inner.initialize_if_absent(request_id, seed).await
+    }
+
     async fn complete_updates(
         &self,
         expected: u64,

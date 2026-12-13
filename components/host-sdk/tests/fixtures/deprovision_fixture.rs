@@ -55,6 +55,7 @@ impl sdk::Factory for Factory {
                         properties: None,
                         items: None,
                         derived: None,
+                        location: false,
                         value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,

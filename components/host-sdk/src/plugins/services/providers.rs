@@ -563,6 +563,44 @@ impl ProviderRegistry {
         self.entries.values()
     }
 
+    /// The registered factories as DrasiLib's provider registry, which a
+    /// definition's compiler reads (`DrasiLibBuilder::with_provider_registry`).
+    /// Register further factories in the returned registry, or with
+    /// [`Self::register_into`], to make them visible to the next compile.
+    pub fn definition_registry(&self) -> anyhow::Result<drasi_lib::definition::ProviderRegistry> {
+        let registry = drasi_lib::definition::ProviderRegistry::new();
+        self.register_into(&registry)?;
+        Ok(registry)
+    }
+
+    /// Registers every factory in DrasiLib's provider `registry`.
+    pub fn register_into(
+        &self,
+        registry: &drasi_lib::definition::ProviderRegistry,
+    ) -> anyhow::Result<()> {
+        for entry in self.entries.values() {
+            let metadata = entry.metadata();
+            registry.register(drasi_lib::definition::ProviderDescriptor {
+                section: match metadata.category {
+                    ProviderCategory::SecretStore => {
+                        drasi_lib::definition::ProviderSection::SecretStores
+                    }
+                    ProviderCategory::Identity => {
+                        drasi_lib::definition::ProviderSection::IdentityProviders
+                    }
+                    ProviderCategory::Index => drasi_lib::definition::ProviderSection::Storage,
+                },
+                implementation: metadata.implementation.clone(),
+                configuration_version: metadata.configuration_version,
+                configuration: crate::plugins::runtime_configuration_schema(
+                    &metadata.configuration,
+                ),
+                volatile: metadata.volatile,
+            })?;
+        }
+        Ok(())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

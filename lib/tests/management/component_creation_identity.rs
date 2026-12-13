@@ -877,6 +877,14 @@ impl ConfigurationSession for Store {
         );
         Ok(receipt)
     }
+    async fn initialize_if_absent(
+        &self,
+        _request_id: &str,
+        _seed: drasi_lib::management::ConfigurationSeed<'_>,
+    ) -> anyhow::Result<Option<AcceptanceReceipt>> {
+        Err(drasi_lib::management::ManagementError::UnsupportedOperation("initialization").into())
+    }
+
     async fn complete_updates(
         &self,
         expected: u64,

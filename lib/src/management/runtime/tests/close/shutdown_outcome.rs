@@ -73,6 +73,14 @@ impl ConfigurationSession for ProbeSession {
             .await
     }
 
+    async fn initialize_if_absent(
+        &self,
+        request_id: &str,
+        seed: crate::management::ConfigurationSeed<'_>,
+    ) -> Result<Option<AcceptanceReceipt>> {
+        self.inner.initialize_if_absent(request_id, seed).await
+    }
+
     async fn complete_updates(
         &self,
         expected_revision: u64,

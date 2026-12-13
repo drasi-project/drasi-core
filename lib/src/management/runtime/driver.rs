@@ -32,6 +32,7 @@ pub(super) struct Driver {
     pub(super) transition: Option<super::super::transitions::PreparedRecoveryTransition>,
     /// The parameter values of this run; never stored.
     pub(super) parameters: BTreeMap<String, serde_json::Value>,
+    pub(super) temporary: super::super::temporary::TemporaryStores,
 }
 
 pub(super) struct PendingRealization {
@@ -156,6 +157,15 @@ impl Driver {
             }
         }
         self.adopt_committed(committed)
+    }
+
+    /// Removes this run's temporary content, once nothing uses it.
+    fn remove_temporary(&self) {
+        if let Some(area) = &self.temporary.area {
+            if let Err(error) = area.remove() {
+                log::warn!("{error:#}");
+            }
+        }
     }
 
     pub(super) fn pending(&self) {
@@ -515,13 +525,14 @@ impl Driver {
                 };
                 bindings.resource_constructors.insert(
                     resource.id.clone(),
-                    resource_constructor(
-                        self.resolver.clone(),
-                        &self.instance_id,
-                        id,
-                        resource.clone(),
-                        configuration.clone(),
-                    ),
+                    Arc::new(ManagedResource {
+                        resolver: self.resolver.clone(),
+                        instance_id: self.instance_id.clone(),
+                        graph_id: id.clone(),
+                        specification: resource.clone(),
+                        entry: configuration.clone(),
+                        temporary: Some(self.temporary.clone()),
+                    }),
                 );
             }
             let request_control = control.clone();
@@ -961,6 +972,9 @@ impl Driver {
                     }
                     .await;
                     let closed = result.is_ok();
+                    if closed {
+                        self.remove_temporary();
+                    }
                     let _ = reply.send(result);
                     if closed {
                         return;
@@ -978,7 +992,10 @@ impl Driver {
             );
             match self.graph.shutdown().await {
                 Ok(_) => match self.store.close().await {
-                    Ok(()) => break,
+                    Ok(()) => {
+                        self.remove_temporary();
+                        break;
+                    }
                     Err(error) => log::error!(
                         "Closing dropped configuration session failed; ownership retained, retry in {retry_delay:?}: {error:#}"
                     ),

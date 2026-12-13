@@ -21,8 +21,9 @@ use std::{collections::BTreeMap, sync::Arc};
 /// The graph's view of a published plugin schema. A field with nested members or
 /// items carries its whole structure as its constraint, so the graph checks
 /// nested values and refuses literals at nested secret (`writeOnly`)
-/// positions. So does a derived field, whose structure carries its
-/// `x-drasi-derived` marker for a definition's compiler.
+/// positions. So do a derived field and a location field, whose structure
+/// carries its `x-drasi-derived` or `x-drasi-location` marker for a
+/// definition's compiler.
 pub fn runtime_configuration_schema(
     schema: &drasi_plugin_sdk::config::PublishedSchema,
 ) -> ConfigurationSchema {
@@ -35,6 +36,7 @@ pub fn runtime_configuration_schema(
                 let constraint = if field.properties.is_some()
                     || field.items.is_some()
                     || field.derived.is_some()
+                    || field.location
                 {
                     Some(
                         drasi_contracts::ConfigurationConstraint::try_new(field.structure_schema())

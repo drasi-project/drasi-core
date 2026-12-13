@@ -1195,6 +1195,26 @@ impl ConstructionContext {
         dependency_capabilities(&self.specification, &self.resources)
     }
 
+    /// The handles bound to `dependency`, for a constructor that hands them
+    /// on without knowing their types.
+    pub(crate) fn resource_handles(&self, dependency: &str) -> GraphResult<Vec<ResourceHandle>> {
+        let ids = self
+            .specification
+            .dependencies
+            .get(dependency)
+            .ok_or_else(|| {
+                GraphError::topology(format!("undeclared construction dependency {dependency}"))
+            })?;
+        ids.iter()
+            .map(|id| {
+                self.resources
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| GraphError::topology(format!("resource {id} is not realized")))
+            })
+            .collect()
+    }
+
     pub fn resources<T: Any + Send + Sync>(&self, dependency: &str) -> GraphResult<Vec<Arc<T>>> {
         let ids = self
             .specification

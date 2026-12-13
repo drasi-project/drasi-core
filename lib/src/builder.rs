@@ -57,6 +57,7 @@
 //! ```
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::config::DispatchMode;
@@ -129,7 +130,7 @@ pub struct DrasiLibBuilder {
     management: Option<crate::management::ManagementOptions>,
     telemetry: crate::observability::TelemetryOptions,
     component_logging: Option<crate::observability::ComponentLogRuntime>,
-    allow_external_component_ids: bool,
+    allow_external_component_ids: Option<bool>,
     server_id: Option<String>,
     priority_queue_capacity: Option<usize>,
     dispatch_buffer_capacity: Option<usize>,
@@ -139,7 +140,7 @@ pub struct DrasiLibBuilder {
     construction_timeout_ms: Option<u64>,
     resource_construction_timeout_ms: Option<u64>,
     cleanup_timeout_ms: Option<u64>,
-    feedback_shutdown: bool,
+    feedback_shutdown: Option<bool>,
     query_configs: Vec<QueryConfig>,
     query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
     #[cfg(feature = "test-support")]
@@ -149,6 +150,34 @@ pub struct DrasiLibBuilder {
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::graph::ComponentBatch>,
     component_batch_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
+    definition: Option<DefinitionSource>,
+    temporary_directory: Option<PathBuf>,
+    applications: crate::application::ApplicationComponents,
+    provider_registry: Option<crate::definition::ProviderRegistry>,
+}
+
+/// A graph definition given to the builder, read at `build`.
+enum DefinitionSource {
+    Definition(Box<crate::definition::GraphDefinition>),
+    Yaml(String),
+    File(PathBuf),
+}
+
+impl DefinitionSource {
+    fn load(self) -> Result<crate::definition::GraphDefinition> {
+        use crate::definition::GraphDefinitionExt;
+        let loaded = match self {
+            Self::Definition(definition) => return Ok(*definition),
+            Self::Yaml(text) => crate::definition::GraphDefinition::from_yaml(&text),
+            Self::File(path) => crate::definition::GraphDefinition::from_path(path),
+        };
+        loaded.map_err(definition_error)
+    }
+}
+
+/// A definition's problems, each at its place in the document.
+fn definition_error(error: crate::definition::DefinitionError) -> DrasiError {
+    DrasiError::invalid_config(format!("invalid graph definition: {error}")).with_cause(error)
 }
 
 impl Default for DrasiLibBuilder {
@@ -163,7 +192,80 @@ impl DrasiLibBuilder {
     ///
     /// The default is `false`; the policy cannot change after `build`.
     pub fn with_allow_external_component_ids(mut self, allow: bool) -> Self {
-        self.allow_external_component_ids = allow;
+        self.allow_external_component_ids = Some(allow);
+        self
+    }
+
+    /// Seeds the instance from a graph definition.
+    ///
+    /// With the default memory store the definition always seeds the
+    /// instance. With a durable store it seeds the instance only when the
+    /// store holds no configuration for it; otherwise the stored
+    /// configuration is used and the whole definition, `instance` included,
+    /// is ignored. [`DrasiLib::seed_outcome`] reports which happened. The
+    /// definition is not kept, and the builder never changes configuration
+    /// that already exists.
+    ///
+    /// The definition is compiled at `build` with the
+    /// [provider registry](Self::with_provider_registry), the
+    /// [parameters](Self::with_parameters) and the
+    /// [temporary directory](Self::with_temporary_directory) of this run, and
+    /// its components get IDs DrasiLib allocates. A definition's
+    /// `instance.id` is the instance's ID unless [`Self::with_id`] sets one;
+    /// a definition for a different instance is refused.
+    pub fn with_definition(mut self, definition: crate::definition::GraphDefinition) -> Self {
+        self.definition = Some(DefinitionSource::Definition(Box::new(definition)));
+        self
+    }
+
+    /// Seeds the instance from a graph definition written as YAML text, as
+    /// [`Self::with_definition`] does. Its problems are reported by `build`.
+    pub fn with_definition_yaml(mut self, text: impl Into<String>) -> Self {
+        self.definition = Some(DefinitionSource::Yaml(text.into()));
+        self
+    }
+
+    /// Seeds the instance from the graph definition in the YAML file at
+    /// `path`, as [`Self::with_definition`] does. The file is read by
+    /// `build`, which reports its problems.
+    pub fn with_definition_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.definition = Some(DefinitionSource::File(path.into()));
+        self
+    }
+
+    /// Sets where this instance may create temporary content: a new
+    /// subdirectory for each `temporary: true` store, and the files of a
+    /// `temporaryFile` state transfer. The directory is not stored, and is
+    /// required only when the configuration uses temporary content. DrasiLib
+    /// removes what it created there at shutdown.
+    pub fn with_temporary_directory(mut self, path: impl Into<PathBuf>) -> Self {
+        self.temporary_directory = Some(path.into());
+        self
+    }
+
+    /// Supplies the constructor of the application component `name`
+    /// (`kind: application` in the definition). DrasiLib calls it when it
+    /// creates the component, and again whenever it recreates it.
+    ///
+    /// `build` refuses a declared application component with no
+    /// constructor, and a constructor for a name the configuration does not
+    /// declare, listing the names.
+    pub fn with_application_component(
+        self,
+        name: &str,
+        constructor: impl crate::application::ApplicationConstructor,
+    ) -> Self {
+        self.applications
+            .insert(name.to_owned(), Arc::new(constructor));
+        self
+    }
+
+    /// Sets the registry of the provider factories the host offers for
+    /// stores, secret stores and identity providers. The host may register
+    /// more factories in it while the instance runs; DrasiLib reads it each
+    /// time it compiles a definition. Default: an empty registry.
+    pub fn with_provider_registry(mut self, registry: crate::definition::ProviderRegistry) -> Self {
+        self.provider_registry = Some(registry);
         self
     }
 
@@ -194,7 +296,8 @@ impl DrasiLibBuilder {
     /// Default: the instance's private memory store. A store that requires
     /// reconstructible definitions (a persistent store) restores its
     /// definitions at build, so `build` then refuses builder queries and
-    /// components; add them through [`DrasiLib::apply_desired_state`] instead.
+    /// components; seed it with a definition ([`Self::with_definition`]) or
+    /// add them through [`DrasiLib::apply_desired_state`] instead.
     pub fn with_configuration_store(
         mut self,
         store: Arc<dyn crate::management::ConfigurationStore>,
@@ -263,7 +366,7 @@ impl DrasiLibBuilder {
             management: None,
             telemetry: crate::observability::TelemetryOptions::default(),
             component_logging: None,
-            allow_external_component_ids: false,
+            allow_external_component_ids: None,
             server_id: None,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
@@ -273,7 +376,7 @@ impl DrasiLibBuilder {
             construction_timeout_ms: None,
             resource_construction_timeout_ms: None,
             cleanup_timeout_ms: None,
-            feedback_shutdown: false,
+            feedback_shutdown: None,
             query_configs: Vec::new(),
             query_factory: None,
             #[cfg(feature = "test-support")]
@@ -283,6 +386,10 @@ impl DrasiLibBuilder {
             default_index_backend: None,
             component_batches: Vec::new(),
             component_batch_factories: Vec::new(),
+            definition: None,
+            temporary_directory: None,
+            applications: Default::default(),
+            provider_registry: None,
         }
     }
 
@@ -496,7 +603,7 @@ impl DrasiLibBuilder {
     /// fails within the cleanup budget without acknowledging unfinished input.
     /// Default: disabled.
     pub fn with_feedback_shutdown(mut self, enabled: bool) -> Self {
-        self.feedback_shutdown = enabled;
+        self.feedback_shutdown = Some(enabled);
         self
     }
 
@@ -557,6 +664,98 @@ impl DrasiLibBuilder {
                 "persistent instances restore authoritative definitions; add reconstructible components through apply_desired_state instead of preconstructed builder objects",
             ));
         }
+        let mut management = management;
+        let definition = builder
+            .definition
+            .take()
+            .map(DefinitionSource::load)
+            .transpose()?;
+        let id = builder
+            .server_id
+            .clone()
+            .or_else(|| {
+                definition
+                    .as_ref()
+                    .and_then(|definition| definition.instance.as_ref())
+                    .and_then(|instance| instance.id.clone())
+            })
+            .unwrap_or_else(crate::config::schema::default_instance_id);
+        let factory_error =
+            |error: crate::graph::GraphError| DrasiError::invalid_config(error.to_string());
+        if let Some(factory) = &builder.query_factory {
+            management
+                .factories
+                .select_query_factory(factory.clone())
+                .map_err(factory_error)?;
+        }
+        for factory in builder
+            .applications
+            .factories()
+            .map_err(DrasiError::invalid_config_cause)?
+        {
+            management
+                .factories
+                .register(factory)
+                .map_err(factory_error)?;
+        }
+        let store = management
+            .store
+            .get_or_insert_with(
+                || Arc::new(crate::management::memory::MemoryConfigStore::default()),
+            )
+            .clone();
+        let providers = builder.provider_registry.clone().unwrap_or_default();
+        let applications = builder.applications.names();
+        let opened = crate::management::seed::open(
+            &store,
+            &id,
+            crate::management::seed::Seed {
+                definition: definition.as_ref(),
+                factories: &management.factories,
+                providers: &providers,
+                parameters: &management.parameters,
+                temporary_directory: builder.temporary_directory.as_deref(),
+                applications: &applications,
+                allow_external_ids: builder.allow_external_component_ids.unwrap_or_else(|| {
+                    definition
+                        .as_ref()
+                        .and_then(|definition| definition.instance.as_ref())
+                        .and_then(|instance| instance.allow_external_component_ids)
+                        .unwrap_or(false)
+                }),
+            },
+        )
+        .await
+        .map_err(
+            |error| match error.downcast::<crate::definition::DefinitionError>() {
+                Ok(error) => definition_error(error),
+                Err(error) => DrasiError::invalid_config(format!("{error:#}")).with_cause(error),
+            },
+        )?;
+        drop(definition);
+        let stored =
+            crate::definition::resolved_instance(&opened.committed.desired, &management.parameters);
+        if let Err(error) = stored
+            .map_err(definition_error)
+            .and_then(|stored| builder.apply_stored(stored))
+        {
+            if let Err(cleanup) = opened.session.close().await {
+                log::warn!("configuration session did not close: {cleanup:#}");
+            }
+            return Err(error);
+        }
+        builder.server_id = Some(id);
+        management.session = Some(opened.session);
+        management.committed = Some(opened.committed);
+        management.outcome = opened.outcome;
+        management.applications = builder.applications.clone();
+        management.temporary = crate::management::temporary::TemporaryStores {
+            area: builder
+                .temporary_directory
+                .as_deref()
+                .map(crate::management::temporary::TemporaryArea::new),
+            providers,
+        };
         let batches = std::mem::take(&mut builder.component_batches);
         crate::graph::instance::build_instance(
             move |batches| Box::pin(builder.build_inner(management, batches)),
@@ -565,11 +764,101 @@ impl DrasiLibBuilder {
         .await
     }
 
+    /// Takes each instance setting the builder did not set from the stored
+    /// `instance` (3.8). A builder call overrides the setting for this
+    /// process only; the stored value stays as the definition said.
+    fn apply_stored(&mut self, stored: Option<crate::definition::InstanceSettings>) -> Result<()> {
+        let Some(stored) = stored else {
+            return Ok(());
+        };
+        let value = |setting: &Option<crate::definition::Setting<u64>>| {
+            setting
+                .as_ref()
+                .and_then(|setting| setting.value())
+                .copied()
+        };
+        self.allow_external_component_ids = self
+            .allow_external_component_ids
+            .or(stored.allow_external_component_ids);
+        for (builder, stored) in [
+            (
+                &mut self.activation_timeout_ms,
+                value(&stored.activation_timeout_ms),
+            ),
+            (
+                &mut self.startup_timeout_ms,
+                value(&stored.startup_timeout_ms),
+            ),
+            (
+                &mut self.shutdown_timeout_ms,
+                value(&stored.shutdown_timeout_ms),
+            ),
+            (
+                &mut self.construction_timeout_ms,
+                value(&stored.construction_timeout_ms),
+            ),
+            (
+                &mut self.resource_construction_timeout_ms,
+                value(&stored.resource_construction_timeout_ms),
+            ),
+            (
+                &mut self.cleanup_timeout_ms,
+                value(&stored.cleanup_timeout_ms),
+            ),
+        ] {
+            *builder = builder.or(stored);
+        }
+        self.feedback_shutdown = self.feedback_shutdown.or(stored
+            .feedback_shutdown
+            .as_ref()
+            .and_then(|setting| setting.value())
+            .copied());
+        if let Some(telemetry) = &stored.telemetry {
+            let (settings, directives, limits) = stored_telemetry(telemetry)?;
+            self.telemetry =
+                std::mem::take(&mut self.telemetry).with_stored(Some(settings), directives, limits);
+        }
+        Ok(())
+    }
+
     async fn build_inner(
-        self,
+        mut self,
         management: crate::management::ManagementOptions,
         batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
     ) -> Result<DrasiLib> {
+        // Until the runtime owns it, a failed build closes the session it
+        // opened.
+        let prepared = self.runtime_settings();
+        let RuntimeSettings {
+            runtime_config,
+            telemetry,
+            logging,
+            #[cfg(feature = "test-support")]
+            test_controls,
+        } = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return Err(close_session(&management, error).await),
+        };
+        crate::graph::runtime::build(
+            runtime_config,
+            crate::graph::runtime::InitialDeclarations {
+                graph_batches: batches,
+                graph_factories: self.component_batch_factories,
+            },
+            crate::observability::RuntimeObservability {
+                logging: Some(logging),
+                telemetry,
+            },
+            self.query_factory,
+            management,
+            #[cfg(feature = "test-support")]
+            test_controls,
+        )
+        .await
+    }
+
+    /// The runtime configuration, telemetry and logging of the instance.
+    fn runtime_settings(&mut self) -> Result<RuntimeSettings> {
         if !self.query_configs.is_empty() && self.query_factory.is_none() {
             let cause = crate::graph::QueryFactoryNotRegistered;
             return Err(DrasiError::invalid_config(cause.to_string()).with_cause(cause));
@@ -577,7 +866,7 @@ impl DrasiLibBuilder {
         #[cfg(feature = "test-support")]
         let test_controls = {
             let mut controls = std::collections::BTreeMap::new();
-            for (id, control) in self.query_test_controls {
+            for (id, control) in std::mem::take(&mut self.query_test_controls) {
                 if !self.query_configs.iter().any(|query| query.name == id) {
                     return Err(DrasiError::invalid_config(format!(
                         "test control references unknown builder query '{id}'"
@@ -598,8 +887,9 @@ impl DrasiLibBuilder {
         let config = DrasiLibConfig {
             id: self
                 .server_id
+                .clone()
                 .unwrap_or_else(crate::config::schema::default_instance_id),
-            allow_external_component_ids: self.allow_external_component_ids,
+            allow_external_component_ids: self.allow_external_component_ids.unwrap_or(false),
             priority_queue_capacity: self.priority_queue_capacity,
             dispatch_buffer_capacity: self.dispatch_buffer_capacity,
             activation_timeout_ms: self.activation_timeout_ms,
@@ -608,7 +898,7 @@ impl DrasiLibBuilder {
             construction_timeout_ms: self.construction_timeout_ms,
             resource_construction_timeout_ms: self.resource_construction_timeout_ms,
             cleanup_timeout_ms: self.cleanup_timeout_ms,
-            feedback_shutdown: self.feedback_shutdown,
+            feedback_shutdown: self.feedback_shutdown.unwrap_or(false),
             queries: self.query_configs.clone(),
         };
 
@@ -618,14 +908,16 @@ impl DrasiLibBuilder {
         validation_config.validate()?;
 
         // A default must name a registered provider.
-        let index_providers =
-            crate::indexes::IndexProviders::new(self.index_providers, self.default_index_backend)
-                .map_err(|error| DrasiError::validation(error.to_string()).with_cause(error))?;
+        let index_providers = crate::indexes::IndexProviders::new(
+            std::mem::take(&mut self.index_providers),
+            self.default_index_backend.take(),
+        )
+        .map_err(|error| DrasiError::validation(error.to_string()).with_cause(error))?;
 
         let runtime_config = Arc::new(crate::config::RuntimeConfig::new(
             config,
             index_providers,
-            self.default_recovery_policy,
+            self.default_recovery_policy.take(),
         ));
         let telemetry = self
             .telemetry
@@ -633,7 +925,7 @@ impl DrasiLibBuilder {
             .map_err(|error| {
                 DrasiError::invalid_config("invalid telemetry settings").with_cause(error)
             })?;
-        let logging = match self.component_logging {
+        let logging = match self.component_logging.take() {
             Some(runtime) if runtime.is_closed() => {
                 return Err(DrasiError::invalid_state("component logging is closed")
                     .with_cause(crate::observability::LoggingError::Closed));
@@ -643,23 +935,78 @@ impl DrasiLibBuilder {
                 DrasiError::invalid_state("automatic component logging failed").with_cause(error)
             })?,
         };
-        crate::graph::runtime::build(
+        Ok(RuntimeSettings {
             runtime_config,
-            crate::graph::runtime::InitialDeclarations {
-                graph_batches: batches,
-                graph_factories: self.component_batch_factories,
-            },
-            crate::observability::RuntimeObservability {
-                logging: Some(logging),
-                telemetry,
-            },
-            self.query_factory,
-            management,
+            telemetry,
+            logging,
             #[cfg(feature = "test-support")]
             test_controls,
-        )
-        .await
+        })
     }
+}
+
+/// The runtime configuration, telemetry and logging a build prepares.
+struct RuntimeSettings {
+    runtime_config: Arc<crate::config::RuntimeConfig>,
+    telemetry: crate::observability::GraphTelemetry,
+    logging: crate::observability::ComponentLogRuntime,
+    #[cfg(feature = "test-support")]
+    test_controls: BTreeMap<ComponentName, crate::test_support::QueryTestControl>,
+}
+
+/// Closes the configuration session a failed build opened.
+async fn close_session(
+    management: &crate::management::ManagementOptions,
+    error: DrasiError,
+) -> DrasiError {
+    if let Some(session) = &management.session {
+        if let Err(cleanup) = session.close().await {
+            log::warn!("configuration session did not close: {cleanup:#}");
+        }
+    }
+    error
+}
+
+/// DrasiLib's telemetry settings from a stored `instance.telemetry`, its
+/// references resolved.
+fn stored_telemetry(
+    telemetry: &crate::definition::TelemetryEntry,
+) -> Result<(
+    crate::observability::TelemetrySettings,
+    Option<String>,
+    Option<crate::observability::TraceLinkLimits>,
+)> {
+    let invalid = |error: serde_json::Error| {
+        DrasiError::invalid_config(format!("invalid instance.telemetry: {error}")).with_cause(error)
+    };
+    let mut value = serde_json::to_value(telemetry).map_err(invalid)?;
+    if let serde_json::Value::Object(members) = &mut value {
+        members.remove("traceDirectives");
+        members.remove("linkLimits");
+    }
+    let settings = serde_json::from_value(value).map_err(invalid)?;
+    let directives = telemetry
+        .trace_directives
+        .as_ref()
+        .and_then(|setting| setting.value())
+        .cloned();
+    let limits = telemetry.link_limits.as_ref().map(|limits| {
+        let mut resolved = crate::observability::TraceLinkLimits::default();
+        let size = |setting: &Option<crate::definition::Setting<u64>>| {
+            setting
+                .as_ref()
+                .and_then(|setting| setting.value())
+                .map(|value| usize::try_from(*value).unwrap_or(usize::MAX))
+        };
+        if let Some(links) = size(&limits.max_links) {
+            resolved.max_links = links;
+        }
+        if let Some(bytes) = size(&limits.max_bytes) {
+            resolved.max_bytes = bytes;
+        }
+        resolved
+    });
+    Ok((settings, directives, limits))
 }
 
 // ============================================================================

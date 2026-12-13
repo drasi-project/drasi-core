@@ -21,12 +21,12 @@
 mod store;
 pub use store::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentIdentity,
-    CommittedConfiguration, ComponentIdAllocation, ConfigurationSession,
+    CommittedConfiguration, ComponentIdAllocation, ConfigurationSeed, ConfigurationSession,
     ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
-    ManagementError,
+    InitialConfiguration, ManagementError,
 };
 mod authoring;
-mod memory;
+pub(crate) mod memory;
 pub use authoring::{ConfigurationRequest, NewComponentDefinition};
 mod transitions;
 pub use transitions::{
@@ -41,6 +41,9 @@ pub use record::{
     IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin, ResourceSetting,
 };
 pub(crate) mod references;
+pub(crate) mod seed;
+pub use seed::SeedOutcome;
+pub(crate) mod temporary;
 mod updates;
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
@@ -419,6 +422,7 @@ pub fn resource_constructor(
         graph_id: graph_id.into(),
         specification,
         entry,
+        temporary: None,
     })
 }
 
@@ -482,8 +486,19 @@ pub(crate) struct ManagementOptions {
     pub(crate) factories: FactoryRegistry,
     pub(crate) resources: Arc<dyn ManagementResourceResolver>,
     pub(crate) store: Option<Arc<dyn ConfigurationStore>>,
+    /// A session the builder already opened on `store`, to seed it, and the
+    /// configuration it loaded.
+    pub(crate) session: Option<Arc<dyn ConfigurationSession>>,
+    pub(crate) committed: Option<CommittedConfiguration>,
     /// The parameter values of this run; never stored.
     pub(crate) parameters: BTreeMap<String, serde_json::Value>,
+    /// The provider factories the host offers, and this run's temporary
+    /// content.
+    pub(crate) temporary: temporary::TemporaryStores,
+    /// What the builder did with the instance's configuration.
+    pub(crate) outcome: SeedOutcome,
+    /// The constructors of application components.
+    pub(crate) applications: crate::application::ApplicationComponents,
 }
 
 impl Default for ManagementOptions {
@@ -492,7 +507,15 @@ impl Default for ManagementOptions {
             factories: FactoryRegistry::standard(),
             resources: Arc::new(NoManagementResources),
             store: None,
+            session: None,
+            committed: None,
             parameters: BTreeMap::new(),
+            temporary: temporary::TemporaryStores {
+                area: None,
+                providers: crate::definition::ProviderRegistry::new(),
+            },
+            outcome: SeedOutcome::NoDefinition,
+            applications: Default::default(),
         }
     }
 }

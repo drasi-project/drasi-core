@@ -204,6 +204,17 @@ pub struct DrasiLib {
     pub(crate) instance_graph: Arc<crate::graph::instance::InstanceGraph>,
     pub(crate) graph_runtime: Arc<crate::graph::runtime::Runtime>,
     pub(crate) management: Arc<std::sync::OnceLock<crate::management::Management>>,
+    /// What seeding did, the constructors of application components and the
+    /// host's provider registry; set when the instance initializes.
+    configuration: Arc<std::sync::OnceLock<ConfigurationContext>>,
+}
+
+/// What an instance keeps from its builder for configuration management.
+#[derive(Clone)]
+struct ConfigurationContext {
+    outcome: crate::management::SeedOutcome,
+    applications: crate::application::ApplicationComponents,
+    providers: crate::definition::ProviderRegistry,
 }
 
 impl Clone for DrasiLib {
@@ -220,11 +231,60 @@ impl Clone for DrasiLib {
             instance_graph: self.instance_graph.clone(),
             graph_runtime: self.graph_runtime.clone(),
             management: self.management.clone(),
+            configuration: self.configuration.clone(),
         }
     }
 }
 
 impl DrasiLib {
+    /// What [`crate::DrasiLibBuilder::build`] did with the instance's
+    /// configuration: seeded it from the builder's definition, used the
+    /// configuration its store already held, or had no definition.
+    pub fn seed_outcome(&self) -> crate::management::SeedOutcome {
+        self.configuration
+            .get()
+            .map_or(crate::management::SeedOutcome::NoDefinition, |context| {
+                context.outcome
+            })
+    }
+
+    /// The registry of the provider factories the host offers, which
+    /// DrasiLib reads each time it compiles a definition. Factories
+    /// registered in it, or in the registry the host gave the builder, are
+    /// visible to the next compile.
+    pub fn provider_registry(&self) -> crate::definition::ProviderRegistry {
+        self.configuration
+            .get()
+            .map(|context| context.providers.clone())
+            .unwrap_or_default()
+    }
+
+    /// Supplies the constructor of the application component `name`, for a
+    /// definition that adds it, or to replace the constructor DrasiLib calls
+    /// the next time it creates or recreates the component.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `name` is not a valid component name or the
+    /// instance is not initialized.
+    pub fn supply_application_component(
+        &self,
+        name: &str,
+        constructor: impl crate::application::ApplicationConstructor,
+    ) -> Result<()> {
+        crate::ComponentName::try_new(name).map_err(|error| {
+            DrasiError::invalid_config(format!("invalid application component name: {error}"))
+        })?;
+        let context = self
+            .configuration
+            .get()
+            .ok_or_else(|| DrasiError::invalid_state("the instance is not initialized"))?;
+        context
+            .applications
+            .insert(name.to_owned(), Arc::new(constructor));
+        Ok(())
+    }
+
     /// Returns whether this instance accepts caller-assigned component UUIDs and
     /// already constructed component objects.
     ///
@@ -295,6 +355,7 @@ impl DrasiLib {
             instance_graph,
             graph_runtime,
             management: Arc::new(std::sync::OnceLock::new()),
+            configuration: Arc::new(std::sync::OnceLock::new()),
         }
     }
 
@@ -338,6 +399,11 @@ impl DrasiLib {
 
         self.graph_runtime.initialize(&self.instance_graph).await?;
 
+        let _ = self.configuration.set(ConfigurationContext {
+            outcome: options.outcome,
+            applications: options.applications.clone(),
+            providers: options.temporary.providers.clone(),
+        });
         let management = crate::management::Management::open(
             self.config.id.clone(),
             self.instance_graph.clone(),

@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use super::super::{DefinitionError, GraphDefinition, GraphDefinitionExt, RecordNamespace};
-use super::{compile, CompileContext, ProviderDescriptor};
+use super::{compile, CompileContext, ProviderDescriptor, ProviderRegistry};
 use crate::graph::*;
 use crate::management::{
     ComponentRecord, DesiredInstance, GeneratedFor, IdentityBinding, ResourceOrigin,
@@ -26,6 +26,7 @@ mod references;
 mod refusals;
 mod run_values;
 mod slots;
+mod temporary;
 
 const INSTANCE: &str = "test-instance";
 
@@ -397,8 +398,8 @@ pub(super) fn factories() -> FactoryRegistry {
 }
 
 /// The fixture provider factories.
-pub(super) fn providers() -> Vec<ProviderDescriptor> {
-    use super::ProviderSection::*;
+pub(super) fn providers() -> ProviderRegistry {
+    use crate::definition::ProviderSection::*;
     let required = |value_type, secret: bool| ConfigurationField {
         value_type,
         required: !secret,
@@ -419,7 +420,7 @@ pub(super) fn providers() -> Vec<ProviderDescriptor> {
         configuration,
         volatile,
     };
-    vec![
+    ProviderRegistry::with(vec![
         descriptor(
             SecretStores,
             "test/secret-store",
@@ -436,8 +437,26 @@ pub(super) fn providers() -> Vec<ProviderDescriptor> {
             false,
         ),
         descriptor(Storage, "test/volatile-indexes", schema(vec![]), true),
+        descriptor(
+            Storage,
+            "test/temporary-indexes",
+            schema(vec![(
+                "path",
+                ConfigurationField {
+                    constraint: Some(
+                        drasi_contracts::ConfigurationConstraint::try_new(
+                            json!({"x-drasi-location": true}),
+                        )
+                        .unwrap(),
+                    ),
+                    ..required(ConfigurationType::String, false)
+                },
+            )]),
+            false,
+        ),
         descriptor(IdentityProviders, "test/identity", schema(vec![]), false),
-    ]
+    ])
+    .unwrap()
 }
 
 pub(super) fn compile_yaml(text: &str) -> std::result::Result<DesiredInstance, DefinitionError> {
@@ -454,7 +473,7 @@ pub(super) fn compile_against(
     let providers = providers();
     let applications: BTreeSet<String> = applications.iter().map(|name| name.to_string()).collect();
     let mut context = CompileContext::new(&factories, INSTANCE)
-        .with_providers(&providers)
+        .with_provider_registry(&providers)
         .with_application_components(&applications);
     if let Some(current) = current {
         context = context.with_current(current);

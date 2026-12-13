@@ -63,9 +63,11 @@ fn configuration() -> Schema {
             ValueType::String,
             false,
             "Directory of the RocksDB databases, relative to the host's storage directory for \
-             this provider. Parent-directory components are refused.",
+             this provider. Parent-directory components are refused. DrasiLib fills it for a \
+             temporary store.",
         )
-        .default(Value::from(".")),
+        .default(Value::from("."))
+        .location(),
         Field::new(
             "enableArchive",
             ValueType::Boolean,

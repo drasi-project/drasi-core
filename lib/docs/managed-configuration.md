@@ -25,6 +25,18 @@ independently (the last call wins):
   implementations remain outside drasi-lib.
 - `with_parameters(BTreeMap<String, Value>)`: the parameter values of this run,
   which fill `${param:NAME}` references; they are never stored.
+- `with_definition(GraphDefinition)`, `with_definition_yaml(text)` and
+  `with_definition_file(path)`: seed the instance from a graph definition (see
+  below).
+- `with_provider_registry(ProviderRegistry)`: the provider factories the host
+  offers for a definition's stores, secret stores and identity providers. Clones
+  share one registry, so a factory registered while the instance runs is visible
+  to the next compile. The Host SDK supplies one with
+  `ProviderRegistry::definition_registry()`.
+- `with_temporary_directory(path)`: where the instance may create temporary
+  content; required only when its configuration uses it.
+- `with_application_component(name, constructor)`: the constructor of a
+  definition's `kind: application` component.
 
 The builder restores saved declarations and attempts their construction. It does
 not require every component to construct successfully. Call `start()` to activate
@@ -40,7 +52,45 @@ configuration store to the new builder. It reloads the accepted definition witho
 resubmitting `apply_desired_state`, including declarations whose factory is
 temporarily unavailable.
 
-Hosts that initialize from a startup file only once can use
+### Seeding from a definition
+
+A definition given to the builder seeds the instance. With the default memory
+store it always does; with a durable store it does only when the store holds no
+configuration for the instance, and otherwise the stored configuration is used
+and the whole definition, `instance` included, is ignored.
+`DrasiLib::seed_outcome()` reports which happened. Seeding compiles the
+definition with the provider registry, the parameters and the temporary
+directory of this run, allocates every component ID, and commits the complete
+desired state (topology, configuration record, parameters, stores and
+providers, defaults and `instance`) in one request through the session's
+`ConfigurationSession::initialize_if_absent`, which every store implements. The
+definition is not kept, and the builder never changes configuration that
+already exists.
+
+The instance's ID is the builder's `with_id`, else the definition's
+`instance.id`, else `drasi-lib`; a definition for a different instance is
+refused. Every other stored `instance` setting applies unless the builder sets
+it, which overrides it for that process only; the stored value is unchanged.
+
+An application component (`kind: application`) is stored as a component of
+DrasiLib's application kind of its role (`drasi.lib/application-source`, ...),
+which names it and records its output streams, so a durable store keeps it.
+Whenever the graph creates it, DrasiLib calls the program's
+`ApplicationConstructor` with an `ApplicationContext`: its name, ID, the
+instance and graph IDs, the stream of each output port, a source's admission
+service, its store (for a reaction with `delivery`, its `deliveryReaction`
+resource, whose Host SDK object is a `DeliveryReactionResource`) and its
+identity provider. `build()` refuses a declared application component without a
+constructor, and a constructor for a name the configuration does not declare.
+`DrasiLib::supply_application_component` supplies or replaces one later.
+
+A `temporary: true` store gets a new subdirectory of this run's area of the
+temporary directory, filled into the setting its plugin marks with
+`x-drasi-location` when the store is constructed; DrasiLib removes the area at
+shutdown. The stored entry never holds the location, so each run uses a fresh
+one.
+
+Hosts that initialize from a startup file only once can also use
 `RedbConfigurationStore::initialize_if_absent` before building the instance.
 `initialize_if_absent_with` evaluates a fallible seed only for an uninitialized
 namespace, so obsolete startup definitions do not block accepted stored state.
@@ -178,7 +228,8 @@ does not implicitly adopt or delete them. Conflicting component or resource IDs
 are rejected. All members belong to the same ComputationGraph.
 
 In persistent mode, preconstructed builder components and ordinary imperative
-configuration mutations are rejected with guidance to use `apply_desired_state`.
+configuration mutations are rejected with guidance to use `apply_desired_state`;
+a builder definition is the supported way to seed such an instance.
 They cannot be promised automatic reconstruction. Use factory specifications for
 sources, queries, transformers and reactions. Controller operations also reject
 configuration writes to managed members that bypass this API. Read-only inspection, data processing

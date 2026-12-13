@@ -31,8 +31,15 @@ impl Management {
             .unwrap_or_else(|| Arc::new(super::super::memory::MemoryConfigStore::default()));
         let guarantees = provider.guarantees();
         guarantees.validate()?;
-        let store = provider.open(&instance_id).await?;
-        let current = match store.load().await {
+        let store = match options.session.take() {
+            Some(session) => session,
+            None => provider.open(&instance_id).await?,
+        };
+        let loaded = match options.committed.take() {
+            Some(committed) => Ok(committed),
+            None => store.load().await,
+        };
+        let current = match loaded {
             Ok(current) => current,
             Err(error) => return Err(close_failed_restore(store.as_ref(), error).await),
         };
@@ -73,6 +80,7 @@ impl Management {
             confirmed: confirmed.clone(),
             transition: None,
             parameters: options.parameters,
+            temporary: options.temporary,
         };
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);

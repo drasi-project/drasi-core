@@ -129,6 +129,46 @@ impl ApplicationSource {
         })
     }
 
+    /// Returns a volatile source for the application component `context`
+    /// describes, fed through a bounded channel, and its handle
+    /// ([`Self::channel`] with the context's identities and `out` stream).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the component is not a source with an `out` port,
+    /// or as for [`Self::channel`].
+    pub fn channel_for(
+        context: &super::ApplicationContext,
+        capacity: NonZeroUsize,
+    ) -> Result<(Self, ApplicationSourceHandle)> {
+        let stream = context
+            .stream("out")
+            .context("an application source has the output port `out`")?
+            .clone();
+        Self::channel(
+            context.instance_id.clone(),
+            context.graph_id.clone(),
+            context.component_id.clone(),
+            stream,
+            capacity,
+        )
+    }
+
+    /// Returns a durable source for the application component `context`
+    /// describes, over its journal's admission service ([`Self::durable`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the source has no `admission`, or as for
+    /// [`Self::durable`].
+    pub fn durable_for(context: &super::ApplicationContext) -> Result<Self> {
+        let admission = context
+            .admission
+            .clone()
+            .context("a durable application source needs `admission` in its definition")?;
+        Self::durable(context.component_id.clone(), admission)
+    }
+
     /// Sets the properties the source reports in its runtime information.
     pub fn with_properties(mut self, properties: HashMap<String, serde_json::Value>) -> Self {
         self.properties = properties;

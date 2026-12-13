@@ -11,6 +11,9 @@
 //!   of the same graph. An author writes its name.
 //! - [`NESTED_KEYWORD`] (`x-drasi-nested`): a position that holds step
 //!   entries or a whole graph definition for another instance.
+//! - [`LOCATION_KEYWORD`] (`x-drasi-location`): a store plugin's location
+//!   setting. DrasiLib fills it for a `temporary` store, where an author never
+//!   writes it.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +25,10 @@ pub const REFERENCE_KEYWORD: &str = "x-drasi-ref";
 
 /// The keyword that marks a position holding nested entries.
 pub const NESTED_KEYWORD: &str = "x-drasi-nested";
+
+/// The keyword, with the value `true`, that marks a store plugin's location
+/// setting.
+pub const LOCATION_KEYWORD: &str = "x-drasi-location";
 
 /// A setting that exists only to tell a plugin what the graph already says.
 /// DrasiLib fills it in; the set is closed, and a new kind needs a contracts

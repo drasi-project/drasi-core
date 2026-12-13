@@ -66,7 +66,7 @@ fn compile_with(
     compile(
         &definition,
         &CompileContext::new(&factories, INSTANCE)
-            .with_providers(&providers)
+            .with_provider_registry(&providers)
             .with_parameters(parameters),
     )
 }

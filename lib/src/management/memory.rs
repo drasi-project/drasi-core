@@ -12,8 +12,9 @@ use async_trait::async_trait;
 
 use super::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, CommittedConfiguration,
-    ComponentUpdateCompletion, ConfigurationSession, ConfigurationSnapshotSummary,
-    ConfigurationStore, ConfigurationStoreGuarantees, DesiredInstance, ManagementError,
+    ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
+    ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
+    DesiredInstance, ManagementError,
 };
 
 /// One private storage owner per DrasiLib. This holds records, not runtime objects.
@@ -138,6 +139,28 @@ impl ConfigurationSession for Session {
             .receipts
             .insert(request_id.into(), (desired.clone(), receipt.clone()));
         Ok(receipt)
+    }
+
+    async fn initialize_if_absent(
+        &self,
+        request_id: &str,
+        seed: ConfigurationSeed<'_>,
+    ) -> anyhow::Result<Option<AcceptanceReceipt>> {
+        // The session owns the instance, so nothing commits between the check
+        // and the commit.
+        if !self.state()?.receipts.is_empty() {
+            return Ok(None);
+        }
+        let initial = seed()?;
+        self.commit(
+            0,
+            request_id,
+            &initial.desired,
+            initial.creation.as_ref(),
+            &[],
+        )
+        .await
+        .map(Some)
     }
 
     async fn complete_updates(

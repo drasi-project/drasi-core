@@ -14,7 +14,7 @@ use drasi_contracts::resources::{ProviderReference, ProviderSelector};
 use super::super::{
     error::Location, PluginConfig, ProviderSection, APPLICATION_KIND, MEMORY_STORE,
 };
-use super::{settings::json_type, values, Compiler, Store};
+use super::{settings::json_type, values, Compiler, ProviderDescriptor, Store};
 use crate::graph as g;
 use crate::management::references::{self, escape};
 use crate::management::{DesiredProvider, ReferenceAddress, ResourceOrigin};
@@ -165,6 +165,12 @@ impl Compiler<'_, '_> {
                     "an application provider takes no `config`; the program builds it",
                 );
             }
+            if provider.temporary == Some(true) {
+                self.issue(
+                    &location.key("temporary"),
+                    "the program builds an application store, so DrasiLib cannot give it a temporary location",
+                );
+            }
             Some(ProviderReference::Instance(provider.name.to_owned()))
         } else if provider.section == ProviderSection::Storage && provider.kind == MEMORY_STORE {
             if provider.version.is_some() {
@@ -275,8 +281,7 @@ impl Compiler<'_, '_> {
             ProviderSection::Storage => {
                 let volatile = match &reference {
                     ProviderReference::Factory(selector) => self
-                        .context
-                        .providers
+                        .offered
                         .iter()
                         .find(|descriptor| {
                             descriptor.section == ProviderSection::Storage
@@ -314,8 +319,7 @@ impl Compiler<'_, '_> {
         config: &mut Option<BTreeMap<Arc<str>, g::ConfigurationValue>>,
     ) -> Option<ProviderReference> {
         let candidates: Vec<_> = self
-            .context
-            .providers
+            .offered
             .iter()
             .filter(|descriptor| {
                 descriptor.section == provider.section
@@ -367,6 +371,7 @@ impl Compiler<'_, '_> {
                 return None;
             }
         };
+        let descriptor = descriptor.clone();
         let schema = &descriptor.configuration;
         let components = BTreeMap::new();
         let sites = std::cell::RefCell::new(Vec::new());
@@ -418,9 +423,19 @@ impl Compiler<'_, '_> {
                 },
             );
         }
+        let mut validated = converted.clone();
+        if provider.temporary == Some(true) {
+            if let Some(key) = self.temporary_location(provider, &descriptor, location) {
+                // DrasiLib fills the location when it constructs the store.
+                validated.insert(
+                    Arc::from(key.as_str()),
+                    g::ConfigurationValue::Literal(serde_json::Value::from(".")),
+                );
+            }
+        }
         if !failed {
             if let Err(error) =
-                schema.validate_values(&converted, &self.declarations(), &BTreeMap::new())
+                schema.validate_values(&validated, &self.declarations(), &BTreeMap::new())
             {
                 self.issue(&location.key("config"), error.to_string());
             }
@@ -434,6 +449,44 @@ impl Compiler<'_, '_> {
             configuration_version: descriptor.configuration_version,
             configuration: converted,
         }))
+    }
+
+    /// The location setting of a `temporary` store, which DrasiLib fills
+    /// with a new subdirectory of the instance's temporary directory (3.7).
+    fn temporary_location(
+        &mut self,
+        provider: &Declared<'_>,
+        descriptor: &ProviderDescriptor,
+        location: &Location,
+    ) -> Option<String> {
+        if self.context.temporary_directory.is_none() {
+            self.issue(
+                &location.key("temporary"),
+                "a temporary store needs the instance's temporary directory, and the program gave none (`with_temporary_directory`)",
+            );
+        }
+        let Some(key) = descriptor.location_setting().map(str::to_owned) else {
+            self.issue(
+                &location.key("temporary"),
+                format!(
+                    "kind `{}` marks no location setting (x-drasi-location), so its store cannot be temporary",
+                    provider.kind
+                ),
+            );
+            return None;
+        };
+        if provider
+            .config
+            .is_some_and(|config| config.contains_key(key.as_str()))
+        {
+            self.issue(
+                &location.key("config").key(&key),
+                format!(
+                    "`{key}` is the location of a temporary store, which DrasiLib fills from the instance's temporary directory; remove it, or make the store not temporary"
+                ),
+            );
+        }
+        Some(key)
     }
 
     fn record(

@@ -94,8 +94,9 @@ impl Compiler<'_, '_> {
     }
 
     /// The ports of an application component, which has no factory to
-    /// declare them: a source's `out`, a reaction's `in` (its schema is its
-    /// producers'), a bootstrap provider's `snapshot`; a service has none.
+    /// declare them: a source's `out`, a transformer's `in` and `out`, a
+    /// reaction's `in` (an input's schema is its producers'), a bootstrap
+    /// provider's `snapshot`; a service has none.
     fn describe_application(&mut self, index: usize) {
         let member = &self.members[index];
         let Some(id) = member.id.clone() else {
@@ -129,7 +130,23 @@ impl Compiler<'_, '_> {
                         g::PipeRequirements::default(),
                     )]
                 }),
-            super::RoleSection::Services | super::RoleSection::Transformers => Ok(Vec::new()),
+            super::RoleSection::Transformers => port("in").and_then(|input| {
+                Ok(vec![
+                    g::PortDescriptor::new(
+                        input,
+                        g::PortDirection::Input,
+                        schema.clone(),
+                        g::PipeRequirements::default(),
+                    ),
+                    g::PortDescriptor::new(
+                        port("out")?,
+                        g::PortDirection::Output,
+                        schema,
+                        g::PipeRequirements::default(),
+                    ),
+                ])
+            }),
+            super::RoleSection::Services => Ok(Vec::new()),
         };
         let kind = g::ComponentSemanticKind::from(member.section.role());
         match ports.and_then(|ports| g::ComponentDescriptor::try_new(id, ports)) {
@@ -580,7 +597,10 @@ impl Compiler<'_, '_> {
             let member = &self.members[index];
             if !member.valid
                 || !member.application
-                || member.section != super::RoleSection::Reactions
+                || !matches!(
+                    member.section,
+                    super::RoleSection::Reactions | super::RoleSection::Transformers
+                )
             {
                 continue;
             }
@@ -605,24 +625,32 @@ impl Compiler<'_, '_> {
                 let location = member.location.key("inputs");
                 self.issue(
                     &location,
-                    "an application reaction has one input port, so its inputs must carry one record schema",
+                    "an application component has one input port, so its inputs must carry one record schema",
                 );
                 continue;
             }
-            let (Some(id), Ok(port)) = (member.id.clone(), g::PortId::try_new("in")) else {
+            let Some(id) = member.id.clone() else {
                 continue;
             };
-            if let Ok(descriptor) = g::ComponentDescriptor::try_new(
-                id,
-                vec![g::PortDescriptor::new(
-                    port,
-                    g::PortDirection::Input,
-                    schema,
-                    g::PipeRequirements::default(),
-                )],
-            ) {
-                self.members[index].descriptor =
-                    Some(descriptor.with_semantic_kind(g::ComponentSemanticKind::Reaction));
+            let kind = g::ComponentSemanticKind::from(member.section.role());
+            let ports = member
+                .ports()
+                .iter()
+                .map(|port| {
+                    if port.direction() == g::PortDirection::Input {
+                        g::PortDescriptor::new(
+                            port.id().clone(),
+                            g::PortDirection::Input,
+                            schema.clone(),
+                            g::PipeRequirements::default(),
+                        )
+                    } else {
+                        port.clone()
+                    }
+                })
+                .collect();
+            if let Ok(descriptor) = g::ComponentDescriptor::try_new(id, ports) {
+                self.members[index].descriptor = Some(descriptor.with_semantic_kind(kind));
             }
         }
     }

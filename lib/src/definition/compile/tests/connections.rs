@@ -402,6 +402,38 @@ transformers:
 }
 
 #[test]
+fn an_application_transformer_has_an_input_and_an_output_port() {
+    let desired = compile_against(
+        "version: 1\nsources:\n  orders: {kind: test/source}\ntransformers:\n  mine: {kind: application, inputs: [orders]}\n",
+        None,
+        &["mine"],
+    )
+    .unwrap();
+    let mine = component(&desired, "mine");
+    let ports: Vec<_> = mine
+        .descriptor
+        .ports()
+        .iter()
+        .map(|port| (port.id().as_str().to_owned(), port.direction()))
+        .collect();
+    assert_eq!(
+        ports,
+        [
+            ("in".to_owned(), PortDirection::Input),
+            ("out".to_owned(), PortDirection::Output)
+        ]
+    );
+    let ComponentConstruction::Factory(specification) = &mine.construction else {
+        panic!("an application component is stored by its application kind");
+    };
+    assert_eq!(
+        specification.configuration["streams"],
+        literal(json!({"out": format!("{}/out", id(&desired, "mine"))}))
+    );
+    relationship(&desired, "orders", "mine");
+}
+
+#[test]
 fn control_inputs_and_application_components() {
     let text = r#"
 version: 1
@@ -416,10 +448,14 @@ reactions:
 "#;
     let desired = compile_against(text, None, &["orders", "audit"]).unwrap();
     let audit = component(&desired, "audit");
-    assert!(matches!(
-        audit.construction,
-        ComponentConstruction::External { .. }
-    ));
+    let ComponentConstruction::Factory(specification) = &audit.construction else {
+        panic!("an application component is stored by its application kind");
+    };
+    assert_eq!(
+        specification.implementation.name.as_ref(),
+        "drasi.lib/application-reaction"
+    );
+    assert_eq!(specification.configuration["name"], literal(json!("audit")));
     assert_eq!(audit.completion, Some(ReactionCompletion::Handled));
     assert_eq!(audit.descriptor.ports()[0].id().as_str(), "in");
     assert_eq!(

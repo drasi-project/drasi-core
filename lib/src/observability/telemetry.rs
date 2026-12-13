@@ -37,12 +37,17 @@ pub struct TelemetryOptions {
     link_limits: TraceLinkLimits,
     plugin_spans: Option<super::PluginSpanCollector>,
     plugin_limits: TelemetryLimits,
+    /// Whether the host gave the settings or the link limits, which then
+    /// override an instance's stored `telemetry`.
+    settings_given: bool,
+    link_limits_given: bool,
 }
 
 impl From<TelemetrySettings> for TelemetryOptions {
     fn from(settings: TelemetrySettings) -> Self {
         Self {
             settings,
+            settings_given: true,
             ..Self::default()
         }
     }
@@ -87,6 +92,27 @@ impl TelemetryOptions {
 
     pub fn with_trace_link_limits(mut self, limits: TraceLinkLimits) -> Self {
         self.link_limits = limits;
+        self.link_limits_given = true;
+        self
+    }
+
+    /// Takes each setting the host did not give from an instance's stored
+    /// `telemetry`; what the host gave wins, for this process only.
+    pub(crate) fn with_stored(
+        mut self,
+        settings: Option<TelemetrySettings>,
+        trace_directives: Option<String>,
+        link_limits: Option<TraceLinkLimits>,
+    ) -> Self {
+        if let (false, Some(settings)) = (self.settings_given, settings) {
+            self.settings = settings;
+        }
+        if self.trace_directives.is_none() {
+            self.trace_directives = trace_directives;
+        }
+        if let (false, Some(limits)) = (self.link_limits_given, link_limits) {
+            self.link_limits = limits;
+        }
         self
     }
 
