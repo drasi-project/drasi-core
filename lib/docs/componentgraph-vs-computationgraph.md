@@ -8,15 +8,18 @@ you manage through settings files and a web interface.
 A Drasi application is made of **components**, its working parts. **Sources**
 bring changes in from outside systems, such as a database. **Continuous
 Queries** (queries for short) are questions, written in the Cypher or GQL query
-languages, that Drasi keeps answering as the data changes. **Reactions** act
-when a query's answer changes, for example by sending a notification.
+languages, that Drasi keeps answering as the data changes. **Reactions**
+deliver changes to something outside Drasi, for example by sending a
+notification when a query's answer changes. Results leave Drasi only through
+Reactions.
 
 The **Component Graph** is the earlier design inside DrasiLib. It kept a record
 of an application's components and the links between them, while separate
 managers ran Sources, queries and Reactions, each in its own way. The
 **Computation Graph** is the current design. It runs every component itself,
 together with the connections between them, the storage they use, and their
-starting and stopping.
+starting and stopping. One **graph definition**, a YAML document, describes a
+whole instance.
 
 This document compares the [Component Graph version of DrasiLib][old-core] with
 the current DrasiLib and Drasi Server. It covers the benefits and improvements,
@@ -35,11 +38,12 @@ that had only an older plugin are not available until they are ported.
 ## Summary
 
 The Computation Graph replaces separate managers for Sources, queries and
-Reactions with one system that runs any mix of steps, checks every connection
-before data flows, and treats starting data, delivery failures, saving and
-recovery the same way everywhere. Running applications can be changed safely,
-saved and rebuilt, and watched with standard monitoring tools. Moving from the
-Component Graph needs a few changes, listed in
+Reactions with one system that runs any mix of steps, refuses a combination
+that cannot work before anything is stored, and treats starting data, delivery
+failures, saving and recovery the same way everywhere. Running applications
+can be changed safely, saved and rebuilt, split across processes, and watched
+with standard monitoring tools. Moving from the Component Graph needs a few
+changes, listed in
 [What changes when you move](#what-changes-when-you-move-from-the-component-graph),
 and some gaps remain, listed in [Current limits](#current-limits).
 
@@ -48,15 +52,16 @@ and some gaps remain, listed in [Current limits](#current-limits).
 | What changed | What it means for you |
 |---|---|
 | **Queries feed other steps.** A query's results come out in the same form as a Source's changes. | Work out a figure once, such as each room's comfort, then reuse it for floor averages, alerts and a dashboard. |
-| **Steps that are not queries.** **Continuous Models** work on changes as they pass through. **Reactions** deliver changes to destinations; a Reaction is one kind of Reaction. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
-| **Connections are checked before data flows.** Each component states what it promises and what it needs. | A wrong connection is reported at once, naming both sides, instead of losing or repeating data later. Other components keep running. |
+| **Steps that are not queries.** **Continuous Models** keep their state up to date from their inputs and pass changes on; a query is one kind of Continuous Model. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
+| **Combinations are checked before anything is stored.** Each kind of component publishes what it can provide and what it may require, and each configured component declares what it provides and requires. | A combination that cannot work is refused when you ask for it, at the place in the definition that asks for it, instead of losing or repeating data later. |
 | **One way to handle delivery failures.** Every Reaction retries short outages and follows a chosen rule for a change that can never be delivered. | An outage at a destination heals by itself without losing or reordering changes, and you can see that the Reaction is retrying. |
 | **Loading existing data is part of the application.** **Bootstrap** (loading the data that already exists, then switching to live changes) runs over its own connections, and **Bootstrap Providers** (which supply that data) are components in their own right. | A query added later, or restarted, starts from a consistent copy of the data while live changes keep flowing to everyone else. A query can start from another query's results. |
 | **Clear lines between accepted, processed and delivered.** Ready-made building blocks handle each line. | You choose the guarantee you need at each step, and recovery after a crash restarts at the first unfinished step. |
 | **A safer component lifecycle.** Components can pause, every step has a time limit, and Drasi keeps track of unfinished cleanup. | A stop that cannot finish is reported, not hidden, and can be retried. A component that crashes is set aside until it is rebuilt. |
-| **Planned changes that are safe to retry.** Changes are planned before they run, and requests can carry a revision number and a request ID. | You can repeat a request after losing its answer without applying it twice, and an edit based on out-of-date settings is refused. |
-| **Saved, rebuildable definitions.** The whole application can be described, saved and rebuilt. | A restart, or a new copy of the application, rebuilds the same components, and a failing component does not erase its saved definition. |
-| **Plugins for every role.** **Plugins** (plugins built for the Computation Graph) can supply any kind of component and are checked when they load. | Plugins can ship separately, and an incompatible plugin is refused when it loads instead of failing while it runs. |
+| **Planned changes that are safe to retry.** Each change is planned from what the plugin says the edit affects, and requests can carry a revision number and a request ID. | A setting that makes saved state wrong rebuilds that state; any other setting keeps it. You can repeat a request after losing its answer without applying it twice, and an edit based on out-of-date settings is refused. |
+| **One definition for the whole application.** A YAML graph definition describes an instance. It can be applied, merged, previewed and exported, and every change is recorded in a journal. | A restart, or a new copy of the application, rebuilds the same components, and a failing component does not erase its saved definition. |
+| **Parts of an application in separate processes.** A component can name an **isolation group**, which runs in a child instance in its own process. | The definition stays one document; Drasi generates the connections between the processes. |
+| **Plugins for every role.** **Plugins** can supply any kind of component and are checked when they load. | Plugins can ship separately, and an incompatible plugin is refused when it loads instead of failing while it runs. |
 | **Monitoring built in.** Standard measurements, a record of the path each change took, logs for every component, and a history of the application's state. | Operators can follow one change from its Source to its destination, and can tell a quiet application from a stuck one. |
 | **Many defects fixed.** | Wrong totals, wiped saved state, silently skipped changes and hidden cleanup failures no longer occur. |
 
@@ -82,13 +87,15 @@ and some gaps remain, listed in [Current limits](#current-limits).
 - **Query, result**: a query is a question that Drasi keeps answering as data
   changes. Each row of its answer is a **result**.
 - **Cypher, GQL**: the two languages that queries are written in.
-- **Reaction**: a component that acts when a query's results change.
-- **Continuous Model**: a component that receives changes, works on them and passes
-  changes on. Every query is a Continuous Model.
+- **Continuous Model**: a component that keeps its state up to date from the
+  changes on its inputs and passes changes on when that state changes. Every
+  query is a Continuous Model. Particular kinds have their own names, such as
+  Continuous Query, Continuous View or Continuous Policy.
 - **Middleware**: small ready-made steps that reshape incoming data, such as
   renaming a label or decoding a value.
-- **Reaction**: a component that delivers changes to a destination outside Drasi.
-  A Reaction is a Reaction.
+- **Reaction**: a component that delivers changes to a destination outside
+  Drasi, such as a web address, a database or your own program. Results leave
+  Drasi only through Reactions.
 - **Service**: a component that does background work and has no data inputs or
   outputs.
 - **Bootstrap, Bootstrap Provider**: bootstrap means loading the data that
@@ -118,6 +125,18 @@ and some gaps remain, listed in [Current limits](#current-limits).
   components, connections, status and what each component is waiting for.
 - **Producer, subscriber**: along a connection, the producer is the component
   that sends changes and the subscriber is the component that receives them.
+- **Graph definition**: one YAML document that describes an instance: its
+  components, their connections, their storage and the instance's settings.
+- **Capability**: a general property that a component, a connection or a
+  store provides or requires, such as "its saved data survives a restart"
+  (persistence) or "it can give a new subscriber its current contents"
+  (starting state).
+- **Fingerprint**: a summary a plugin computes from a component's settings.
+  It changes when a change to the settings makes the saved state wrong (the
+  state fingerprint) or needs the component built again (the runtime
+  fingerprint).
+- **Isolation group**: a named set of components that run together in a child
+  instance, in a separate process.
 - **Revision number, request ID**: an instance's settings carry a revision
   number that goes up with every change. A request ID is a name you give a
   request so that sending it again is safe: Drasi recognizes it and returns
@@ -170,25 +189,25 @@ queries that needed the same cleanup each did it separately. Work that was
 neither a query nor a Reaction had no place.
 
 **Now:** Every component has one of five roles: Source, Continuous Model, Reaction,
-Service or Bootstrap Provider. A query is one kind of Continuous Model, and a
-Reaction is one kind of Reaction. A Continuous Model can sit anywhere: between a Source
-and several queries, or between a Source and a Reaction with no query at all.
-Middleware still works inside a query, and it is also available as a
-Continuous Model that many queries can share. Ready-made Continuous Models include:
+Service or Bootstrap Provider. A query is one kind of Continuous Model. A
+Continuous Model can sit anywhere: between a Source and several queries, or
+between a Source and a Reaction with no query at all. Middleware still works
+inside a query, and it is also available as a Continuous Model that many
+queries can share. Ready-made Continuous Models include:
 
 | Continuous Model | What it does |
 |---|---|
-| Middleware | Runs the decode, map, parse, promote and relabel Middleware steps once, for every subscriber |
-| View | Keeps a reshaped copy of its input and takes back outputs that stop matching |
-| Policy | Checks each input against rules written in Rego, a language for policy rules, and keeps one decision for each input |
-| Optimization | Keeps the best answer to a planning problem you describe, such as which machine should run each job, up to date as inputs change |
-| Geometry | Keeps a record for each pair of flat shapes that meet a rule you set, such as a cart's path crossing a barrier |
-| Arithmetic | Adds to and multiplies a number in each change |
-| Query | Runs Cypher and GQL queries, including queries declared with DrasiLib's query builder |
+| Continuous Middleware | Runs the decode, map, parse, promote and relabel Middleware steps once, for every subscriber; a stateful form also keeps the reshaped current state |
+| Continuous View | Keeps a reshaped copy of its input and takes back outputs that stop matching |
+| Continuous Policy | Checks each input against rules written in Rego, a language for policy rules, and keeps one decision for each input |
+| Continuous Optimizer | Keeps the best answer to a planning problem you describe, such as which machine should run each job, up to date as inputs change |
+| Continuous Geometry | Keeps a record for each pair of flat shapes that meet a rule you set, such as a cart's path crossing a barrier |
+| Continuous Arithmetic | Adds to and multiplies a number in each change |
+| Continuous Query | Runs Cypher and GQL queries, including queries declared with DrasiLib's query builder |
 
-A Middleware step looks at one change at a time, so it cannot take back a row
-it sent earlier when a later change no longer matches. The Continuous View
-remembers its output, so it can.
+A stateless Middleware step looks at one change at a time, so it cannot take
+back a row it sent earlier when a later change no longer matches. The
+Continuous View remembers its output, so it can.
 
 **What this means for you:** Cleanup, enrichment, rule checks and calculations
 become reusable steps with their own logs, status and settings.
@@ -226,43 +245,80 @@ removing it are three different changes.
 **What this means for you:** When a product's seasonal note is removed in the
 database, Drasi removes it too.
 
-### Connections are checked before data flows
+### Combinations are checked before anything is stored
 
 **Before:** A few checks ran when a component started: a persistent query
 refused a Source that could not send its changes again after a restart, and a
 Reaction that needed saved checkpoints refused storage kept in memory only.
 
-**Now:** Every component describes what it promises and what it needs: whether
-its progress survives a restart, whether its outputs can be replayed, which
-delivery guarantee each input needs, and what storage it needs. Drasi compares
-these descriptions when it connects two components, including bootstrap
-connections, before any data flows. On a mismatch, Drasi blocks the receiving
-component with a reason that names both sides. The settings change is still
-accepted, other components keep running, and the problem clears when either
-side changes or the connection is removed.
+**Now:** One mechanism decides whether a configuration can work. It uses a
+small, fixed set of general **capabilities**, such as persistence (saved data
+survives a restart), starting state (an output can give a new subscriber its
+current contents), replay, exactly-once delivery and stable component IDs.
 
-**What this means for you:** A wrong connection shows up at once, with a clear
-reason, instead of losing or repeating data later.
+- **Each kind publishes four lists:** what every component of the kind
+  provides, what one may provide depending on its settings, what every one
+  requires, and what one may require. A component whose kind always requires
+  something the instance cannot provide is refused at its `kind`.
+- **Each configured component declares** what it provides and requires,
+  from its settings, without building anything. The same declaration carries
+  its fingerprints (see
+  [Configuration changes are planned](#configuration-changes-are-planned-then-applied-at-a-safe-point)).
+  A plugin that claims something outside its kind's lists is refused as
+  faulty.
+- **Requirements are asked of one provider each:** of the producer and the
+  connection an input reads from, of the store a component is bound to, or of
+  the instance as a whole (its configuration store, secret stores, identity
+  providers and the host).
+- **The same check runs four times:** when a configuration is accepted (a
+  seed, an applied, merged or previewed definition, or an edit), when the
+  instance starts, when a component is built, and when a connection or store
+  is bound.
+
+When a configuration is accepted, the whole resulting configuration is
+checked, so removing a store that another component needs is refused too. A
+refusal names the place in the definition that asks for the missing
+capability, such as `reactions.alerts.inputs[0].from`, and nothing is stored.
+At a start, a problem that no component can fix (a missing temporary
+directory, for example) refuses the start; a component that no longer matches
+is not created and is reported failed, and the others start. Components your
+program constructs and hands to Drasi directly are checked when they are
+built and bound.
+
+**What this means for you:** A combination that cannot work is refused when
+you ask for it, with a reason, instead of losing or repeating data later.
+Nothing is refused unless a component, or a setting you wrote, asks for
+something.
 
 **Example:** a Reaction that needs exactly-once delivery is connected to a query
 kept in memory only. That query's results get new identities each time it
 restarts, so the Reaction could not tell a repeated result from a new one. Drasi
-blocks the Reaction and says why. An at-least-once Reaction on the same query works.
+refuses the definition at that Reaction's input. An at-least-once Reaction on
+the same query is accepted.
 
 ### Stating the guarantees you need
 
 **Before:** Nothing similar.
 
-**Now:** An application can state, for one destination, the guarantees it needs
-after a chosen failure, such as a program restart: accepted input is kept, it
-can be sent again, processing and progress are saved together, and results are
-saved before they are released. Drasi checks the components and storage along
-that path when it builds the application. Storage states which failures it
-survives: a program restart, a power cut or the loss of its disk.
+**Now:** A component can state the guarantees it needs, either while the
+program runs or across a program restart: accepted input is kept, it can be
+read again, processing and progress are saved together, results are saved
+before they are released, and effects at a destination are not repeated.
+Drasi checks the components, connections and storage along that path when the
+configuration is accepted. Storage either survives a program restart
+(persistence) or it does not; there are no finer grades.
+
+The check looks at each connection, not only at the producer. A persistent
+subscriber needs an input that can continue after a restart from where it
+left off. A producer kept in memory only provides that when its connection is
+a saved, lossless queue on persistent storage, so that combination is
+accepted. A saved queue that keeps replay receipts (`recovery: replay`) needs
+a producer whose output keeps its identity across restarts.
 
 **What this means for you:** A missing guarantee is found before data is lost.
-For example, a persistent query followed by a connection kept in memory only
-cannot promise that its results survive a restart, and Drasi says so.
+For example, a persistent query that reads a query kept in memory only, over
+an ordinary connection, cannot continue after a restart from where it left
+off, and Drasi refuses it.
 
 ### Independent work and control
 
@@ -299,6 +355,20 @@ sent earlier.
   events, by rules you set: how many to hold, how long to wait, and what to do
   with one that arrives too late. Its
   settings and storage can be saved and rebuilt like any other component.
+- Every output's changes are numbered, and each numbering has an
+  **incarnation**: a number the graph assigns when the numbering begins, the
+  time in microseconds since 1970, always above every earlier incarnation of
+  that output. Connections, saved queues and subscribers order a producer's
+  changes by incarnation and then by number. A producer kept in memory only
+  that restarts begins a new, higher incarnation, so a subscriber behind a
+  saved queue continues past it instead of mistaking its new changes for old
+  ones. A producer that keeps its output on persistent storage keeps its
+  incarnation with that data. A producer whose numbering would start below
+  one already recorded, because its clock went back, is refused.
+- Destinations see the incarnation too: the delivery ID that network
+  Reactions send is `{component}/{port}/{incarnation}/{sequence}.{ordinal}`,
+  so a destination that removes duplicates by ID never drops the changes of a
+  producer that was deleted and added again.
 
 **What this means for you:** Saved progress cannot skip an earlier change just
 because two Sources' clocks differ, and a sensor application can allow a short
@@ -445,24 +515,24 @@ Unknown. A Reaction that is retrying is Running and Degraded.
 through a problem from one that has stopped. Retries never give up on their
 own, so decide when a long Degraded period counts as an incident.
 
-### Live subscribers no longer hold up a stop
+### Slow subscribers are visible
 
-**Before:** A reader that stopped reading, such as a stuck Reaction, could block
+**Before:** A subscriber that stopped reading, such as a stuck Reaction, could block
 a query. Stopping the query then waited five seconds and cut its work off. A
-subscriber that fell behind in the faster broadcast mode, where all subscribers share one
-stream of changes, missed changes, with only a warning in the log.
+subscriber that fell behind in the faster broadcast mode, where all subscribers
+share one stream of changes, missed changes, with only a warning in the log.
 
-**Now:** In the default mode, each live subscriber has a limited holding area that
-slows the query down when full, so nothing is lost while the query runs. When
-the query stops, Drasi releases its subscribers, so the stop never waits for one
-that is not reading. A released subscriber that falls behind gets the changes
-waiting for it and then a clear signal that it missed some. In broadcast mode,
-and when reading every query at once, a slow subscriber gets the same signal instead
-of slowing the query down.
+**Now:** Each connection has its own limited holding area. By default a full
+holding area slows the producer down, so nothing is lost. Control requests,
+such as stop, travel separately from data, so a producer held up by a slow
+subscriber still receives them. A broadcast connection, which you choose for a
+live feed that must keep moving, drops the oldest waiting change instead of
+slowing the producer; the subscriber is then told how many changes it missed,
+either as an error or, if you choose, as a logged and counted skip.
 
 **What this means for you:** A stuck dashboard cannot stop a query from
-stopping. A subscriber that must never miss a change reads the query's saved results
-or a shared saved queue.
+stopping. A subscriber that must never miss a change uses an ordinary
+connection or a shared saved queue, not a broadcast connection.
 
 ### Read the current results, then follow them
 
@@ -470,13 +540,12 @@ or a shared saved queue.
 continue from. Only Reactions could read results with a position and then replay
 saved results after it.
 
-**Now:** An output can offer a snapshot of its current state, a replay of its
-saved output, and a combined read-then-follow that fixes the boundary between
-the two. Queries offer this for their results, and other components can too. A
-subscriber may follow for a limited time (five minutes for a query) and a limited
-amount of data, and Drasi keeps track of that in memory only. If the subscriber
-falls too far behind or the time runs out, it gets a clear gap signal and starts
-again from a new snapshot.
+**Now:** An output can offer a snapshot of its current state and a combined
+read-then-follow that fixes the boundary between the snapshot and the changes
+after it. A Reaction, including the built-in Reaction that hands changes to
+your own program, can ask for a snapshot input: at every start it reads its
+inputs' current contents and then follows their changes from exactly that
+point. No Reaction keeps a replay position of its own.
 
 **What this means for you:** A viewer can show the current floor scores and keep
 them up to date without losing a change made between the read and the follow.
@@ -502,9 +571,9 @@ for each, so an application does not have to build its own.
 
 | Boundary | Building block | Example |
 |---|---|---|
-| Accepting input | A Source can save each input together with its request ID before confirming it. When its storage is full it answers "busy", or waits for room. | A client loses the answer and sends the same request again; the input is not added twice. |
+| Accepting input | A Source can save each input together with its request ID in an admission journal before confirming it. A full journal never drops an accepted input: a submission waits for room until its deadline and is then refused, by the HTTP Source with status 429 and a `Retry-After` header, by the gRPC Source with `RESOURCE_EXHAUSTED`. | A client loses the answer and sends the same request again; the input is not added twice. |
 | Processing in a query | Query state, input progress and results are saved together. Saved results can be sent again without running the query again. | After a crash, a total resumes from its saved state and resends its unsent result. |
-| Handing results to a queue | A receiving queue recognizes results it already accepted. Some queues can save as part of the producer's transaction. | Queue An accepted a batch but queue B did not. Recovery respects A's record of what it accepted instead of treating everything as new. |
+| Handing results to a queue | A receiving queue recognizes results it already accepted. Some queues can save as part of the producer's transaction. | Queue A accepted a batch but queue B did not. Recovery respects A's record of what it accepted instead of treating everything as new. |
 | Finishing work at a destination | A delivery helper records each finished operation and resumes with the ones left. Local changes and the record of completion can be saved together. | A saved application view updates its row, its lookup list and its record of completion all or nothing. |
 | Work kept in memory only | Continuous Models and Reactions can report what they finished without saving it. | A step reports its progress without promising that it survives a crash. |
 
@@ -518,7 +587,7 @@ whether repeating the action is safe. Make destination writes safe to repeat.
 
 **Now:** A shared saved queue keeps one copy of each change and a separate
 position for each subscriber. A subscriber that disconnects keeps its place, and its
-backlog, until you deliberately retire it.
+backlog, until its connection is removed.
 
 **What this means for you:** A fast subscriber cannot release changes that a slow or
 restarting subscriber still needs. For example, if an alerts subscriber has handled
@@ -561,8 +630,10 @@ explicit reset request, rebuilds the query from its starting data, and only
 when the query has a way to load that data.
 
 **What this means for you:** A temporary storage problem cannot turn into an
-empty application. Plan configuration changes to persistent queries: choose
-AutoReset, or rebuild deliberately.
+empty application. A configuration change made through Drasi is planned from
+the query's fingerprints, so a change that makes its saved state wrong
+rebuilds it as part of the change (see
+[Configuration changes are planned](#configuration-changes-are-planned-then-applied-at-a-safe-point)).
 
 ### How recovery is tested
 
@@ -591,7 +662,7 @@ removal. There was no pause, and no step had a deadline or a way to cancel it.
 | Start | Begins work. A failed start is followed by a stop. |
 | Pause and resume | Hold work and continue it, without ending it. A component that cannot pause says so. |
 | Stop | Ends work, either finishing what is in progress or abandoning it. The component can start again. |
-| Retire | Releases the component for good, with a reason (shutdown, removal, replacement or failed preparation) and a choice to keep or erase its saved data. Only removal and replacement can erase. |
+| Retire | Releases the component for good, with a reason (shutdown, removal, replacement or failed preparation) and a choice to keep or erase its saved data. Removal always erases; a replacement erases only for a reset; shutdown and failed preparation always keep. |
 
 Each step gets a deadline and a way to cancel it. Plugins use shared
 pause tools, so a finished pause means that nothing in the plugin is reading,
@@ -628,32 +699,67 @@ stopped and tracked.
 **Before:** Updating a Source, query or Reaction replaced the running component
 with a new copy.
 
-**Now:** Drasi first asks the component, or the plugin or code that creates it,
-how a change can be made, without changing anything. The plan names one of three
-ways:
+**Now:** Every change to an instance, whether a whole definition, a merge or an
+edit to one component, becomes one **configuration change**: the components it
+adds, updates and removes, each update with its plan. A plan has a way to
+apply the change and what happens to the component's saved data:
 
-| Plan | How it is applied | Same copy? |
+| Way | How it is applied | Same copy? |
 |---|---|---|
 | In place | Pause, apply, resume | Yes |
 | Restart | Stop, apply, start | Yes |
 | Recreate | Stop, retire for replacement, build a new copy | No: a new copy with the same ID |
 
-The accepted plan is saved before anything changes, so an update interrupted by
-a crash resumes as the same operation. Drasi checks the plan again just before
-applying it and refuses a change that now needs a bigger step. A change refused
-before it is applied leaves the component as it was. A failure while restarting
-or replacing a component can leave it stopped or failed instead of bringing back
-the old copy, and a damaged copy is set aside. You can preview a change first.
-If the application changes between the preview and the request to apply it,
-Drasi refuses the request, and you preview again.
+The plan follows from the component's **fingerprints**, which its plugin
+computes from the settings when it declares the component. The plugin
+decides which settings matter, for example by marking each setting in its
+published settings schema:
+
+| What changed | Plan | Can be lowered to |
+|---|---|---|
+| The state fingerprint: the saved state no longer fits (a query's text or inputs) | Recreate, and rebuild the data: **Rebootstrap** (rebuild from the inputs' current contents) when the plugin can rebuild its state and the component takes starting data, otherwise **Reset** | Nothing |
+| Only the runtime fingerprint: the component must be built again, but its state still fits | Recreate, keeping the data | Restart, when the running copy or its kind says it can |
+| Neither | Recreate, keeping the data | Restart or In place, when the running copy or its kind says it can |
+
+The running copy may only choose a cheaper way to apply the change; it never
+changes what happens to the data. A kind with no fingerprints is treated
+conservatively: any change to its entry is a state change.
+
+A **Reset** erases the component's own state: its saved state and any outside
+state its plugin keeps for it, such as a database object. It keeps what the
+graph keeps for the component: its input positions, its output numbering and
+incarnation, its Source progress, and its admission journal with the state
+saved with that journal.
+
+**Rebuilds cascade.** When a component's data is rebuilt, the change plans its
+subscribers too, down the graph and across isolation boundaries: a subscriber
+that keeps state rebuilds it, one that takes starting data takes the new
+contents, and one that takes changes only follows the rebuilt component from
+the rebuild.
+
+The accepted change is recorded in the configuration journal before anything
+changes, so an update interrupted by a crash resumes as the same operation.
+Drasi checks the plan again just before applying it and refuses a change that
+now needs a bigger step. A change refused before it is applied leaves the
+component as it was. A failure while restarting or replacing a component can
+leave it stopped or failed instead of bringing back the old copy, and a
+damaged copy is set aside. You can preview a change first. If the application
+changes between the preview and the request to apply it, Drasi refuses the
+request, and you preview again. One-time **directives** in a request can
+recreate (`replace`) or restart (`restart`) named components even when
+nothing changed, or authorize retiring saved data that a change would remove
+(`retire`).
 
 **What this means for you:** Many changes apply without rebuilding the
-component, and an update interrupted by a crash resumes as the same operation.
+component, a change that would leave saved state wrong rebuilds it instead of
+silently keeping it, and an update interrupted by a crash resumes as the same
+operation.
 
 **Example:** updating a running query to keep more saved results applies in
-place. Changing its query text builds a new copy, which reloads existing data
-when bootstrap is on and otherwise starts empty. Changing its inputs, storage or
-recovery policy this way is refused.
+place. Changing its recovery policy keeps its saved state. Changing its query
+text or its inputs rebuilds its results, from its inputs' current contents
+when it takes starting data and otherwise from empty, and the queries and
+Reactions that read it are planned in the same change.
 
 ### Removal is safe to retry
 
@@ -664,14 +770,27 @@ answer could not tell whether the first attempt had worked.
 **Now:** You can remove a component by its ID with two optional checks: an
 expected revision number refuses the removal if the settings have changed, and a
 request ID makes the request safe to repeat, returning the original answer even
-after the component is gone. The removal finishes once the component has stopped
-and, when you ask, its saved data is erased. Removing a query always erases its
-saved state. Stopping, pausing and shutting down never delete saved data. A
-reset, AutoReset recovery, or an update that rebuilds a query can clear that
-query's saved state.
+after the component is gone. A component's data lives as long as the
+component: every deletion, whether a removal request or an applied definition
+that leaves the component out, stops the component and erases everything it
+holds. That includes its saved state, positions, saved queues
+and delivery progress, and outside state its plugin keeps for it, such as a
+database object. Stopping, pausing and shutting down never delete saved data. A
+reset, AutoReset recovery, or an update that rebuilds a component can clear
+that component's own saved state.
+
+**Data left behind is pruned.** Each persistent store keeps a record of the
+owners this instance has stored data for. At every start, once the
+configuration is known, Drasi lists what each store, and each plugin that
+keeps outside state, holds for the instance. A background task then erases
+the data of owners that no component has any more, for example after a crash
+part-way through a removal. A store that cannot list what it holds is reported
+and left alone. An admission journal with accepted input not yet handled, or
+delivery progress with deliveries not yet confirmed, is never pruned: it is
+reported at every start until an operator retires it.
 
 **What this means for you:** Scripts and tools can retry a removal and know
-exactly what happened.
+exactly what happened, and removed components do not leave data behind.
 
 ### Names can change; IDs cannot
 
@@ -679,6 +798,22 @@ Each component has a permanent ID and a name. You can rename a running
 component without affecting its connections or progress. A connection made by
 name is tied to the component's ID when it is made, so a later rename, or reuse
 of the old name, does not redirect it.
+
+Data on persistent storage is kept under the owning component's ID, so a
+component must keep its ID across restarts to find its data again. A
+component that owns such data, or outside state, requires **stable component
+IDs**, and the instance provides them in one of three ways: a persistent
+configuration store keeps every ID it allocated; the component's entry in the
+definition writes its own `id`; or **predictable component IDs** are turned
+on (`with_predictable_component_ids` in DrasiLib, `predictableComponentIds`
+per instance in Drasi Server; off by default). A predictable ID is computed
+from the instance ID, the component's name, its kind, its state fingerprint,
+the IDs of its producers and the stores it is bound to. A component whose
+state fingerprint is unchanged gets the same ID at the next start and finds
+its data again. One whose state fingerprint changed is a new component: it
+rebuilds, the components that read it get new IDs too, and the old data is
+pruned. With the memory configuration store, no `id` and predictable IDs off,
+a component that owns persistent data is refused.
 
 ## Running, managing and hosting
 
@@ -696,15 +831,19 @@ Status and lifecycle events come from that picture, so they always agree.
 **Before:** Adding a query that named a missing Source was refused, and a query
 whose Source was missing when it started failed.
 
-**Now:** You can declare a component before the Source, query, storage or
-plugin it needs exists. It waits, and inspection names what it is waiting for.
-When the missing part arrives, it continues, without overriding an explicit
-stop. An invalid definition, or a processing error, is still a failure, not a
-wait.
+**Now:** A component that is declared but cannot run yet waits, and
+inspection names what it is waiting for: a component, a storage resource, a
+plugin for its kind, or a connection. When the missing part arrives, it
+continues, without overriding an explicit stop. Through DrasiLib's API you can
+declare a query whose input names a component that does not exist yet; it
+waits for that component. A graph definition describes the whole instance at
+once, so every name in it must refer to something it declares, and a name
+that does not is refused at that place. An invalid definition, or a processing
+error, is still a failure, not a wait.
 
-**Example (Building Comfort):** declare the floor query before the room query
-exists. Inspection shows that the floor query is waiting for the room query, and
-adding the room query lets it continue.
+**Example (Building Comfort):** through the API, declare the floor query before
+the room query exists. Inspection shows that the floor query is waiting for
+the room query, and adding the room query lets it continue.
 
 ### Time limits for whole operations
 
@@ -723,7 +862,7 @@ reported instead of waiting forever, and a timeout never hides unfinished
 cleanup. A plugin that never hands control back to Drasi can still hold
 an operation up.
 
-### Saved, rebuildable definitions
+### One graph definition per instance
 
 **Before:** DrasiLib's saved configuration covered only queries. A separate
 snapshot also recorded the settings of Sources and Reactions, but your program
@@ -731,45 +870,96 @@ had to supply the plugins and recreate those components itself.
 
 **Now:**
 
-- An application can be described completely: components, their
-  connections, and instructions for creating the storage and other shared
-  resources they use. When the description is exported, references to
-  secrets stay references, but a password typed directly into a component's
-  settings is exported as it is, so keep exports private.
-- Drasi creates components from saved definitions, using the plugin or code
-  registered for each kind. A component that fails to build stays visible, so
-  you can fix it and retry.
-- A definition, and a record of the request that changed it, can be saved
+- **One definition per instance.** A graph definition is one YAML document
+  that describes an instance completely: its components by role section
+  (`sources`, `continuousModels`, `reactions`, `services`,
+  `bootstrapProviders`), their inputs and connections, their stores, secret
+  stores and identity providers, parameters, defaults and instance settings.
+  DrasiLib's builder seeds an instance from one (`with_definition`,
+  `with_definition_yaml` or `with_definition_file`), with the values of its
+  parameters for this run (`with_parameters`). Parameter values are never
+  stored.
+- **Compile, apply, merge, preview and export.** A definition is compiled
+  against the plugins registered in the process and checked before anything
+  is stored. A running instance can apply a whole definition (what it leaves
+  out is removed), merge one (only additions and updates), or preview either
+  without changing anything; each request can carry directives. An export
+  writes the stored configuration back as a definition in a normal form,
+  keeping every structural setting the author wrote, such as an input's
+  `initialState: true`, even when it equals the default. References to
+  secrets and parameters stay references, but a password typed directly into a
+  component's settings is exported as it is, so keep exports private.
+- **One journal of changes.** Every accepted request becomes one recorded
+  configuration change, with the revision it produces and the request that
+  made it. Your program can read the changes after a revision, and a
+  `drasi.lib/configuration-changes` Source publishes each change into the
+  graph, so a query can follow the instance's own configuration.
+- **Configuration stores.** The configuration and its journal live in a
+  configuration store. The default store keeps them in memory, so the
+  definition seeds every start. The redb store keeps them on disk, encrypted
+  with a key your program supplies and can change. With it, the definition
+  seeds only a new instance; later starts use the stored configuration. A
+  configuration store keeps settings only; it never deletes or rewinds
+  processed data.
+- **Built from definitions.** Drasi creates components from the stored
+  configuration, using the plugin or code registered for each kind. A
+  component that fails to build stays visible, so you can fix it and retry.
+  The configuration and the record of the request that changed it are saved
   before anything is built, so a component that fails to build does not erase
   the definition you asked for.
-- Requests can carry an expected revision number and a request ID, so a repeated
-  request is not applied twice and an edit based on out-of-date settings is
-  refused.
-- An optional store keeps definitions encrypted with a key your program
-  supplies, can change that key, and can clean up old request records. It stores
-  settings only; it never deletes or rewinds processed data.
-- Shared resources, such as storage, Bootstrap Providers and saved queues, are
-  declared with their owners and the order in which they depend on each other,
-  and cleanup follows that order. Two components share a resource only when
-  they are given the same owner, not because they use the same name or folder.
+- **Safe to retry.** Requests can carry an expected revision number and a
+  request ID, so a repeated request is not applied twice and an edit based on
+  out-of-date settings is refused.
+- **Shared resources have owners.** Storage, Bootstrap Providers and saved
+  queues are declared with their owners and the order in which they depend on
+  each other, and cleanup follows that order. Two components share a resource
+  only when they are given the same owner, not because they use the same name
+  or folder.
 
 **What this means for you:** A restart, or a new copy of the application,
 rebuilds exactly what was accepted. After losing an answer, repeat the same
 request and check whether it was accepted, rather than sending a new one because
 a component is not running yet: accepted, built and ready are separate facts.
 
-### Instances in separate programs
+### Isolation groups and separate processes
 
 **Before:** Nothing similar.
 
-**Now:** A hosting tool can run DrasiLib instances as separate programs, in a
-parent, child and grandchild arrangement. Bridge Sources and Reactions carry data
-between them, including over encrypted connections where both sides prove who
-they are, and with saved delivery where you choose it.
+**Now:** A component in a graph definition can name an **isolation group**.
+All components of one group run together in a child DrasiLib instance, in its
+own process, run by an isolation host such as `drasi-instance-host`; a
+component without a group runs in the parent. The definition stays one
+document:
 
-**What this means for you:** You can split an application across separate
-programs, and bridges can also join instances on different machines. A separate
-program is not a security barrier, and it does not save anything on its own.
+- The parent compiles the whole definition, assigns every name and ID, and
+  records one configuration change. It sends each child only that child's
+  share; a child keeps no configuration of its own.
+- Where a subscriber and its producer run in different instances, Drasi
+  generates a bridge pair, a bridge Reaction beside the producer and a bridge
+  Source beside the subscriber, and connects them. Bridges are never written
+  in the definition and never exported.
+- A subscriber in another process still starts from its producer's current
+  contents and then follows its changes, and a rebuild of the producer plans
+  the subscribers in the child in the same change.
+- Moving a component into, out of or between groups deletes it and creates it
+  again in the other instance, with a new ID and none of its old data.
+- When a child process stops unexpectedly, its components are reported failed
+  in the parent, and the host restarts the child and sends its share again.
+
+A host can also add components of its own to an instance, for a feature it
+provides. These **host-owned components** carry their owner, use names that
+begin with the owner's reserved prefix (Drasi Server's is `drasi-server.`),
+and are left out of the author's definition, its exports and its changes.
+
+Bridge Sources and Reactions can also be written by hand to join instances in
+different programs or on different machines, including over encrypted
+connections where both sides prove who they are, and with saved delivery
+where you choose it.
+
+**What this means for you:** You can move a heavy or crash-prone part of an
+application into its own process by naming a group, without rewriting the
+definition. A separate process is not a security barrier, and it does not
+save anything on its own.
 
 ### Drasi Server
 
@@ -778,16 +968,17 @@ changes back to its settings file.
 
 **Now:** Drasi Server runs the same Computation Graph:
 
-- Configured Sources, queries and Reactions run alongside components,
-  and a query's inputs can name other queries and components.
+- Each instance is a graph definition, written inline in the Server's
+  configuration or in its own file, with the parameter values, temporary
+  directory, configuration store and predictable-ID setting of its run.
 - Drasi Server shows each instance's live components, connections and status.
   It lets you add, start, stop and remove components, read and replace an
   instance's whole desired configuration, look up earlier requests, and check
   an instance's live state.
-- An optional per-instance store keeps accepted definitions encrypted, and
-  create, update and delete requests can carry a request ID and an expected
-  revision number.
-- All six time limits can be set per instance.
+- An optional per-instance configuration store keeps accepted definitions
+  encrypted, and create, update and delete requests can carry a request ID and
+  an expected revision number.
+- All six time limits are instance settings in the definition.
 - Drasi Server can send measurements and the record of each change's path to
   monitoring tools; see [Monitoring and diagnosis](#monitoring-and-diagnosis).
 
@@ -800,8 +991,9 @@ private engine for background work.
 **Now:**
 
 - Plugins can supply Sources, Continuous Models, Reactions, Services,
-  Bootstrap Providers, secret stores, Identity Providers and index providers. They can use Drasi's data formats without including its
-  query engine (the query plugin does include it), and their work runs
+  Bootstrap Providers, secret stores, Identity Providers and index providers.
+  They can use Drasi's data formats without including its query engine (the
+  query plugin does include it), and their work runs
   under Drasi's own scheduling: loading a plugin does not start a second engine
   for background work.
 - Each plugin carries a compatibility version. Until that version
@@ -813,6 +1005,12 @@ private engine for background work.
 - A plugin states once which Drasi-provided services it uses, such as
   saved progress or snapshot reads. Drasi refuses a service the plugin did not
   state, and a required one that is missing.
+- Each kind publishes its four capability lists, and the plugin answers one
+  call that declares a configured component from its settings, without
+  building it: what it provides and requires, its relations to other
+  components, and its fingerprints. Drasi uses that declaration for the checks
+  in [Combinations are checked before anything is stored](#combinations-are-checked-before-anything-is-stored)
+  and for planning changes.
 - Shared standard tests check Sources and Reactions: start, stop and restart,
   a real pause, finishing and abandoning stops, retried delivery, a repeated erase,
   settings that survive saving, and updates. They can test a plugin built into
@@ -830,7 +1028,8 @@ Ready-made plugins include:
 
 - **Sources:** for PostgreSQL, MySQL, SQL Server and SQLite databases; the
   HTTP Source and the gRPC Source, which receive changes from other programs;
-  an OpenTelemetry Source for monitoring data; and bridge and counter Sources.
+  an OpenTelemetry Source for monitoring data; and bridge, counter and mock
+  Sources.
 - **Bootstrap Providers:** for the same four databases, and for data fetched
   from a web address.
 - **Reactions:** the HTTP Reaction, the gRPC Reaction, the SSE Reaction for live browser
@@ -904,11 +1103,22 @@ These changes need action, or behave differently in ways you will notice.
   component either by its name or by its ID. A name that looks like an ID is
   still a name. To supply your own IDs, or components already created with their
   own IDs, turn on the setting that allows it when you create the instance.
+- **Manage queries as Continuous Models.** DrasiLib has no operations for
+  queries alone: a query is added, started, stopped, updated, inspected and
+  removed with the same operations as every Continuous Model
+  (`add_continuous_model` with a query's settings, `update_continuous_model_by_name`
+  and so on), and `inspect_graph` shows the whole application. In a graph
+  definition, queries are entries of the `continuousModels` section. A
+  Reaction's runtime information lists the components it reads as its
+  `inputs`.
+- **Results leave through Reactions.** A program reads a query's results by
+  adding a Reaction, such as the built-in Reaction that hands changes to your
+  program, not by reading the query directly.
 - **Update query definitions.** A query's inputs are listed under inputs; the
   old sources list and its source ID fields are refused. Each input names a
-  component and, if needed, a Port, labels and Middleware steps. In DrasiLib
-  settings a query needs a name. The setting for the holding area used during
-  bootstrap is gone and refused; the query's input queue size covers it.
+  component and, if needed, its output Port. In DrasiLib settings a query needs
+  a name. The setting for the holding area used during bootstrap is gone and
+  refused; the query's input queue size covers it.
 - **Update Sources and Reactions through definitions.** Updating a Source or
   Reaction takes a definition that Drasi can rebuild it from. A Source or
   Reaction that your program created and handed to Drasi directly cannot be
@@ -917,15 +1127,18 @@ These changes need action, or behave differently in ways you will notice.
   once it is running; wait for the component to report that it has started.
   Starting an instance can report that some components failed while others
   already run; stop the instance before trying again.
-- **Expect safer recovery.** A persistent query that starts with a changed
-  configuration no longer wipes its saved state silently. Under Strict it stops
-  and reports the change; choose AutoReset, or reset it deliberately.
-- **Saved state is not carried over.** Query state, saved positions and saved
-  results written by the Component Graph are not reused. Plan for persistent
-  queries to load their starting data again.
+- **Expect planned rebuilds and safer recovery.** A configuration change made
+  through Drasi rebuilds a query's saved state only when the change makes it
+  wrong, as its fingerprints say. A persistent query that finds at start that
+  its saved state no longer matches never wipes it silently: under Strict it
+  stops and reports why; choose AutoReset, or reset it deliberately.
+- **Give components with saved data stable IDs.** With the default memory
+  configuration store, a component that keeps data on persistent storage needs
+  an `id` in the definition or predictable component IDs; otherwise it is
+  refused. A persistent configuration store provides stable IDs by itself.
 - **Replace plugins.** Plugins built for the Component Graph do not load. Use
-  the plugin of the same system, and build plugins from the same Drasi sources as the program
-  that loads them. Families without a plugin yet are listed in
+  the plugin of the same system, and build plugins from the same Drasi sources
+  as the program that loads them. Families without a plugin yet are listed in
   [CW-44][cw-44].
 - **Variable-length relation patterns are refused.** A query pattern that allows
   a variable number of hops, such as one to three hops between two nodes, now
@@ -933,11 +1146,13 @@ These changes need action, or behave differently in ways you will notice.
   pattern but ignored the number of hops, which could give wrong answers.
 - **The Source that watched Drasi itself is gone.** The Component Graph added a
   Source to every instance that let queries watch Drasi's own components. Use
-  inspection instead; Drasi Server shows each instance's live components.
+  inspection instead; Drasi Server shows each instance's live components. To
+  follow configuration changes in a query, add a
+  `drasi.lib/configuration-changes` Source.
 - **The editable Component Graph record is gone.** Programs could change it
   directly; now they get a view that can only be read. Asking about something
   that is missing or cannot be read now returns an error, not an empty answer.
-- **Drasi Server starts empty.** Drasi Server no longer creates a default
+- **Drasi Server starts empty.** Drasi Server does not create a default
   instance. If its configuration lists no instances, it starts with none; create
   one before adding components.
 - **Turn on monitoring.** Measurements and path records are off until you choose
@@ -955,7 +1170,7 @@ These changes need action, or behave differently in ways you will notice.
 | A cancelled query stop could lose track of the query's work, and a stop that timed out still reported Stopped. | Unfinished work stays tracked, and an interrupted cleanup is never reported as a clean stop. |
 | A failed instance stop still marked the instance stopped, so it could not be retried, and shutdown reported success despite failures. | Unfinished components stay available for a retry, and each component's error is reported. |
 | An unreadable live change from a plugin was skipped, and later changes carried on. | Drasi reports the error instead of counting the lost change as processed. |
-| After a restart, web and gRPC Sources could release saved input that a slower query still needed. | Durable admission keeps it until every reader has passed it. |
+| After a restart, web and gRPC Sources could release saved input that a slower query still needed. | Durable admission keeps it until every subscriber has passed it. |
 | A subscriber that stopped reading could hold up a query's stop, and a lagging broadcast subscriber missed changes silently. | Stopping releases subscribers, and a lagging subscriber is told that it missed changes. |
 | A query that returned a whole node, such as RETURN n, sent Reactions a block of internal text. | Reactions receive the node's properties and details. |
 | A variable-length relation pattern was accepted but treated as a single hop. | It is refused with a clear error. |
@@ -964,6 +1179,9 @@ These changes need action, or behave differently in ways you will notice.
 
 ## Current limits
 
+Each open item below links its entry in the [remaining-work list][remaining],
+which holds the details.
+
 - **Recovery is a choice, not a default.** Saving and recovering depend on the
   storage and plugins you choose. Test the combination you use; one working
   setup does not prove another.
@@ -971,69 +1189,65 @@ These changes need action, or behave differently in ways you will notice.
   systems do not save together. Data connections cannot form a loop: results fed
   back in must go through a Source, and stopping such an application finishes
   only a limited amount of that returning work.
-- **Query chains after an abrupt stop** ([CW-109][cw-109]). A persistent query
-  that starts from another query's results over a bootstrap connection saves
-  nothing to resume that connection from. From the code, after an abrupt stop
-  it would lose changes it had received but not saved, and then fail on the
-  next change from the query it reads, after every restart. AutoReset does not
-  repair this. No test reproduces it yet. Queries kept in memory only are not
-  affected.
-- **Bootstrap through Continuous Models and into Reactions** ([CW-110][cw-110]). A query
-  that reads a Source through a Continuous Model can load existing data only if that
-  Continuous Model offers a snapshot of its own, and many do not. A query cannot
-  pass starting data to a Continuous Middleware, the Continuous Arithmetic
-  takes no starting data, and Reactions get starting rows only by reading a
-  snapshot, not as changes.
-- **Component descriptions are not complete** ([CW-106][cw-106]). Shared saved
-  queues that replay are not yet checked against the producer's promises, and
-  saved progress is not compared along a connection. A persistent query that
-  starts from a query kept in memory only is accepted when connected and fails
-  only when its bootstrap runs. A Reaction wrapped by the saved-progress helper
-  declares nothing, so Drasi does not see its skip choice and applies stall.
-- **Label choices on some query inputs** ([CW-114][cw-114]). Choosing node or
-  relation labels on a query input that comes from another query, a
-  Continuous Model or a Source is accepted, but the query then fails when it
-  is built, so Drasi Server reports success for a query that can never start.
-- **Retrying Reactions at start and shutdown** ([CW-115][cw-115]). If a Reaction is
-  retrying while an instance starts, start reports a partial failure although
-  the Reaction is running and will recover. Shutting down during a retry reports the
-  Reaction's last temporary error, although cleanup completes. Stopping only that
-  Reaction reports a clean stop.
-- **Ready-made Bootstrap Providers in batches** ([CW-116][cw-116]). A DrasiLib
-  batch of components cannot add a Bootstrap Provider that your program has
-  already created; Drasi must create the provider from its definition.
-- **Not every connector has a plugin yet** ([CW-44][cw-44]). Kafka (a
-  messaging system), Kubernetes (a platform for running programs), several
-  other Sources and Bootstrap Providers and several Reactions had only older
-  plugins, which no longer load. They are available again once ported.
-- **Standard plugin tests** ([Source X-02][source-x-02]). Not every
-  plugin runs the standard tests yet, and few run them loaded from a separate
-  file.
-- **Rebuilding state during an update** ([CW-92][cw-92]). Only a query can
-  rebuild its own state during a managed update. There is no
-  application-wide reset that brings the components that read from it back in
-  step.
+- **Changes missed without an error after re-reads** ([CW-121][cw-121],
+  [CW-122][cw-122], [CW-123][cw-123]). A subscriber of a producer that catches
+  it up by re-reading its own stream, such as a SQLite journal Source without
+  a coordinated snapshot, can miss changes in some stop, restart and
+  replacement cases. Producers that catch up from their own history, such as
+  the PostgreSQL, MySQL and SQL Server Sources, are not affected.
+- **Query chains after an abrupt stop** ([CW-109][cw-109], [CW-111][cw-111]).
+  Resuming a persistent query that started from another query's results has
+  no crash test yet.
+- **Bootstrap through Continuous Models and into Reactions**
+  ([CW-110][cw-110]). Several chains have no path for starting data yet, and
+  Reactions get starting rows only through a snapshot input, not as changes.
+- **Not every capability is declared and checked yet** ([CW-106][cw-106]).
+- **Rebuilds and resets** ([CW-92][cw-92], [CW-140][cw-140],
+  [CW-144][cw-144], [CW-145][cw-145]). A subscriber that takes changes only,
+  such as a Reaction that writes to an outside system, is not sent the
+  difference when the component it reads is rebuilt. Some resets do not yet
+  erase everything they should.
+- **Isolation groups** ([CW-142][cw-142], [CW-75][cw-75]). A component
+  recreated inside a running child instance stops sending changes. The
+  isolation host runs only on Unix-like systems and is not a security barrier.
+- **A secret's value is not in the fingerprints** ([CW-165][cw-165]). A
+  component whose secret changes is not rebuilt for it.
+- **Problems reported late at start** ([CW-150][cw-150], [CW-141][cw-141]). A
+  Source that refuses to start can show only as its subscriber's activation
+  timeout, and an incompatible connection found at start can be reported
+  without its cause.
+- **Bootstrap Providers and Services cannot be started or stopped on their
+  own** ([CW-146][cw-146]).
+- **Label choices on query inputs** ([CW-114][cw-114]) are refused only when
+  the query is built, not when it is accepted.
+- **Retrying Reactions at start and shutdown** ([CW-115][cw-115]) are reported
+  as failures although they recover.
+- **Constructed Bootstrap Providers in DrasiLib batches**
+  ([CW-116][cw-116]) are not supported; Drasi must create the provider from
+  its definition.
+- **Not every connector has a plugin yet** ([CW-44][cw-44]). Kafka, Kubernetes,
+  several other Sources and Bootstrap Providers and several Reactions had only
+  older plugins, which no longer load.
+- **Standard plugin tests** ([Source X-02][source-x-02]). Not every plugin
+  runs the standard tests yet, and few run them loaded from a separate file.
 - **SQL Server** ([MS-30][ms-30]). The SQL Server Source has not been
   tested against a real SQL Server.
 - **Very large single results** ([CW-76][cw-76]). The query plugin can
   process an item up to 64 megabytes, but cannot read back a single result
   record larger than 16 megabytes.
-- **Whole-node results** ([CW-108][cw-108]). The fix that returns a whole node's
-  properties is in place; its full test run and a check through Drasi Server are
-  still open.
-- **Startup and stop timing** ([CW-104][cw-104], [CW-107][cw-107]). When a
-  Source is linked to a query's saved progress late during startup, startup can
-  take up to 5 seconds longer than needed. Stopping thousands of components at
-  once can miss each component's 5-second cleanup limit; raise the limit if that
-  happens.
+- **Whole-node results** ([CW-108][cw-108]). The fix that returns a whole
+  node's properties still needs its full test run and a check through Drasi
+  Server.
+- **Stopping very large graphs** ([CW-107][cw-107]). Stopping thousands of
+  components at once can miss each component's 5-second cleanup limit; raise
+  the limit if that happens.
 - **Network input** ([NET-10][net-10], [NET-11][net-11]). The HTTP Source
   and gRPC Source limit message size but not, for every format, how deeply data
   is nested, and they have no single limit on the memory held by waiting
   requests.
-- **Separate programs and native code.** The hosting tool for separate programs
-  does not run on Windows and is not a security barrier. Native code that never
-  lets Drasi check on it cannot always be stopped safely inside the same
-  program, and a loaded plugin cannot be unloaded.
+- **Native code in the same process.** Native code that never lets Drasi check
+  on it cannot always be stopped safely inside the same program, and a loaded
+  plugin cannot be unloaded.
 - **Matching builds.** The plugin compatibility version is not yet
   final, and a plugin's first two version numbers must match Drasi's, so build
   Drasi and its plugins from the same sources.
@@ -1068,7 +1282,7 @@ These changes need action, or behave differently in ways you will notice.
   [map from the Component Graph design][mg-map],
   [component descriptions][mg-descriptions],
   [Reaction delivery failures][mg-reactions],
-  [the query chain limit][mg-chain],
+  [how chained persistent queries resume][mg-chain],
   [recovery boundaries][mg-recovery] and
   [inspecting a running system][mg-inspection].
 - [Remaining-work list][remaining]: every open item, with its evidence.
@@ -1090,7 +1304,7 @@ These changes need action, or behave differently in ways you will notice.
 [mg-map]: computation-graph-maintainers-guide.md#appendix-map-from-the-componentgraph-based-design
 [mg-descriptions]: computation-graph-maintainers-guide.md#component-descriptions-and-connection-checks
 [mg-reactions]: computation-graph-maintainers-guide.md#reaction-delivery-failures
-[mg-chain]: computation-graph-maintainers-guide.md#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart
+[mg-chain]: computation-graph-maintainers-guide.md#chained-persistent-queries
 [mg-recovery]: computation-graph-maintainers-guide.md#recovery-is-a-chain-of-completion-boundaries
 [mg-inspection]: computation-graph-maintainers-guide.md#inspection-and-diagnosing-a-running-system
 [cw-44]: computation-graph-remaining-work.md#cw-44
@@ -1098,7 +1312,6 @@ These changes need action, or behave differently in ways you will notice.
 [cw-76]: computation-graph-remaining-work.md#cw-76
 [cw-82]: computation-graph-remaining-work.md#cw-82
 [cw-92]: computation-graph-remaining-work.md#cw-92
-[cw-104]: computation-graph-remaining-work.md#cw-104
 [cw-106]: computation-graph-remaining-work.md#cw-106
 [cw-107]: computation-graph-remaining-work.md#cw-107
 [cw-108]: computation-graph-remaining-work.md#cw-108
@@ -1110,4 +1323,17 @@ These changes need action, or behave differently in ways you will notice.
 [ms-30]: computation-graph-remaining-work.md#ms-30
 [net-10]: computation-graph-remaining-work.md#net-10
 [net-11]: computation-graph-remaining-work.md#net-11
+[cw-111]: computation-graph-remaining-work.md#cw-111
+[cw-121]: computation-graph-remaining-work.md#cw-121
+[cw-122]: computation-graph-remaining-work.md#cw-122
+[cw-123]: computation-graph-remaining-work.md#cw-123
+[cw-140]: computation-graph-remaining-work.md#cw-140
+[cw-141]: computation-graph-remaining-work.md#cw-141
+[cw-142]: computation-graph-remaining-work.md#cw-142
+[cw-144]: computation-graph-remaining-work.md#cw-144
+[cw-145]: computation-graph-remaining-work.md#cw-145
+[cw-146]: computation-graph-remaining-work.md#cw-146
+[cw-150]: computation-graph-remaining-work.md#cw-150
+[cw-165]: computation-graph-remaining-work.md#cw-165
+[cw-75]: computation-graph-remaining-work.md#cw-75
 [source-x-02]: computation-graph-remaining-work.md#source-x-02

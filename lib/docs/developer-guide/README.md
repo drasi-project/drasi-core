@@ -351,8 +351,9 @@ the runtime. A `ComponentName`, such as `inventory`, is unique within the
 instance and can be changed. A `ComponentId` is an immutable UUID. Connections
 and stored state refer to IDs, so renaming a component does not disconnect it.
 
-Normally you let Drasi assign IDs when accepting factory declarations; Chapter 15
-shows that path. The first Stockroom intentionally constructs its objects
+Normally you let Drasi assign IDs when accepting factory declarations, or derive
+predictable ones from what makes each component the same; Chapter 15 shows both
+paths. The first Stockroom intentionally constructs its objects
 directly so you can follow their code without first learning factories. Its
 small `component_id` helper supplies fixed example UUIDs, and its builder
 explicitly permits external IDs. Those numeric values are arbitrary example
@@ -1547,9 +1548,9 @@ Stockroom directory in a separate terminal:
 python3 webhook_receiver.py
 ```
 
-This optional receiver needs Python 3; on Windows use `py -3`. It prints received
-JSON and replies with HTTP 200. You can use your own existing webhook endpoint
-instead.
+This optional receiver needs Python 3; on Windows use `py -3`. It prints each
+request's delivery ID and JSON body and replies with HTTP 200. You can use your
+own existing webhook endpoint instead.
 
 With the original inventory at quantity 8, run:
 
@@ -1563,6 +1564,34 @@ The application configured a reaction; it did not implement HTTP delivery.
 Webhook payloads identify the `operation`, the producing `output`, the element
 `identity` and the `sequence`. An addition has `after`, a deletion has `before`,
 and a replacement has both.
+
+Before each payload, the receiver prints the request's `x-drasi-delivery-id`
+header, the delivery's stable identity:
+
+```text
+delivery 00000000-0000-0000-0000-0000000002f5/out/1797184778564272/1.0
+```
+
+It reads `{component}/{port}/{incarnation}/{sequence}.{ordinal}`: the query's
+ID and output port, the output's incarnation, and the change's sequence and
+position within its change set. A retried or replayed request carries the same
+ID, so a receiver can recognize a repeat.
+
+**Try it.** Note the incarnation, the long number in the middle. Stop Stockroom
+with Ctrl-C, start it again with the same command, and restock the product.
+The query is an in-memory object, so the new process begins a new numbering of
+its output. The deletion carries a higher incarnation, the time the new
+numbering began, and a low sequence again; here it is 2, because sequence 1 was
+the row the new query loaded before the webhook connected:
+
+```text
+delivery 00000000-0000-0000-0000-0000000002f5/out/1797184812149733/2.0
+```
+
+A receiver that orders deliveries by incarnation and then sequence still places
+it after everything the first run sent.
+[Declare what a component guarantees](#declare-what-a-component-guarantees),
+later in this chapter, explains incarnations.
 
 The receiver's HTTP 200 acknowledges receipt and printing, not a durable
 purchase. For external business effects, use the completion and idempotency
@@ -1822,6 +1851,8 @@ The capabilities that decide whether an edge can carry data are:
 | `persistence` | The component | Its own progress survives a restart |
 | `outputIdentity(volatile)` or `outputIdentity(durable)` | An output | The output publishes under a producer identity; a durable one also survives a restart |
 | `replay` | An output | The output can resend from a committed position |
+| `restartableOutput` | An output | After a restart, a subscriber that kept its position gets exactly what follows it |
+| `startingState` | An output | The output can give a new subscriber its current contents |
 | `exactlyOnceDelivery` | An input | The input keys delivery on the producer's identity and position |
 | `outputIdentity(volatile)` | An input | The input keys at-least-once delivery on the producer's identity |
 
@@ -1832,9 +1863,18 @@ The capabilities that decide whether an edge can carry data are:
 A **producer identity** names the stream an output publishes, so that a
 subscriber can key what it has received on it. A durable identity, and positions
 within its stream, survive a restart; a volatile identity changes each time
-the producer is constructed. A producer that restarts with fresh numbering, such
-as an in-memory continuous model, still numbers each output port above the last
-change that port carried, so its subscribers never see a sequence repeat. The
+the producer is constructed. Each identity carries an **incarnation**: a `u64`
+the graph assigns when a numbering of the output begins. It is the time in
+microseconds since the Unix epoch, or one above the highest incarnation recorded
+for that output (by a persistent channel it writes to, or earlier in the
+process) when the clock is not ahead of it. Components never choose one. A
+producer that restarts with fresh numbering, such as an in-memory continuous
+model, begins a new incarnation and numbers its changes from the start again.
+Subscribers order each producer's changes by incarnation, then sequence, so a
+restarted producer's first change follows everything its earlier incarnation
+sent. A lower incarnation from a running producer means its clock went back,
+and its subscriber refuses the change instead of reordering it. A durable
+output keeps its incarnation with its data. The
 file source and `Audit` attach no producer progress to what they publish, so
 they claim no identity; a component that does, such as middleware, provides
 `outputIdentity(volatile)` or `outputIdentity(durable)`. A durable identity
@@ -1849,7 +1889,15 @@ The graph checks each data edge when it binds it:
 |---|---|
 | Nothing | Anything |
 | `outputIdentity(volatile)` | A volatile or durable identity |
+| `restartableOutput` | `restartableOutput`, or a connection that provides `persistence`, such as a persistent QoS channel, which keeps what the producer sent |
 | `exactlyOnceDelivery` | A durable identity, and `replay`, by the output itself or by a replaying pipe between them |
+
+The connection counts as well as the producer. A persistent query requires
+`restartableOutput` of each producer it reads, because it resumes from the
+input position it committed. An in-memory continuous model cannot provide it,
+but its output can still feed a persistent query through a persistent QoS
+channel: after a restart the query resumes from the channel, which kept what
+the producer sent.
 
 Stockroom's `Alerts` view keeps its rows in memory and does not key its input
 on the producer:
@@ -1877,6 +1925,9 @@ before any data flows:
 Starting Stockroom for low-stock. Press Ctrl-C to stop.
 Stockroom: component 'alerts' failed: the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)`
 ```
+
+Some runs print only the start report, without this cause; that is a
+[known issue](../computation-graph-remaining-work.md#cw-141).
 
 The in-memory query's output identity is volatile, which cannot support
 exactly-once delivery. Require
@@ -2601,14 +2652,16 @@ be retried.
 
 A component's state lives as long as the component: deleting it, by any path,
 produces `StateIntent::Erase`, and a component that saved nothing completes it
-as a no-op:
+as a no-op. An update that resets a component's state erases it too
+([Chapter 17](#change-a-components-configuration)):
 
 | Request | `dispose` receives |
 |---|---|
 | Omit the component from a desired definition | `Removal` with `Erase` |
 | `remove_source_by_name(name)`, `remove_reaction_by_name(name)` or `remove_continuous_model_by_name(name)` | `Removal` with `Erase` |
 | `remove_component(id, ComponentRemoval { .. })` | `Removal` with `Erase` |
-| A `Recreate` update replaces the object | `Replacement` with `Preserve` |
+| A `Recreate` update with `Reset` data, for a factory that cannot rebuild state itself | `Replacement` with `Erase` |
+| Any other `Recreate` update replaces the object | `Replacement` with `Preserve` |
 | `DrasiLib::shutdown` or a failed `initialize` | `Shutdown` or `InitializationFailure`, always with `Preserve` |
 
 `DrasiLib::remove_component` removes a source, query or reaction by ID and
@@ -2794,7 +2847,10 @@ generation-bound `ComponentControl`; it calls `ready` only after the required
 initialization is complete.
 
 `require_downstream_ready` can hold upstream activation until required
-subscribers confirm readiness. Await that explicit boundary before sending input.
+subscribers confirm readiness. In a graph definition, the same choice is the
+component's `waitForSubscribers: true`: before it starts, the component waits
+until every component it connects to is ready. Await that explicit boundary
+before sending input.
 
 Control notifications communicate with authorized immediate neighbors through
 `notify_downstream`, `notify_upstream`, or `notify_neighbor`. Ready/NotReady
@@ -2840,8 +2896,9 @@ does not abandon the accepted stop operation or authorize a replacement owner.
 Unrelated cleanup remains independent; a failed producer is not permission to
 retire the owners it still needs.
 
-Saved state is deleted only by the explicit removal calls above; stopping,
-pausing, replacing an object or shutting down never deletes it. A configuration
+Saved state is deleted only by the explicit removal calls above and by an
+update that resets the component; stopping, pausing, replacing an object to
+keep its data, or shutting down never deletes it. A configuration
 change that removes a component also has recovery obligations that need
 separate consideration in Chapter 17.
 
@@ -3000,7 +3057,8 @@ process exits with status 1.
 | What is each component's current lifecycle, health, failure, and dependency wait? | `inspect_graph`, then `GraphInspector::snapshot` |
 | What changed, and in which order? | `GraphInspector::subscribe` for the latest state; `history` for up to the latest 256 publications |
 | Which components, resources, and shared dependencies exist? | `inspect_inventory` |
-| Which queries exist, and what state are they in? | `list_continuous_models`, `get_continuous_model_status_by_name` |
+| Which continuous models, queries included, exist, and what state are they in? | `list_continuous_models`, `get_continuous_model_status_by_name` |
+| Which reactions exist, and which components does each subscribe to? | `list_reactions`, `get_reaction_info_by_name` (its `ReactionRuntime.inputs`) |
 
 Each *publication* from the inspector is one consistent `GraphInspection`:
 a sequence number, the desired graph (what has been declared), and the observed
@@ -3098,8 +3156,9 @@ Distinguish three kinds of snapshot:
 | Configuration snapshot | Which definitions and resource recipes describe the application? |
 
 A reaction with a snapshot input receives a query's rows; the application never
-reads them from the query directly. `QueryConfigurationSnapshot` holds a query's
-settings and status. A configuration export is not a backup of processing state.
+reads them from the query directly. `ContinuousModelSnapshot` holds a
+continuous model's settings and status. A configuration export is not a backup
+of processing state.
 
 `TopologySource` publishes the inspector's state as graph data, so a
 continuous query can watch the application's own structure. Create it from a
@@ -3901,9 +3960,14 @@ recovery plan; enabling AutoReset is not permission to discard them. It resets
 the receiving query for supported reset conditions, not upstream source state.
 
 Query text, language, source/pipeline configuration, joins, mutation semantics,
-and output identity can affect recovery identity. A query edit is not always
-an in-place update to saved data. Plan a migration or explicit rebuild instead
-of changing storage names until startup succeeds.
+and output identity can affect recovery identity. A directly constructed
+persistent query that reopens with changed settings fails Strict recovery
+rather than reading state that no longer matches. Change a query's settings
+through its saved configuration instead: the configuration owner plans the
+change from the query's fingerprints and rebuilds its state
+([Chapter 17](#change-a-components-configuration)). Renaming the query's
+storage to get past the failure starts it from nothing and leaves its old state
+behind.
 
 #### State a failure boundary
 
@@ -4428,7 +4492,9 @@ outcome fails the session.
 | Completed reusable persistent state | Replay after the saved cursor; do not reload a fresh snapshot as though it were history |
 | Completed volatile input view | Refresh current input, including deletions while stopped; the volatile refresh policy can apply under Strict |
 | Interrupted persistent initialization | Remains incomplete; Strict does not declare it complete or silently erase it |
-| Typed replay gap or changed producer epoch | Strict fails; AutoReset needs permission and a bootstrap provider, attached or over edges, and refuses a persistent reset with bound durable destinations |
+| Typed replay gap | Strict fails; AutoReset needs permission and a bootstrap provider, attached or over edges, and refuses a persistent reset with bound durable destinations |
+| A durable producer's output began another incarnation | The subscriber fails: a durable output begins another incarnation only when it is recreated or reset, and that change plans its subscribers' rebuild too ([Chapter 17](#change-a-components-configuration)) |
+| A volatile producer's output began a higher incarnation | A new numbering: the subscriber follows it from its first change |
 
 Live pipes are already bound while the snapshot is captured. Buffered changes
 covered by the boundary are skipped; later changes remain input work.
@@ -4641,9 +4707,9 @@ returned by the relevant API instead of deducing it from an unrelated counter.
 | `ElementReference` / `RecordId` | A particular node, relationship or result row | Update the same data item |
 | `ChangeSetId` and operation ordinal | A batch and an operation within it | Distinguish operations, including equal-valued records |
 | Output stream and logical sequence | Emissions from one output | Order new output; one emission can contain several operations |
+| Output incarnation | One numbering of an output: the time, in microseconds since the Unix epoch, at which the graph began it | Order across numberings: a producer's changes are ordered by incarnation, then sequence |
 | Transport sequence | A particular delivery/re-emission stream position | Track transport, not deduplicate business effects |
 | Source position | An upstream resume location, such as a database log position | Resume source history using that source's comparison rules |
-| Output epoch / query output generation | The output provider's recovery identity | Decide whether a cursor belongs to the same output history |
 | Component generation | One constructed object in the graph | Reject handles belonging to a replaced object |
 | Graph/configuration revision | Accepted topology or saved-definition version | Reject stale configuration changes |
 
@@ -4655,19 +4721,22 @@ and lineage required by the transformation.
 
 | Event | What the subscriber should do |
 |---|---|
-| Normal processing | Apply the next logical output in the current output history |
+| Normal processing | Apply the next logical output in the current incarnation |
 | Replay of committed output | Recognize the original logical output even if its transport sequence changes |
-| Stop/start of the same query object | Retain its output identity; a bootstrap reset can still change its reset generation |
-| Persistent query reopen | Validate the same scope, configuration, stores and reset generation before continuing |
-| New volatile query object | Treat its output as a new history; old cursors cannot identify it |
-| Component replacement | Acquire fresh component handles; a new object does not itself change a durable output epoch |
+| Stop/start of the same query object | Keep the same incarnation; a reset of the query's state begins a new one |
+| Persistent query reopen | Validate the same scope, configuration, stores and incarnation before continuing |
+| New volatile query object | Treat its output as a new numbering, with a higher incarnation; old cursors cannot identify it |
+| Component replacement | Acquire fresh component handles; a durable output keeps its stored incarnation |
 | Explicit query reset | Use an authorized rebuild/snapshot policy, not the old cursor |
 
-A query's producer epoch is derived from its recovery identity and reset
-generation. A volatile query also has a per-object publication identity, because
-its data disappears with that object. A fully persistent query instead recovers
-its checkpoints, outbox and live results from storage. Equal projected values
-do not promise equal row IDs across every reset.
+The graph assigns each component object's outputs their incarnation when the
+object first starts, and a durable output keeps the one stored with its data.
+A volatile query's output begins a new incarnation with each object, because
+its data disappears with that object. A fully persistent query instead
+recovers its checkpoints, outbox and live results from storage, under the
+incarnation stored with them. A reset of its state begins a new numbering at a
+new incarnation. Equal projected values do not promise equal row IDs across
+every reset.
 These query examples use the query plugin's indexed implementation. A plugin
 profile that explicitly discards its evaluator on stop has a different restart
 contract; consult that profile before reusing a cursor.
@@ -4808,7 +4877,10 @@ flowchart LR
 ```
 
 This replaces the input protocol, not the running lesson's SQLite journal.
-Reuse the codec above and define a lossless input channel:
+Reuse the codec above and define a lossless input channel. Admission never
+drops an accepted write, so it refuses a channel with lossy
+`RetentionPolicy::PruneOldest` retention; when the channel is full, a
+submission is refused until a subscriber catches up:
 
 <!-- illustration: channel-definition -->
 ```rust
@@ -5776,14 +5848,74 @@ The instance's `allow_external_component_ids` option is false by default and
 cannot be changed by a component or a creation request. The direct-object
 lessons opted in only because those objects already had IDs.
 
-A graph definition names each component and never its ID: DrasiLib allocates
-the IDs when it compiles the definition (Chapter 16). For a batch built in
+A graph definition names each component and usually leaves its ID out:
+DrasiLib allocates the IDs when it compiles the definition (Chapter 16). An
+entry may also give its own `id`. Renaming such a component in a definition
+keeps its identity and data; renaming one without an `id` removes it and adds a
+new component. For a batch built in
 code, `with_component_batch_factory` accepts a metadata-building closure on the
 memory-backed builder, and `create_components` accepts one on an existing
 instance. The closure receives a `ComponentIds` allocator. Allocate each new ID
 once, then use it consistently in the descriptor and edges, as Chapter 17's
 [live webhook](#add-a-new-alert-destination-while-running) does. Prepare
 factory specifications there, not initialized objects or database connections.
+
+A component's ID must stay the same while its stored data is to remain its
+own: data is keyed by ID. A persistent configuration store keeps every ID it
+allocated, so an instance that reopens it finds its components' data again.
+The memory configuration store keeps nothing, so each start seeds the instance
+from its definition again and, by default, allocates new random IDs. For that
+case, turn on **predictable component IDs**: a new component without an `id`
+then gets an ID derived from what makes it the same component, a hash of the
+instance ID, its name, its kind, the state fingerprint its factory declares
+(the settings its stored data depends on; see
+[Implement an application factory](#implement-an-application-factory) below),
+the IDs of its producers and the name and kind of each store it is bound to:
+
+<!-- excerpt: stockroom/src/managed.rs#predictable-ids -->
+```rust
+let core = DrasiLib::builder()
+    .with_id("stockroom-managed")
+    .with_component_logging(crate::component_logging()?)
+    .with_component_factories(factories)
+    .with_management_resources(Arc::new(resources))
+    .with_predictable_component_ids(true)
+    .with_definition_yaml(definition(path, query)?)
+    .build()
+    .await?;
+```
+
+The option only chooses how a new component's ID is allocated: a persistent
+store's components keep their stored IDs, and an export never writes a
+predictable ID. With it, a component whose state fingerprint has not changed
+gets its ID back on every start and finds its data again. One whose state
+fingerprint changed is a new component with a new ID, and so is every component
+that reads it, because a producer's ID is part of its subscribers' IDs. The
+data the old IDs held in a persistent store is pruned at the next start
+([Chapter 16](#prune-data-no-component-owns)).
+
+A component that keeps data in a persistent store requires
+`stableComponentIds` of its scope. A persistent configuration store provides it,
+predictable component IDs provide it, and an authored `id` provides it for one
+component. Without any of them, the definition is refused at the setting that
+places the component's data in that store, usually its `storage`, and the
+refusal names these three ways out.
+
+**Try it.** Run
+`cargo test --locked --features management predictable_ids -- --nocapture`.
+The test seeds the managed definition three times on the memory store, the
+third time with a different query text:
+
+```text
+Same definition: every component keeps its ID.
+New query text: alerts gets a new ID.
+New query text: inventory keeps its ID.
+New query text: low-stock gets a new ID.
+```
+
+The query text is part of the query's state, so `low-stock` is a new component,
+and `alerts` reads it, so it is new too. The file source reads nothing that
+changed.
 
 The configuration owner accepts those assignments, names, references and a
 receipt before invoking component constructors. A matching request retry returns
@@ -6261,8 +6393,7 @@ It rejects opaque external bindings instead of inventing settings. Restore on
 a clean instance with the same factory registry and resource resolver.
 The [source-time merger](../computation-graph-time-merge.md) supplies a standard
 versioned factory and Host/Server storage recipe. Pinned provider versions must
-match; its durable mode needs independent persistent atomic storage and does
-not migrate an older direct-constructor namespace or rewind its saved frontier.
+match, and its durable mode needs independent persistent atomic storage.
 
 #### Run a saved configuration
 
@@ -6392,7 +6523,14 @@ document with `GraphDefinition::from_yaml` or `from_path` (the
 `GraphDefinitionExt` trait), write one with `to_yaml`, and get the JSON Schema
 of every kind registered with an instance from `definition_schema`.
 `export_definition` writes the instance's current configuration back as a
-definition, without the components a host owns.
+definition. It keeps every structural field the author wrote, even one equal to
+its default, such as an input's `initialState: true`, so a definition you
+export, edit and apply again changes only what you edited. It writes no
+generated component, port, stream or secret value, and leaves out the
+components a host owns: a host program declared with
+`DrasiLibBuilder::with_host_owner` adds and removes its own components and
+stores with `DrasiLib::apply_host_change`, and an author's definition never
+names or removes them.
 
 [Seeding from a definition](../managed-configuration.md#seeding-from-a-definition)
 and [exporting a definition](../managed-configuration.md#exporting-a-definition)
@@ -6525,7 +6663,27 @@ diffs the two and records one configuration change: a component the definition
 omits is removed, with everything it holds; a new one is created; and a changed
 component is updated by the plan its factory gives, as Chapter 17 shows.
 `ApplyMode::Merge` adds and updates without removing anything, and
-`preview_definition` computes the change without committing it.
+`preview_definition` computes the change without committing it. An apply,
+merge or preview can carry one-time directives (`ApplyOptions::directives`):
+`Directive::Replace` recreates the named components even if they are
+unchanged, `Directive::Restart` restarts them without rebuilding them, and
+`Directive::Retire` authorizes abandoning the work of the recovery domains the
+request removes (Chapter 17).
+
+Before it commits anything, the configuration owner checks that the proposed
+configuration can work. Each kind publishes four capability lists: what every
+instance provides, what every instance requires, and what an instance may
+provide or require depending on its settings. Each component's factory
+`declare` gives its claims and fingerprints for its settings as this request
+resolves them (Chapter 15), without constructing anything. DrasiLib matches every input
+against its producer and connection, every resource slot against the
+resource bound to it, and every scope requirement against what the
+configuration store, the providers and the host offer, as Chapter 5 matched
+one edge. A refusal names the place in the definition, such as
+`continuousModels.low-stock.storage`, and says what is missing there. The
+same matching runs again at each start, when each component is built, and
+when each connection binds.
+
 `apply_desired_state` is the lower-level equivalent for a whole
 `DesiredInstance`. This helper waits for a reconciliation pass:
 
@@ -6558,10 +6716,32 @@ async fn apply_configuration(
 The caller should obtain a new request ID with
 `new_configuration_request_id`, persist that ID with the intended request,
 and use the current `desired_configuration().revision` as the expected
-revision. `configuration_changes` returns the recorded changes after a
-revision, each with the components, connections and resources it added,
-updated and removed. Retry an uncertain submission with the same ID and identical content.
+revision. Retry an uncertain submission with the same ID and identical content.
 Use `configuration_receipt` to resolve the recorded outcome.
+
+Every accepted request, through whichever call it arrives, is recorded as one
+**configuration change**: the components, connections and resources it added,
+updated and removed, the plan of each update, and its directives. The store
+writes it to its journal in the same commit as the new revision, so each
+revision has exactly one entry, and `configuration_changes(after_revision)`
+returns the entries after a revision. A request that changes nothing keeps
+its revision. The memory store keeps the latest 1,024 entries; the redb store
+keeps all of them. To act on configuration changes inside the graph, add the
+`drasi.lib/configuration-changes` source. It reads the journal, keeps no copy
+of the configuration, and publishes each change as one change set numbered
+by its revision. A subscriber that takes a starting state begins with the
+committed configuration, then follows each change after it:
+
+```yaml
+version: 1
+sources:
+  configuration:
+    kind: drasi.lib/configuration-changes
+reactions:
+  configuration-log:
+    kind: drasi.standard/log
+    inputs: [configuration]
+```
 
 The interactive managed CLI simplifies the client side: it generates request
 IDs but does not save them before submission. After an uncertain result, reopen
@@ -6605,6 +6785,32 @@ an `Arc` does not make it serializable.
 Await instance shutdown before releasing the store or opening a replacement
 owner. A cancelled storage waiter does not release an exclusive configuration
 lease while its real operation is still running.
+
+#### Prune data no component owns
+
+Deleting a component erases what it holds (Chapter 7). Data can still be left
+behind: a process can stop before an erasure finishes, and with predictable
+component IDs on the memory store (Chapter 15) a changed component simply gets
+a new ID. So at every start, once reconciliation has run, DrasiLib starts a
+background task that lists the owners of the data in each persistent store the
+configuration declares and erases the data of every owner the configuration no
+longer has. Startup never waits for it.
+
+Each persistent store keeps this instance's owner record: every component and
+generated resource the instance has had there. Only an owner that the record
+names and the configuration no longer has is an orphan, so another instance's
+data in a shared store is never touched. Data that still owes work is kept and
+reported at every start rather than erased: an admission journal with writes
+its subscriber has not completed, and delivery progress with a delivery not
+yet confirmed. Remove those deliberately with the `retire` directive
+(Chapter 17). A store that cannot list what it holds is reported, and nothing
+in it is pruned.
+
+`DrasiLib::pruning_status` reports what the latest run found and did: what each
+store could list, and each orphan with what happened to it.
+`pruning_updates` follows the run as it advances. An owner leaves the record
+only when nothing of it is left, so a run interrupted by a crash resumes at the
+next start.
 
 <a id="declare-shared-progress-and-composed-bootstrap-resources"></a>
 
@@ -6751,7 +6957,9 @@ free pages, backups, or filesystem snapshots. Protect those copies separately;
 key rotation is not secure erasure.
 
 **Summary.** Saved configuration is accepted intent, not a claim that the runtime
-is ready. Revision checks and request receipts protect changes; factories and
+is ready. DrasiLib checks a proposed configuration before it commits it, records
+each accepted request as one journaled change, and prunes data no component owns
+at each start. Revision checks and request receipts protect changes; factories and
 resource resolvers make reconstruction possible. Configuration history and key
 lifecycle remain explicit application responsibilities.
 
@@ -7067,21 +7275,34 @@ what the component guarantees as `Recreate`: the new object is described and
 its edges are checked again. The HTTP reaction, for example, changes
 `onPermanentFailure` only by replacement.
 
-The plan's `data` field says what happens to the component's processing state.
-Use `ComponentUpdateData::Preserve` unless the state must be rebuilt.
-`Rebootstrap` (rebuild from a consistent snapshot) and `Reset` (discard the
-state and start from the configured streaming or replay position) are accepted
-only for a query whose factory supports rebuilding, with `Recreate`. Its
-implementation, descriptor, role, completion, dependencies and output streams
-must stay unchanged, and every downstream subscriber must be able to accept the
-reset.
+The plan's `data` field says what happens to the component's processing state,
+and the fingerprints alone decide it; the live object never changes it:
 
-For a persistent query, a changed query definition can require a migration
-instead of ordinary replacement. Choose one of three explicit strategies:
-rebuild from a source that can provide a consistent snapshot, run a new query
-identity alongside the old one and move its subscribers over after
-reconciliation, or supply a storage migration you can validate. Preserve the old
-query's pending output until its subscribers finish or it is explicitly retired.
+| `data` | Planned for | What happens |
+|---|---|---|
+| `Preserve` | A runtime change, or a change of neither fingerprint | The component keeps its state |
+| `Rebootstrap` | A state change, when the factory rebuilds state (`supports_state_reconstruction`) and the component takes a starting state, from a bootstrap provider or an input that gives one | The new object rebuilds its state from a consistent snapshot of its inputs, then follows their changes |
+| `Reset` | Any other state change | The new object starts as a new component does |
+
+A Reset of a factory that does not rebuild state itself disposes the old
+object with `StateIntent::Erase`: it erases the component's own state, its
+state store and any external state its plugin keeps. It keeps what the graph
+holds for the component: its input positions, its output sequence and
+incarnation, its source progress, and its admission journal with the state
+committed with it. A Rebootstrap or Reset always uses `Recreate`. A change of
+the stores a component is bound to is a state change, and so is a change of
+the inputs of a component that rebuilds state from them.
+
+Rebuilds cascade. When a change rebuilds a component's data, the same change
+plans each subscriber that keeps state as `Recreate` with `Rebootstrap` (or
+`Reset` when it takes no starting state), and each stateless subscriber that
+takes a starting state as `Recreate` with `Preserve`, all the way downstream,
+across isolation boundaries too. A subscriber that takes changes only, such as
+a reaction writing to an external system, follows the rebuilt component from
+the rebuild and receives no deletions for what the rebuild dropped; give it a
+starting state when it must stay exact. Sending it the difference is
+[not yet supported](../computation-graph-remaining-work.md#cw-140), and neither
+is a [graph-wide reset protocol](../computation-graph-remaining-work.md#cw-92).
 
 #### Restart a component without replacing its definition
 
@@ -7166,10 +7387,11 @@ component that others depend on stays until its dependents are removed. Give
 the request an `expected_revision` and a `request_id`: a request based on
 outdated configuration is rejected, and a retry returns the original receipt.
 
-Changing query text can invalidate processing identity. Replacing a database
-resource can invalidate more than the component directly named in the request.
-Preserve transitive resource dependencies and plan a migration or explicit
-rebuild for semantic changes.
+Changing query text changes the query's state fingerprint, so the change
+rebuilds the query and, through the cascade, its stateful subscribers.
+Replacing a database resource can affect more than the component directly
+named in the request: every component bound to it gets a state change.
+Preview such a change first and read the plans it lists.
 
 #### Preserve recovery domains
 
@@ -7230,10 +7452,14 @@ A successfully stopped bootstrap provider must remain frozen; a reaction's
 retirement proof must come from its own delivery ledger and completed
 storage cleanup. Obtain replacement evidence from that existing owner.
 
-For intentional abandonment, `RecoveryRetirementAuthorization` is a persisted,
-revision-bound authorization naming exact complete resource/component domains
-with `allow_data_loss`. It permits abandoning their obligations; it does not
-reset, acknowledge, or delete stored processing data.
+For intentional abandonment, give the request removing the domains the one-time
+`Directive::Retire` in its `ApplyOptions::directives`. It authorizes, at the
+request's expected revision, abandoning the obligations of exactly the members
+of every recovery domain the request changes; all of them must be absent from
+the new definition. It needs a durable configuration store, and it is recorded
+in the request's journaled change and receipt, never in the desired state, so
+a retry of the same request carries it and a later request does not. It does
+not reset, acknowledge, or delete stored processing data.
 
 This authorization cannot excuse failed cleanup, missing owners, or
 unhealthy transaction gates. Grant it only as a deliberate data-loss decision,
@@ -7258,7 +7484,11 @@ not turn forced termination into successful drain.
 
 `export_definition` writes the stored configuration as a graph definition in
 normal form, ready to seed another instance or to edit and apply again
-([Chapter 16](#describe-the-application-as-a-graph-definition)).
+([Chapter 16](#describe-the-application-as-a-graph-definition)). It keeps
+every structural field the author wrote, an authored `initialState: true`
+included, and `ExportOptions::authored_ids()` also writes the `id`s the author
+gave. Seeding an instance from an export and exporting it again gives the same
+document.
 `snapshot_configuration` and `snapshot_graph_configuration` expose
 available configuration and reconstruction information. Use
 `GraphConfigurationSnapshot::reconstructible_topology()` when an export must be
@@ -7271,8 +7501,9 @@ Opaque external bindings remain explicitly unavailable. Preserve their
 construction requirements and treat these exports as privileged data.
 
 **Summary.** Live changes operate on revisions, generations, and real resource
-owners. A configuration change is planned before it runs and applied at a pause,
-a stop, or by replacing the object. Preview before mutation, inspect every
+owners. A configuration change is planned from its fingerprints before it runs,
+applied at a pause, a stop, or by replacing the object, and a rebuild carries
+on to the subscribers that depend on it. Preview before mutation, inspect every
 outcome, and preserve retained obligations through replacement. Stop, force,
 reset, and permanent retirement are different decisions.
 
@@ -7772,9 +8003,10 @@ ordinary failure). The host restores a reaction's classification as a typed
 as described in [Handle delivery failures](#handle-delivery-failures).
 
 Libraries stay loaded for the life of the process. There is no hot-unload
-contract or general resource injection. A live update requires the factory's
-declared planner and, at a pause or stop boundary, the component's management;
-unsupported changes are rejected. A panic inside a component operation damages
+contract or general resource injection. A live update is planned from the
+fingerprints the factory's `declare` returns; at a pause or stop boundary it
+also needs the component's management, and a change the running object cannot
+take recreates it. A panic inside a component operation damages
 that object: stop and dispose still run, but only a replacement object
 processes again. A panic in a worker unwinds only that task and does not damage
 the object ([Keep background work owned](#keep-background-work-owned)). An
@@ -8176,10 +8408,11 @@ action.
 | Reaction | A component that receives changes and acts on them outside the graph; it has no data outputs |
 | Subscriber | A component that receives another component's output; see Subscriber / subscribe |
 | Component ID / name | Immutable UUID / exact editable name unique within an instance |
+| Predictable component ID | An ID derived from a component's instance, name, kind, state fingerprint, producers and stores, so it comes back on every start while those stay the same (`with_predictable_component_ids`) |
 | Storage scope / partition | Where application state is stored / which component or named application store owns it |
 | Output alias | A label for a selected output in a subscriber's configuration; not its producing component's identity |
 | Generation | One constructed object for a component; replacement invalidates old handles |
-| Output epoch / query reset generation | Output recovery identities, separate from component generation; see [replay positions](#distinguish-input-output-and-replay-positions) |
+| Incarnation | When one numbering of an output began, in microseconds since the Unix epoch; the graph assigns it, and a producer's changes are ordered by incarnation, then sequence; see [replay positions](#distinguish-input-output-and-replay-positions) |
 | Element | A source-qualified graph node or relationship |
 | Record | Immutable schema-defined identity and image bytes |
 | Envelope | One identified change set with system metadata, context, and lineage |
@@ -8225,7 +8458,11 @@ action.
 | Lifecycle hooks | `initialize` prepares an object once; `start` and `stop` begin and end an activation; `pause` and `resume` hold processing temporarily; `dispose` retires the object |
 | Quiesce / erase | Park processing with ownership retained / dispose with `StateIntent::Erase`, deleting everything a removed component holds |
 | Assess / apply | Decide whether and at which boundary a configuration change can be made / make an accepted change at that boundary |
+| Fingerprints | The state and runtime fingerprints a factory's `declare` returns for a configuration; a change of the state fingerprint rebuilds the component's state, a change of the runtime one rebuilds its object |
 | Update plan | A `ComponentUpdatePlan`: whether a change is made in place, across a stop, or by replacing the object, and what happens to its state |
+| Rebootstrap / reset | Rebuild a component's state from a consistent snapshot of its inputs / start it as a new component, erasing its own state and keeping what the graph holds for it |
+| Configuration change | The journaled record of one accepted request: what it added, updated and removed, its update plans and its directives |
+| Orphan | Stored data whose owner the configuration no longer has; pruned in the background at each start |
 | Fence | Prevent further use of an owner whose state or operation outcome cannot yet be trusted |
 | Frontier | An accepted progress boundary, such as an element's latest effective time or a merger's emitted time |
 | Watermark | A source boundary known to be covered by a coordinated snapshot |
@@ -8254,7 +8491,7 @@ The book supplies the application path; the reference supplies the catalog.
 |---|---|
 | Embed and own an application | `DrasiLib`, `DrasiLibBuilder`; [Stockroom starter](stockroom) and [source](stockroom/src/main.rs) |
 | Compose components and connections | `drasi_lib::graph`; [schemas, ports, and pipes](../computation-graph-schemas-ports-pipes.md) |
-| Create, find and rename components | `ComponentId`, `ComponentName`, `ComponentIds`, `component_by_name`, `component_by_id`, `rename_component_by_id`; [identity](#keep-identity-scopes-separate) |
+| Create, find and rename components | `ComponentId`, `ComponentName`, `ComponentIds`, `component_by_name`, `component_by_id`, `rename_component_by_id`, `DrasiLibBuilder::with_predictable_component_ids`; [identity](#keep-identity-scopes-separate) and [assigned identities](#let-the-library-assign-component-identities) |
 | Manage an object's lifetime | `Component`, `ComponentHandle`, `passive_component_lifecycle!`, `WorkerFailures`; [lifecycle hooks](#follow-an-object-from-creation-to-disposal) |
 | Declare what a component guarantees | `InstanceDeclaration`, `Claim`, `Capability`, `ComponentDescription`; [component descriptions](#declare-what-a-component-guarantees) |
 | Handle reaction delivery failures | `DeliveryFailure`, `PermanentFailurePolicy`, `ObservedComponent::skipped_inputs`; [delivery failures](#handle-delivery-failures) |
@@ -8278,8 +8515,10 @@ The book supplies the application path; the reference supplies the catalog.
 | Complete reaction work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
 | Preserve transactions | `SourceTransactionBuilder`, `TransactionModel`, `SharedStorageGroup`; [transaction guide](../computation-graph-transactions.md) |
 | Supply state and credentials | Secret-store, identity and index provider plugins; `HostManagementResources::with_provider_instance`, `DrasiLibBuilder::with_index_provider`; [provider plugins](../../../components/host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers) |
-| Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `seed_outcome`, `apply_definition`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../managed-configuration.md) |
-| Inspect running state | `DrasiLib::inspect_graph`, `GraphInspector`, `graph_info`, `inspect_inventory`, `ComponentGraphView`; [health monitor](stockroom/src/cli.rs) |
+| Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `with_parameters`, `seed_outcome`, `apply_definition`, `preview_definition`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../managed-configuration.md) |
+| Follow configuration changes | `configuration_changes`, the `drasi.lib/configuration-changes` source; [accept a revision](#accept-a-revision-then-reconcile-it) |
+| Prune data no component owns | `DrasiLib::pruning_status`, `pruning_updates`; [orphan pruning](#prune-data-no-component-owns) |
+| Inspect running state | `DrasiLib::inspect_graph`, `GraphInspector`, `graph_info`, `inspect_inventory`, `ComponentGraphView`, `list_continuous_models`, `list_reactions`; [health monitor](stockroom/src/cli.rs) |
 | Discover source data | `DrasiLib::get_source_schema_by_name`, `graph_schema`; [metadata](#expose-metadata-without-exposing-secrets) |
 | Configure logging and read component logs | `init_default_subscriber`, `ComponentLogRuntime`, `LogPolicy`, `DrasiLibBuilder::with_component_logging`, `DrasiLib::subscribe_component_logs_by_name`; [Set up logging](#set-up-logging) |
 | Export traces and metrics | `TelemetryOptions`, `TelemetrySettings`, `TelemetryProfile`, `MetricRegistrationContext`, `otel-context` feature; [setup steps](#enable-observability-in-your-application), [observability example](../../../examples/lib/observability/README.md), [telemetry reference](../../README.md#telemetry-foundations) |

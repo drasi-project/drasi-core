@@ -38,6 +38,7 @@ class Receiver(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(message)
             return
+        print(f"delivery {self.headers.get('x-drasi-delivery-id')}", flush=True)
         print(json.dumps(body, sort_keys=True), flush=True)
         self.send_response(200)
         self.send_header("Content-Length", "0")

@@ -520,6 +520,79 @@ mod tests {
         finish(&core, work).await
     }
 
+    /// Seeds an instance on the memory configuration store with predictable
+    /// component IDs, and returns the ID each component got.
+    async fn predictable_ids(
+        path: &Path,
+        query: &str,
+    ) -> anyhow::Result<BTreeMap<String, ComponentId>> {
+        let mut factories = FactoryRegistry::standard();
+        factories.register(file_factory()?)?;
+        factories.register(alert_factory()?)?;
+        crate::query_plugin()?.register_factories(&mut factories)?;
+        let resources = drasi_host_sdk::management::HostManagementResources::new(
+            &drasi_host_sdk::PluginRegistry::new(),
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )?;
+        // ANCHOR: predictable-ids
+        let core = DrasiLib::builder()
+            .with_id("stockroom-managed")
+            .with_component_logging(crate::component_logging()?)
+            .with_component_factories(factories)
+            .with_management_resources(Arc::new(resources))
+            .with_predictable_component_ids(true)
+            .with_definition_yaml(definition(path, query)?)
+            .build()
+            .await?;
+        // ANCHOR_END: predictable-ids
+        let ids = core
+            .desired_configuration()?
+            .desired
+            .topology
+            .components
+            .iter()
+            .map(|component| {
+                (
+                    component.name.to_string(),
+                    component.descriptor.id().clone(),
+                )
+            })
+            .collect();
+        core.shutdown().await?;
+        Ok(ids)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn predictable_ids_follow_each_components_state() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("inventory.json");
+        tokio::fs::write(
+            &path,
+            r#"[{"sku":"bolts","quantity":8,"minimum":5,"warehouse":"west"}]"#,
+        )
+        .await?;
+        let first = predictable_ids(&path, &query_text(None)).await?;
+        let again = predictable_ids(&path, &query_text(None)).await?;
+        ensure!(again == first, "the same definition gives the same IDs");
+        println!("Same definition: every component keeps its ID.");
+        let changed = predictable_ids(&path, &query_text(Some(10))).await?;
+        for (name, id) in &changed {
+            let kept = first.get(name) == Some(id);
+            println!(
+                "New query text: {name} {}.",
+                if kept {
+                    "keeps its ID"
+                } else {
+                    "gets a new ID"
+                }
+            );
+        }
+        ensure!(changed["inventory"] == first["inventory"]);
+        ensure!(changed["low-stock"] != first["low-stock"]);
+        ensure!(changed["alerts"] != first["alerts"]);
+        Ok(())
+    }
+
     /// The book's resource entries and definitions read as their Rust types.
     #[test]
     fn the_books_documents_deserialize() -> anyhow::Result<()> {
@@ -557,6 +630,18 @@ reactions:
 "#,
         )?;
         ensure!(GraphDefinition::from_yaml(&generated)? == shown);
+        GraphDefinition::from_yaml(
+            r#"
+version: 1
+sources:
+  configuration:
+    kind: drasi.lib/configuration-changes
+reactions:
+  configuration-log:
+    kind: drasi.standard/log
+    inputs: [configuration]
+"#,
+        )?;
         GraphDefinition::from_yaml(
             r#"
 version: 1
