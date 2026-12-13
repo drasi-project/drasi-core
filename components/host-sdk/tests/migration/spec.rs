@@ -74,6 +74,16 @@ pub struct Recorder {
     pub journal: Option<String>,
 }
 
+/// A results view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub id: Option<String>,
+    pub input: String,
+    pub note: String,
+    /// `bootstrap: none`: start empty and follow changes.
+    pub no_bootstrap: bool,
+}
+
 /// A graph of test components.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spec {
@@ -82,6 +92,7 @@ pub struct Spec {
     pub totals: BTreeMap<String, Total>,
     pub filters: BTreeMap<String, Filter>,
     pub recorders: BTreeMap<String, Recorder>,
+    pub views: BTreeMap<String, View>,
 }
 
 impl Spec {
@@ -92,6 +103,7 @@ impl Spec {
             totals: BTreeMap::new(),
             filters: BTreeMap::new(),
             recorders: BTreeMap::new(),
+            views: BTreeMap::new(),
         }
     }
 
@@ -158,6 +170,19 @@ impl Spec {
         self
     }
 
+    pub fn view(mut self, name: &str, input: &str) -> Self {
+        self.views.insert(
+            name.into(),
+            View {
+                id: None,
+                input: input.into(),
+                note: String::new(),
+                no_bootstrap: false,
+            },
+        );
+        self
+    }
+
     pub fn delivery_recorder(mut self, name: &str, input: &str) -> Self {
         self = self.recorder(name, input);
         if let Some(recorder) = self.recorders.get_mut(name) {
@@ -177,6 +202,7 @@ impl Spec {
                     .get(name)
                     .map(|recorder| recorder.input.as_str())
             })
+            .or_else(|| self.views.get(name).map(|view| view.input.as_str()))
     }
 
     /// The readers of `producer`, in name order.
@@ -185,6 +211,7 @@ impl Spec {
             .keys()
             .chain(self.filters.keys())
             .chain(self.recorders.keys())
+            .chain(self.views.keys())
             .filter(|name| self.input_of(name) == Some(producer))
             .cloned()
             .collect()
@@ -197,6 +224,7 @@ impl Spec {
             .chain(self.totals.keys())
             .chain(self.filters.keys())
             .chain(self.recorders.keys())
+            .chain(self.views.keys())
             .cloned()
             .collect()
     }
@@ -307,6 +335,18 @@ impl Spec {
             }
             reactions.insert(name.clone(), Value::Object(entry));
         }
+        for (name, view) in &self.views {
+            let mut config = json!({});
+            if !view.note.is_empty() {
+                config["note"] = json!(view.note);
+            }
+            let mut entry = entry("drasi.test/results-view", &view.id, config);
+            entry.insert("inputs".into(), input(&view.input, None));
+            if view.no_bootstrap {
+                entry.insert("bootstrap".into(), json!("none"));
+            }
+            reactions.insert(name.clone(), Value::Object(entry));
+        }
         if !reactions.is_empty() {
             document.insert("reactions".into(), Value::Object(reactions));
         }
@@ -333,8 +373,12 @@ impl Spec {
             self.filters.insert(to.into(), filter);
         }
         if let Some(mut recorder) = self.recorders.remove(from) {
-            recorder.id = id;
+            recorder.id = id.clone();
             self.recorders.insert(to.into(), recorder);
+        }
+        if let Some(mut view) = self.views.remove(from) {
+            view.id = id;
+            self.views.insert(to.into(), view);
         }
         for total in self.totals.values_mut() {
             if total.input == from {
@@ -349,6 +393,11 @@ impl Spec {
         for recorder in self.recorders.values_mut() {
             if recorder.input == from {
                 recorder.input = to.into();
+            }
+        }
+        for view in self.views.values_mut() {
+            if view.input == from {
+                view.input = to.into();
             }
         }
     }
@@ -366,6 +415,7 @@ impl Spec {
         spec.recorders
             .values_mut()
             .for_each(|recorder| recorder.id = None);
+        spec.views.values_mut().for_each(|view| view.id = None);
         spec
     }
 
@@ -375,6 +425,7 @@ impl Spec {
         self.totals.remove(name);
         self.filters.remove(name);
         self.recorders.remove(name);
+        self.views.remove(name);
     }
 
     /// The definition of only the components `names`, for a merge.

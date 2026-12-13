@@ -81,17 +81,22 @@ impl Component for PluginComponentProxy {
         clippy::misnamed_getters,
         reason = "factory construction bindings and component updates are distinct capabilities"
     )]
+    /// A reaction with snapshot inputs also takes its bindings, to name the
+    /// stream of a producer whose current contents are empty.
     fn binds_inputs(&self) -> bool {
         self.metadata.capabilities.input_binding_updates
+            || !self.metadata.capabilities.snapshot_inputs.is_empty()
     }
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.metadata.capabilities.input_binding_updates,
+            self.binds_inputs(),
             "component does not support input-binding updates"
         );
-        self.inner
-            .unit(abi::operation::BIND_INPUTS, &wire::encode(&bindings)?)
-            .await?;
+        if self.metadata.capabilities.input_binding_updates {
+            self.inner
+                .unit(abi::operation::BIND_INPUTS, &wire::encode(&bindings)?)
+                .await?;
+        }
         self.input_bindings = bindings.to_vec();
         Ok(())
     }
@@ -154,6 +159,9 @@ impl Component for PluginComponentProxy {
                 if self.metadata.capabilities.provider_bootstrap().is_some() {
                     self.graph_bootstrap = Some(ports);
                 }
+            }
+            ComponentRole::Reaction if !self.metadata.capabilities.snapshot_inputs.is_empty() => {
+                self.starting_state = Some(ports);
             }
             _ => {}
         }
@@ -335,6 +343,7 @@ impl Component for PluginComponentProxy {
                     context.scope().cancellation(),
                 )
                 .await?;
+            self.deliver_starting_state().await?;
             if let Some(bootstrap) = &mut self.bootstrap {
                 let bindings = self
                     .metadata

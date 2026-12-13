@@ -218,15 +218,21 @@ impl EnvelopeReaction for PluginComponentProxy {
         Ok(policy)
     }
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
-        let contexts = inputs
-            .iter()
-            .map(|input| input.execution_context.clone())
-            .collect::<Vec<_>>();
         let policy = self
             .batching()?
             .ok_or_else(|| anyhow::anyhow!("batching is disabled"))?;
         policy.validate_inputs(&inputs)?;
-        let batch = inputs
+        let mut kept = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            if !self.covered(&input)? {
+                kept.push(input);
+            }
+        }
+        let contexts = kept
+            .iter()
+            .map(|input| input.execution_context.clone())
+            .collect::<Vec<_>>();
+        let batch = kept
             .iter()
             .map(|input| {
                 wire::check_port(
@@ -238,6 +244,9 @@ impl EnvelopeReaction for PluginComponentProxy {
                 wire::Envelope::input(input, &self.codec)
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
+        if batch.is_empty() {
+            return Ok(());
+        }
         self.inner
             .unit_inputs(
                 abi::operation::HANDLE_BATCH,
@@ -262,6 +271,9 @@ impl EnvelopeReaction for PluginComponentProxy {
         self.metadata.completion.expect("reaction role")
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        if self.covered(&input)? {
+            return Ok(());
+        }
         let scope = drasi_lib::observability::ExecutionScope::for_input(&input.execution_context);
         scope
             .scope(self.inner.unit_inputs(

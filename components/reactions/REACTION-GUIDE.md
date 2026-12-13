@@ -34,6 +34,18 @@ service reaches `Factory::create` together in `ServiceBindings`. A consumer
 cannot also declare Host-owned batching; any other combination may be
 declared and bound together.
 
+## Starting state
+
+A reaction that keeps its inputs' current results (a view, a cache) lists
+those inputs in `Capabilities::snapshot_inputs` and returns a
+`SnapshotConsumer` for each from `PluginReaction::snapshot_consumer`. The graph
+then connects each such input to its producers' current contents like a
+transformer's bootstrap: at each start the Host hands the handler that
+starting state, then the changes after it, with no gap and no duplicate. A
+reaction that declares none receives changes only, and may read current
+output on demand through the `output_snapshot_reads` service. The
+`drasi.test/results-view` test reaction (`components/testing`) is an example.
+
 ## Delivery profile
 
 Each sink declares exactly one delivery profile, documents its duplicate and

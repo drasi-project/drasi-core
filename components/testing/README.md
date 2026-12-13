@@ -16,6 +16,7 @@ in-process control (`control`) and computes what it expects from one script
 | `drasi.test/map-filter` | transformer | A stateless filter and map |
 | `drasi.test/recorder` | reaction | Records every change it receives, then completes it (`handled`) |
 | `drasi.test/delivery-recorder` | reaction | The same, with the host's delivery tracking (`delivery`) |
+| `drasi.test/results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents |
 
 ## The script
 
@@ -36,8 +37,12 @@ received: every change in order with its before and after image, the
 envelope's stream and sequence, the delivery ID (delivery recorder) and which
 constructed object received it. Entries are keyed by component ID: a
 component recreated with the same ID finds the same entry, and one with a new
-ID starts a new one. A statically linked plugin shares them with the test; a
-dynamically loaded library has its own.
+ID starts a new one. `control::results_view(id)` is the results view with
+component ID `id`: `results()` its current results by input, `of(producer)`
+those of one producer's outputs, `events()` every change it applied in order,
+`subscribe()` its later changes, and `wait_until(condition, timeout)`. A
+statically linked plugin shares them with the test; a dynamically loaded
+library has its own.
 
 ## Sequence source
 
@@ -101,8 +106,30 @@ a test can read what a process that crashed received
 | `journal` | restart |
 | `onPermanentFailure` | recreate |
 
+## Results view
+
+Declares its input `in` a snapshot input (`Capabilities::snapshot_inputs`),
+so the graph connects it to its producers' current contents like a
+transformer's bootstrap: at each start it receives each producer's current
+contents as its starting state, then the changes after them, with no gap and
+no duplicate. `bootstrap: none` (or an input's `initialState: false`) makes it
+start empty and follow changes. It keeps each input's results by stream, each
+element by namespace and ID: the first snapshot of an input in an activation
+replaces what it holds for that input and later ones add to it; an insert or
+a replace sets an element, a patch updates it and a delete removes it. It
+takes its input bindings and drops an input that is no longer bound. Each
+event it applies (`Replaced`, `Changed`, `Disconnected`) is kept in order and
+sent to subscribers. A producer with no state (a map-filter) gives it an empty
+starting state.
+
+| Setting | Plan |
+|---|---|
+| `note` | in place |
+| `onPermanentFailure` | recreate |
+
 ## Where it is used
 
 The Host SDK's `migration` test target runs graphs of these components beside
 an oracle that simulates the graph from the script, through configuration
-changes of every kind.
+changes of every kind, and compares each results view with its producer's
+current contents.

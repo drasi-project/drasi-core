@@ -359,7 +359,9 @@ pub trait PluginReaction: PluginComponent {
     /// Returns the handler that replaces this reaction's state from a snapshot on `port`, if
     /// that input registered one. Obtaining it performs no I/O and its presence
     /// is fixed at construction: factory metadata lists exactly the input ports
-    /// that return a handler, and activation cannot add or remove support.
+    /// that return a handler, and activation cannot add or remove support. The
+    /// handler receives the input's starting state at each start
+    /// ([`SnapshotConsumer`]).
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         None
     }

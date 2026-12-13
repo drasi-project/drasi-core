@@ -110,6 +110,8 @@ impl PluginComponentProxy {
             bootstrap: None,
             graph_bootstrap: None,
             graph_bootstrap_bound: false,
+            starting_state: None,
+            starting_cuts: std::collections::BTreeMap::new(),
             query_bootstrap: None,
             bootstrap_relay: None,
             snapshot_server: None,

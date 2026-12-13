@@ -42,6 +42,7 @@ mod lifecycle;
 mod remote;
 mod reply;
 mod roles;
+mod starting_state;
 mod transactional;
 
 use bootstrap_control::*;
@@ -77,6 +78,10 @@ pub struct PluginComponentProxy {
     bootstrap: Option<Box<super::bootstrap::subscriber::BootstrapBinding>>,
     graph_bootstrap: Option<BootstrapPorts>,
     graph_bootstrap_bound: bool,
+    /// A reaction's bootstrap inputs, one for each of its snapshot inputs.
+    starting_state: Option<BootstrapPorts>,
+    /// Where this activation's starting state cut each producer's output.
+    starting_cuts: std::collections::BTreeMap<StreamId, OutputCursor>,
     /// An ordinary query's source-input bootstrap, bound at start together
     /// with any bootstrap edges from upstream components.
     query_bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,

@@ -281,7 +281,7 @@ async fn a_recorder_is_restarted_and_replaced() -> anyhow::Result<()> {
 }
 
 /// A merge adds a recorder to the existing total: it starts from nothing
-/// (a reaction has no starting state) and receives what follows.
+/// (a recorder has no starting state) and receives what follows.
 async fn merge_adds_a_reader(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
     run.model.spec = run.model.spec.clone().recorder("late", "totals");
@@ -292,10 +292,10 @@ async fn merge_adds_a_reader(store: Store) -> anyhow::Result<()> {
 }
 
 /// A merge adds a total on the existing source and a recorder on it: the
-/// total starts from the source's starting state, and the recorder (a
-/// reaction, which has no starting state) receives what follows. On a
-/// durable store the total reads the source's journal from its start, so
-/// the recorder also receives each output the total makes on the way.
+/// total starts from the source's starting state, and the recorder (which
+/// has no starting state) receives what follows. On a durable store the
+/// total reads the source's journal from its start, so the recorder also
+/// receives each output the total makes on the way.
 async fn merge_adds_a_total(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
     run.model.spec = run

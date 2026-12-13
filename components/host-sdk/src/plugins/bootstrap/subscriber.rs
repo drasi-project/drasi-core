@@ -37,7 +37,7 @@ enum Mode {
 /// The graph's state-aware session API needs to know this is a fresh read.
 /// There is deliberately no checkpoint to restore, update, or mistake for
 /// durable provider intent.
-struct FreshRead;
+pub(crate) struct FreshRead;
 
 #[async_trait::async_trait]
 impl BootstrapState for FreshRead {

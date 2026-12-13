@@ -30,6 +30,10 @@ pub const TARGET: &str = env!("DRASI_PLUGIN_TARGET");
 /// `snapshot_inputs` lists the reaction input ports whose registered handler can
 /// replace consumer state from a snapshot. It must match the constructed reaction's
 /// actual per-port handlers exactly; an empty list means no input supports it.
+/// Each such port gets a bootstrap input ([`FactoryMetadata::bootstrap_ports`]),
+/// so the graph connects it to its producers' current contents like a
+/// transformer's bootstrap: at each start the Host hands the handler each
+/// producer's current contents, then the changes after them.
 ///
 /// `output_snapshots` and `output_replays` list the output ports for which the
 /// constructed component registered a snapshot or replay provider
@@ -669,7 +673,10 @@ impl FactoryMetadata {
     /// inputs' bootstrap outputs, or from a local provider, on
     /// [`BOOTSTRAP_INPUT_PORT`]. A transformer serving output snapshots serves
     /// its committed output to downstream consumers' sessions on
-    /// [`BOOTSTRAP_OUTPUT_PORT`]. Plugins never declare bootstrap ports.
+    /// [`BOOTSTRAP_OUTPUT_PORT`]. A reaction reads the starting state of each
+    /// of its `snapshot_inputs` on a bootstrap input for that port
+    /// ([`BOOTSTRAP_INPUT_PORT`] when it declares one, else
+    /// `bootstrap.<port>`). Plugins never declare bootstrap ports.
     pub fn bootstrap_ports(&self) -> anyhow::Result<Vec<PortDescriptor>> {
         let port = |name: &str, direction| -> anyhow::Result<PortDescriptor> {
             Ok(PortDescriptor::bootstrap(
@@ -715,6 +722,34 @@ impl FactoryMetadata {
                     ports.push(port(BOOTSTRAP_OUTPUT_PORT, PortDirection::Output)?);
                 }
                 ports
+            }
+            ComponentRole::Reaction => {
+                let single = self.capabilities.snapshot_inputs.len() == 1;
+                self.capabilities
+                    .snapshot_inputs
+                    .iter()
+                    .map(|input| {
+                        let data = self
+                            .ports
+                            .iter()
+                            .find(|p| p.id() == input && p.direction() == PortDirection::Input)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("snapshot input {input} is not a data input")
+                            })?;
+                        let id = if single {
+                            BOOTSTRAP_INPUT_PORT.to_owned()
+                        } else {
+                            format!("{BOOTSTRAP_INPUT_PORT}.{input}")
+                        };
+                        Ok(PortDescriptor::bootstrap(
+                            PortId::try_new(id)?,
+                            PortDirection::Input,
+                            data.schema().clone(),
+                            drasi_contracts::PipeRequirements::default(),
+                        )
+                        .for_data_port(input.clone()))
+                    })
+                    .collect::<anyhow::Result<_>>()?
             }
             _ => Vec::new(),
         })

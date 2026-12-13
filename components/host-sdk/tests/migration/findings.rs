@@ -36,7 +36,11 @@ pub const FINDINGS: &[Finding] = &[
     },
     Finding {
         label: "F5: changes a running volatile total receives while it is restarted (restart directive) never reach its reader",
-        cases: &["the_total_is_restarted_and_replaced", "walk"],
+        cases: &[
+            "the_total_is_restarted_and_replaced",
+            "a_views_total_is_restarted_and_replaced",
+            "walk",
+        ],
         store: Some(Store::Memory),
         marks: &["restart", "received after its mark"],
     },
@@ -84,9 +88,25 @@ pub const FINDINGS: &[Finding] = &[
     },
     Finding {
         label: "F13: a `replace` directive of a running durable total (steps during it) leaves the total Stopped once the apply settles; its reader receives nothing more",
-        cases: &["the_total_is_restarted_and_replaced", "walk"],
+        cases: &[
+            "the_total_is_restarted_and_replaced",
+            "a_views_total_is_restarted_and_replaced",
+            "walk",
+        ],
         store: Some(Store::Durable),
         marks: &["replace", "created stopped"],
+    },
+    Finding {
+        label: "F15: a `replace` directive of a running memory total that a component reading its current contents reads (a total of it, as a transformer's bootstrap, or a results view) leaves the total Stopped once the apply settles; its readers receive nothing more",
+        cases: &["a_views_total_is_restarted_and_replaced"],
+        store: Some(Store::Memory),
+        marks: &["replace", "created stopped"],
+    },
+    Finding {
+        label: "F16: a total that a component reading its current contents reads (a total of it, as a transformer's bootstrap, or a results view) is not rebuilt from its input (Recreate/Rebootstrap): on a memory store its start fails (failed volatile transformer requires explicit reconstruction and bootstrap), on a durable store its output cannot be replaced (downstream state requires reconciliation)",
+        cases: &["a_views_total_is_rebuilt"],
+        store: None,
+        marks: &["did not settle", "rebootstrap"],
     },
 ];
 

@@ -2,8 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! In-process test control, keyed by component ID: a test drives each
-//! sequence source by asking for more steps, and reads what each recorder
-//! received. A component that is recreated with the same ID finds the same
+//! sequence source by asking for more steps, reads what each recorder
+//! received, and reads and follows the current results of each results
+//! view. A component that is recreated with the same ID finds the same
 //! entry; a component with a new ID starts a new one. Statically linked
 //! plugins share these entries with the test; a dynamically loaded library
 //! has its own.
@@ -319,6 +320,198 @@ pub fn fold(received: &[Received]) -> BTreeMap<(String, String), Image> {
         }
     }
     state
+}
+
+/// The current results a results view holds: by input (the stream it
+/// reads, by default `<producer ID>/<port>`), each element by namespace and
+/// ID.
+pub type Results = BTreeMap<String, BTreeMap<(String, String), Image>>;
+
+/// A change of a results view, in the order the view applied it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewEvent {
+    /// The input's results were replaced by its producer's current contents
+    /// (a starting state).
+    Replaced {
+        /// The input.
+        input: String,
+        /// Its results now.
+        results: BTreeMap<(String, String), Image>,
+    },
+    /// One element of the input changed.
+    Changed {
+        /// The input.
+        input: String,
+        /// The element's namespace and ID.
+        element: (String, String),
+        /// The element before the change.
+        before: Option<Image>,
+        /// The element after the change; none when it was removed.
+        after: Option<Image>,
+    },
+    /// The input is no longer connected; its results were dropped.
+    Disconnected {
+        /// The input.
+        input: String,
+    },
+}
+
+#[derive(Default)]
+struct ViewState {
+    results: Results,
+    events: Vec<ViewEvent>,
+    subscribers: Vec<tokio::sync::mpsc::UnboundedSender<ViewEvent>>,
+}
+
+/// The current results of one results view (`drasi.test/results-view`).
+pub struct ResultsView {
+    state: Mutex<ViewState>,
+    version: watch::Sender<u64>,
+    objects: Mutex<u64>,
+}
+
+impl Default for ResultsView {
+    fn default() -> Self {
+        Self {
+            state: Mutex::default(),
+            version: watch::Sender::new(0),
+            objects: Mutex::default(),
+        }
+    }
+}
+
+impl ResultsView {
+    /// The current results of every input.
+    ///
+    /// # Errors
+    ///
+    /// When the lock is poisoned.
+    pub fn results(&self) -> anyhow::Result<Results> {
+        Ok(self.state.lock_checked("results view")?.results.clone())
+    }
+
+    /// The current results of the inputs whose stream has the default name
+    /// of an output of the component `producer` (by ID), merged.
+    ///
+    /// # Errors
+    ///
+    /// When the lock is poisoned.
+    pub fn of(&self, producer: &str) -> anyhow::Result<BTreeMap<(String, String), Image>> {
+        let prefix = format!("{producer}/");
+        Ok(self
+            .state
+            .lock_checked("results view")?
+            .results
+            .iter()
+            .filter(|(input, _)| input.starts_with(&prefix))
+            .flat_map(|(_, results)| results.clone())
+            .collect())
+    }
+
+    /// How many events the view has applied (it starts at 0).
+    pub fn version(&self) -> u64 {
+        *self.version.borrow()
+    }
+
+    /// Every event the view has applied, in order.
+    ///
+    /// # Errors
+    ///
+    /// When the lock is poisoned.
+    pub fn events(&self) -> anyhow::Result<Vec<ViewEvent>> {
+        Ok(self.state.lock_checked("results view")?.events.clone())
+    }
+
+    /// Every later event of the view, in order, from now on.
+    ///
+    /// # Errors
+    ///
+    /// When the lock is poisoned.
+    pub fn subscribe(&self) -> anyhow::Result<tokio::sync::mpsc::UnboundedReceiver<ViewEvent>> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.state
+            .lock_checked("results view")?
+            .subscribers
+            .push(sender);
+        Ok(receiver)
+    }
+
+    /// Waits until `condition` holds for the current results.
+    ///
+    /// # Errors
+    ///
+    /// When it does not within `timeout`, naming what the view holds.
+    pub async fn wait_until(
+        &self,
+        mut condition: impl FnMut(&Results) -> bool,
+        timeout: Duration,
+    ) -> anyhow::Result<Results> {
+        let mut version = self.version.subscribe();
+        let reached = tokio::time::timeout(timeout, async {
+            loop {
+                let results = self.results()?;
+                if condition(&results) {
+                    return Ok::<_, anyhow::Error>(results);
+                }
+                version
+                    .changed()
+                    .await
+                    .map_err(|_| anyhow::anyhow!("the results view closed"))?;
+            }
+        })
+        .await;
+        match reached {
+            Ok(result) => result,
+            Err(_) => anyhow::bail!(
+                "the results view did not reach the expected results; it holds {:?}",
+                self.results()?
+            ),
+        }
+    }
+
+    pub(crate) fn object(&self) -> anyhow::Result<u64> {
+        let mut objects = self.objects.lock_checked("results view objects")?;
+        *objects += 1;
+        Ok(*objects)
+    }
+
+    /// Applies `update` to the results and publishes the events it returns.
+    pub(crate) fn apply<T>(
+        &self,
+        update: impl FnOnce(&mut Results) -> anyhow::Result<(T, Vec<ViewEvent>)>,
+    ) -> anyhow::Result<T> {
+        let mut state = self.state.lock_checked("results view")?;
+        let (value, events) = update(&mut state.results)?;
+        if !events.is_empty() {
+            for event in &events {
+                state
+                    .subscribers
+                    .retain(|subscriber| subscriber.send(event.clone()).is_ok());
+            }
+            state.events.extend(events.iter().cloned());
+            self.version
+                .send_modify(|version| *version += events.len() as u64);
+        }
+        Ok(value)
+    }
+}
+
+fn views() -> &'static Mutex<HashMap<String, Arc<ResultsView>>> {
+    static VIEWS: OnceLock<Mutex<HashMap<String, Arc<ResultsView>>>> = OnceLock::new();
+    VIEWS.get_or_init(Mutex::default)
+}
+
+/// The results view with component ID `id`.
+///
+/// # Errors
+///
+/// When the registry's lock is poisoned.
+pub fn results_view(id: &str) -> anyhow::Result<Arc<ResultsView>> {
+    Ok(views()
+        .lock_checked("results views")?
+        .entry(id.to_owned())
+        .or_default()
+        .clone())
 }
 
 fn recordings() -> &'static Mutex<HashMap<String, Arc<Recording>>> {

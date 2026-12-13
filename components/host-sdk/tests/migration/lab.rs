@@ -20,7 +20,7 @@ use drasi_lib::graph::{ComponentName, FactoryRegistry};
 use drasi_lib::management::{ApplyMode, ApplyOptions, ConfigurationStore};
 use drasi_lib::test_support::reconciliation::harness;
 use drasi_lib::DrasiLib;
-use drasi_test_components::control::{self, Published, Recording};
+use drasi_test_components::control::{self, Published, Recording, ResultsView};
 
 use crate::spec::Spec;
 
@@ -185,6 +185,10 @@ impl Lab {
 
     pub fn recording(&self, name: &str) -> anyhow::Result<Arc<Recording>> {
         control::recording(&self.id(name)?)
+    }
+
+    pub fn view(&self, name: &str) -> anyhow::Result<Arc<ResultsView>> {
+        control::results_view(&self.id(name)?)
     }
 
     pub async fn emit(&self, source: &str, steps: u64) -> anyhow::Result<Published> {

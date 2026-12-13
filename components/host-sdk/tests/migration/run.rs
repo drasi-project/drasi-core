@@ -14,6 +14,7 @@ use drasi_lib::management::ApplyMode;
 use crate::lab::{Configuration, Lab, WAIT};
 use crate::oracle::{fold, Change, Image, Model};
 use crate::spec::Spec;
+use drasi_test_components::control::Results;
 
 /// How long a recorder is watched for changes beyond those expected.
 const QUIET: Duration = Duration::from_millis(150);
@@ -145,7 +146,45 @@ impl Run {
                 images(self.model.held(name))
             );
         }
+        self.check_views().await?;
         self.checks += 1;
+        Ok(())
+    }
+
+    /// Checks every results view that starts from its producer's current
+    /// contents and whose producer keeps them (a source or a total): it
+    /// holds exactly those contents, and nothing of any other input.
+    pub async fn check_views(&self) -> anyhow::Result<()> {
+        for (name, view) in &self.spec().views {
+            let spec = self.spec();
+            if view.no_bootstrap
+                || !(spec.sources.contains_key(&view.input)
+                    || spec.totals.contains_key(&view.input))
+            {
+                continue;
+            }
+            let expected = self.model.contents(&view.input);
+            let producer = self.lab.id(&view.input)?;
+            let results = self.lab.view(name)?;
+            let matches = |held: &Results| {
+                held.keys()
+                    .all(|input| input.starts_with(&format!("{producer}/")))
+                    && view_held(held, &producer) == expected
+            };
+            let reached = results.wait_until(matches, WAIT).await;
+            tokio::time::sleep(QUIET).await;
+            let held = results.results()?;
+            if reached.is_err() || !matches(&held) {
+                anyhow::bail!(
+                    "results view `{name}` holds\n{}\ninputs {:?} after events {:#?}\nexpected\n{}\n{}",
+                    images(&view_held(&held, &producer)),
+                    held.keys().collect::<Vec<_>>(),
+                    results.events()?,
+                    images(&expected),
+                    self.lab.states()
+                );
+            }
+        }
         Ok(())
     }
 
@@ -240,6 +279,24 @@ pub fn plan(change: &ConfigurationChange, name: &str) -> Option<String> {
             } if component.name == name => Some(format!("{:?}/{:?}", plan.mode, plan.data)),
             _ => None,
         })
+}
+
+/// What a results view holds of the outputs of `producer` (by ID), by
+/// element ID.
+pub fn view_held(held: &Results, producer: &str) -> BTreeMap<String, Image> {
+    held.iter()
+        .filter(|(input, _)| input.starts_with(&format!("{producer}/")))
+        .flat_map(|(_, elements)| elements.iter())
+        .map(|((_, element), image)| {
+            (
+                element.clone(),
+                Image {
+                    labels: image.labels.clone(),
+                    properties: image.properties.clone(),
+                },
+            )
+        })
+        .collect()
 }
 
 fn lines(changes: &[Change]) -> String {

@@ -71,6 +71,16 @@ evaluator or query parsers.
    `Capabilities::snapshot_inputs`. Export rejects duplicate, unknown,
    output-direction or non-reaction claims, and any construction whose handlers
    differ from the list; snapshots on an input without a handler fail.
+   Each such input also gets a bootstrap input (`FactoryMetadata::bootstrap_ports`),
+   so the graph connects it to its producers' current contents exactly as it
+   does a transformer's bootstrap (`bootstrap` and an input's `initialState`
+   decide whether it asks). At each start, before any change, the Host hands
+   the handler each producer's current contents as that producer's snapshot
+   envelopes, on the stream its changes arrive on: the first of a stream in an
+   activation replaces what the reaction holds for it and later ones add to it;
+   a producer whose contents are empty gives one envelope with no operations,
+   and a producer with no state gives none. The changes the snapshot already
+   covered are not delivered.
 4. Export only behind the plugin's `dynamic-plugin` feature:
 
 ```rust,ignore

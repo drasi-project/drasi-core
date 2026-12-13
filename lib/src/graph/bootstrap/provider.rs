@@ -605,6 +605,7 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
                                     "snapshot cut belongs to another producer"
                                 );
                                 readers.pop_front();
+                                ports.note_cut(cut.clone());
                                 let mut collected = lock(&collected);
                                 collected
                                     .watermarks

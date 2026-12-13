@@ -99,6 +99,27 @@ impl InputProgress {
         Ok(())
     }
 
+    /// The consumer's starting state was read at `cuts`: each producer
+    /// output's handled progress starts at its cut, so the changes the read
+    /// covered are duplicates and the next one follows it.
+    pub(super) fn start_at(&mut self, cuts: Vec<crate::graph::OutputCursor>) -> anyhow::Result<()> {
+        if cuts.is_empty() {
+            return Ok(());
+        }
+        anyhow::ensure!(self.claimed, "volatile input progress is not claimed");
+        let mut snapshot = self.progress.snapshot().as_ref().clone();
+        for cut in cuts {
+            let key = SourceProgressKey::Stream(cut.producer().stream().clone());
+            snapshot
+                .checkpoints
+                .insert(key.clone(), SourceCheckpoint::new(cut.sequence(), None));
+            self.owners
+                .insert(key, InputOwner::Graph(cut.producer().clone()));
+        }
+        self.progress.publish(snapshot);
+        Ok(())
+    }
+
     pub(super) fn ready(&self) {
         let mut snapshot = self.progress.snapshot().as_ref().clone();
         snapshot.ready = true;
@@ -463,6 +484,52 @@ mod tests {
             )
             .is_err());
         assert_eq!(owner.snapshot().checkpoints[&key], checkpoint);
+        tracker.stopped().expect("stop");
+    }
+
+    #[test]
+    fn a_starting_state_cut_starts_handled_progress_after_it() {
+        let owner = owner();
+        let stream = StreamId::try_new("producer/out").expect("stream");
+        let producer = GraphProducerIdentity::volatile(
+            "scope".into(),
+            "test".into(),
+            crate::test_fixtures::component_id(7),
+            stream.clone(),
+        )
+        .expect("producer");
+        let change = |sequence| {
+            let mut envelope =
+                GraphChangeCodec::encode_changes(&[], stream.clone(), sequence, None)
+                    .expect("envelope");
+            GraphProducerProgress::annotate(&mut envelope, &producer, sequence).expect("progress");
+            envelope
+        };
+        let prepare = |tracker: &InputProgress, sequence| {
+            tracker.prepare(&change(sequence), crate::graph::ProducerBoundary::Origin)
+        };
+        let mut tracker = tracker(&owner);
+        tracker.start().expect("start");
+        tracker.ready();
+        assert!(
+            prepare(&tracker, 6).is_err(),
+            "without a starting state the first change must be the producer's first"
+        );
+        tracker
+            .start_at(vec![crate::graph::OutputCursor::try_new(
+                producer.clone(),
+                5,
+            )
+            .expect("cut")])
+            .expect("start at the cut");
+        assert!(prepare(&tracker, 5).expect("covered").duplicate);
+        let next = prepare(&tracker, 6).expect("the change after the cut");
+        assert!(!next.duplicate);
+        tracker.confirm([*next]);
+        assert!(
+            prepare(&tracker, 8).is_err(),
+            "a later gap is still refused"
+        );
         tracker.stopped().expect("stop");
     }
 }

@@ -13,8 +13,10 @@
 //! | [`TEST_KEYED_TOTAL`] | transformer | A durable per-group running total ([`keyed_total`]) |
 //! | [`TEST_MAP_FILTER`] | transformer | A stateless filter and map ([`map_filter`]) |
 //! | [`TEST_RECORDER`], [`TEST_DELIVERY_RECORDER`] | reaction | Records every change received ([`recorder`]) |
+//! | [`TEST_RESULTS_VIEW`] | reaction | Holds the current results of its inputs, starting from their producers' current contents ([`results_view`]) |
 //!
-//! [`control`] is how a test drives the sources and reads the recorders;
+//! [`control`] is how a test drives the sources and reads the recorders and
+//! results views;
 //! [`script`] is the sources' script, from which a test computes what it
 //! expects. See `README.md` in this crate.
 #![warn(unreachable_pub)]
@@ -36,6 +38,7 @@ pub mod control;
 pub mod keyed_total;
 pub mod map_filter;
 pub mod recorder;
+pub mod results_view;
 pub mod script;
 pub mod sequence;
 
@@ -49,6 +52,7 @@ pub use map_filter::{MapFilterTransformerFactory, TEST_MAP_FILTER};
 pub use recorder::{
     DeliveryRecorderReactionFactory, RecorderReactionFactory, TEST_DELIVERY_RECORDER, TEST_RECORDER,
 };
+pub use results_view::{ResultsViewReactionFactory, TEST_RESULTS_VIEW};
 pub use sequence::{
     SequenceBootstrapFactory, SequenceSourceFactory, TEST_SEQUENCE, TEST_SEQUENCE_BOOTSTRAP,
 };
@@ -72,6 +76,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
             Arc::new(MapFilterTransformerFactory),
             Arc::new(RecorderReactionFactory),
             Arc::new(DeliveryRecorderReactionFactory),
+            Arc::new(ResultsViewReactionFactory),
         ],
         vec![Arc::new(SequenceBootstrapFactory)],
         vec![GraphChangeCodec::schema()],

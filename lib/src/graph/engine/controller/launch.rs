@@ -745,6 +745,7 @@ impl Operations {
                     lease.component.bind_bootstrap(bootstrap);
                     super::super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     if !already_activated {
+                        lease.bootstrap.take_cuts();
                         lease.bootstrap.arm_windows();
                         lease.bootstrap.check_windows().map_err(|source| component_error(&node, "bootstrap live suffix", source))?;
                         let mut context = crate::graph::StartContext::new(
@@ -775,6 +776,10 @@ impl Operations {
                             .await
                             .map_err(|source| component_error(&node, "start", source))?;
                         lease.bootstrap.check_windows().map_err(|source| component_error(&node, "bootstrap live suffix", source))?;
+                        let cuts = lease.bootstrap.take_cuts();
+                        if let Some(progress) = &mut lease.input_progress {
+                            progress.start_at(cuts).map_err(|source| component_error(&node, "start input progress", source))?;
+                        }
                     }
                     if let Some(update) = lease.pending_update.clone() {
                         if update.plan.mode != crate::graph::ComponentUpdateMode::Recreate

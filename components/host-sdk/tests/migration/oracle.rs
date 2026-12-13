@@ -186,6 +186,9 @@ impl Model {
 
     fn deliver(&mut self, producer: &str, change: &Change) {
         for reader in self.spec.readers_of(producer) {
+            if self.spec.views.contains_key(&reader) {
+                continue;
+            }
             if self.spec.totals.contains_key(&reader) {
                 for output in self.total_input(&reader, change) {
                     self.deliver(&reader, &output);
@@ -311,6 +314,12 @@ impl Model {
         Vec::new()
     }
 
+    /// The current contents of `producer`, which a results view of it
+    /// holds: a source's rows, a total's groups.
+    pub fn contents(&self, producer: &str) -> BTreeMap<String, Image> {
+        fold(&self.starting_state(producer))
+    }
+
     /// The total `name` (already in the spec) starts from its input's
     /// starting state, or empty with `empty`.
     pub fn start_total(&mut self, name: &str, empty: bool) {
@@ -344,7 +353,7 @@ impl Model {
 
     /// The recorder `name` (already in the spec) is added beside a producer
     /// that already ran: a reader of a durable source's journal reads it
-    /// from its start; any other reaction has no starting state.
+    /// from its start; a recorder has no other starting state.
     pub fn attach_recorder(&mut self, name: &str) {
         self.start_recorder(name);
         let input = self.spec.recorders[name].input.clone();

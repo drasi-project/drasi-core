@@ -153,6 +153,9 @@ struct Table {
     inputs: BTreeMap<BootstrapInputEdge, BoundInput>,
     outputs: BTreeMap<BootstrapOutputEdge, BoundOutput>,
     windows: BTreeMap<usize, std::sync::Weak<Window>>,
+    /// The output cuts of the state reads this component completed since
+    /// they were last taken.
+    cuts: Vec<crate::graph::OutputCursor>,
 }
 
 /// Cloneable view of one component's currently bound bootstrap edges.
@@ -214,6 +217,16 @@ impl BootstrapPorts {
             window.check()?;
         }
         Ok(())
+    }
+
+    /// Records the cut of a completed read of a producer's current state.
+    pub(in crate::graph) fn note_cut(&self, cut: crate::graph::OutputCursor) {
+        self.table().cuts.push(cut);
+    }
+
+    /// The cuts recorded since the last call.
+    pub(in crate::graph) fn take_cuts(&self) -> Vec<crate::graph::OutputCursor> {
+        std::mem::take(&mut self.table().cuts)
     }
 
     fn table(&self) -> std::sync::MutexGuard<'_, Table> {
