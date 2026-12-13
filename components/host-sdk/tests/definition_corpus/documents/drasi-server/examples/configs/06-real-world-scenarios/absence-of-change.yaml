@@ -11,7 +11,7 @@ sources:
       host: 127.0.0.1
       port: 9000
       timeoutMs: 30000
-transformers:
+continuousModels:
   inactive-users:
     kind: drasi.query/indexed
     inputs: [activity-source]

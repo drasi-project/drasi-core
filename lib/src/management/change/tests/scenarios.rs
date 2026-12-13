@@ -16,8 +16,8 @@ version: 1
 sources:
   orders: {kind: test/feed}
   stock: {kind: test/feed}
-transformers:
-  late: {kind: test/transformer, inputs: [orders]}
+continuousModels:
+  late: {kind: test/model, inputs: [orders]}
 reactions:
   alerts: {kind: test/plain-reaction, inputs: [late]}
 "#;
@@ -34,7 +34,7 @@ identityProviders:
 sources:
   orders: {kind: test/source, config: {password: "${secret:PG}"}}
   feed: {kind: test/admitting}
-transformers:
+continuousModels:
   totals: {kind: test/stateful, inputs: [orders]}
   plan: {kind: test/scheduled, inputs: [orders]}
 reactions:
@@ -116,9 +116,9 @@ reactions:
     kind: test/plain-reaction
     version: "1"
     inputs: [{from: late, port: out, toPort: in}]
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, port: out}]
 sources:
   stock: {kind: test/feed, config: {}}
@@ -137,15 +137,15 @@ version: 1
 defaults: {autoStart: true}
 reactions:
   alerts: {kind: test/plain-reaction, inputs: [late]}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {kind: bounded, capacity: 32}}]
     inputMerge: arrival
     autoStart: true
     bootstrap: inputs
 sources:
-  stock: {kind: test/feed, waitForReaders: false}
+  stock: {kind: test/feed, waitForSubscribers: false}
   orders: {kind: test/feed}
 "#;
     assert_change(
@@ -161,7 +161,7 @@ sources:
             updated(component(&base, "stock")).field(
                 "/authoredFields",
                 Value::Null,
-                json!(["waitForReaders"]),
+                json!(["waitForSubscribers"]),
             ),
             updated(connection(&base, "orders", "out", "late", "in")).field(
                 "/authored",
@@ -186,7 +186,7 @@ fn a_new_entry_is_added_with_its_connections() {
             added(component(&next, "extra"))
                 .with("/name", json!("extra"))
                 .with("/kind", json!("test/plain-reaction"))
-                .with("/role", json!("Reaction"))
+                .with("/role", json!("reaction"))
                 .with("/autoStart", json!(true)),
             added(connection(&next, "stock", "out", "extra", "in"))
                 .with("/pipe/Bounded", bounded(32))
@@ -251,9 +251,9 @@ parameters:
 sources:
   orders: {kind: test/source, config: {port: "${param:PORT}"}}
   stock: {kind: test/feed}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}]
     config: {target: orders}
   totals: {kind: test/stateful, inputs: [orders], snapshots: {outputs: [orders, stock.out]}}
@@ -319,7 +319,7 @@ fn a_rename_with_id_touches_only_the_renamed_component() {
     assert!(sites.contains(&(
         Some(id(&next, "late")),
         "inputs[0].pipe.capacity".to_owned(),
-        "transformers.late.inputs[0].pipe.capacity".to_owned()
+        "continuousModels.late.inputs[0].pipe.capacity".to_owned()
     )));
 }
 
@@ -378,8 +378,8 @@ fn an_entry_kept_by_name_keeps_its_id_wherever_it_is_written() {
 version: 1
 reactions:
   alerts: {kind: test/plain-reaction, inputs: [late]}
-transformers:
-  late: {kind: test/transformer, inputs: [orders]}
+continuousModels:
+  late: {kind: test/model, inputs: [orders]}
 sources:
   stock: {kind: test/feed, autoStart: false}
   orders: {kind: test/feed}
@@ -502,7 +502,7 @@ fn a_description_alone_is_an_update_without_a_plan() {
 }
 
 #[test]
-fn streams_auto_start_input_merge_recovery_and_wait_for_readers_update_the_component() {
+fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_component() {
     let base = seed(BASE);
     let stock = component(&base, "stock");
     let late = component(&base, "late");
@@ -549,10 +549,10 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_readers_update_the_compo
         ),
         (
             "stock: {kind: test/feed}",
-            "stock: {kind: test/feed, waitForReaders: true}",
+            "stock: {kind: test/feed, waitForSubscribers: true}",
             updated(stock.clone())
-                .field("/waitForReaders", Value::Null, json!(true))
-                .field("/authoredFields", Value::Null, json!(["waitForReaders"])),
+                .field("/waitForSubscribers", Value::Null, json!(true))
+                .field("/authoredFields", Value::Null, json!(["waitForSubscribers"])),
         ),
         (
             "alerts: {kind: test/plain-reaction, inputs: [late]}",
@@ -1173,7 +1173,7 @@ fn inputs_added_removed_and_reordered() {
     );
     let key = |producer: &str| {
         json!({
-            "consumer": id(&base, "alerts").to_string(),
+            "subscriber": id(&base, "alerts").to_string(),
             "inputPort": "in",
             "producer": id(&base, producer).to_string(),
             "outputPort": "out"
@@ -1495,8 +1495,8 @@ sources:
 bootstrapProviders:
   first: {kind: test/provider}
   second: {kind: test/provider}
-transformers:
-  late: {kind: test/transformer, inputs: [orders], bootstrap: {provider: first}}
+continuousModels:
+  late: {kind: test/model, inputs: [orders], bootstrap: {provider: first}}
 "#;
     let base = seed(text);
     let next = apply(&base, &edit(text, "provider: first", "provider: second"));
@@ -1772,7 +1772,7 @@ fn defaults_update_the_graph_and_every_value_they_fill() {
             updated(component(&base, "alerts")).field("/autoStart", json!(true), json!(false)),
         ],
     );
-    let bootstrap = "version: 1\nsources:\n  orders: {kind: test/feed}\nbootstrapProviders:\n  first: {kind: test/provider}\ntransformers:\n  late: {kind: test/transformer, inputs: [orders], bootstrap: {provider: first}}\n";
+    let bootstrap = "version: 1\nsources:\n  orders: {kind: test/feed}\nbootstrapProviders:\n  first: {kind: test/provider}\ncontinuousModels:\n  late: {kind: test/model, inputs: [orders], bootstrap: {provider: first}}\n";
     let provided = seed(bootstrap);
     let smaller = apply(
         &provided,

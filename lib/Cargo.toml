@@ -109,7 +109,7 @@ drasi-index-rocksdb = { path = "../components/indexes/rocksdb", features = ["tes
 drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
 # Integration tests run queries through the query plugin, loaded statically.
 drasi-host-sdk = { workspace = true }
-drasi-transformer-query = { path = "../components/transformers/query" }
+drasi-continuous-query = { path = "../components/continuous-models/query" }
 
 ordered-float = "3.7"
 # Definitions are validated against the composed definition schema.

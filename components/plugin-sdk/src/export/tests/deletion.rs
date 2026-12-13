@@ -25,7 +25,7 @@ impl Factory for TestFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/deletion", "1").unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
@@ -55,7 +55,7 @@ impl Factory for TestFactory {
         _: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Transformer(Box::new(TestTransformer {
+        Ok(Component::ContinuousModel(Box::new(TestModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             deletions: self.0.clone(),
         }))
@@ -63,13 +63,13 @@ impl Factory for TestFactory {
     }
 }
 
-struct TestTransformer {
+struct TestModel {
     descriptor: ComponentDescriptor,
     deletions: Arc<AtomicUsize>,
 }
 
 #[async_trait]
-impl PluginComponent for TestTransformer {
+impl PluginComponent for TestModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -89,7 +89,7 @@ impl PluginComponent for TestTransformer {
 }
 
 #[async_trait]
-impl Transformer for TestTransformer {
+impl ContinuousModel for TestModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -245,7 +245,7 @@ async fn direct_abi_fences_retirement_and_does_not_repeat_completed_erasure() ->
 }
 
 #[test]
-fn resource_deletion_is_not_restricted_to_transformer_state() {
+fn resource_deletion_is_not_restricted_to_continuous_model_state() {
     let mut metadata = TestFactory(Arc::new(AtomicUsize::new(0))).metadata();
     let plugin = PluginIdentity {
         id: "fixture".into(),

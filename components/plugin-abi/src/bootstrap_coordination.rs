@@ -142,6 +142,6 @@ mod tests {
         assert_eq!(size_of::<BootstrapCoordinatorVtable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<SourceBootstrap>(), 16 + 5 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(ABI_VERSION, "0.3.0");
     }
 }

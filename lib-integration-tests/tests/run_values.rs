@@ -40,7 +40,7 @@ sources:
   orders:
     kind: test/run-values-source
     config: {{label: "${{param:LABEL}}"}}
-transformers:
+continuousModels:
   hot:
     kind: drasi.query/indexed
     inputs: [{{from: orders, pipe: {{capacity: "${{env:{prefix}_CAPACITY}}"}}}}]
@@ -177,7 +177,7 @@ impl ComponentFactory for Source {
 
 fn factories(source: Arc<Source>) -> anyhow::Result<FactoryRegistry> {
     let mut factories = FactoryRegistry::standard();
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .register_factories(&mut factories)?;
     factories.register(source)?;
     Ok(factories)

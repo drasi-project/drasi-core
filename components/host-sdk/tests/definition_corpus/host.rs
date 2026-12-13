@@ -62,15 +62,15 @@ pub fn host() -> &'static Host {
             drasi_source_otel::plugin(),
             drasi_source_postgres::plugin(),
             drasi_source_sqlite::plugin(),
-            drasi_transformer_arithmetic::plugin(),
-            drasi_transformer_geometry::plugin(),
-            drasi_transformer_middleware::plugin(),
-            drasi_transformer_optimization::plugin(),
-            drasi_transformer_policy::plugin(),
-            drasi_transformer_query::plugin_with_middleware_registry(
+            drasi_continuous_arithmetic::plugin(),
+            drasi_continuous_geometry::plugin(),
+            drasi_continuous_middleware::plugin(),
+            drasi_continuous_optimizer::plugin(),
+            drasi_continuous_policy::plugin(),
+            drasi_continuous_query::plugin_with_middleware_registry(
                 crate::stand_ins::middleware_registry(),
             ),
-            drasi_transformer_view::plugin(),
+            drasi_continuous_view::plugin(),
         ] {
             let library = PluginLibrary::from_definition(definition.expect("plugin definition"))
                 .expect("plugin library");

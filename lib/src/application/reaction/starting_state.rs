@@ -3,7 +3,7 @@
 
 //! An application reaction's starting state: when its input is a snapshot
 //! input, its bootstrap input is connected to the current contents of the
-//! input's producers, exactly as a transformer's bootstrap is. At each start
+//! input's producers, exactly as a continuous model's bootstrap is. At each start
 //! the reaction reads them and hands them to the application before any
 //! change; changes the read already covered are then skipped.
 

@@ -82,8 +82,8 @@ fn config(kind: &str, name: &str, value: Value) -> SourceMiddlewareConfig {
 fn definition(
     middleware: Vec<SourceMiddlewareConfig>,
     pipeline: &[&str],
-) -> MiddlewareTransformerDefinition {
-    MiddlewareTransformerDefinition {
+) -> MiddlewareModelDefinition {
+    MiddlewareModelDefinition {
         id: component("middleware"),
         output_stream: stream("middleware"),
         middleware,
@@ -173,16 +173,13 @@ fn registry() -> Arc<MiddlewareTypeRegistry> {
     Arc::new(registry)
 }
 
-async fn running(
-    middleware: Vec<SourceMiddlewareConfig>,
-    pipeline: &[&str],
-) -> MiddlewareTransformer {
-    let mut subject = MiddlewareTransformer::new(definition(middleware, pipeline), registry())
-        .expect("construct middleware transformer");
+async fn running(middleware: Vec<SourceMiddlewareConfig>, pipeline: &[&str]) -> MiddlewareModel {
+    let mut subject = MiddlewareModel::new(definition(middleware, pipeline), registry())
+        .expect("construct middleware model");
     subject
         .start(&lifecycle_contexts::start())
         .await
-        .expect("start middleware transformer");
+        .expect("start middleware model");
     subject
 }
 
@@ -316,10 +313,7 @@ fn assert_derived(output: &ChangeEnvelope, input: &ChangeEnvelope) {
     assert!(expected.is_none() && actual.is_none(), "complete ancestry");
 }
 
-async fn transform_one(
-    subject: &mut MiddlewareTransformer,
-    input: &ChangeEnvelope,
-) -> ChangeEnvelope {
+async fn transform_one(subject: &mut MiddlewareModel, input: &ChangeEnvelope) -> ChangeEnvelope {
     let original_operations = input.changes().operations().to_vec();
     let original_annotations: Vec<_> = input.annotations().entries().collect();
     let mut outputs = subject
@@ -354,7 +348,7 @@ fn decoded(envelope: &ChangeEnvelope) -> Vec<SourceChange> {
     GraphChangeCodec::decode_changes(envelope).expect("decode transformed graph changes")
 }
 
-async fn assert_future_passthrough(subject: &mut MiddlewareTransformer) {
+async fn assert_future_passthrough(subject: &mut MiddlewareModel) {
     let future = SourceChange::Future {
         future_ref: FutureElementRef {
             element_ref: ElementReference::new("database", "future-item"),
@@ -510,12 +504,12 @@ fn descriptor_has_only_graph_change_input_and_output_ports() {
         assert_eq!(declared.direction(), direction);
         assert_eq!(declared.schema(), GraphChangeCodec::schema().descriptor());
     }
-    let subject = MiddlewareTransformer::new(definition, registry()).expect("construct");
+    let subject = MiddlewareModel::new(definition, registry()).expect("construct");
     assert_eq!(subject.descriptor(), &descriptor);
 }
 
 fn assert_setup_error(middleware: Vec<SourceMiddlewareConfig>, pipeline: &[&str], message: &str) {
-    let error = MiddlewareTransformer::new(definition(middleware, pipeline), registry())
+    let error = MiddlewareModel::new(definition(middleware, pipeline), registry())
         .err()
         .expect("invalid middleware definition must fail during construction");
     assert!(
@@ -577,7 +571,7 @@ async fn custom_middleware_works_without_builtin_features() {
 #[tokio::test]
 async fn processing_requires_start() {
     let mut subject =
-        MiddlewareTransformer::new(definition(Vec::new(), &[]), registry()).expect("construct");
+        MiddlewareModel::new(definition(Vec::new(), &[]), registry()).expect("construct");
     let input = event(
         "producer",
         40,
@@ -1038,7 +1032,7 @@ async fn two_producer_graph(
     .collect();
     let original_changes: Vec<_> = inputs.iter().map(decoded).collect();
     let received = Arc::new(Mutex::new(Vec::new()));
-    let subject = MiddlewareTransformer::new(definition(middleware, pipeline), registry())
+    let subject = MiddlewareModel::new(definition(middleware, pipeline), registry())
         .expect("construct graph middleware");
     let mut graph = Graph::builder("middleware-without-continuous-query")
         .fixture_source(Box::new(GraphSource {
@@ -1051,7 +1045,7 @@ async fn two_producer_graph(
             events: inputs[2..].iter().cloned().collect(),
             started: false,
         }))
-        .fixture_transformer(Box::new(subject))
+        .fixture_model(Box::new(subject))
         .fixture_reaction(Box::new(GraphCollector {
             descriptor: graph_descriptor("collector", "in", PortDirection::Input),
             events: received.clone(),

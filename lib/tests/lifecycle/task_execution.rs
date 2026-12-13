@@ -1364,7 +1364,7 @@ fn cpu_parallel_probe() {
                     source_id.clone(),
                     vec![output(root(&source_id, source, 1, &[value]))],
                 )))
-                .fixture_transformer(Box::new(PluginTransform::new(
+                .fixture_model(Box::new(PluginTransform::new(
                     transform_id.clone(),
                     move |input| {
                         threads.lock().unwrap().push(std::thread::current().id());

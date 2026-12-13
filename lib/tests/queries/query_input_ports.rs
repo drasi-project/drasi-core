@@ -519,7 +519,7 @@ impl Installed {
 
     async fn start_query(&self, id: &drasi_core_types::ComponentName) {
         self.core
-            .start_query_by_name(id)
+            .start_continuous_model_by_name(id)
             .await
             .unwrap_or_else(|error| panic!("start query {id}: {error:#}"));
         self.core
@@ -613,7 +613,7 @@ impl Installed {
             outcome.is_ok(),
             "query {query} never reached {expected:?}; it has {:?}; status {:?}; observed {:?}",
             self.values(query).await,
-            self.core.get_query_status_by_name(query).await,
+            self.core.get_continuous_model_status_by_name(query).await,
             self.core
                 .graph_control()
                 .unwrap()
@@ -629,10 +629,10 @@ impl Installed {
     /// a failed declaration, so the failure may surface on start instead of add.
     async fn failure(&self, config: drasi_lib::config::QueryConfig) -> String {
         let name = config.name.clone();
-        if let Err(error) = self.core.add_query(config).await {
+        if let Err(error) = self.core.add_continuous_model(config).await {
             return format!("{error:#}");
         }
-        let started = self.core.start_query_by_name(&name).await;
+        let started = self.core.start_continuous_model_by_name(&name).await;
         let failure = match started {
             Err(error) => format!("{error:#}"),
             Ok(()) => {
@@ -724,7 +724,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             .with_result_label("DataItem")
             .build(),
         ] {
-            core.add_query_with_handle(config)
+            core.add_continuous_model_with_handle(config)
                 .await
                 .expect("add query")
                 .wait_created()
@@ -898,7 +898,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
         // never consumed or disturbed it.
         installed
             .core
-            .add_query_with_handle(
+            .add_continuous_model_with_handle(
                 query(
                     drasi_core_types::ComponentName::try_new("named")
                         .expect("fixture component name"),
@@ -952,7 +952,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         let installed = install(primary("data")).await;
         installed
             .core
-            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").with_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build())
+            .add_continuous_model_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").with_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build())
             .await
             .expect("add upstream query")
             .wait_created().await.expect("query construction");
@@ -1006,7 +1006,7 @@ async fn untimed_input_is_processed_after_the_snapshot() {
         let installed = install(primary("data")).await;
         installed
             .core
-            .add_query_with_handle(
+            .add_continuous_model_with_handle(
                 query(
                     drasi_core_types::ComponentName::try_new("untimed")
                         .expect("fixture component name"),
@@ -1087,7 +1087,7 @@ async fn untimed_input_is_processed_after_the_snapshot() {
                 .await,
             installed
                 .core
-                .get_query_status_by_name(
+                .get_continuous_model_status_by_name(
                     &drasi_core_types::ComponentName::try_new("untimed")
                         .expect("fixture component name")
                 )

@@ -31,9 +31,9 @@ storage:
 sources:
   orders: {kind: test/source, config: {port: "${param:PORT}"}}
   feed: {kind: test/admitting, admission: {storage: main, capacity: "${param:CAP}"}}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}, feed]
 "#;
 
@@ -92,7 +92,10 @@ fn each_reference_site_is_in_the_record_its_value_lands_in() {
             &desired,
             &records[&connection(&desired, "orders", "out", "late", "in")]
         ),
-        site("transformers.late.inputs[0].pipe.capacity", "${param:CAP}")
+        site(
+            "continuousModels.late.inputs[0].pipe.capacity",
+            "${param:CAP}"
+        )
     );
     // The admission capacity fills the journal and the pipe that reads it.
     assert_eq!(
@@ -192,7 +195,7 @@ fn every_fact_of_a_low_level_state_is_in_a_record() {
         component(&base, "stock"),
         component(&base, "late"),
         RecordKey::Connection(drasi_contracts::configuration_change::ConnectionKey {
-            consumer: missing.to.component,
+            subscriber: missing.to.component,
             input_port: missing.to.port,
             producer: missing.from.component,
             output_port: missing.from.port,

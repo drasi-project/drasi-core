@@ -18,7 +18,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 100
-transformers:
+continuousModels:
   all-events:
     kind: drasi.query/indexed
     inputs: [high-volume-stream]

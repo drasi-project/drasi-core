@@ -9,7 +9,7 @@ instance:
   id: analytics
 defaults:
   storage:
-    transformers: indexes
+    continuousModels: indexes
 storage:
   indexes:
     kind: drasi.rocksdb/indexes
@@ -23,7 +23,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 1000
-transformers:
+continuousModels:
   event-count:
     kind: drasi.query/indexed
     inputs: [{from: analytics-events, pipe: {kind: qos, storage: indexes, capacity: 64}}]

@@ -73,7 +73,7 @@
 //!     .with_index_provider("rocks", Arc::new(provider))
 //!     .build()
 //!     .await?;
-//! core.add_query(query).await?;
+//! core.add_continuous_model(query).await?;
 //! # core.shutdown().await?;
 //! # Ok(())
 //! # }

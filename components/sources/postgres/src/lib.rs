@@ -260,7 +260,7 @@ fn declare(mode: Mode, request: &DeclareRequest) -> Result<InstanceDeclaration> 
 /// graph and the source's ID, so the source requires stable component IDs.
 ///
 /// Relations: the coordination offer its paired providers must use (the
-/// source owns their settings), and `startsAfterReaders` when its start
+/// source owns their settings), and `startsAfterSubscribers` when its start
 /// waits for its readers: a coordinated source starts from the slot its
 /// paired provider hands over, and a row source whose progress is on no
 /// persistent store starts once each subscriber has recovered its progress.
@@ -283,7 +283,7 @@ pub fn declaration(
         relations = relations.with_coordination(offer);
     }
     if config.coordinated_snapshot || (!recoverable && progress != Some(true)) {
-        relations = relations.with_starts_after_readers();
+        relations = relations.with_starts_after_subscribers();
     }
     declaration.with_relations(relations)
 }

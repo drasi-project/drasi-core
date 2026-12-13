@@ -87,8 +87,8 @@ impl SourceMiddleware for Pass {
     }
 }
 
-fn definition() -> MiddlewareTransformerDefinition {
-    MiddlewareTransformerDefinition {
+fn definition() -> MiddlewareModelDefinition {
+    MiddlewareModelDefinition {
         id: fixture_support::component_id(760),
         output_stream: StreamId::try_new("normalize/out").expect("stream"),
         middleware: vec![SourceMiddlewareConfig::new("pass", "step", serde_json::Map::new())],
@@ -177,7 +177,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
             .with_writer(captured.clone())
             .finish(),
     );
-    let factory = Arc::new(MiddlewareTransformerFactory::default());
+    let factory = Arc::new(MiddlewareModelFactory::default());
     let implementation = factory.descriptor().implementation.name.clone();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut registry = MiddlewareTypeRegistry::new();
@@ -283,8 +283,8 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
         String::from_utf8(captured.0.lock().expect("captured spans").clone()).expect("UTF-8");
     let processing = output
         .lines()
-        .find(|line| line.contains("transformer.process"))
-        .expect("transformer processing span");
+        .find(|line| line.contains("continuous_model.process"))
+        .expect("continuous model processing span");
     assert!(processing.contains("implementation="), "{processing}");
     assert!(processing.contains(implementation.as_ref()), "{processing}");
 }
@@ -302,7 +302,7 @@ fn factory_checks_definitions_and_registry_without_running_middleware() {
             Arc::new(QueryMiddlewareResource(Arc::new(registry))),
         ),
     )]);
-    let factory = MiddlewareTransformerFactory::default();
+    let factory = MiddlewareModelFactory::default();
     let valid = definition().specification(resource).expect("specification");
     factory
         .validate_resources(&valid, &BTreeMap::new(), &resources)
@@ -338,12 +338,12 @@ fn factory_checks_definitions_and_registry_without_running_middleware() {
 }
 
 #[test]
-fn the_standard_factory_registry_already_contains_the_middleware_transformer() {
+fn the_standard_factory_registry_already_contains_the_middleware_model() {
     assert!(FactoryRegistry::default()
-        .register(Arc::new(MiddlewareTransformerFactory::default()))
+        .register(Arc::new(MiddlewareModelFactory::default()))
         .is_ok());
     assert!(FactoryRegistry::standard()
-        .register(Arc::new(MiddlewareTransformerFactory::default()))
+        .register(Arc::new(MiddlewareModelFactory::default()))
         .is_err());
 }
 
@@ -598,14 +598,13 @@ async fn expansion_is_not_deduplicated_and_filtered_events_advance_downstream_pr
     let mut definition = definition();
     definition.middleware =
         vec![SourceMiddlewareConfig::new("expand", "step", serde_json::Map::new())];
-    let mut transformer =
-        MiddlewareTransformer::new(definition, Arc::new(registry)).expect("transformer");
-    transformer
+    let mut model = MiddlewareModel::new(definition, Arc::new(registry)).expect("model");
+    model
         .start(&lifecycle_contexts::start())
         .await
-        .expect("start transformer");
+        .expect("start continuous model");
 
-    let mut expanded = transformer
+    let mut expanded = model
         .transform(raw_source_input(77, false))
         .await
         .expect("expand");
@@ -613,23 +612,23 @@ async fn expansion_is_not_deduplicated_and_filtered_events_advance_downstream_pr
     assert_eq!(expanded[0].envelope.changes().operations().len(), 2);
     let expanded = expanded.remove(0).envelope;
 
-    let filtered = transformer
+    let filtered = model
         .transform(raw_source_input(78, true))
         .await
         .expect("filter");
     assert_eq!(filtered.len(), 1);
     assert!(filtered[0].envelope.changes().is_empty());
     let filtered = filtered[0].envelope.clone();
-    let later = transformer
+    let later = model
         .transform(raw_source_input(80, false))
         .await
         .expect("expand later input")
         .remove(0)
         .envelope;
-    transformer
+    model
         .stop(&lifecycle_contexts::stop())
         .await
-        .expect("stop transformer");
+        .expect("stop continuous model");
 
     // Each stream ends with an input that has a result, so the filtered
     // position would have produced output before it. A graph producer cannot

@@ -82,7 +82,7 @@ impl<T: EnvelopeSource> EnvelopeSource for Tracked<T> {
 }
 
 #[async_trait]
-impl<T: Transformer> Transformer for Tracked<T> {
+impl<T: ContinuousModel> ContinuousModel for Tracked<T> {
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         self.inner.transform(input).await
     }
@@ -209,7 +209,7 @@ async fn fanout(batched: bool) -> Result<()> {
         stream("transform"),
         1,
     )?;
-    let transformer = PluginTransform::new(
+    let model = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
             .expect("fixture UUID"),
         move |input| {
@@ -231,7 +231,7 @@ async fn fanout(batched: bool) -> Result<()> {
         },
     )
     .with_output_progress(OutputProgress::Origin);
-    assert_eq!(transformer.descriptor().semantic_kind(), None);
+    assert_eq!(model.descriptor().semantic_kind(), None);
     let mut builder = Graph::builder(GRAPH)
         .fixture_source(Box::new(Tracked {
             inner: FiniteSource::new(
@@ -241,8 +241,8 @@ async fn fanout(batched: bool) -> Result<()> {
             ),
             progress: None,
         }))
-        .fixture_transformer(Box::new(Tracked {
-            inner: transformer,
+        .fixture_model(Box::new(Tracked {
+            inner: model,
             progress: Some(transform_progress.clone()),
         }))
         .fixture_reaction(Box::new(Tracked {
@@ -404,7 +404,7 @@ async fn fanout(batched: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn source_transformer_and_reaction_groups_use_actual_volatile_boundaries_current_thread(
+async fn source_continuous_model_and_reaction_groups_use_actual_volatile_boundaries_current_thread(
 ) -> Result<()> {
     for batched in [false, true] {
         tokio::time::timeout(Duration::from_secs(10), fanout(batched)).await??;
@@ -413,7 +413,7 @@ async fn source_transformer_and_reaction_groups_use_actual_volatile_boundaries_c
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn source_transformer_and_reaction_groups_use_actual_volatile_boundaries_multi_thread(
+async fn source_continuous_model_and_reaction_groups_use_actual_volatile_boundaries_multi_thread(
 ) -> Result<()> {
     for batched in [false, true] {
         tokio::time::timeout(Duration::from_secs(10), fanout(batched)).await??;
@@ -441,7 +441,7 @@ impl Component for Continued {
 }
 
 #[async_trait]
-impl Transformer for Continued {
+impl ContinuousModel for Continued {
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         self.input = Some(input.envelope.clone());
         self.sequence += 1;
@@ -494,7 +494,7 @@ async fn handled_progress_waits_for_every_output_and_continuation_callback() -> 
                 &[1],
             ))],
         )))
-        .fixture_transformer(Box::new(Tracked {
+        .fixture_model(Box::new(Tracked {
             inner: Continued {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
@@ -910,7 +910,7 @@ mod query_row_provenance {
         }
     }
     #[async_trait]
-    impl Transformer for Expand {
+    impl ContinuousModel for Expand {
         async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
             let mut outputs = Vec::new();
             for _ in 0..2 {
@@ -1034,9 +1034,10 @@ mod query_row_provenance {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn inherited_query_positions_do_not_drop_a_transformers_distinct_outputs() -> Result<()> {
+    async fn inherited_query_positions_do_not_drop_a_continuous_models_distinct_outputs(
+    ) -> Result<()> {
         let outputs = query_outputs().await?;
-        // `ruled`: the transformer declares an ordering rule, which its
+        // `ruled`: the continuous model declares an ordering rule, which its
         // subscriber receives when the edge is installed.
         for (expand, ruled, batching) in [
             (false, false, false),
@@ -1077,7 +1078,7 @@ mod query_row_provenance {
                 );
             if expand {
                 builder = builder
-                    .fixture_transformer(Box::new(Tracked {
+                    .fixture_model(Box::new(Tracked {
                         inner: Expand {
                             descriptor: descriptor("expand", true, true),
                             sequence: 0,
@@ -1186,7 +1187,7 @@ mod query_row_provenance {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl Transformer for Relay {
+    impl ContinuousModel for Relay {
         async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
             self.sequence += 1;
             Ok(vec![output(input.envelope.derive(
@@ -1257,7 +1258,7 @@ mod query_row_provenance {
                     outputs: vec![output(event.clone()), output(event.reemit(2)?)].into(),
                     positions: ordinal(SourceProgressKey::Source(source.clone())),
                 }))
-                .fixture_transformer(Box::new(Relay {
+                .fixture_model(Box::new(Relay {
                     descriptor: graph_descriptor("relay", true, true),
                     sequence: 0,
                 }))

@@ -668,7 +668,7 @@ async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::
         .expect("configuration batch identity fixture")
         .components;
     assert!(assigned.iter().any(|entry| &entry.id == left.id()));
-    core.remove_query_by_id(left.id())
+    core.remove_continuous_model_by_id(left.id())
         .await
         .context("removing left query")?;
     assert!(left.observed().is_err());
@@ -680,7 +680,7 @@ async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::
         .id(),
         right.id()
     );
-    core.remove_query_by_id(right.id())
+    core.remove_continuous_model_by_id(right.id())
         .await
         .context("removing right query")?;
     assert!(core.graph_control()?.desired_snapshot().nodes.is_empty());

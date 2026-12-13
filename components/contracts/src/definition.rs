@@ -77,9 +77,9 @@ pub struct GraphDefinition {
     /// Bootstrap providers, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bootstrap_providers: BTreeMap<String, ComponentEntry>,
-    /// Transformers, queries included, by name.
+    /// Continuous models, Continuous Queries included, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub transformers: BTreeMap<String, ComponentEntry>,
+    pub continuous_models: BTreeMap<String, ComponentEntry>,
     /// Reactions, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reactions: BTreeMap<String, ComponentEntry>,
@@ -98,8 +98,8 @@ pub enum RoleSection {
     Sources,
     /// `bootstrapProviders`.
     BootstrapProviders,
-    /// `transformers`.
-    Transformers,
+    /// `continuousModels`.
+    ContinuousModels,
     /// `reactions`.
     Reactions,
     /// `services`.
@@ -111,7 +111,7 @@ impl RoleSection {
     pub const ALL: [Self; 5] = [
         Self::Sources,
         Self::BootstrapProviders,
-        Self::Transformers,
+        Self::ContinuousModels,
         Self::Reactions,
         Self::Services,
     ];
@@ -121,7 +121,7 @@ impl RoleSection {
         match self {
             Self::Sources => "sources",
             Self::BootstrapProviders => "bootstrapProviders",
-            Self::Transformers => "transformers",
+            Self::ContinuousModels => "continuousModels",
             Self::Reactions => "reactions",
             Self::Services => "services",
         }
@@ -132,7 +132,7 @@ impl RoleSection {
         match self {
             Self::Sources => crate::ComponentRole::Source,
             Self::BootstrapProviders => crate::ComponentRole::BootstrapProvider,
-            Self::Transformers => crate::ComponentRole::Transformer,
+            Self::ContinuousModels => crate::ComponentRole::ContinuousModel,
             Self::Reactions => crate::ComponentRole::Reaction,
             Self::Services => crate::ComponentRole::Service,
         }
@@ -143,7 +143,7 @@ impl RoleSection {
         match role {
             crate::ComponentRole::Source => Self::Sources,
             crate::ComponentRole::BootstrapProvider => Self::BootstrapProviders,
-            crate::ComponentRole::Transformer => Self::Transformers,
+            crate::ComponentRole::ContinuousModel => Self::ContinuousModels,
             crate::ComponentRole::Reaction => Self::Reactions,
             crate::ComponentRole::Service => Self::Services,
         }
@@ -189,7 +189,7 @@ impl GraphDefinition {
         match section {
             RoleSection::Sources => &self.sources,
             RoleSection::BootstrapProviders => &self.bootstrap_providers,
-            RoleSection::Transformers => &self.transformers,
+            RoleSection::ContinuousModels => &self.continuous_models,
             RoleSection::Reactions => &self.reactions,
             RoleSection::Services => &self.services,
         }
@@ -200,7 +200,7 @@ impl GraphDefinition {
         match section {
             RoleSection::Sources => &mut self.sources,
             RoleSection::BootstrapProviders => &mut self.bootstrap_providers,
-            RoleSection::Transformers => &mut self.transformers,
+            RoleSection::ContinuousModels => &mut self.continuous_models,
             RoleSection::Reactions => &mut self.reactions,
             RoleSection::Services => &mut self.services,
         }
@@ -306,7 +306,7 @@ pub struct ComponentEntry {
     /// Whether the component waits until the components that read its
     /// output are ready before it produces. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wait_for_readers: Option<bool>,
+    pub wait_for_subscribers: Option<bool>,
     /// The isolation group the component runs in: a child DrasiLib instance
     /// in its own process, shared by every component of the group. Default:
     /// the instance itself.
@@ -389,7 +389,7 @@ pub struct InputSettings {
     /// How the connection delivers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipe: Option<PipeEntry>,
-    /// The consumer plugin's settings for this one input.
+    /// The subscriber plugin's settings for this one input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<PluginConfig>,
     /// The connection's behaviour.
@@ -752,7 +752,7 @@ pub(crate) fn optional_as_condition(schema: &mut schemars::Schema) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureIssue {
     /// The JSON pointer of the offending value, for example
-    /// `/transformers/late-orders/inputs/1`.
+    /// `/continuousModels/late-orders/inputs/1`.
     pub pointer: String,
     /// What is wrong.
     pub message: String,

@@ -141,7 +141,7 @@ impl Compiler<'_, '_> {
             policy: g::RelationshipPolicy {
                 initial_state: Some(false),
                 activation: g::ActivationCoupling::RequiresRunning,
-                rebind_on_consumer_replace: true,
+                rebind_on_subscriber_replace: true,
                 propagate_failure: true,
                 fence_producer_on_failure: true,
                 ..Default::default()

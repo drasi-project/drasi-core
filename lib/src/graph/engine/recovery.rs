@@ -124,10 +124,10 @@ fn transport(
     }
 }
 
-/// A transformer that keeps no state and relays its inputs' progress, as the
+/// A continuous model that keeps no state and relays its inputs' progress, as the
 /// graph's position binding sees it (`position_binding::is_stateless_relay`).
 fn is_stateless_relay(node: &NodeSnapshot, contract: &ComponentRecovery) -> bool {
-    node.role == ComponentRole::Transformer
+    node.role == ComponentRole::ContinuousModel
         && ProducerBoundary::of(node) == ProducerBoundary::Relay
         && matches!(
             contract.processing,

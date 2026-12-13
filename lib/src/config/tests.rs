@@ -22,18 +22,24 @@ mod schema_tests {
         let config: DrasiLibConfig = serde_json::from_value(json!({
             "priorityQueueCapacity": 5,
             "shutdownTimeoutMs": 1500,
-            "queries": [{
+            "continuousModels": [{"query": {
                 "name": "q",
                 "query": "MATCH (n) RETURN n",
                 "autoStart": false,
                 "bootstrapTimeoutMs": 2500
-            }]
+            }}]
         }))
         .unwrap();
         assert_eq!(config.priority_queue_capacity, Some(5));
         assert_eq!(config.shutdown_timeout_ms, Some(1500));
-        assert!(!config.queries[0].auto_start);
-        assert_eq!(config.queries[0].bootstrap_timeout_ms, 2500);
+        assert!(!config.continuous_models[0].as_query().unwrap().auto_start);
+        assert_eq!(
+            config.continuous_models[0]
+                .as_query()
+                .unwrap()
+                .bootstrap_timeout_ms,
+            2500
+        );
         for old in [
             json!({"priority_queue_capacity": 5}),
             json!({"shutdown_timeout_secs": 1}),
@@ -133,7 +139,7 @@ mod schema_tests {
 
         assert_eq!(config.id, "default-server");
         assert!(config.priority_queue_capacity.is_none());
-        assert!(config.queries.is_empty());
+        assert!(config.continuous_models.is_empty());
     }
 
     #[test]
@@ -230,27 +236,30 @@ mod schema_tests {
         let mut config = DrasiLibConfig::default();
 
         // Add a query
-        config.queries.push(QueryConfig {
-            id: None,
-            name: drasi_core_types::ComponentName::try_new("test-query")
-                .expect("fixture component name"),
-            query: "MATCH (n) RETURN n".to_string(),
-            query_language: QueryLanguage::Cypher,
-            middleware: vec![],
-            inputs: vec![],
-            auto_start: true,
-            joins: None,
-            enable_bootstrap: true,
-            priority_queue_capacity: None,
-            storage_backend: None,
-            recovery_policy: None,
-            outbox_capacity: 1000,
-            bootstrap_timeout_ms: 300_000,
-            result: Default::default(),
-            bootstrap_provider: None,
-        });
+        config.continuous_models.push(
+            QueryConfig {
+                id: None,
+                name: drasi_core_types::ComponentName::try_new("test-query")
+                    .expect("fixture component name"),
+                query: "MATCH (n) RETURN n".to_string(),
+                query_language: QueryLanguage::Cypher,
+                middleware: vec![],
+                inputs: vec![],
+                auto_start: true,
+                joins: None,
+                enable_bootstrap: true,
+                priority_queue_capacity: None,
+                storage_backend: None,
+                recovery_policy: None,
+                outbox_capacity: 1000,
+                bootstrap_timeout_ms: 300_000,
+                result: Default::default(),
+                bootstrap_provider: None,
+            }
+            .into(),
+        );
 
-        assert_eq!(config.queries.len(), 1);
+        assert_eq!(config.continuous_models.len(), 1);
     }
 }
 
@@ -290,25 +299,28 @@ mod persistence_tests {
         };
 
         // Note: Sources are now instance-based. Only queries are stored in config.
-        config.queries.push(QueryConfig {
-            id: None,
-            name: drasi_core_types::ComponentName::try_new("test-query")
-                .expect("fixture component name"),
-            query: "MATCH (n) RETURN n".to_string(),
-            query_language: QueryLanguage::Cypher,
-            middleware: vec![],
-            inputs: vec![],
-            auto_start: true,
-            joins: None,
-            enable_bootstrap: true,
-            priority_queue_capacity: None,
-            storage_backend: None,
-            recovery_policy: None,
-            outbox_capacity: 1000,
-            bootstrap_timeout_ms: 300_000,
-            result: Default::default(),
-            bootstrap_provider: None,
-        });
+        config.continuous_models.push(
+            QueryConfig {
+                id: None,
+                name: drasi_core_types::ComponentName::try_new("test-query")
+                    .expect("fixture component name"),
+                query: "MATCH (n) RETURN n".to_string(),
+                query_language: QueryLanguage::Cypher,
+                middleware: vec![],
+                inputs: vec![],
+                auto_start: true,
+                joins: None,
+                enable_bootstrap: true,
+                priority_queue_capacity: None,
+                storage_backend: None,
+                recovery_policy: None,
+                outbox_capacity: 1000,
+                bootstrap_timeout_ms: 300_000,
+                result: Default::default(),
+                bootstrap_provider: None,
+            }
+            .into(),
+        );
 
         // Serialize to YAML
         let yaml_str = yaml_serde::to_string(&config).unwrap();
@@ -356,7 +368,10 @@ mod persistence_tests {
         let loaded_config: DrasiLibConfig = yaml_serde::from_str(&loaded_yaml).unwrap();
 
         assert_eq!(loaded_config.id, config.id);
-        assert_eq!(loaded_config.queries.len(), config.queries.len());
+        assert_eq!(
+            loaded_config.continuous_models.len(),
+            config.continuous_models.len()
+        );
     }
 
     #[test]
@@ -366,25 +381,28 @@ mod persistence_tests {
 
         // Create a config with queries
         let mut config = DrasiLibConfig::default();
-        config.queries.push(QueryConfig {
-            id: None,
-            name: drasi_core_types::ComponentName::try_new("test-query")
-                .expect("fixture component name"),
-            query: "MATCH (n) RETURN n".to_string(),
-            query_language: QueryLanguage::Cypher,
-            middleware: vec![],
-            inputs: vec![],
-            auto_start: true,
-            joins: None,
-            enable_bootstrap: true,
-            priority_queue_capacity: None,
-            storage_backend: None,
-            recovery_policy: None,
-            outbox_capacity: 1000,
-            bootstrap_timeout_ms: 300_000,
-            result: Default::default(),
-            bootstrap_provider: None,
-        });
+        config.continuous_models.push(
+            QueryConfig {
+                id: None,
+                name: drasi_core_types::ComponentName::try_new("test-query")
+                    .expect("fixture component name"),
+                query: "MATCH (n) RETURN n".to_string(),
+                query_language: QueryLanguage::Cypher,
+                middleware: vec![],
+                inputs: vec![],
+                auto_start: true,
+                joins: None,
+                enable_bootstrap: true,
+                priority_queue_capacity: None,
+                storage_backend: None,
+                recovery_policy: None,
+                outbox_capacity: 1000,
+                bootstrap_timeout_ms: 300_000,
+                result: Default::default(),
+                bootstrap_provider: None,
+            }
+            .into(),
+        );
 
         // Save config
         let yaml_str = yaml_serde::to_string(&config).unwrap();
@@ -396,10 +414,10 @@ mod persistence_tests {
         assert!(!yaml_content.is_empty());
 
         // Verify config
-        assert_eq!(config.queries.len(), 1);
-        assert!(config.queries[0].id.is_none());
+        assert_eq!(config.continuous_models.len(), 1);
+        assert!(config.continuous_models[0].as_query().unwrap().id.is_none());
         assert_eq!(
-            config.queries[0].name,
+            config.continuous_models[0].as_query().unwrap().name,
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name")
         );
     }
@@ -445,11 +463,16 @@ mod runtime_tests {
         };
 
         let config = config.with_assigned_id(crate::config::ComponentId::generate());
-        let runtime = QueryRuntime::from(config.clone());
-        assert_eq!(runtime.id, config.id);
-        assert_eq!(runtime.query, config.query);
-        assert_eq!(runtime.inputs.len(), config.inputs.len());
-        matches!(runtime.status, ComponentStatus::Stopped);
+        let model = crate::config::AssignedContinuousModelConfig::Query(config.clone());
+        assert_eq!(model.id(), &config.id);
+        assert_eq!(model.name(), &config.name);
+        let query = model.query().unwrap();
+        assert_eq!(query.query, config.query);
+        assert_eq!(query.inputs.len(), config.inputs.len());
+        let crate::config::ContinuousModelConfig::Query(authoring) = model.into_authoring() else {
+            panic!("a query keeps the query form");
+        };
+        assert_eq!(authoring.id, Some(config.id));
     }
 
     #[test]
@@ -497,14 +520,14 @@ mod runtime_tests {
         };
 
         let config = config.with_assigned_id(crate::config::ComponentId::generate());
-        let runtime = QueryRuntime::from(config.clone());
-        assert_eq!(runtime.id, config.id);
+        let model = crate::config::AssignedContinuousModelConfig::Query(config.clone());
+        assert_eq!(model.id(), &config.id);
         assert_eq!(
-            runtime.name,
-            drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name")
+            model.name(),
+            &drasi_core_types::ComponentName::try_new("test-query")
+                .expect("fixture component name")
         );
-        assert!(runtime.joins.is_some());
-        let joins = runtime.joins.unwrap();
+        let joins = model.into_query().unwrap().joins.unwrap();
         assert_eq!(joins.len(), 1);
         assert_eq!(joins[0].id, "CUSTOMER");
     }
@@ -725,50 +748,58 @@ mod runtime_tests {
         assert_eq!(reaction_runtime.queries.len(), 2);
     }
 
-    #[test]
-    fn test_query_runtime_serialization() {
-        let query_runtime = QueryRuntime {
-            id: crate::config::ComponentId::generate().clone(),
+    fn continuous_model_runtime() -> crate::config::ContinuousModelRuntime {
+        crate::config::ContinuousModelRuntime {
+            id: drasi_core_types::ComponentId::try_new("00000000-0000-4000-8000-000000000001")
+                .expect("fixture UUID"),
             name: drasi_core_types::ComponentName::try_new("test_query")
                 .expect("fixture component name"),
-            query: "MATCH (n) RETURN n".to_string(),
+            model_type: "drasi.query/indexed".to_string(),
+            semantic_kind: drasi_contracts::ComponentSemanticKind::ContinuousQuery,
             status: ComponentStatus::Running,
             error_message: None,
             inputs: vec![],
-            joins: None,
-        };
-
-        let json = serde_json::to_string(&query_runtime).unwrap();
-        assert!(json.contains("test_query"));
-        assert!(json.contains("MATCH (n) RETURN n"));
-        // Optional fields should be skipped when None
-        assert!(!json.contains("error_message"));
-        assert!(!json.contains("joins"));
+            properties: HashMap::from([(
+                "query".to_string(),
+                serde_json::json!("MATCH (n) RETURN n"),
+            )]),
+        }
     }
 
     #[test]
-    fn test_query_runtime_deserialization() {
+    fn test_continuous_model_runtime_serialization() {
+        let json = serde_json::to_string(&continuous_model_runtime()).unwrap();
+        assert!(json.contains("test_query"));
+        assert!(json.contains("MATCH (n) RETURN n"));
+        assert!(json.contains("\"continuousQuery\""));
+        // Optional fields should be skipped when None
+        assert!(!json.contains("error_message"));
+    }
+
+    #[test]
+    fn test_continuous_model_runtime_deserialization() {
         let json = r#"{
             "id": "00000000-0000-4000-8000-000000000001",
             "name": "test_query",
-            "query": "MATCH (n) RETURN n",
+            "model_type": "drasi.standard/view",
+            "semantic_kind": "continuousModel",
             "status": "Stopped",
-            "inputs": []
+            "inputs": [],
+            "properties": {}
         }"#;
 
-        let query_runtime: QueryRuntime = serde_json::from_str(json).unwrap();
+        let runtime: crate::config::ContinuousModelRuntime = serde_json::from_str(json).unwrap();
         assert_eq!(
-            query_runtime.id,
+            runtime.id,
             drasi_core_types::ComponentId::try_new("00000000-0000-4000-8000-000000000001")
                 .expect("fixture UUID")
         );
         assert_eq!(
-            query_runtime.name,
-            drasi_core_types::ComponentName::try_new("test_query").expect("fixture component name")
+            runtime.semantic_kind,
+            drasi_contracts::ComponentSemanticKind::ContinuousModel
         );
-        assert_eq!(query_runtime.query, "MATCH (n) RETURN n");
-        assert!(query_runtime.error_message.is_none());
-        assert!(query_runtime.joins.is_none());
+        assert_eq!(runtime.model_type, "drasi.standard/view");
+        assert!(runtime.error_message.is_none());
     }
 
     #[test]
@@ -784,10 +815,10 @@ mod runtime_tests {
             resource_construction_timeout_ms: None,
             cleanup_timeout_ms: None,
             feedback_shutdown: false,
-            queries: vec![],
+            continuous_models: vec![],
         };
 
-        let runtime_config = RuntimeConfig::new(config, Default::default(), None);
+        let runtime_config = RuntimeConfig::new(config, Default::default());
         assert_eq!(runtime_config.id, "test-server");
     }
 
@@ -804,7 +835,7 @@ mod runtime_tests {
             resource_construction_timeout_ms: None,
             cleanup_timeout_ms: None,
             feedback_shutdown: false,
-            queries: vec![],
+            continuous_models: vec![],
         };
 
         let runtime_config = RuntimeConfig::from(config);
@@ -851,21 +882,9 @@ mod runtime_tests {
     }
 
     #[test]
-    fn test_query_runtime_clone() {
-        let query_runtime = QueryRuntime {
-            id: crate::config::ComponentId::generate().clone(),
-            name: drasi_core_types::ComponentName::try_new("cloneable")
-                .expect("fixture component name"),
-            query: "MATCH (n) RETURN n".to_string(),
-            status: ComponentStatus::Running,
-            error_message: None,
-            inputs: vec![],
-            joins: None,
-        };
-
-        let cloned = query_runtime.clone();
-        assert_eq!(cloned.id, query_runtime.id);
-        assert_eq!(cloned.query, query_runtime.query);
+    fn test_continuous_model_runtime_clone() {
+        let runtime = continuous_model_runtime();
+        assert_eq!(runtime.clone(), runtime);
     }
 }
 

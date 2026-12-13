@@ -155,7 +155,7 @@ impl Fixture {
             .await
             .expect("construct actual source admission");
         let output = output_channel(path, journal_fault).await;
-        let merger = SourceTimeMergeTransformer::new_durable(
+        let merger = SourceTimeMergeModel::new_durable(
             config(),
             schema(),
             Arc::new(FaultProvider {
@@ -176,7 +176,7 @@ impl Fixture {
                     descriptor(&source, &[], &["out"]),
                 )),
             )
-            .transformer(
+            .continuous_model(
                 ComponentName::try_new("merge").expect("merger name"),
                 Box::new(merger),
             )
@@ -430,7 +430,7 @@ fn normal_drasi_merger_recovers_after_child_death_at_persistence_and_handoff() {
         child.wait(directory.path(), phase, true);
         child.kill();
         runtime.block_on(async {
-            let mut merger = SourceTimeMergeTransformer::new_durable(
+            let mut merger = SourceTimeMergeModel::new_durable(
                 config(),
                 schema(),
                 provider(&directory.path().join("storage")),

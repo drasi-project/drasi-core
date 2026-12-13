@@ -162,7 +162,7 @@ impl Fixture {
         Self::new("reaction", &[("in", PortDirection::Input)], signals)
     }
 
-    fn transformer(signals: &Signals) -> Self {
+    fn continuous_model(signals: &Signals) -> Self {
         Self::new(
             "transform",
             &[("in", PortDirection::Input), ("out", PortDirection::Output)],
@@ -287,7 +287,7 @@ impl EnvelopeReaction for Fixture {
 }
 
 #[async_trait]
-impl Transformer for Fixture {
+impl ContinuousModel for Fixture {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.processing().await?;
         self.sequence += 1;
@@ -322,7 +322,7 @@ fn direct(source: Fixture, reaction: Fixture, provider: Box<dyn PipeProvider>) -
 fn chain(source: Fixture, transform: Fixture, reaction: Fixture) -> Graph {
     Graph::builder("chain")
         .fixture_source(Box::new(source))
-        .fixture_transformer(Box::new(transform))
+        .fixture_model(Box::new(transform))
         .fixture_reaction(Box::new(reaction))
         .bind_stream(
             endpoint("source", "out"),
@@ -489,7 +489,7 @@ async fn startup_failures() {
     for failing in ["reaction", "transform", "source"] {
         let signals = Signals::default();
         let mut source = Fixture::source(&signals);
-        let mut transform = Fixture::transformer(&signals);
+        let mut transform = Fixture::continuous_model(&signals);
         let mut reaction = Fixture::reaction(&signals);
         match failing {
             "source" => source.behavior = Behavior::FailStart,
@@ -570,7 +570,7 @@ async fn cancel_operations() {
             let signals = Signals::default();
             let mut source = Fixture::source(&signals);
             source.values.push_back(envelope(1));
-            let mut transform = Fixture::transformer(&signals);
+            let mut transform = Fixture::continuous_model(&signals);
             let mut reaction = Fixture::reaction(&signals);
             let target = match position {
                 "source" => &mut source,
@@ -709,7 +709,7 @@ async fn processing_errors_are_visible_without_stopping_independent_components()
         let signals = Signals::default();
         let mut source = Fixture::source(&signals);
         source.values.push_back(envelope(1));
-        let mut transform = Fixture::transformer(&signals);
+        let mut transform = Fixture::continuous_model(&signals);
         let mut reaction = Fixture::reaction(&signals);
         let target = match position {
             "source" => &mut source,
@@ -1131,8 +1131,8 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
                 &signals,
             );
             builder = builder
-                .fixture_transformer(Box::new(Fixture::transformer(&signals)))
-                .fixture_transformer(Box::new(second))
+                .fixture_model(Box::new(Fixture::continuous_model(&signals)))
+                .fixture_model(Box::new(second))
                 .bind_stream(
                     endpoint("transform", "out"),
                     StreamId::try_new("transform/out").unwrap(),

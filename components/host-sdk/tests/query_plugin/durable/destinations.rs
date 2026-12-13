@@ -39,7 +39,7 @@ impl SessionControl for HeldCommit {
         let output = !self.gate.require_output
             || self
                 .checkpoints
-                .read_checkpoint(&metadata_checkpoint("\0transformer:live-row-count:v1"))
+                .read_checkpoint(&metadata_checkpoint("\0continuous-model:live-row-count:v2"))
                 .await?
                 .is_some_and(|checkpoint| checkpoint.sequence > 0);
         let selected = match &self.gate.checkpoint {

@@ -1,10 +1,10 @@
 # `results`, which is not a field: results leave a graph only through a
 # reaction.
-# expect: transformers.totals.results :: unknown key
+# expect: continuousModels.totals.results :: unknown key
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     inputs: [orders]

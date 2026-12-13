@@ -173,7 +173,9 @@ impl PluginComponentProxy {
             .metadata
             .capabilities
             .bootstrap_input()
-            .ok_or_else(|| anyhow::anyhow!("transformer does not declare provider bootstrap"))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!("continuous model does not declare provider bootstrap")
+            })?;
         self.bootstrap = Some(Box::new(
             crate::plugins::bootstrap::subscriber::BootstrapBinding::new(
                 resource,

@@ -26,7 +26,7 @@ parameters:
 sources:
   sensors:
     kind: drasi.standard/mock
-transformers:
+continuousModels:
   hot:
     kind: drasi.query/indexed
     inputs:
@@ -41,7 +41,7 @@ transformers:
 #[test]
 fn parameters_and_references_are_kept_as_written() {
     let definition = load_text(PARAMETERS).unwrap();
-    let hot = &definition.transformers["hot"];
+    let hot = &definition.continuous_models["hot"];
     assert_eq!(
         hot.inputs[0],
         InputEntry::Map(InputSettings {

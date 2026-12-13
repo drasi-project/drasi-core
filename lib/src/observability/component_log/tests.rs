@@ -271,7 +271,7 @@ async fn test_multiple_components() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000052")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Query,
+        ComponentSemanticKind::ContinuousQuery,
     );
 
     registry.log(msg1).await;
@@ -285,7 +285,7 @@ async fn test_multiple_components() {
     );
     let query_key = make_key(
         "instance1",
-        ComponentSemanticKind::Query,
+        ComponentSemanticKind::ContinuousQuery,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000052")
             .expect("fixture UUID"),
     );
@@ -299,7 +299,10 @@ async fn test_multiple_components() {
         source_history[0].semantic_kind,
         ComponentSemanticKind::Source
     );
-    assert_eq!(query_history[0].semantic_kind, ComponentSemanticKind::Query);
+    assert_eq!(
+        query_history[0].semantic_kind,
+        ComponentSemanticKind::ContinuousQuery
+    );
 }
 
 #[tokio::test]
@@ -376,10 +379,10 @@ fn test_component_log_key() {
 fn all_log_categories_render_through_scoped_keys() {
     for category in [
         ComponentSemanticKind::Source,
-        ComponentSemanticKind::Query,
+        ComponentSemanticKind::ContinuousQuery,
         ComponentSemanticKind::Reaction,
         ComponentSemanticKind::BootstrapProvider,
-        ComponentSemanticKind::Transformer,
+        ComponentSemanticKind::ContinuousModel,
         ComponentSemanticKind::Service,
     ] {
         let key = ComponentLogKey::new(
@@ -407,8 +410,8 @@ async fn roles_keep_separate_history_live_streams_and_cleanup() {
     let registry = ComponentLogRegistry::new();
     let categories = [
         ComponentSemanticKind::Source,
-        ComponentSemanticKind::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentSemanticKind::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
         ComponentSemanticKind::Reaction,
         ComponentSemanticKind::Service,
     ];
@@ -433,20 +436,17 @@ async fn roles_keep_separate_history_live_streams_and_cleanup() {
         assert_eq!(message.semantic_kind, category);
         assert_eq!(registry.get_history_by_key(&key).await.len(), 1);
     }
-    let transformer = ComponentLogKey::new(
+    let model = ComponentLogKey::new(
         "instance",
-        ComponentRole::Transformer,
+        ComponentRole::ContinuousModel,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000284")
             .expect("fixture UUID"),
     );
-    registry
-        .remove_component_by_key(&transformer)
-        .await
-        .unwrap();
-    assert_eq!(registry.log_count_by_key(&transformer).await, 0);
+    registry.remove_component_by_key(&model).await.unwrap();
+    assert_eq!(registry.log_count_by_key(&model).await, 0);
     for category in categories
         .into_iter()
-        .filter(|category| *category != ComponentSemanticKind::Transformer)
+        .filter(|category| *category != ComponentSemanticKind::ContinuousModel)
     {
         let key = ComponentLogKey::new(
             "instance",

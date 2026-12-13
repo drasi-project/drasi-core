@@ -74,7 +74,7 @@ sources:
 bootstrapProviders:
   inventory-snapshot:
     kind: drasi.sqlite/coordinated-bootstrap
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     inputs: [inventory]

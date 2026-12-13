@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::component_events::ComponentStatus;
 use crate::component_graph::GraphEdge;
-use crate::config::schema::AssignedQueryConfig as QueryConfig;
+use crate::config::schema::AssignedQueryConfig;
+use drasi_contracts::ComponentSemanticKind;
 
 /// An opaque constructor has not supplied real configuration yet.
 /// Hosts must retain their supplied definition or wait; never persist placeholder
@@ -51,7 +52,8 @@ pub struct ComponentConfigurationUnavailable {
 /// A point-in-time snapshot of the full drasi-lib instance configuration.
 ///
 /// Contains the topology (components and dependency edges), lifecycle status,
-/// and configuration properties of every source, query, and reaction.
+/// and configuration properties of every source, continuous model and
+/// reaction.
 ///
 /// # Serialization
 ///
@@ -77,8 +79,9 @@ pub struct ConfigurationSnapshot {
     pub timestamp: String,
     /// All source components with their configuration properties
     pub sources: Vec<SourceSnapshot>,
-    /// All query components with their full query configurations
-    pub queries: Vec<QueryConfigurationSnapshot>,
+    /// All continuous models, Continuous Queries included, with their
+    /// configuration properties
+    pub continuous_models: Vec<ContinuousModelSnapshot>,
     /// All reaction components with their configuration properties
     pub reactions: Vec<ReactionSnapshot>,
     /// Dependency edges between components (source→query, query→reaction)
@@ -107,20 +110,35 @@ pub struct SourceSnapshot {
     pub properties: HashMap<String, serde_json::Value>,
 }
 
-/// A query's configuration and lifecycle status, not its result rows.
+/// A continuous model's configuration and lifecycle status, not its output.
 ///
-/// Result rows are represented by
+/// A Continuous Query's result rows are represented by
 /// [`QueryResultSnapshot`](crate::graph::QueryResultSnapshot).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct QueryConfigurationSnapshot {
-    /// Query component identifier
+pub struct ContinuousModelSnapshot {
+    /// Component identifier
     pub id: crate::ComponentId,
     /// Current graph-owned name.
     pub name: crate::ComponentName,
-    /// Full query configuration (query string, source subscriptions, joins, etc.)
-    pub config: QueryConfig,
+    /// Implementation kind (e.g., "drasi.query/indexed", "drasi.standard/view")
+    pub model_type: String,
+    /// The kind DrasiLib reports for it (`continuousQuery` for a Continuous
+    /// Query)
+    pub semantic_kind: ComponentSemanticKind,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
+    /// Whether the continuous model was configured to auto-start
+    pub auto_start: bool,
+    /// A Continuous Query's full configuration in DrasiLib's query form
+    /// (query string, inputs, joins, etc.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<AssignedQueryConfig>,
+    /// The component's captured configuration, including secrets.
+    ///
+    /// For a plugin with a known construction contract, this is its
+    /// authoritative persisted configuration. It intentionally contains
+    /// sensitive values; persist it accordingly.
+    pub properties: HashMap<String, serde_json::Value>,
 }
 
 /// Snapshot of a reaction component's configuration.
@@ -151,7 +169,7 @@ pub struct ReactionSnapshot {
 mod tests {
     use super::*;
     #[test]
-    fn query_configuration_snapshot_round_trips_settings_and_status() {
+    fn continuous_model_snapshot_round_trips_settings_and_status() {
         let config = crate::Query::cypher(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
@@ -164,11 +182,26 @@ mod tests {
         let expected = serde_json::json!({
             "id": config.id,
             "name": config.name,
-            "config": config,
-            "status": "Stopped"
+            "model_type": "drasi.query/indexed",
+            "semantic_kind": "continuousQuery",
+            "status": "Stopped",
+            "auto_start": true,
+            "query": config,
+            "properties": {"query": "MATCH (n:Item) RETURN n.name AS name"}
         });
-        let snapshot: QueryConfigurationSnapshot =
-            serde_json::from_value(expected.clone()).unwrap();
+        let snapshot: ContinuousModelSnapshot = serde_json::from_value(expected.clone()).unwrap();
         assert_eq!(serde_json::to_value(snapshot).unwrap(), expected);
+        let view = serde_json::json!({
+            "id": crate::test_fixtures::component_id(2),
+            "name": "view",
+            "model_type": "drasi.standard/view",
+            "semantic_kind": "continuousModel",
+            "status": "Running",
+            "auto_start": false,
+            "properties": {"stream": "out"}
+        });
+        let snapshot: ContinuousModelSnapshot = serde_json::from_value(view.clone()).unwrap();
+        assert!(snapshot.query.is_none());
+        assert_eq!(serde_json::to_value(snapshot).unwrap(), view);
     }
 }

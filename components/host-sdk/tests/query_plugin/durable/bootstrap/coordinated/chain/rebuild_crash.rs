@@ -209,7 +209,7 @@ async fn rebuild_exit_child() -> Result<()> {
     graph.start().await?;
     let gate = Arc::new(CommitGate {
         // The middle's first emission exists only in its installation transaction.
-        checkpoint: (!fanout).then(|| (metadata_checkpoint("\0transformer:emission:v1"), 1)),
+        checkpoint: (!fanout).then(|| (metadata_checkpoint("\0continuous-model:emission:v2"), 1)),
         ..Default::default()
     });
     let mut indexes: Arc<dyn IndexProvider> = provider(&root.join("middle"))?;

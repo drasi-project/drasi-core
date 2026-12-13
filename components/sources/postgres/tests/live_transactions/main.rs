@@ -369,7 +369,7 @@ fn progress() -> Arc<QuerySourceProgress> {
 }
 /// The query plugin's query factory.
 pub(crate) fn plugin_query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
+    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()
 }
 
 /// A continuous query built from the query plugin's indexed query factory.
@@ -433,13 +433,13 @@ impl PluginQuery {
         &self,
         provider: &Arc<dyn IndexProvider>,
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_transformer_query::QUERY_INDEXED
+                    == drasi_continuous_query::QUERY_INDEXED
             })
             .context("indexed query factory")?;
         let mut configuration = serde_json::json!({
@@ -1087,7 +1087,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             size(1),
         )?;
         let graph = Graph::builder("plugin-postgres")
-            .transformer(
+            .continuous_model(
                 drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),
             )

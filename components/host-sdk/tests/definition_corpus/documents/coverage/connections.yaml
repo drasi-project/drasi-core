@@ -13,7 +13,7 @@ sources:
   shipments: {kind: application}
 bootstrapProviders:
   orders-snapshot: {kind: application}
-transformers:
+continuousModels:
   ordered:
     kind: drasi.lib/source-time-merge
     inputs:
@@ -27,7 +27,7 @@ transformers:
         requiredForCreation: false
         requiredForBinding: true
         dynamicallyReplaceable: true
-        rebindOnConsumerReplace: false
+        rebindOnSubscriberReplace: false
         activation: independent
         propagateFailure: false
         fenceProducerOnFailure: false

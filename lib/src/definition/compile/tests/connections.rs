@@ -28,9 +28,9 @@ sources:
     config: {host: db, port: 5432}
   shipments:
     kind: test/feed
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     storage: main
     publication: nonAtomic
     inputMerge: eventTime
@@ -119,7 +119,7 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
     );
 
     // The input from `orders` supplies starting state through its state
-    // lane, so the transformer waits for it; the one from `shipments` does
+    // lane, so the continuous model waits for it; the one from `shipments` does
     // not.
     let from_orders = relationship(&desired, "orders", "late");
     assert_eq!(from_orders.definition.from, endpoint(&orders, "out"));
@@ -218,9 +218,9 @@ sources:
 bootstrapProviders:
   snapshot:
     kind: test/provider
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     bootstrap: {provider: snapshot}
     inputs: [orders]
 "#,
@@ -251,9 +251,9 @@ sources:
   orders: {kind: test/source}
 bootstrapProviders:
   snapshot: {kind: test/provider}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     bootstrap: {provider: snapshot}
     inputs: [{from: orders, initialState: true}]
 reactions:
@@ -265,7 +265,7 @@ reactions:
     )
     .unwrap_err();
     assert_eq!(
-        refused_at(&error, "transformers.late.inputs[0].initialState"),
+        refused_at(&error, "continuousModels.late.inputs[0].initialState"),
         "with a bootstrap provider the inputs are not asked for starting state"
     );
     assert!(refused_at(&error, "reactions.notify.bootstrap").contains("no bootstrap input port"));
@@ -286,11 +286,11 @@ sources:
 bootstrapProviders:
   orders-snapshot: {kind: test/paired-provider}
   returns-snapshot: {kind: test/provider}
-transformers:
-  paired: {kind: test/transformer, inputs: [orders]}
-  unpaired: {kind: test/transformer, inputs: [returns]}
+continuousModels:
+  paired: {kind: test/model, inputs: [orders]}
+  unpaired: {kind: test/model, inputs: [returns]}
   authored:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, policy: {activation: requiresRunning}}]
 "#,
     )
@@ -319,9 +319,9 @@ storage:
 sources:
   volatile: {kind: test/progress-source}
   kept: {kind: test/progress-source, storage: main}
-transformers:
-  first: {kind: test/transformer, inputs: [volatile]}
-  second: {kind: test/transformer, inputs: [kept]}
+continuousModels:
+  first: {kind: test/model, inputs: [volatile]}
+  second: {kind: test/model, inputs: [kept]}
 "#,
     )
     .unwrap();
@@ -343,12 +343,12 @@ storage:
   main: {kind: test/indexes, config: {path: /data}}
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   a:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 100}}]
   b:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 100, subscriber: b-reader, start: latest}}]
 "#;
     let desired = compile_yaml(text).unwrap();
@@ -396,8 +396,8 @@ transformers:
         "subscriber: b-reader, retention: pruneOldest",
     ))
     .unwrap_err();
-    assert!(refused_at(&error, "transformers.b.inputs[0].pipe")
-        .contains("shares its channel with the one at transformers.a.inputs[0].pipe"));
+    assert!(refused_at(&error, "continuousModels.b.inputs[0].pipe")
+        .contains("shares its channel with the one at continuousModels.a.inputs[0].pipe"));
 }
 
 #[test]
@@ -439,9 +439,9 @@ reactions:
   audit:
     kind: test/reaction
     inputs: [notify, orders.missing, orders, {from: orders, port: late, as: orders}]
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, toPort: bootstrap}]
 "#,
     )
@@ -461,14 +461,14 @@ transformers:
         refused_at(&error, "reactions.audit.inputs[3].as"),
         "inputs[2] and inputs[3] both have the label `orders`; give one a different `as`"
     );
-    assert!(refused_at(&error, "transformers.late.inputs[0].toPort")
+    assert!(refused_at(&error, "continuousModels.late.inputs[0].toPort")
         .contains("has no data input port `bootstrap`"));
 }
 
 #[test]
-fn an_application_transformer_has_an_input_and_an_output_port() {
+fn an_application_continuous_model_has_an_input_and_an_output_port() {
     let desired = compile_against(
-        "version: 1\nsources:\n  orders: {kind: test/source}\ntransformers:\n  mine: {kind: application, inputs: [orders]}\n",
+        "version: 1\nsources:\n  orders: {kind: test/source}\ncontinuousModels:\n  mine: {kind: application, inputs: [orders]}\n",
         None,
         &["mine"],
     )

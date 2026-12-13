@@ -87,8 +87,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("missing query factory")?
         .clone();

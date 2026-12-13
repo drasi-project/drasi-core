@@ -4,7 +4,7 @@ name = "drasi-test-components"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Deterministic test sources, transformers and reactions with no external dependencies"
+description = "Deterministic test sources, continuous models and reactions with no external dependencies"
 readme = "README.md"
 publish = false
 
@@ -16,7 +16,7 @@ default = []
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.2.0"
+abi-version = "0.3.0"
 kind = "test-components"
 
 [dependencies]

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The scheduled-processing contract of a plugin transformer on its own
+//! The scheduled-processing contract of a plugin continuous model on its own
 //! (physical deadlines, wakeups and restart), not mixed with sources and queries.
 //! Run `make build-test-plugins` before this target.
 
@@ -710,7 +710,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn scheduled_transformer_current_thread() -> Result<()> {
+async fn scheduled_continuous_model_current_thread() -> Result<()> {
     for loaded in [false, true] {
         tokio::time::timeout(TIMEOUT, async {
             commit_boundary(loaded).await?;
@@ -722,7 +722,7 @@ async fn scheduled_transformer_current_thread() -> Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn scheduled_transformer_multi_thread() -> Result<()> {
+async fn scheduled_continuous_model_multi_thread() -> Result<()> {
     for loaded in [false, true] {
         tokio::time::timeout(TIMEOUT, async {
             commit_boundary(loaded).await?;

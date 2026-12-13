@@ -10,7 +10,7 @@ instance:
   id: persistent-storage-demo
 defaults:
   storage:
-    transformers: indexes
+    continuousModels: indexes
 storage:
   indexes:
     kind: drasi.rocksdb/indexes
@@ -23,7 +23,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 2000
-transformers:
+continuousModels:
   persisted-query:
     kind: drasi.query/indexed
     inputs: [{from: persistent-source, pipe: {kind: qos, storage: indexes, capacity: 64}}]

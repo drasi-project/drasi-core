@@ -35,7 +35,7 @@ fn graph(state: u64) -> String {
 version: 1
 sources:
   feed: {{kind: application}}
-transformers:
+continuousModels:
   counter:
     kind: {KIND}
     bootstrap: none
@@ -68,7 +68,7 @@ impl CounterFactory {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new(KIND, "1").expect("kind"),
-                role: ComponentRole::Transformer,
+                role: ComponentRole::ContinuousModel,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
                     fields: BTreeMap::from([(
@@ -145,7 +145,7 @@ impl ComponentFactory for CounterFactory {
             .collect();
         Ok(ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id, ports)?,
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             completion: None,
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
@@ -157,7 +157,7 @@ impl ComponentFactory for CounterFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::transformer(Box::new(Counter {
+        Ok(ConstructedComponent::continuous_model(Box::new(Counter {
             descriptor: context.specification.descriptor.clone(),
             stream: StreamId::try_new(format!("{}/out", context.component_id)).expect("stream"),
             sequence: 0,
@@ -219,7 +219,7 @@ impl Component for Counter {
 }
 
 #[async_trait]
-impl Transformer for Counter {
+impl ContinuousModel for Counter {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let count = {
             let mut counts = self.owned.counts.lock().expect("counts");

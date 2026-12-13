@@ -92,7 +92,7 @@ const SECTIONS: [&str; 12] = [
     "identityProviders",
     "sources",
     "bootstrapProviders",
-    "transformers",
+    "continuousModels",
     "reactions",
     "services",
 ];

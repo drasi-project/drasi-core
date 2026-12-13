@@ -27,7 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 drasi-core = { path = "../drasi-core/core" }
 drasi-lib = { path = "../drasi-core/lib" }
 drasi-host-sdk = { path = "../drasi-core/components/host-sdk" }
-drasi-transformer-query = { path = "../drasi-core/components/transformers/query" }
+drasi-continuous-query = { path = "../drasi-core/components/continuous-models/query" }
 drasi-middleware = { path = "../drasi-core/middleware", features = ["parse_json", "promote"], optional = true }
 drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb", optional = true }
 drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite", optional = true }

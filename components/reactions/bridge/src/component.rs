@@ -24,11 +24,11 @@ use drasi_plugin_sdk::contracts::{
     ProducerSession, ReactionCompletion, SnapshotConsumer,
 };
 use drasi_plugin_sdk::{
+    continuous_model::{apply_operations, Rows},
     lifecycle::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
         ResumeContext, StartContext, StopContext,
     },
-    transformer::{apply_operations, Rows},
     PluginComponent, PluginReaction,
 };
 use tokio::{

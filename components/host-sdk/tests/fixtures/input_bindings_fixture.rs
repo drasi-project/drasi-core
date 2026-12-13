@@ -46,7 +46,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/input-bindings", "1")
                 .expect("fixture identity"),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([(
                 "observations",
@@ -81,8 +81,11 @@ impl sdk::Factory for Factory {
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
         Ok(
-            sdk::Component::Transformer(Box::new(Transformer::new(request, self.metadata())?))
-                .into(),
+            sdk::Component::ContinuousModel(Box::new(ContinuousModel::new(
+                request,
+                self.metadata(),
+            )?))
+            .into(),
         )
     }
 }
@@ -134,20 +137,23 @@ impl sdk::Factory for TransactionalFactory {
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
         Ok(
-            sdk::Component::Transactional(Box::new(Transformer::new(request, self.metadata())?))
-                .into(),
+            sdk::Component::Transactional(Box::new(ContinuousModel::new(
+                request,
+                self.metadata(),
+            )?))
+            .into(),
         )
     }
 }
 
-struct Transformer {
+struct ContinuousModel {
     descriptor: ComponentDescriptor,
     configuration: serde_json::Value,
     observations: PathBuf,
     bindings: Option<Vec<InputBinding>>,
 }
 
-impl Transformer {
+impl ContinuousModel {
     fn new(
         request: &sdk::wire::CreateRequest,
         metadata: sdk::FactoryMetadata,
@@ -167,7 +173,7 @@ impl Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginComponent for Transformer {
+impl sdk::PluginComponent for ContinuousModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -198,7 +204,7 @@ impl sdk::PluginComponent for Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginInputBindings for Transformer {
+impl sdk::PluginInputBindings for ContinuousModel {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         self.bindings = Some(bindings.to_vec());
         Ok(())
@@ -206,7 +212,7 @@ impl sdk::PluginInputBindings for Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for Transformer {
+impl sdk::PluginContinuousModel for ContinuousModel {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let observation = serde_json::json!({
             "stream": input.envelope.system().stream().as_str(),
@@ -224,7 +230,7 @@ impl sdk::PluginTransformer for Transformer {
 }
 
 #[async_trait]
-impl sdk::TransactionalComponent for Transformer {
+impl sdk::TransactionalComponent for ContinuousModel {
     fn transaction_input_schema(&self) -> Arc<Schema> {
         GraphChangeCodec::schema()
     }

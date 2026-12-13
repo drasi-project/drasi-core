@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Dependency slots bound to generated entries (5.3), admission journals
-//! (3.5), `retained` pipes, `waitForReaders`, and the fields that do not
+//! (3.5), `retained` pipes, `waitForSubscribers`, and the fields that do not
 //! apply to a component (3.3).
 
 use drasi_contracts::resources::{
@@ -46,7 +46,7 @@ identityProviders:
 sources:
   orders: {kind: test/feed}
   tracked: {kind: test/progress-source, storage: main}
-transformers:
+continuousModels:
   totals:
     kind: test/stateful
     storage: main
@@ -184,7 +184,7 @@ identityProviders:
 sources:
   orders: {kind: test/feed}
   tracked: {kind: test/progress-source}
-transformers:
+continuousModels:
   totals: {kind: test/stateful, identity: none, inputs: [orders]}
 "#,
     )
@@ -219,11 +219,11 @@ version: 1
 identityProviders:
   login: {kind: test/identity}
 sources:
-  orders: {kind: test/feed, storage: memory, waitForReaders: true}
-transformers:
+  orders: {kind: test/feed, storage: memory, waitForSubscribers: true}
+continuousModels:
   odd: {kind: test/odd, inputs: [orders]}
   plain:
-    kind: test/transformer
+    kind: test/model
     identity: login
     snapshots: {maxReaders: 2}
     inputs: [orders]
@@ -233,12 +233,12 @@ reactions:
     kind: test/delivering
     inputs: [orders]
     delivery: {maxStreams: 0, receiptsPerStream: 1}
-  last: {kind: test/plain-reaction, waitForReaders: true, inputs: [orders]}
+  last: {kind: test/plain-reaction, waitForSubscribers: true, inputs: [orders]}
 "#,
     )
     .unwrap_err();
     assert_eq!(
-        refused_at(&error, "transformers.odd.kind"),
+        refused_at(&error, "continuousModels.odd.kind"),
         "kind `test/odd` has the dependency slot `gizmo` (Component), which a definition cannot bind; such a factory is used through the low-level API"
     );
     assert_eq!(
@@ -250,32 +250,32 @@ reactions:
         "maxStreams is at least 1"
     );
     assert_eq!(
-        refused_at(&error, "transformers.plain.identity"),
-        "kind `test/transformer` takes no credentials"
+        refused_at(&error, "continuousModels.plain.identity"),
+        "kind `test/model` takes no credentials"
     );
     assert_eq!(
-        refused_at(&error, "transformers.plain.snapshots"),
-        "kind `test/transformer` reads no current output"
+        refused_at(&error, "continuousModels.plain.snapshots"),
+        "kind `test/model` reads no current output"
     );
     assert_eq!(
         refused_at(&error, "sources.orders.storage"),
         "kind `test/feed` keeps no state"
     );
     assert_eq!(
-        refused_at(&error, "reactions.last.waitForReaders"),
-        "`waitForReaders` applies to a component with output ports; kind `test/plain-reaction` has none"
+        refused_at(&error, "reactions.last.waitForSubscribers"),
+        "`waitForSubscribers` applies to a component with output ports; kind `test/plain-reaction` has none"
     );
     assert_eq!(error.issues.len(), 7, "{error}");
 }
 
 #[test]
-fn wait_for_readers_is_stored_as_readiness() {
+fn wait_for_subscribers_is_stored_as_readiness() {
     let desired = compile_yaml(
         r#"
 version: 1
 sources:
-  orders: {kind: test/feed, waitForReaders: true}
-  quiet: {kind: test/feed, waitForReaders: false}
+  orders: {kind: test/feed, waitForSubscribers: true}
+  quiet: {kind: test/feed, waitForSubscribers: false}
 reactions:
   log: {kind: test/plain-reaction, inputs: [orders, quiet]}
 "#,
@@ -299,7 +299,7 @@ sources:
     kind: test/admitting
     storage: main
     admission: {storage: main}
-transformers:
+continuousModels:
   a: {kind: test/stateful, inputs: [api]}
   b: {kind: test/stateful, inputs: [{from: api, pipe: {subscriber: b-reader, start: latest}}]}
 "#;
@@ -389,14 +389,14 @@ sources:
   wide: {kind: test/wide-source, admission: {storage: main}}
   lost: {kind: test/admitting, admission: {storage: nowhere, capacity: 0}}
   scratch: {kind: test/admitting, admission: {storage: memory}}
-transformers:
+continuousModels:
   a: {kind: test/stateful, inputs: [{from: api, pipe: {kind: qos, capacity: 4, subscriber: x}}]}
 "#,
     )
     .unwrap_err();
     for key in ["kind", "capacity"] {
         assert_eq!(
-            refused_at(&error, &format!("transformers.a.inputs[0].pipe.{key}")),
+            refused_at(&error, &format!("continuousModels.a.inputs[0].pipe.{key}")),
             format!(
                 "this input sets `{key}` on its pipe from `api` [R5]; `api` has `admission` and \
                  offers only its journal, whose readers set only `subscriber` and `start`: \
@@ -514,8 +514,8 @@ storage:
   main: {kind: test/indexes, config: {path: /data}}
 sources:
   app: {kind: application, admission: {storage: main}}
-transformers:
-  log: {kind: test/transformer, inputs: [app]}
+continuousModels:
+  log: {kind: test/model, inputs: [app]}
 "#,
         None,
         &["app"],
@@ -537,13 +537,13 @@ storage:
   main: {kind: test/indexes, config: {path: /data}}
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   kept:
-    kind: test/transformer
+    kind: test/model
     inputs:
       - {from: orders, pipe: {kind: retained, storage: main, capacity: 10, retention: pruneOldest, gapPolicy: skipWithNotification}}
   brief:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 5}}]
 "#,
     )
@@ -596,11 +596,11 @@ transformers:
         .contains_key(&resource("storage/memory")));
 
     let error = compile_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ntransformers:\n  r: {kind: test/transformer, inputs: [{from: orders, pipe: {kind: retained, storage: memory}}]}\n",
+        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  r: {kind: test/model, inputs: [{from: orders, pipe: {kind: retained, storage: memory}}]}\n",
     )
     .unwrap_err();
     assert_eq!(
-        refused_at(&error, "transformers.r.inputs[0].pipe.capacity"),
+        refused_at(&error, "continuousModels.r.inputs[0].pipe.capacity"),
         "a retained pipe names its `capacity`"
     );
 }

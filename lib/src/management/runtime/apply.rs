@@ -345,12 +345,12 @@ fn erased_unread(
             let reader_deleted = change.operations.iter().any(|operation| {
                 matches!(operation, ConfigurationOperation::Deleted {
                     before: ChangeRecord::Component(component),
-                } if component.id == connection.consumer)
+                } if component.id == connection.subscriber)
             });
             !reader_deleted
                 && observed
                     .components
-                    .get(&connection.consumer)
+                    .get(&connection.subscriber)
                     .is_some_and(|reader| reader.lifecycle != ComponentLifecycle::Running)
         })
         .map(|connection| connection.key())

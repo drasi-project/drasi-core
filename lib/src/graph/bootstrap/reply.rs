@@ -49,14 +49,14 @@ impl BootstrapReply {
     pub(crate) fn open(ports: &BootstrapPorts, request: &BootstrapRequest) -> anyhow::Result<Self> {
         let edge = BootstrapOutputEdge {
             output_port: request.output_port.clone(),
-            consumer: request.consumer.clone(),
+            consumer: request.subscriber.clone(),
             input_port: request.input_port.clone(),
         };
         let (sender, lifetime) = ports.reply_to(&edge, request.session).ok_or_else(|| {
             anyhow::anyhow!(
                 "no active bootstrap session from output {} to {}.{}",
                 request.output_port,
-                request.consumer,
+                request.subscriber,
                 request.input_port
             )
         })?;

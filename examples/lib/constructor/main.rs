@@ -95,7 +95,7 @@ async fn main() -> Result<()> {
             .with_allow_external_component_ids(true)
             .with_component_factories(factories.clone())
             .with_query_factory(
-                PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+                PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
                     .query_factory()?,
             )
             .build()

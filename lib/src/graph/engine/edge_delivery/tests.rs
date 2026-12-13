@@ -3,11 +3,11 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeReaction, Graph,
-    GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
-    InputPositionComparator, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
-    PortId, ReactionCompletion, RelationshipPolicy, SourceProgressKey, StreamId, SystemMetadata,
-    Transformer,
+    ComponentDescriptor, ComponentRecovery, ContinuousModel, EdgeDefinition, Endpoint,
+    EnvelopeReaction, Graph, GraphChangeCodec, GraphControl, GraphError, GraphSelection,
+    InputEnvelope, InputPositionComparator, OutputEnvelope, PipeRequirements, PortDescriptor,
+    PortDirection, PortId, ReactionCompletion, RelationshipPolicy, SourceProgressKey, StreamId,
+    SystemMetadata,
 };
 use crate::test_fixtures::eventually;
 use crate::test_fixtures::replayable_source::{
@@ -562,7 +562,7 @@ impl crate::graph::Component for Relay {
 }
 
 #[async_trait::async_trait]
-impl Transformer for Relay {
+impl ContinuousModel for Relay {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.sequence += 1;
         anyhow::ensure!(self.fail_at != Some(self.sequence), "relay fixture failure");
@@ -696,7 +696,7 @@ async fn a_failed_subscriber_never_stalls_the_producer_or_its_siblings() {
     let log = Arc::new(ReplayLog::default());
     let second = Received::default();
     let mut graph = builder(&log)
-        .transformer(
+        .continuous_model(
             name("relay"),
             Box::new(Relay::new(RELAY, "relay/out", Some(2))),
         )
@@ -811,7 +811,7 @@ async fn a_re_emitted_range_is_dropped_at_every_edge() {
             name("second"),
             Box::new(Collect::new(SECOND, &second, None)),
         )
-        .transformer(
+        .continuous_model(
             name("relay"),
             Box::new(Relay::new(RELAY, "relay/out", None)),
         )

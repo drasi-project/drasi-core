@@ -295,7 +295,7 @@ impl ControlHandler for BootstrapRelay {
                 log::warn!(
                     "Relayed bootstrap session {} for {} failed: {error:#}",
                     request.session,
-                    request.consumer
+                    request.subscriber
                 );
             }
         }

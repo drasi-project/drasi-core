@@ -12,8 +12,8 @@ use crate::{
     abi,
     metadata::{FactoryMetadata, PluginMetadata},
     wire::CreateRequest,
-    ControlSender, PluginComponent, PluginControlHandler, PluginReaction as EnvelopeReaction,
-    PluginService, PluginSource as EnvelopeSource, PluginTransformer as Transformer,
+    ControlSender, PluginComponent, PluginContinuousModel as ContinuousModel, PluginControlHandler,
+    PluginReaction as EnvelopeReaction, PluginService, PluginSource as EnvelopeSource,
     TransactionalComponent,
 };
 use drasi_contracts::{PluginIdentity, Schema};
@@ -181,7 +181,7 @@ pub struct ServiceBindings {
     pub admission: Option<crate::HostAdmission>,
     /// Reads of other components' output snapshots.
     pub output_snapshots: Option<crate::HostOutputSnapshots>,
-    /// Indexed processing, for a transformer that declares it.
+    /// Indexed processing, for a continuous model that declares it.
     pub processing: Option<crate::HostProcessing>,
     /// On-demand credentials from the bound identity resource.
     pub credentials: Option<crate::providers::identity::CredentialService>,
@@ -255,7 +255,7 @@ impl ServiceBindings {
         );
         anyhow::ensure!(
             self.processing.is_some() == indexed_processing,
-            "transformer requires exactly its declared indexed processing binding"
+            "continuous model requires exactly its declared indexed processing binding"
         );
         Ok(())
     }
@@ -265,9 +265,9 @@ impl ServiceBindings {
 pub enum Component {
     /// A source.
     Source(Box<dyn EnvelopeSource>),
-    /// A transformer.
-    Transformer(Box<dyn Transformer>),
-    /// A transformer that commits its effects with its input's transaction.
+    /// A continuous model.
+    ContinuousModel(Box<dyn ContinuousModel>),
+    /// A continuous model that commits its effects with its input's transaction.
     Transactional(Box<dyn TransactionalComponent>),
     /// A reaction.
     Reaction(Box<dyn EnvelopeReaction>),
@@ -283,7 +283,7 @@ impl Component {
     pub(crate) fn base(&self) -> &dyn PluginComponent {
         match self {
             Self::Source(value) => value.as_ref(),
-            Self::Transformer(value) => value.as_ref(),
+            Self::ContinuousModel(value) => value.as_ref(),
             Self::Transactional(value) => value.as_ref(),
             Self::Reaction(value) => value.as_ref(),
             Self::DeliveryReaction(value) => value.as_ref(),
@@ -294,7 +294,7 @@ impl Component {
     pub(crate) fn base_mut(&mut self) -> &mut dyn PluginComponent {
         match self {
             Self::Source(value) => value.as_mut(),
-            Self::Transformer(value) => value.as_mut(),
+            Self::ContinuousModel(value) => value.as_mut(),
             Self::Transactional(value) => value.as_mut(),
             Self::Reaction(value) => value.as_mut(),
             Self::DeliveryReaction(value) => value.as_mut(),
@@ -302,18 +302,18 @@ impl Component {
             Self::Service(value) => value.as_mut(),
         }
     }
-    pub(crate) fn transformer(&self) -> Option<&dyn Transformer> {
+    pub(crate) fn continuous_model(&self) -> Option<&dyn ContinuousModel> {
         match self {
-            Self::Transformer(value) => Some(value.as_ref()),
+            Self::ContinuousModel(value) => Some(value.as_ref()),
             Self::Transactional(value) => Some(value.as_ref()),
             _ => None,
         }
     }
-    pub(crate) fn transformer_mut(&mut self) -> anyhow::Result<&mut dyn Transformer> {
+    pub(crate) fn continuous_model_mut(&mut self) -> anyhow::Result<&mut dyn ContinuousModel> {
         match self {
-            Self::Transformer(value) => Ok(value.as_mut()),
+            Self::ContinuousModel(value) => Ok(value.as_mut()),
             Self::Transactional(value) => Ok(value.as_mut()),
-            _ => anyhow::bail!("component is not a transformer"),
+            _ => anyhow::bail!("component is not a continuous model"),
         }
     }
 }

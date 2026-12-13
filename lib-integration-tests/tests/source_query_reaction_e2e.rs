@@ -82,7 +82,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     let mut changes = drasi.graph_control().expect("control").subscribe_observed();
 
     let query = drasi
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             Query::cypher(
                 drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
             )
@@ -135,7 +135,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     }
     if stop_before_source {
         drasi
-            .stop_query_by_name(
+            .stop_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
             )
             .await
@@ -188,7 +188,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
             drasi_lib::graph::ComponentLifecycle::Stopped
         );
         drasi
-            .start_query_by_name(
+            .start_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
             )
             .await
@@ -320,7 +320,7 @@ async fn test_aggregation_results_stored_in_current_results() {
         .await
         .unwrap();
     drasi
-        .add_query(
+        .add_continuous_model(
             Query::cypher(
                 drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
             )

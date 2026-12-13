@@ -37,7 +37,7 @@ fn owner(
             1,
         )
         .unwrap();
-    if kind == ComponentSemanticKind::Query {
+    if kind == ComponentSemanticKind::ContinuousQuery {
         owner.bind_query_metrics().unwrap();
     }
     owner
@@ -87,8 +87,8 @@ fn query_exclusions_disable_query_collection_without_disabling_component_metrics
     .unwrap()
     .observations(
         crate::test_fixtures::named_component_id("query"),
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
         1,
     )
     .unwrap();
@@ -127,8 +127,8 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     let binding = plugin_binding(&owner);
     let mut transaction = binding
@@ -211,8 +211,8 @@ async fn query_commit_arming_is_consumed_and_polling_roots_does_not_rearm() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     let binding = plugin_binding(&owner);
     let transaction = binding
@@ -274,8 +274,8 @@ async fn query_events_cancellation_and_retirement_reuse_the_existing_owner() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     let binding = plugin_binding(&owner);
     let transaction = binding
@@ -359,8 +359,8 @@ async fn query_bootstrap_root_reuse_does_not_capture_its_first_transaction() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     let binding = plugin_binding(&owner);
     let mut request = plugin_request(QueryObservationKind::Transaction);
@@ -426,8 +426,8 @@ async fn query_processing_phases_do_not_add_callback_metrics_or_errors() {
         .unwrap()
         .observations(
             crate::test_fixtures::named_component_id("query"),
-            ComponentRole::Transformer,
-            ComponentSemanticKind::Query,
+            ComponentRole::ContinuousModel,
+            ComponentSemanticKind::ContinuousQuery,
             1,
         )
         .unwrap();
@@ -470,8 +470,8 @@ async fn evaluator_commit_and_cancelled_attempts_are_independent_of_tracing() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     let observer = owner.query_observer_for(QueryPhase::Steady, true).unwrap();
     let mut evaluation = observer.start(QueryOperation::Evaluate, Some(1)).unwrap();
@@ -580,8 +580,8 @@ fn exclusions_leave_no_detail_observer_or_recorder_registrations() {
     let owner = graph
         .observations(
             crate::test_fixtures::named_component_id("query"),
-            ComponentRole::Transformer,
-            ComponentSemanticKind::Query,
+            ComponentRole::ContinuousModel,
+            ComponentSemanticKind::ContinuousQuery,
             1,
         )
         .unwrap();
@@ -637,11 +637,11 @@ async fn real_query_distinguishes_inputs_due_work_and_idle_notifications() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     owner.scope(async {
-        let mut query = ContinuousQueryTransformer::new(
+        let mut query = ContinuousQueryModel::new(
             query_definition("MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({ seconds: 5 })) RETURN n.name AS name"),
             Arc::new(InMemoryIndexProvider),
         ).await.unwrap();
@@ -691,8 +691,8 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Basic,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     owner
         .scope(async {
@@ -700,7 +700,7 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
                 query_input(1).envelope,
                 query_input(1).envelope,
             ])));
-            let mut query = ContinuousQueryTransformer::new(
+            let mut query = ContinuousQueryModel::new(
                 query_definition("MATCH (n:Item) RETURN n.name AS name"),
                 Arc::new(InMemoryIndexProvider),
             )
@@ -735,13 +735,13 @@ async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
     let owner = owner(
         &metrics,
         TelemetryProfile::Persistence,
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     );
     owner
         .scope(async {
             let definition = || query_definition("MATCH (n:Item) RETURN n.name AS name");
-            let mut query = ContinuousQueryTransformer::new(definition(), provider())
+            let mut query = ContinuousQueryModel::new(definition(), provider())
                 .await
                 .unwrap()
                 .with_delivery_tracking();
@@ -750,7 +750,7 @@ async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
             let identity = QueryRecoveryIdentity::from_envelope(&output[0].envelope).unwrap();
             query.stop(&lifecycle_contexts::stop()).await.unwrap();
             drop(query);
-            let mut query = ContinuousQueryTransformer::new(definition(), provider())
+            let mut query = ContinuousQueryModel::new(definition(), provider())
                 .await
                 .unwrap()
                 .with_delivery_tracking();

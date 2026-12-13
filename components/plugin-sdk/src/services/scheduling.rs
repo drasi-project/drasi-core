@@ -29,7 +29,7 @@ impl HostScheduling {
             .await
     }
 
-    /// Returns this observer for the transformer's normal graph-owned wakeup.
+    /// Returns this observer for the continuous model's normal graph-owned wakeup.
     pub fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
         Arc::new(self.clone())
     }

@@ -15,7 +15,7 @@
 //! Plugin registry for the loaded plugins.
 //!
 //! The [`PluginRegistry`] holds the registered plugins and derives from them the
-//! component, bootstrap, transformer and provider factory registries a
+//! component, bootstrap, continuous model and provider factory registries a
 //! DrasiLib instance uses.
 //!
 //! This registry supports runtime mutation (registration) and
@@ -248,17 +248,18 @@ impl PluginRegistry {
         ))
     }
 
-    /// Returns a transactional transformer registry with the standard
-    /// transformers and every registered plugin's transactional factories.
+    /// Returns a transactional continuous model registry with the standard
+    /// continuous models and every registered plugin's transactional factories.
     ///
     /// # Errors
     ///
     /// Returns an error if two factories have the same kind.
-    pub fn transactional_transformer_registry(
+    pub fn transactional_continuous_model_registry(
         &self,
         middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
-    ) -> anyhow::Result<Arc<drasi_lib::graph::TransactionalTransformerRegistry>> {
-        let mut registry = drasi_lib::graph::TransactionalTransformerRegistry::standard(middleware);
+    ) -> anyhow::Result<Arc<drasi_lib::graph::TransactionalContinuousModelRegistry>> {
+        let mut registry =
+            drasi_lib::graph::TransactionalContinuousModelRegistry::standard(middleware);
         for plugin in self.plugins.values() {
             for factory in plugin.transactional_factories() {
                 registry.register(factory)?;

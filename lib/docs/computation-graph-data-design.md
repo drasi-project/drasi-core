@@ -2339,7 +2339,7 @@ maintained views in [section 6.1](#61-each-side-has-its-own-data-contract):
   configured processing failures remain errors.
 - `Future` changes pass through unmapped so scheduling is preserved.
 
-The [maintained view transformer](../../components/transformers/view/README.md)
+The [maintained view transformer](../../components/continuous-models/view/README.md)
 retains full input images and actual output associations to retract filtered
 rows, delete one-to-many children and remove old mapped identities. It applies
 its declared stateless middleware to reconstructed complete images, not historical events. It is not
@@ -2512,7 +2512,7 @@ or plugin-authoring structure.
 [admission-data]: ../../components/contracts/src/admission_messages.rs
 [time-merge]: ../src/computation/v1/time_merge.rs
 [middleware]: ../src/computation/v1/middleware.rs
-[query]: ../../components/transformers/query/src/indexed.rs
+[query]: ../../components/continuous-models/query/src/indexed.rs
 [query-adapter]: ../../core/src/computation/query_adapter.rs
 [evaluator]: ../../core/src/query/evaluator.rs
 [transaction-results]: ../../core/src/query/transaction_projection.rs

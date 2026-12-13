@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::PluginTransformer as Transformer;
+use crate::PluginContinuousModel as ContinuousModel;
 use crate::{
     abi,
     transport::{checked_table, take_status, Failure, OperationFuture},
@@ -13,12 +13,12 @@ use drasi_core_types::models::{Element, ElementReference, ElementValue};
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::Arc;
 
-/// A transformer that runs inside its input's transaction.
+/// A continuous model that runs inside its input's transaction.
 ///
 /// Only configuration/caches belong on self. State belongs in the borrowed step
 /// context; no I/O workers, external effects or commit operation are permitted.
 #[async_trait]
-pub trait TransactionalComponent: Transformer {
+pub trait TransactionalComponent: ContinuousModel {
     /// Returns the schema of the envelopes the component receives.
     fn transaction_input_schema(&self) -> Arc<Schema>;
     /// Returns the schema of the envelopes the component emits.

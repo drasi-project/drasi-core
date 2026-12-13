@@ -523,7 +523,7 @@ async fn sustained_multihop_fanout_churn() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .transformer(
+        .continuous_model(
             drasi_lib::ComponentName::try_new("middle").expect("fixture component name"),
             Box::new(PluginTransform::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c0")
@@ -2891,7 +2891,7 @@ impl Component for GatedTransform {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl Transformer for GatedTransform {
+impl ContinuousModel for GatedTransform {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         if let Some(gate) = self.gate.take() {
             gate.entered.notify_one();
@@ -2918,7 +2918,7 @@ async fn drain_multi_hop_backlog() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .transformer(
+        .continuous_model(
             drasi_lib::ComponentName::try_new("transform").expect("fixture component name"),
             Box::new(GatedTransform {
                 descriptor: descriptor(
@@ -3021,7 +3021,7 @@ async fn drain_multi_hop_backlog() {
                         state.components[&component(77)].lifecycle == ComponentLifecycle::Quiesced
                     })
                     .await
-                    .expect("producer parked before transformer");
+                    .expect("producer parked before continuous model");
                 gate.release.notify_one();
             }
         );

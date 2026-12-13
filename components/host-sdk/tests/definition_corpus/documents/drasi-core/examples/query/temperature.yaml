@@ -21,7 +21,7 @@ sources:
   components:
     kind: application
     description: The program pushes the initial components, limit and relations, then temperature updates.
-transformers:
+continuousModels:
   over-limit:
     kind: drasi.query/indexed
     inputs: [components]

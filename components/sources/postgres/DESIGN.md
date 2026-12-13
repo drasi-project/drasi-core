@@ -2,7 +2,7 @@
 
 `drasi-source-postgres` streams a PostgreSQL logical-replication
 publication (pgoutput, protocol 1) into a ComputationGraph. It is a
-plugin (ABI 0.2.0) with two factories, each at implementation and
+plugin (ABI 0.3.0) with two factories, each at implementation and
 configuration version `1`. Connection handling, SCRAM, TLS, pgoutput
 decoding, key mapping, bounded transaction assembly, slot management and the
 source binding live in `drasi-postgres-common`, shared with the PostgreSQL

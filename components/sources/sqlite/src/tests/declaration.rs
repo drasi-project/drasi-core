@@ -69,7 +69,7 @@ fn claims_and_relations_follow_the_kind_and_reach_the_lists() {
         ))
         .requiring(Claim::slot(Capability::Persistence, "source_progress"))
         .requiring(Claim::component(Capability::StableComponentIds));
-    for (mode, extra, starts_after_readers) in [
+    for (mode, extra, starts_after_subscribers) in [
         (Mode::Changes, json!({}), false),
         (Mode::Transactions, json!({}), false),
         (Mode::Replay, json!({}), false),
@@ -100,13 +100,13 @@ fn claims_and_relations_follow_the_kind_and_reach_the_lists() {
         assert_eq!(claims.requires, lists.requires, "{mode:?}");
         let relations = &declaration.relations;
         assert_eq!(
-            relations.starts_after_readers, starts_after_readers,
+            relations.starts_after_subscribers, starts_after_subscribers,
             "{mode:?}"
         );
         assert_eq!(relations.rereads, mode.journal(), "{mode:?}");
         assert_eq!(
             relations.coordination.as_ref().map(|offer| offer.required),
-            starts_after_readers.then_some(true),
+            starts_after_subscribers.then_some(true),
             "{mode:?}"
         );
         assert!(relations.element_identity.is_some(), "{mode:?}");

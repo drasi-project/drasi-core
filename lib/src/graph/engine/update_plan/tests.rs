@@ -28,7 +28,7 @@ impl Probe {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new("test/probe", "1")
                     .expect("identity"),
-                role: ComponentRole::Transformer,
+                role: ComponentRole::ContinuousModel,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
                 dependencies: BTreeMap::new(),
@@ -70,7 +70,7 @@ fn specification(store: &str) -> ComponentSpecification {
     ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(7), vec![])
             .expect("descriptor"),
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         completion: None,
         implementation: ImplementationIdentity::try_new("test/probe", "1").expect("identity"),
         configuration_version: 1,

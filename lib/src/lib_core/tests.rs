@@ -309,7 +309,7 @@ mod snapshot_tests {
         assert_eq!(snapshot.instance_id, "test-server");
         assert!(!snapshot.timestamp.is_empty());
         assert!(snapshot.sources.is_empty());
-        assert!(snapshot.queries.is_empty());
+        assert!(snapshot.continuous_models.is_empty());
         assert!(snapshot.reactions.is_empty());
     }
 
@@ -368,25 +368,33 @@ mod snapshot_tests {
         let snapshot = core.snapshot_configuration().await.unwrap();
 
         let q1 = snapshot
-            .queries
+            .continuous_models
             .iter()
             .find(|q| q.name.as_str() == "q1")
             .expect("q1 should be in snapshot");
 
         assert_eq!(&q1.id, core.component_by_name(&q1.name).unwrap().id());
-        assert_eq!(q1.config.id, q1.id);
-        assert_eq!(q1.config.name, q1.name);
-        assert_eq!(q1.config.query, "MATCH (n:Person) RETURN n.name");
+        assert_eq!(q1.query.as_ref().unwrap().id, q1.id);
+        assert_eq!(q1.query.as_ref().unwrap().name, q1.name);
+        assert_eq!(
+            q1.query.as_ref().unwrap().query,
+            "MATCH (n:Person) RETURN n.name"
+        );
         assert!(
-            q1.config.inputs.iter().any(|s| s.component.as_id()
-                == Some(
-                    core.component_by_name(
-                        &drasi_core_types::ComponentName::try_new("app-source")
-                            .expect("fixture component name")
-                    )
-                    .unwrap()
-                    .id()
-                )),
+            q1.query
+                .as_ref()
+                .unwrap()
+                .inputs
+                .iter()
+                .any(|s| s.component.as_id()
+                    == Some(
+                        core.component_by_name(
+                            &drasi_core_types::ComponentName::try_new("app-source")
+                                .expect("fixture component name")
+                        )
+                        .unwrap()
+                        .id()
+                    )),
             "Query should reference app-source"
         );
     }
@@ -447,7 +455,7 @@ mod snapshot_tests {
             .id
             .clone();
         let query_id = snapshot
-            .queries
+            .continuous_models
             .iter()
             .find(|query| query.name.as_str() == "q1")
             .unwrap()
@@ -470,7 +478,7 @@ mod snapshot_tests {
         let core = build_core_with_components().await;
         let snapshot = core.snapshot_configuration().await.unwrap();
         let query_id = snapshot
-            .queries
+            .continuous_models
             .iter()
             .find(|query| query.name.as_str() == "q1")
             .unwrap()
@@ -547,7 +555,10 @@ mod snapshot_tests {
             .unwrap();
 
         let snapshot = core.snapshot_configuration().await.unwrap();
-        assert!(snapshot.queries.iter().any(|query| query.id == query_id));
+        assert!(snapshot
+            .continuous_models
+            .iter()
+            .any(|query| query.id == query_id));
         let edge = |from: &ComponentId, to: &ComponentId| {
             snapshot
                 .edges
@@ -588,7 +599,10 @@ mod snapshot_tests {
         assert_eq!(restored.instance_id, snapshot.instance_id);
         assert_eq!(restored.timestamp, snapshot.timestamp);
         assert_eq!(restored.sources.len(), snapshot.sources.len());
-        assert_eq!(restored.queries.len(), snapshot.queries.len());
+        assert_eq!(
+            restored.continuous_models.len(),
+            snapshot.continuous_models.len()
+        );
         assert_eq!(restored.reactions.len(), snapshot.reactions.len());
         assert_eq!(restored.edges.len(), snapshot.edges.len());
         assert_eq!(
@@ -606,11 +620,14 @@ mod snapshot_tests {
 
         // Verify query config survived round-trip
         let q = restored
-            .queries
+            .continuous_models
             .iter()
             .find(|q| q.name.as_str() == "q1")
             .unwrap();
-        assert_eq!(q.config.query, "MATCH (n:Person) RETURN n.name");
+        assert_eq!(
+            q.query.as_ref().unwrap().query,
+            "MATCH (n:Person) RETURN n.name"
+        );
 
         // Verify reaction properties survived round-trip
         let rxn = restored
@@ -693,7 +710,7 @@ mod snapshot_tests {
 
         assert_eq!(snapshot.sources.len(), 2, "Should have 2 sources");
 
-        assert_eq!(snapshot.queries.len(), 2, "Should have 2 queries");
+        assert_eq!(snapshot.continuous_models.len(), 2, "Should have 2 queries");
         assert_eq!(snapshot.reactions.len(), 2, "Should have 2 reactions");
 
         // A configured graph source reports its declared properties

@@ -36,7 +36,7 @@ Add to your `Cargo.toml`:
 [dependencies]
 drasi-lib = { path = "../drasi-core/lib" }
 drasi-host-sdk = { path = "../drasi-core/components/host-sdk" }
-drasi-transformer-query = { path = "../drasi-core/components/transformers/query" }
+drasi-continuous-query = { path = "../drasi-core/components/continuous-models/query" }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -66,7 +66,7 @@ with `DrasiLibBuilder::with_query_factory`, or register it once on an existing
 instance with `DrasiLib::register_query_factory`. Empty/source-only instances do
 not need query support. An unregistered query fails clearly; the library does
 not fall back to another evaluator. The
-[query plugin guide](../components/transformers/query/README.md#registering-the-query-factory)
+[query plugin guide](../components/continuous-models/query/README.md#registering-the-query-factory)
 shows registration of the loaded or statically linked plugin. It supports
 memory, persistent atomic and explicitly non-atomic providers and uses the
 existing Core evaluator. Non-atomic publication retains its existing weaker
@@ -90,7 +90,7 @@ Start with the guide for your task:
 | [Usage](docs/computation-graph-usage.md) | A runnable example, readiness, results and shutdown |
 | [Configuration](docs/computation-graph-configuration.md) | Exact settings, defaults, queue limits, source order and recovery choices |
 | [Middleware transformer](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
-| [Stateful view transformer](../components/transformers/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful transformer runtime |
+| [Stateful view transformer](../components/continuous-models/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful transformer runtime |
 | [Source-time merging](docs/computation-graph-time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
 | [Plugin SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
 | [Transaction transformer](docs/computation-graph-transactions.md) | Run a linear transformer sequence with one commit and isolated per-step state |
@@ -172,7 +172,7 @@ use drasi_lib::{graph::ConstructedComponent, ComponentName, DrasiLib, Query};
 async fn main() -> anyhow::Result<()> {
     // The continuous query plugin, linked statically.
     let query_plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin()?,
+        drasi_continuous_query::plugin()?,
     )?;
     // A ComponentBatch with a source named "sensors", built from plugin
     // factories or constructed components (see the developer book).
@@ -1223,13 +1223,13 @@ with host-owned collection and export.
 ## Middleware
 
 Middleware transforms data between sources and queries. DrasiLib has no
-middleware features: the query plugin (`drasi-transformer-query`)
+middleware features: the query plugin (`drasi-continuous-query`)
 owns the middleware implementations a query can use, and each middleware is a
 feature of that plugin.
 
 ```toml
 [dependencies]
-drasi-transformer-query = { path = "../drasi-core/components/transformers/query", features = ["middleware-jq"] }
+drasi-continuous-query = { path = "../drasi-core/components/continuous-models/query", features = ["middleware-jq"] }
 ```
 
 ### Available Middleware
@@ -1247,7 +1247,7 @@ drasi-transformer-query = { path = "../drasi-core/components/transformers/query"
 Hosts that construct graph middleware components themselves (for example the
 host-sdk `HostManagementResources` or the transactional transformer registry)
 take the registry from the plugin:
-`drasi_transformer_query::default_middleware_registry()`.
+`drasi_continuous_query::default_middleware_registry()`.
 
 > **Note:** `middleware-jq` links against the system jq library
 > (macOS: `brew install jq` / Ubuntu: `sudo apt-get install libjq-dev`).
@@ -1290,7 +1290,7 @@ a host loads it as a shared library or links it statically
 [Host SDK](../components/host-sdk/README.md). Plugins in this repository are in
 the [`components`](../components/PLUGINS.md) type folders,
 with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),
-[transformers](../components/transformers/TRANSFORMER-GUIDE.md),
+[transformers](../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md),
 [reactions](../components/reactions/REACTION-GUIDE.md) and
 [bootstrap providers](../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
 Built-in application components are described in

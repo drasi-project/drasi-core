@@ -214,7 +214,7 @@ async fn annotation_history_scenario() {
                 .expect("fixture UUID"),
             vec![output(original.clone())],
         )))
-        .fixture_transformer(Box::new(transform))
+        .fixture_model(Box::new(transform))
         .fixture_reaction(Box::new(
             CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000002e7")
@@ -376,8 +376,8 @@ async fn chain_scenario() {
                 .expect("fixture UUID"),
             inputs.iter().cloned().map(output).collect(),
         )))
-        .fixture_transformer(Box::new(double))
-        .fixture_transformer(Box::new(add))
+        .fixture_model(Box::new(double))
+        .fixture_model(Box::new(add))
         .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
@@ -544,7 +544,7 @@ async fn cardinality_scenario() {
                     .expect("fixture UUID"),
                 source_outputs,
             )))
-            .fixture_transformer(Box::new(transform))
+            .fixture_model(Box::new(transform))
             .fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -655,7 +655,7 @@ async fn fanout_scenario() {
         let emitted_branch_id = branch_id.clone();
         let mut sequence = 0;
         builder = builder
-            .fixture_transformer(Box::new(PluginTransform::new(
+            .fixture_model(Box::new(PluginTransform::new(
                 branch_id.clone(),
                 move |input| {
                     sequence += 1;
@@ -761,7 +761,7 @@ async fn mixed_multilevel_fanout_scenario() {
         calls.push(count.clone());
         let mut sequence = 0;
         builder = builder
-            .fixture_transformer(Box::new(PluginTransform::new(
+            .fixture_model(Box::new(PluginTransform::new(
                 transform_id.clone(),
                 move |input| {
                     count.fetch_add(1, Ordering::SeqCst);
@@ -1165,7 +1165,7 @@ async fn invalid_transform_scenario() {
                     &[7],
                 ))],
             )))
-            .fixture_transformer(Box::new(transform))
+            .fixture_model(Box::new(transform))
             .fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),

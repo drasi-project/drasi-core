@@ -76,7 +76,7 @@ impl UnroutedChanges {
 }
 
 /// Settings of the HTTP graph-change reaction. Each bound output may be a
-/// source, a transformer or a query port. Secret values never print through
+/// source, a continuous model or a query port. Secret values never print through
 /// `Debug`; serialization returns them because `configuration()` is the
 /// persistence hook.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

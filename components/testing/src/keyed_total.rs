@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The keyed total (`drasi.test/keyed-total`): a stateful transformer on the
+//! The keyed total (`drasi.test/keyed-total`): a stateful continuous model on the
 //! SDK's runtime. It keeps the latest image of every input element and, per
 //! value of the `groupBy` property, the sum of the `sum` property times
 //! `scale` and the number of elements. It publishes one node per group whose
@@ -41,9 +41,9 @@ use drasi_plugin_sdk::types::models::{
 };
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    transformer::{
-        self, derive_output, HostState, Observations, QueryObservationPhase, StateStore,
-        StatefulTransformer, TransformerLogic,
+    continuous_model::{
+        self, derive_output, ContinuousModelLogic, HostState, Observations, QueryObservationPhase,
+        StateStore, StatefulContinuousModel,
     },
     update_planning::{self, inputs_changed},
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
@@ -52,7 +52,7 @@ use drasi_plugin_sdk::{
 };
 use serde::{Deserialize, Serialize};
 
-/// The transformer's factory kind.
+/// The continuous model's factory kind.
 pub const TEST_KEYED_TOTAL: &str = "drasi.test/keyed-total";
 
 /// Each group's total and element count.
@@ -66,7 +66,7 @@ fn own_fields() -> [Field; 6] {
         Field::new("sum", String, true, "The integer input property summed per group. A change rebuilds or resets the state."),
         Field::new("scale", Integer, true, "Multiplies every summed value. A change rebuilds or resets the state.").minimum(i64::MIN).maximum(i64::MAX as u64),
         Field::new("label", String, true, "The label of every output node. A change applies in place to later outputs.").change(ChangeClass::Live),
-        Field::new("tag", String, false, "Free text that does not affect results. A change recreates the transformer and keeps its state.").default("").change(ChangeClass::Runtime),
+        Field::new("tag", String, false, "Free text that does not affect results. A change recreates the continuous model and keeps its state.").default("").change(ChangeClass::Runtime),
     ]
 }
 
@@ -74,11 +74,11 @@ pub(crate) fn definition() -> Schema {
     Schema::new(
         own_fields()
             .into_iter()
-            .chain(transformer::configuration_fields()),
+            .chain(continuous_model::configuration_fields()),
     )
 }
 
-/// The transformer's own settings; the runtime parses its shared options.
+/// The continuous model's own settings; the runtime parses its shared options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KeyedTotalConfig {
@@ -103,7 +103,7 @@ impl KeyedTotalConfig {
             .as_object()
             .context("the keyed total's configuration must be an object")?
             .clone();
-        for field in transformer::configuration_fields() {
+        for field in continuous_model::configuration_fields() {
             fields.remove(field.name());
         }
         let config: Self = serde_json::from_value(serde_json::Value::Object(fields))?;
@@ -125,10 +125,10 @@ fn plan(request: &UpdateRequest) -> Result<ComponentUpdatePlan> {
     );
     let results = current.identity() == proposed.identity() && !inputs_changed(request);
     if !results {
-        return transformer::update_plan(request, false);
+        return continuous_model::update_plan(request, false);
     }
-    // The shared rules hold for any change; then the transformer's own.
-    let plan = transformer::update_plan(request, true)?;
+    // The shared rules hold for any change; then the continuous model's own.
+    let plan = continuous_model::update_plan(request, true)?;
     Ok(if current.tag == proposed.tag {
         plan
     } else {
@@ -194,7 +194,7 @@ fn contribution(config: &KeyedTotalConfig, element: &Element) -> Option<(String,
 }
 
 #[async_trait]
-impl TransformerLogic for KeyedTotalLogic {
+impl ContinuousModelLogic for KeyedTotalLogic {
     type State = ();
     type Prepared = Vec<SourceChange>;
     type Evaluation = Vec<SourceChange>;
@@ -225,7 +225,7 @@ impl TransformerLogic for KeyedTotalLogic {
         _observations: &Observations,
     ) -> Result<Vec<SourceChange>> {
         let config = self.config()?;
-        let inputs = transformer::apply_inputs(&self.state, changes).await?;
+        let inputs = continuous_model::apply_inputs(&self.state, changes).await?;
         // Each touched group before the batch and after it, in first-touch order.
         let mut touched: Vec<String> = Vec::new();
         let mut before: BTreeMap<String, Option<Total>> = BTreeMap::new();
@@ -248,7 +248,7 @@ impl TransformerLogic for KeyedTotalLogic {
             {
                 if !after.contains_key(&group) {
                     let stored: Option<Total> =
-                        transformer::get_value(&self.state, GROUPS, &group).await?;
+                        continuous_model::get_value(&self.state, GROUPS, &group).await?;
                     before.insert(group.clone(), stored);
                     after.insert(group.clone(), stored.unwrap_or_default());
                     touched.push(group.clone());
@@ -281,7 +281,7 @@ impl TransformerLogic for KeyedTotalLogic {
                 }
                 continue;
             }
-            transformer::set_value(&self.state, GROUPS, &group, &current).await?;
+            continuous_model::set_value(&self.state, GROUPS, &group, &current).await?;
             match previous {
                 None => output.push(SourceChange::Insert {
                     element: self.output(&config, &group, current, time),
@@ -320,19 +320,19 @@ impl TransformerLogic for KeyedTotalLogic {
 
     fn apply_update(&self, request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {
         let proposed = KeyedTotalConfig::parse(&request.request.proposed.configuration)?;
-        let capacity = transformer::output_capacity(&request.request.proposed)?;
+        let capacity = continuous_model::output_capacity(&request.request.proposed)?;
         *self.config.write_checked("keyed total configuration")? = proposed;
         Ok(capacity)
     }
 }
 
-/// Creates [`TEST_KEYED_TOTAL`] transformers.
-pub struct KeyedTotalTransformerFactory;
+/// Creates [`TEST_KEYED_TOTAL`] continuous models.
+pub struct KeyedTotalModelFactory;
 
-impl Factory for KeyedTotalTransformerFactory {
+impl Factory for KeyedTotalModelFactory {
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         KeyedTotalConfig::parse(&request.request.configuration)?;
-        transformer::declare(request)
+        continuous_model::declare(request)
     }
 
     fn configuration(&self) -> Schema {
@@ -340,13 +340,13 @@ impl Factory for KeyedTotalTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(TEST_KEYED_TOTAL, &definition())
+        FactoryMetadata::continuous_model(TEST_KEYED_TOTAL, &definition())
             .with_capabilities(Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace],
-                ..transformer::capabilities(true)
+                ..continuous_model::capabilities(true)
             })
             .with_record_namespace(RecordNamespace::ComponentId)
-            .with_kind_capabilities(transformer::kind_capabilities())
+            .with_kind_capabilities(continuous_model::kind_capabilities())
     }
 
     fn create(
@@ -362,12 +362,12 @@ impl Factory for KeyedTotalTransformerFactory {
             .as_ref()
             .is_none_or(|directive| directive.plan.data != ComponentUpdateData::Preserve)
         {
-            transformer::validate_reconstruction(request)?;
+            continuous_model::validate_reconstruction(request)?;
         }
         let config = KeyedTotalConfig::parse(&request.configuration)?;
-        let settings = transformer::Settings {
+        let settings = continuous_model::Settings {
             stream: config.stream.clone(),
-            capacity: transformer::output_capacity(request)?,
+            capacity: continuous_model::output_capacity(request)?,
             dataset: request.id.to_string(),
             identity: config.identity(),
             source_transactions: None,
@@ -377,15 +377,17 @@ impl Factory for KeyedTotalTransformerFactory {
             config: RwLock::new(config),
             state: HostState::default(),
         };
-        Ok(Component::Transformer(Box::new(StatefulTransformer::new(
-            request,
-            self.metadata().descriptor(request.id.clone())?,
-            services
-                .processing
-                .context("the keyed total requires host-owned processing")?,
-            logic,
-            settings,
-        )?))
-        .into())
+        Ok(
+            Component::ContinuousModel(Box::new(StatefulContinuousModel::new(
+                request,
+                self.metadata().descriptor(request.id.clone())?,
+                services
+                    .processing
+                    .context("the keyed total requires host-owned processing")?,
+                logic,
+                settings,
+            )?))
+            .into(),
+        )
     }
 }

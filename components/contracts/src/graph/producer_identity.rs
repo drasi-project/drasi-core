@@ -445,7 +445,7 @@ impl GraphProducerProgress {
     }
 
     /// Returns the progress `query` recorded on an ancestor stream: a
-    /// transformer that derives an output keeps its upstream query's marker
+    /// continuous model that derives an output keeps its upstream query's marker
     /// as history beneath its own, and that marker carries the query's actual
     /// output epoch.
     pub fn from_upstream_query(
@@ -603,7 +603,7 @@ mod tests {
         let query_id = "cb8af9d6-584e-5f22-aaec-5f4c14d3e5af";
         let query = producer(query_id, "query/out");
         let query_output = output(&query);
-        let transformed = derived(&query_output, "transformer/out");
+        let transformed = derived(&query_output, "model/out");
         let id = ComponentId::try_new(query_id).unwrap();
 
         let upstream = GraphProducerProgress::from_upstream_query(&transformed, &id).unwrap();

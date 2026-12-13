@@ -35,7 +35,7 @@ pub(crate) use compile::tests as fixtures;
 pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
 
 pub(crate) use compatibility::{
-    check_build, refusals as compatibility_refusals, starts_after_readers, stored_declaration,
+    check_build, refusals as compatibility_refusals, starts_after_subscribers, stored_declaration,
     CheckPoint, Declarations,
 };
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
@@ -45,7 +45,7 @@ pub(crate) use compile::{
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use export::{export, ExportOptions, ExportRefused};
-pub(crate) use export::{export_owned, frame};
+pub(crate) use export::{export_component, export_owned, frame};
 pub use fingerprint::{fallback_fingerprints, FALLBACK_FINGERPRINT_VERSION};
 pub use load::GraphDefinitionExt;
 pub use registry::{ProviderDeclare, ProviderDescriptor, ProviderRegistry};

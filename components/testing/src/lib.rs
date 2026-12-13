@@ -10,8 +10,8 @@
 //! |---|---|---|
 //! | [`TEST_SEQUENCE`] | source | Emits a scripted sequence of row inserts, updates and deletes, a step at a time when a test asks ([`sequence`]) |
 //! | [`TEST_SEQUENCE_BOOTSTRAP`] | bootstrap provider | Serves the rows of its source's last step |
-//! | [`TEST_KEYED_TOTAL`] | transformer | A durable per-group running total ([`keyed_total`]) |
-//! | [`TEST_MAP_FILTER`] | transformer | A stateless filter and map ([`map_filter`]) |
+//! | [`TEST_KEYED_TOTAL`] | continuous model | A durable per-group running total ([`keyed_total`]) |
+//! | [`TEST_MAP_FILTER`] | continuous model | A stateless filter and map ([`map_filter`]) |
 //! | [`TEST_RECORDER`], [`TEST_DELIVERY_RECORDER`] | reaction | Records every change received ([`recorder`]) |
 //! | [`TEST_RESULTS_VIEW`] | reaction | Holds the current results of its inputs, starting from their producers' current contents ([`results_view`]) |
 //!
@@ -47,8 +47,8 @@ use std::sync::Arc;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
 
-pub use keyed_total::{KeyedTotalTransformerFactory, TEST_KEYED_TOTAL};
-pub use map_filter::{MapFilterTransformerFactory, TEST_MAP_FILTER};
+pub use keyed_total::{KeyedTotalModelFactory, TEST_KEYED_TOTAL};
+pub use map_filter::{MapFilterModelFactory, TEST_MAP_FILTER};
 pub use recorder::{
     DeliveryRecorderReactionFactory, RecorderReactionFactory, TEST_DELIVERY_RECORDER, TEST_RECORDER,
 };
@@ -72,8 +72,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         vec![
             Arc::new(SequenceSourceFactory),
-            Arc::new(KeyedTotalTransformerFactory),
-            Arc::new(MapFilterTransformerFactory),
+            Arc::new(KeyedTotalModelFactory),
+            Arc::new(MapFilterModelFactory),
             Arc::new(RecorderReactionFactory),
             Arc::new(DeliveryRecorderReactionFactory),
             Arc::new(ResultsViewReactionFactory),

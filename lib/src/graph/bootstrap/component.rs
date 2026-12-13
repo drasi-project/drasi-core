@@ -90,7 +90,7 @@ impl IndependentStateProvider for ProviderServer {
             }
             let request = BootstrapRequest {
                 session: BootstrapSessionId::new(),
-                consumer: represented.component.clone(),
+                subscriber: represented.component.clone(),
                 input_port: input_port.clone(),
                 output_port: provider_port.clone(),
                 persistent: false,
@@ -211,7 +211,7 @@ impl ProviderServer {
                 log::warn!(
                     "Bootstrap session {} for {} failed: {error:#}",
                     request.session,
-                    request.consumer
+                    request.subscriber
                 );
             }
             Ok(())
@@ -251,7 +251,7 @@ impl ControlHandler for ProviderServer {
                 log::warn!(
                     "Bootstrap session {} for {} failed: {error:#}",
                     request.session,
-                    request.consumer
+                    request.subscriber
                 );
             }
         }

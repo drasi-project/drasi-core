@@ -1,9 +1,9 @@
 # A derived setting written by the author.
-# expect: transformers.totals.config.stream :: derived
+# expect: continuousModels.totals.config.stream :: derived
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     inputs: [orders]

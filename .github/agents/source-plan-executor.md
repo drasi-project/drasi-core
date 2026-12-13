@@ -121,7 +121,7 @@ Run the SDK conformance kit (`drasi_plugin_sdk::testing::SourceConformance`, fea
 Wire the plugins into a real graph and assert end-to-end results:
 
 1. Register the plugins statically: `PluginLibrary::from_definition(drasi_source_[name]::plugin()?)?.register_factories(&mut factories)?`, and the same for the bootstrap provider
-2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?`
+2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?`
 3. Build `DrasiLib` with `with_component_factories`, `with_query_factory` and a `ComponentBatch` declaring the source (and its paired provider on the source's `bootstrap` input)
 4. Add a simple query reading the source and read its results in process through a reaction (the built-in application reaction in `drasi_lib::application`, declared with `snapshot_input` to start from the query's current contents)
 5. Perform **INSERT**, **UPDATE** and **DELETE** (or the harness equivalents) and **ASSERT** each change in the query results

@@ -57,7 +57,7 @@ pub(crate) enum AuthoringOperation {
         configuration: crate::config::AssignedQueryConfig,
     },
     /// Query declarations, each assembled into a process-local component
-    /// batch, for `DrasiLib::add_query`.
+    /// batch, for `DrasiLib::add_continuous_model`.
     Queries(Vec<crate::config::QueryConfig>),
     Initial {
         graph_batches: Vec<Arc<crate::graph::instance::PendingComponents>>,

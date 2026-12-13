@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Admission journals (3.5), dependency slots and the resource entries bound
-//! to them (5.3), and `waitForReaders` (3.3).
+//! to them (5.3), and `waitForSubscribers` (3.3).
 //!
 //! A slot is looked up by its name and role together, because one name can
 //! mean two things: `source_progress` is a store for a Host SDK plugin and
-//! saved input positions for DrasiLib's own transformers.
+//! saved input positions for DrasiLib's own continuous models.
 
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -52,8 +52,8 @@ enum Binding {
     OutputSnapshots,
     /// The graph's `middleware` entry.
     Middleware,
-    /// The graph's `transactionalTransformers` entry.
-    Transformers,
+    /// The graph's `transactionalContinuousModels` entry.
+    ContinuousModels,
     /// A `scheduling` entry for the component, served by a generated
     /// scheduled source.
     Scheduling,
@@ -83,7 +83,7 @@ impl Binding {
             ("delivery", R::IndexBackend) => Self::Delivery,
             ("output_snapshots", R::OutputCatalogue) => Self::OutputSnapshots,
             ("middleware", R::Middleware) => Self::Middleware,
-            ("transformers", R::Component) => Self::Transformers,
+            ("continuous_models", R::Component) => Self::ContinuousModels,
             ("scheduling", R::FutureQueue) => Self::Scheduling,
             ("inspection", R::Inspection) => Self::Inspection,
             ("journal", R::Inspection) => Self::Journal,
@@ -291,13 +291,13 @@ impl Compiler<'_, '_> {
     }
 
     /// Binds every plugin component's dependency slots (5.3), refuses the
-    /// fields that do not apply to it (3.3) and records `waitForReaders`.
+    /// fields that do not apply to it (3.3) and records `waitForSubscribers`.
     pub(super) fn bind(&mut self) {
         for index in 0..self.members.len() {
             if !self.members[index].valid || self.members[index].kept {
                 continue;
             }
-            self.wait_for_readers(index);
+            self.wait_for_subscribers(index);
             if self.members[index].application {
                 self.bind_application(index);
                 continue;
@@ -394,9 +394,9 @@ impl Compiler<'_, '_> {
         });
     }
 
-    fn wait_for_readers(&mut self, index: usize) {
+    fn wait_for_subscribers(&mut self, index: usize) {
         let member = &self.members[index];
-        let Some(wait) = member.entry.wait_for_readers else {
+        let Some(wait) = member.entry.wait_for_subscribers else {
             return;
         };
         if !member
@@ -404,9 +404,9 @@ impl Compiler<'_, '_> {
             .iter()
             .any(|port| port.direction() == g::PortDirection::Output)
         {
-            let location = member.location.key("waitForReaders");
+            let location = member.location.key("waitForSubscribers");
             let message = format!(
-                "`waitForReaders` applies to a component with output ports; kind `{}` has none",
+                "`waitForSubscribers` applies to a component with output ports; kind `{}` has none",
                 member.entry.kind
             );
             self.issue(&location, message);
@@ -661,10 +661,10 @@ impl Compiler<'_, '_> {
                 g::ResourceRole::Middleware,
                 g::ResourceEntry::Middleware {},
             )?),
-            Binding::Transformers => Some(self.graph_resource(
-                "transactional-transformers",
+            Binding::ContinuousModels => Some(self.graph_resource(
+                "transactional-continuous-models",
                 g::ResourceRole::Component,
-                g::ResourceEntry::TransactionalTransformers {},
+                g::ResourceEntry::TransactionalContinuousModels {},
             )?),
             Binding::Inspection => Some(self.graph_resource(
                 "inspection",

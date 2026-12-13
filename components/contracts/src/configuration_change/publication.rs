@@ -25,7 +25,7 @@
 //! A node's properties are its record's fields in their stored form, so the
 //! change set loses nothing: `config` holds literals and unresolved
 //! references, never a resolved secret. A component's role is written as a
-//! definition names it (`source`, `transformer`, `reaction`, `service`,
+//! definition names it (`source`, `continuousModel`, `reaction`, `service`,
 //! `bootstrapProvider`); its author-named bindings (`storage`, `identity`,
 //! `delivery` and the rest) and a resource's declaration (`role`,
 //! `ownership`, `binding`) and entry (`kind` and its settings) are
@@ -44,8 +44,8 @@ use serde_json::{Map, Value};
 
 use super::{ChangeRecord, ComponentRecord, ConfigurationChange, ConfigurationOperation};
 use crate::{
-    ChangeOperation, ChangeSet, ChangeSetId, ChangeSetRef, ComponentId, ComponentRole,
-    ElementImage, GraphChangeCodec, Record, StreamId, UpdateSemantics,
+    ChangeOperation, ChangeSet, ChangeSetId, ChangeSetRef, ComponentId, ElementImage,
+    GraphChangeCodec, Record, StreamId, UpdateSemantics,
 };
 
 /// The label of a change's own node.
@@ -219,17 +219,6 @@ fn flatten(properties: &mut Map<String, Value>, field: &str) -> anyhow::Result<(
     Ok(())
 }
 
-/// The role as a definition names its section's members.
-fn role_name(role: ComponentRole) -> &'static str {
-    match role {
-        ComponentRole::Source => "source",
-        ComponentRole::Transformer => "transformer",
-        ComponentRole::Reaction => "reaction",
-        ComponentRole::Service => "service",
-        ComponentRole::BootstrapProvider => "bootstrapProvider",
-    }
-}
-
 impl Publication<'_> {
     fn reference(&self, key: &str) -> ElementReference {
         ElementReference::new(self.source.as_str(), key)
@@ -338,7 +327,7 @@ impl Publication<'_> {
                     "flows-to:{}:{}:{}:{}",
                     connection.producer,
                     hex(connection.output_port.as_str()),
-                    connection.consumer,
+                    connection.subscriber,
                     hex(connection.input_port.as_str())
                 );
                 vec![keyed(
@@ -347,7 +336,7 @@ impl Publication<'_> {
                         &key,
                         "FLOWS_TO",
                         connection.producer.as_str(),
-                        connection.consumer.as_str(),
+                        connection.subscriber.as_str(),
                         object(connection)?,
                     ),
                 )]
@@ -358,7 +347,7 @@ impl Publication<'_> {
     fn component(&self, component: &ComponentRecord) -> anyhow::Result<Vec<(String, Element)>> {
         let id = component.id.as_str();
         let mut properties = object(component)?;
-        properties.insert("role".into(), role_name(component.role).into());
+        properties.insert("role".into(), component.role.as_str().into());
         flatten(&mut properties, "bindings")?;
         let mut elements = vec![(id.to_owned(), self.node(id, "Component", properties))];
         let owner = format!("has-component:{id}");

@@ -80,7 +80,7 @@ impl DrasiLib {
         &self,
         query_name: &ComponentName,
     ) -> Result<QueryOutputMetricsSnapshot> {
-        let query_id = self.resolve_component_name(query_name, "query")?;
+        let query_id = self.resolve_component_name(query_name, "continuousModel")?;
         self.get_query_output_metrics_by_id(&query_id).await
     }
 

@@ -1,8 +1,8 @@
 # drasi-middleware-common
 
 The middleware implementation shared by the
-[`drasi.standard/middleware`](../transformers/middleware) and
-[`drasi.standard/view`](../transformers/view) transformers. It exports no
+[`drasi.standard/middleware`](../continuous-models/middleware) and
+[`drasi.standard/view`](../continuous-models/view) transformers. It exports no
 factories.
 
 - `STATELESS_KINDS`: the kinds both transformers declare (`decoder`, `map`,

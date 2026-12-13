@@ -12,7 +12,7 @@ fn generated(desired: &DesiredInstance, name: String) -> &DesiredComponent {
 #[test]
 fn a_request_allocates_the_scheduled_source_from_its_owner() {
     let definition = GraphDefinition::from_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ntransformers:\n  due: {kind: test/scheduled, inputs: [orders]}\n",
+        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  due: {kind: test/scheduled, inputs: [orders]}\n",
     )
     .unwrap();
     let factories = factories();
@@ -28,7 +28,7 @@ fn a_request_allocates_the_scheduled_source_from_its_owner() {
     // A recompile against the stored state keeps the generated ID, and
     // authored entries never match a generated component.
     let again = compile_against(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ntransformers:\n  due: {kind: test/scheduled, inputs: [orders]}\n",
+        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  due: {kind: test/scheduled, inputs: [orders]}\n",
         Some(&desired),
         &[],
     )
@@ -52,7 +52,7 @@ fn a_component_that_asks_for_scheduled_work_gets_a_scheduled_source() {
 version: 1
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   due: {kind: test/scheduled, inputs: [orders]}
 "#,
     )
@@ -125,7 +125,7 @@ transformers:
 
     // The source starts with the component it serves.
     let desired = compile_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ntransformers:\n  later: {kind: test/scheduled, inputs: [orders], autoStart: false}\n",
+        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  later: {kind: test/scheduled, inputs: [orders], autoStart: false}\n",
     )
     .unwrap();
     let later = id(&desired, "later");

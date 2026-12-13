@@ -12,7 +12,7 @@ fn query_plugin() -> &'static Arc<drasi_host_sdk::plugins::PluginLibrary> {
     static PLUGIN: OnceLock<Arc<drasi_host_sdk::plugins::PluginLibrary>> = OnceLock::new();
     PLUGIN.get_or_init(|| {
         drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_transformer_query::plugin().expect("query definition"),
+            drasi_continuous_query::plugin().expect("query definition"),
         )
         .expect("query ABI")
     })
@@ -130,7 +130,7 @@ pub async fn query_rows(core: &DrasiLib, query: &str) -> anyhow::Result<Vec<serd
 }
 
 /// A builder for an instance seeded from the graph definition `yaml`, whose
-/// queries are `drasi.query/indexed` transformers; the host's resolver
+/// queries are `drasi.query/indexed` continuous models; the host's resolver
 /// resolves the definition's resource entries.
 pub fn definition_builder(yaml: &str) -> drasi_lib::DrasiLibBuilder {
     drasi_lib::DrasiLib::builder()
@@ -139,7 +139,7 @@ pub fn definition_builder(yaml: &str) -> drasi_lib::DrasiLibBuilder {
         .with_definition_yaml(yaml)
 }
 
-/// A builder for an instance whose queries `DrasiLib::add_query` declares,
+/// A builder for an instance whose queries `DrasiLib::add_continuous_model` declares,
 /// and to which [`add_results_view`] can add results views.
 pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
     // Integration fixtures deliberately assemble preconstructed components with fixed IDs.

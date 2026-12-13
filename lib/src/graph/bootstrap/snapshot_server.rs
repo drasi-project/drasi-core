@@ -9,11 +9,11 @@ pub(super) fn accept_request(message: &PeerMessage) -> Option<&BootstrapRequest>
     let ControlNotification::BootstrapRequest(request) = &message.notification else {
         return None;
     };
-    if message.from != request.consumer {
+    if message.from != request.subscriber {
         log::warn!(
             "Ignoring bootstrap request from {} on behalf of {}",
             message.from,
-            request.consumer
+            request.subscriber
         );
         return None;
     }
@@ -81,7 +81,7 @@ impl ControlHandler for BootstrapSnapshotServer {
                 log::warn!(
                     "Bootstrap session {} for {} failed: {error:#}",
                     request.session,
-                    request.consumer
+                    request.subscriber
                 );
             }
         }

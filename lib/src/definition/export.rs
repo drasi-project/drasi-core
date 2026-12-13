@@ -147,6 +147,36 @@ pub(crate) fn export_owned(
     definition
 }
 
+/// The entry a definition writes for the component `id`, with the IDs the
+/// author wrote, or the refusals of what its entry cannot say. Unlike
+/// [`export`](fn@export), it does not depend on the other components.
+pub(crate) fn export_component(
+    desired: &DesiredInstance,
+    context: &CompileContext<'_>,
+    id: &g::ComponentId,
+) -> Result<ComponentEntry, ExportRefused> {
+    let mut exporter = Exporter::new(desired, context, ExportOptions::authored_ids(), None);
+    let component = exporter
+        .components
+        .get(id)
+        .copied()
+        .ok_or_else(|| ExportRefused {
+            items: vec![format!("component `{id}` is not part of the author's configuration")],
+        })?;
+    match exporter.component(component) {
+        Some(entry) if exporter.items.is_empty() => Ok(entry),
+        Some(_) => Err(ExportRefused {
+            items: exporter.items,
+        }),
+        None => Err(ExportRefused {
+            items: vec![format!(
+                "component `{}` is an object the program supplied, which has no kind",
+                component.name
+            )],
+        }),
+    }
+}
+
 struct Exporter<'a> {
     desired: &'a DesiredInstance,
     context: &'a CompileContext<'a>,
@@ -697,10 +727,10 @@ impl<'a> Exporter<'a> {
             } else {
                 None
             },
-            wait_for_readers: if topology.readiness_required.contains(id) {
+            wait_for_subscribers: if topology.readiness_required.contains(id) {
                 Some(true)
             } else {
-                authored(AuthoredField::WaitForReaders).then_some(false)
+                authored(AuthoredField::WaitForSubscribers).then_some(false)
             },
             isolation: record.and_then(|record| record.isolation.clone()),
         })
@@ -1270,7 +1300,7 @@ impl<'a> Exporter<'a> {
             );
             let id = producer.descriptor.id();
             let declared = super::stored_declaration(self.desired, &check, id);
-            !super::starts_after_readers(
+            !super::starts_after_subscribers(
                 self.desired,
                 self.context.factories,
                 declared.as_ref(),
@@ -1327,10 +1357,10 @@ impl<'a> Exporter<'a> {
                 policy.dynamically_replaceable,
                 defaults.dynamically_replaceable,
             ),
-            rebind_on_consumer_replace: flag(
-                S::RebindOnConsumerReplace,
-                policy.rebind_on_consumer_replace,
-                defaults.rebind_on_consumer_replace,
+            rebind_on_subscriber_replace: flag(
+                S::RebindOnSubscriberReplace,
+                policy.rebind_on_subscriber_replace,
+                defaults.rebind_on_subscriber_replace,
             ),
             activation: self.setting(
                 edge,

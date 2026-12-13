@@ -390,12 +390,12 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         assert!(control.advance_to(8999, WAIT).await.is_err());
         assert!(control.advance_to(u64::MAX, WAIT).await.is_err());
         assert_eq!(control.now(), 9000);
-        core.stop_query_by_name(
+        core.stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .await?;
         assert!(control.wake(WAIT).await.is_err());
-        core.start_query_by_name(
+        core.start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .await?;
@@ -808,11 +808,11 @@ datetime.realtime().epochMillis AS logicalTime";
             assert!(!error.to_string().contains("timed out"));
             let repeated = control.wake(WAIT).await.unwrap_err();
             assert!(format!("{repeated:#}").contains(message), "{repeated:#}");
-            core.stop_query_by_name(
+            core.stop_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .await?;
-            core.start_query_by_name(
+            core.start_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .await?;

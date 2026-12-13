@@ -46,7 +46,7 @@ fn stage_descriptor(role: ComponentRole) -> ComponentDescriptor {
             &[],
             &["out"],
         ),
-        ComponentRole::Transformer => descriptor(
+        ComponentRole::ContinuousModel => descriptor(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
                 .expect("fixture UUID"),
             &["in"],
@@ -131,7 +131,7 @@ impl EnvelopeSource for Stage {
 }
 
 #[async_trait]
-impl Transformer for Stage {
+impl ContinuousModel for Stage {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         assert!(self.running);
         assert_eq!(input.port, port("in"));
@@ -209,7 +209,7 @@ impl ComponentFactory for Factory {
         let stage = Box::new(Stage::new(role, self.evidence.clone()));
         Ok(match role {
             ComponentRole::Source => ConstructedComponent::source(stage),
-            ComponentRole::Transformer => ConstructedComponent::transformer(stage),
+            ComponentRole::ContinuousModel => ConstructedComponent::continuous_model(stage),
             ComponentRole::Reaction => ConstructedComponent::reaction(stage),
             ComponentRole::Service | ComponentRole::BootstrapProvider => {
                 unreachable!("synthetic pipeline roles")
@@ -226,7 +226,7 @@ async fn matrix() {
                 let evidence = Arc::new(Evidence::default());
                 let mut builder = Graph::builder("foundation-matrix");
                 for (bit, role) in
-                    [ComponentRole::Source, ComponentRole::Transformer, ComponentRole::Reaction]
+                    [ComponentRole::Source, ComponentRole::ContinuousModel, ComponentRole::Reaction]
                         .into_iter()
                         .enumerate()
                 {
@@ -236,7 +236,7 @@ async fn matrix() {
                         let stage = Box::new(Stage::new(role, evidence.clone()));
                         builder = match role {
                             ComponentRole::Source => builder.source(name, stage),
-                            ComponentRole::Transformer => builder.transformer(name, stage),
+                            ComponentRole::ContinuousModel => builder.continuous_model(name, stage),
                             ComponentRole::Reaction => builder.reaction(name, stage),
                             ComponentRole::Service | ComponentRole::BootstrapProvider => {
                                 unreachable!()

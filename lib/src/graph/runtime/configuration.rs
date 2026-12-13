@@ -225,7 +225,7 @@ impl Runtime {
     ) -> anyhow::Result<crate::management::AcceptanceReceipt> {
         let kind = match kind {
             "source" => "source",
-            "query" => "query",
+            "continuousModel" => "continuousModel",
             "reaction" => "reaction",
             _ => anyhow::bail!("unsupported component kind {kind}"),
         };
@@ -233,7 +233,7 @@ impl Runtime {
         let publication = control.registry_snapshot();
         let observed = self.component_observation_at(&publication, id, kind)?;
         let id = id.clone();
-        let members = if kind == "query" {
+        let members = if Self::is_query_at(&publication, &id) {
             graph_query::query_members(&publication, &id)
         } else {
             BTreeMap::from([(id.clone(), observed.generation)])

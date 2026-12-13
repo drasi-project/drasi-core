@@ -15,7 +15,7 @@ default = []
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.2.0"
+abi-version = "0.3.0"
 kind = "source-http"
 
 [dependencies]

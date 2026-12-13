@@ -34,8 +34,8 @@ use crate::graph::{
 const KINDS: [(ComponentRole, &str); 5] = [
     (ComponentRole::Source, "drasi.lib/application-source"),
     (
-        ComponentRole::Transformer,
-        "drasi.lib/application-transformer",
+        ComponentRole::ContinuousModel,
+        "drasi.lib/application-continuous-model",
     ),
     (ComponentRole::Reaction, "drasi.lib/application-reaction"),
     (

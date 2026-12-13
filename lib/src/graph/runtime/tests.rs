@@ -246,7 +246,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
         .unwrap()
         .iter()
         .any(|entry| entry.id == source_id));
-    let queries = core.list_queries().await.unwrap();
+    let queries = core.list_continuous_models().await.unwrap();
     assert_eq!(queries.len(), 1);
     assert_eq!(queries[0].id, query_id);
     assert_eq!(
@@ -264,23 +264,36 @@ async fn graph_registry_is_authoritative_for_owned_components() {
     assert_eq!(reactions[0].status, ComponentStatus::Added);
     core.get_source_info_by_id(&source_id).await.unwrap();
     assert_eq!(
-        core.get_query_info_by_id(&query_id).await.unwrap().status,
+        core.get_continuous_model_info_by_id(&query_id)
+            .await
+            .unwrap()
+            .status,
         ComponentStatus::Added
     );
     core.get_reaction_info_by_id(&reaction_id).await.unwrap();
     assert!(core.get_source_info_by_id(&query_id).await.is_err());
     assert_eq!(
-        core.get_query_config_by_id(&query_id).await.unwrap().inputs[0]
+        core.get_continuous_model_config_by_id(&query_id)
+            .await
+            .unwrap()
+            .into_query()
+            .expect("query form")
+            .inputs[0]
             .component
             .as_id(),
         Some(&source_id)
     );
-    assert_eq!(core.current_config().await.unwrap().queries.len(), 1);
+    assert_eq!(
+        core.current_config().await.unwrap().continuous_models.len(),
+        1
+    );
     core.get_query_output_metrics_by_id(&query_id)
         .await
         .unwrap();
     core.subscribe_source_logs_by_id(&source_id).await.unwrap();
-    core.subscribe_query_logs_by_id(&query_id).await.unwrap();
+    core.subscribe_continuous_model_logs_by_id(&query_id)
+        .await
+        .unwrap();
     core.subscribe_reaction_logs_by_id(&reaction_id)
         .await
         .unwrap();
@@ -289,24 +302,29 @@ async fn graph_registry_is_authoritative_for_owned_components() {
         .sources
         .iter()
         .any(|source| source.id == source_id.clone()));
-    assert_eq!(snapshot.queries.len(), 1);
+    assert_eq!(snapshot.continuous_models.len(), 1);
     assert_eq!(snapshot.reactions.len(), 1);
     assert!(snapshot.edges.iter().any(|edge| {
         edge.from == GraphEntityId::Component(source_id.clone())
             && edge.to == GraphEntityId::Component(query_id.clone())
     }));
-    core.start_query_by_id(&query_id).await.unwrap();
+    core.start_continuous_model_by_id(&query_id).await.unwrap();
     core.start_reaction_by_id(&reaction_id).await.unwrap();
     reaction.wait_started().await.unwrap();
     assert_eq!(
-        core.get_query_config_by_id(&query_id).await.unwrap().inputs[0]
+        core.get_continuous_model_config_by_id(&query_id)
+            .await
+            .unwrap()
+            .into_query()
+            .expect("query form")
+            .inputs[0]
             .component
             .as_id(),
         Some(&source_id)
     );
     assert!(core.remove_source_by_id(&source_id).await.is_err());
     core.remove_reaction_by_id(&reaction_id).await.unwrap();
-    core.remove_query_by_id(&query_id).await.unwrap();
+    core.remove_continuous_model_by_id(&query_id).await.unwrap();
     core.remove_source_by_id(&source_id).await.unwrap();
     core.shutdown().await.unwrap();
 }
@@ -347,14 +365,14 @@ async fn public_operations_share_the_single_graph_runtime() {
         1
     );
     core.list_sources().await.unwrap();
-    core.list_queries().await.unwrap();
+    core.list_continuous_models().await.unwrap();
     core.list_reactions().await.unwrap();
     core.get_source_info_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     )
     .await
     .unwrap();
-    core.get_query_info_by_name(
+    core.get_continuous_model_info_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -382,7 +400,7 @@ async fn public_operations_share_the_single_graph_runtime() {
     )
     .await
     .unwrap();
-    core.subscribe_query_logs_by_name(
+    core.subscribe_continuous_model_logs_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -397,7 +415,7 @@ async fn public_operations_share_the_single_graph_runtime() {
     )
     .await
     .unwrap();
-    core.subscribe_query_events_by_name(
+    core.subscribe_continuous_model_events_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -414,7 +432,7 @@ async fn public_operations_share_the_single_graph_runtime() {
     .unwrap()
     .collect::<Vec<_>>()
     .await;
-    core.get_query_events_by_name(
+    core.get_continuous_model_events_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -433,7 +451,7 @@ async fn public_operations_share_the_single_graph_runtime() {
         .unwrap()
         .collect::<Vec<_>>()
         .await;
-    core.all_query_events()
+    core.all_continuous_model_events()
         .await
         .unwrap()
         .collect::<Vec<_>>()
@@ -444,7 +462,7 @@ async fn public_operations_share_the_single_graph_runtime() {
         .collect::<Vec<_>>()
         .await;
     core.all_events().await.unwrap().collect::<Vec<_>>().await;
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -464,11 +482,13 @@ async fn public_operations_share_the_single_graph_runtime() {
     core.start().await.unwrap();
     core.stop().await.unwrap();
     let unchanged = core
-        .get_query_config_by_name(&ComponentName::try_new("query").unwrap())
+        .get_continuous_model_config_by_name(&ComponentName::try_new("query").unwrap())
         .await
         .unwrap()
+        .into_query()
+        .expect("query form")
         .into_authoring();
-    core.update_query_by_name(
+    core.update_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         unchanged,
     )
@@ -479,7 +499,7 @@ async fn public_operations_share_the_single_graph_runtime() {
     )
     .await
     .unwrap();
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -551,7 +571,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
     snapshot.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_fixtures::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
-        kind: Some(crate::ComponentSemanticKind::Query),
+        kind: Some(crate::ComponentSemanticKind::ContinuousQuery),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -573,9 +593,9 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
         .unwrap(),
         ComponentStatus::Added
     );
-    assert!(core.list_queries().await.unwrap().is_empty());
+    assert!(core.list_continuous_models().await.unwrap().is_empty());
     assert!(core
-        .get_query_status_by_name(
+        .get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("phantom").expect("fixture component name")
         )
         .await
@@ -587,7 +607,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
         .await
         .is_err());
     assert!(core
-        .subscribe_query_logs_by_name(
+        .subscribe_continuous_model_logs_by_name(
             &drasi_core_types::ComponentName::try_new("phantom").expect("fixture component name")
         )
         .await
@@ -596,7 +616,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
         .snapshot_configuration()
         .await
         .unwrap()
-        .queries
+        .continuous_models
         .is_empty());
     assert!(!core
         .graph()
@@ -616,7 +636,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
     detached.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_fixtures::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
-        kind: Some(crate::ComponentSemanticKind::Query),
+        kind: Some(crate::ComponentSemanticKind::ContinuousQuery),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -694,14 +714,21 @@ async fn graph_activation_policy_controls_default_startup_and_configuration_read
     );
     assert!(
         !core
-            .get_query_config_by_name(
+            .get_continuous_model_config_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
             )
             .await
             .unwrap()
+            .into_query()
+            .expect("query form")
             .auto_start
     );
-    assert!(!core.current_config().await.unwrap().queries[0].auto_start);
+    assert!(
+        !core.current_config().await.unwrap().continuous_models[0]
+            .as_query()
+            .unwrap()
+            .auto_start
+    );
     let snapshot = core.snapshot_configuration().await.unwrap();
     assert!(
         !snapshot
@@ -711,7 +738,13 @@ async fn graph_activation_policy_controls_default_startup_and_configuration_read
             .unwrap()
             .auto_start
     );
-    assert!(!snapshot.queries[0].config.auto_start);
+    assert!(
+        !snapshot.continuous_models[0]
+            .query
+            .as_ref()
+            .unwrap()
+            .auto_start
+    );
     core.shutdown().await.unwrap();
 }
 
@@ -773,7 +806,7 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
         .await
         .unwrap();
     let query = core
-        .add_query_with_handle(config(
+        .add_continuous_model_with_handle(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
@@ -785,9 +818,11 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
     let later = crate::ComponentName::try_new("later").unwrap();
     assert_waiting_for(&core, &query, &later).await;
     assert_eq!(
-        core.get_query_config_by_id(query.id())
+        core.get_continuous_model_config_by_id(query.id())
             .await
             .unwrap()
+            .into_query()
+            .expect("query form")
             .inputs[0]
             .component,
         crate::config::ComponentReference::by_name(later.clone()),
@@ -865,7 +900,7 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
         .await
         .unwrap();
     assert!(cascade.removed().contains(query.id()));
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1266,23 +1301,25 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
         None,
     );
     invalid.query = "this is not a query".into();
-    core.add_query(invalid.clone()).await.unwrap();
+    core.add_continuous_model(invalid.clone()).await.unwrap();
     let handle = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
-        "query",
+        "continuousModel",
     )
     .await;
     assert_creation_failed(&core, &handle, "").await;
     let query = core
-        .get_query_config_by_name(
+        .get_continuous_model_config_by_name(
             &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
         )
         .await
-        .unwrap();
+        .unwrap()
+        .into_query()
+        .expect("query form");
     assert_eq!(query.query, invalid.query);
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name")
         )
         .await
@@ -1313,13 +1350,13 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
         .wait_created()
         .await
         .unwrap();
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
     )
     .await
     .unwrap();
     assert!(core
-        .get_query_config_by_name(
+        .get_continuous_model_config_by_name(
             &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name")
         )
         .await
@@ -1383,20 +1420,29 @@ async fn query_validation_failures_remain_on_declared_nodes() {
         let query = query.with_assigned_id(handle.id().clone());
         assert_creation_failed(&core, &handle, message).await;
         assert_eq!(
-            serde_json::to_value(core.get_query_config_by_name(&query.name).await.unwrap())
-                .unwrap(),
+            serde_json::to_value(
+                core.get_continuous_model_config_by_name(&query.name)
+                    .await
+                    .unwrap()
+                    .into_query()
+                    .expect("query form")
+            )
+            .unwrap(),
             serde_json::to_value(&query).unwrap(),
         );
-        tokio::time::timeout(Duration::from_secs(3), core.remove_query_by_id(&query.id))
-            .await
-            .unwrap_or_else(|error| {
-                panic!(
-                    "removing {} stalled: {error}; node={:?}",
-                    query.name,
-                    handle.observed()
-                )
-            })
-            .unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            core.remove_continuous_model_by_id(&query.id),
+        )
+        .await
+        .unwrap_or_else(|error| {
+            panic!(
+                "removing {} stalled: {error}; node={:?}",
+                query.name,
+                handle.observed()
+            )
+        })
+        .unwrap();
     }
     let valid = core
         .component_by_name(
@@ -1426,10 +1472,13 @@ async fn query_constructor_validation_happens_after_declaration() {
         None,
     );
     invalid.query = "this is not a query".into();
-    let handle = core.add_query_with_handle(invalid).await.unwrap();
+    let handle = core
+        .add_continuous_model_with_handle(invalid)
+        .await
+        .unwrap();
     assert_creation_failed(&core, &handle, "").await;
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
         )
         .await
@@ -1440,15 +1489,20 @@ async fn query_constructor_validation_happens_after_declaration() {
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         None,
     );
-    core.remove_query_by_id(handle.id()).await.unwrap();
-    let replacement = core.add_query_with_handle(corrected).await.unwrap();
+    core.remove_continuous_model_by_id(handle.id())
+        .await
+        .unwrap();
+    let replacement = core
+        .add_continuous_model_with_handle(corrected)
+        .await
+        .unwrap();
     replacement.wait_created().await.unwrap();
     assert_ne!(handle.id(), replacement.id());
     assert!(matches!(
         handle.wait_created().await,
         Err(GraphError::StaleGeneration)
     ));
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1463,7 +1517,7 @@ async fn missing_dependencies_wait_and_are_created_when_available() {
         .build()
         .await
         .unwrap();
-    core.add_query(config(
+    core.add_continuous_model(config(
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
     ))
@@ -1472,7 +1526,7 @@ async fn missing_dependencies_wait_and_are_created_when_available() {
     let query = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        "query",
+        "continuousModel",
     )
     .await;
     assert_waiting_for(
@@ -1506,7 +1560,7 @@ async fn missing_dependencies_wait_and_are_created_when_available() {
         query.observed().unwrap().lifecycle,
         ComponentLifecycle::Stopped
     );
-    core.add_query_with_handle(config(
+    core.add_continuous_model_with_handle(config(
         drasi_core_types::ComponentName::try_new("missing-query").expect("fixture component name"),
         None,
     ))
@@ -1515,7 +1569,7 @@ async fn missing_dependencies_wait_and_are_created_when_available() {
     .wait_created()
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("missing-query").expect("fixture component name"),
     )
     .await
@@ -1591,17 +1645,20 @@ async fn pending_initialization_does_not_block_addition_or_removal() {
     )
     .auto_start(false)
     .build();
-    let invalid = tokio::time::timeout(Duration::from_secs(3), core.add_query_with_handle(invalid))
-        .await
-        .expect("a pending initializer must not block accepting another definition")
-        .unwrap();
+    let invalid = tokio::time::timeout(
+        Duration::from_secs(3),
+        core.add_continuous_model_with_handle(invalid),
+    )
+    .await
+    .expect("a pending initializer must not block accepting another definition")
+    .unwrap();
     assert_waiting_for(
         &core,
         &invalid,
         &drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
     )
     .await;
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("invalid-dependency")
             .expect("fixture component name"),
     )
@@ -1799,7 +1856,7 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
 async fn duplicate_additions_are_rejected_without_replacing_the_declared_node() {
     let core = builder().build().await.unwrap();
     let query = core
-        .add_query_with_handle(config(
+        .add_continuous_model_with_handle(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None,
         ))
@@ -1808,7 +1865,7 @@ async fn duplicate_additions_are_rejected_without_replacing_the_declared_node() 
     let runtime = core.graph_runtime.as_ref();
     let revision = runtime.inspector().unwrap().snapshot().desired.revision;
     assert!(core
-        .add_query(config(
+        .add_continuous_model(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None
         ))
@@ -1828,7 +1885,7 @@ async fn duplicate_additions_are_rejected_without_replacing_the_declared_node() 
         component_handle(
             &core,
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            "query"
+            "continuousModel"
         )
         .await
         .generation(),
@@ -1851,7 +1908,7 @@ async fn rejected_query_errors_retain_graph_owned_cleanup() {
     let existing = core.add_component_fixture(source).await.unwrap();
     existing.wait_created().await.unwrap();
     let query = core
-        .add_query_with_handle(config(
+        .add_continuous_model_with_handle(config(
             drasi_core_types::ComponentName::try_new("taken").expect("fixture component name"),
             None,
         ))
@@ -1860,7 +1917,7 @@ async fn rejected_query_errors_retain_graph_owned_cleanup() {
     assert!(
         matches!(query.downcast_ref::<GraphError>(), Some(GraphError::DuplicateComponentName { existing: conflict }) if &conflict.id == existing.id())
     );
-    assert!(core.list_queries().await.unwrap().is_empty());
+    assert!(core.list_continuous_models().await.unwrap().is_empty());
     core.shutdown().await.unwrap();
 }
 
@@ -2015,7 +2072,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         Some(crate::indexes::StorageBackendRef::Named("secondary".into()));
     // Moving the query to another index store is a state change: the query
     // is built again over the new store, with its data reset (7.3).
-    core.update_query_by_name(
+    core.update_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         replacement,
     )
@@ -2178,7 +2235,7 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     assert!(inventory.links.iter().all(|link| link.from != link.to));
     // This inventory fixture retains processing state when withdrawing its definition.
     core.graph_runtime
-        .remove_owned(&query_id, "query")
+        .remove_owned(&query_id, "continuousModel")
         .await
         .unwrap();
     let after = core.inspect_inventory().await.unwrap();
@@ -2463,20 +2520,20 @@ async fn default_builder_is_and_preserves_public_result_signatures() {
         None,
     );
     invalid.query = "this is not a query".into();
-    let result: crate::Result<()> = core.add_query(invalid).await;
+    let result: crate::Result<()> = core.add_continuous_model(invalid).await;
     result.unwrap();
     assert!(core
-        .start_query_by_name(
+        .start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name")
         )
         .await
         .is_err());
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
     )
     .await
     .unwrap();
-    core.add_query(config(
+    core.add_continuous_model(config(
         drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
         Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
     ))
@@ -2493,19 +2550,19 @@ async fn default_builder_is_and_preserves_public_result_signatures() {
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     )
     .await;
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
     )
     .await
     .unwrap();
-    assert!(core.list_queries().await.unwrap().is_empty());
+    assert!(core.list_continuous_models().await.unwrap().is_empty());
     core.add_graph_source("source")
         .await
         .unwrap()
         .wait_created()
         .await
         .unwrap();
-    core.add_query(config(
+    core.add_continuous_model(config(
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
     ))
@@ -2848,9 +2905,11 @@ async fn source_retirement_rejects_bound_queries_without_retargeting_by_name() {
     assert_eq!(core.desired_configuration().unwrap(), before);
     assert_eq!(component_id_by_name(&core, "source"), source_id);
     assert_eq!(
-        core.get_query_config_by_name(&ComponentName::try_new("query").unwrap())
+        core.get_continuous_model_config_by_name(&ComponentName::try_new("query").unwrap())
             .await
             .unwrap()
+            .into_query()
+            .expect("query form")
             .inputs[0]
             .component
             .as_id(),
@@ -2861,7 +2920,7 @@ async fn source_retirement_rejects_bound_queries_without_retargeting_by_name() {
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -2909,9 +2968,9 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
     let old_reaction = component_id_by_name(&core, "reaction");
     let old_q1 = component_id_by_name(&core, "q1");
     core.remove_reaction_by_id(&old_reaction).await.unwrap();
-    core.remove_query_by_id(&old_q1).await.unwrap();
+    core.remove_continuous_model_by_id(&old_q1).await.unwrap();
     let q1 = core
-        .add_query_with_handle(config(
+        .add_continuous_model_with_handle(config(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             Some(drasi_core_types::ComponentName::try_new("b").expect("fixture component name")),
         ))
@@ -2930,13 +2989,13 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
         .unwrap();
     reaction.wait_created().await.unwrap();
     assert_ne!(reaction.id(), &old_reaction);
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await
     .unwrap();
     core.add_graph_source("a").await.unwrap();
-    core.add_query(config(
+    core.add_continuous_model(config(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         Some(drasi_core_types::ComponentName::try_new("a").expect("fixture component name")),
     ))
@@ -3087,9 +3146,9 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
     .await
     .unwrap();
     let old_id = component_id_by_name(&core, "query");
-    core.remove_query_by_id(&old_id).await.unwrap();
+    core.remove_continuous_model_by_id(&old_id).await.unwrap();
     let replacement = core
-        .add_query_with_handle(config(
+        .add_continuous_model_with_handle(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None,
         ))
@@ -3099,7 +3158,7 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
     assert_ne!(replacement.id(), &old_id);
     assert!(old.start().await.is_err());
     let mut events = core.subscribe_all_component_events();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -3124,7 +3183,7 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
             if input.starts_with(query_id.as_str()) && results.is_empty()
     )));
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
         )
         .await
@@ -3269,7 +3328,7 @@ async fn quiescing_a_query_pauses_its_independently_driven_graph() {
         .await
         .unwrap();
     core.start().await.unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -3291,7 +3350,7 @@ async fn quiescing_a_query_pauses_its_independently_driven_graph() {
     let query = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        "query",
+        "continuousModel",
     )
     .await;
     let selected = GraphSelection::Exact(vec![query.id().clone()]);

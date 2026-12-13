@@ -11,8 +11,8 @@ use crate::PluginReaction as EnvelopeReaction;
 // The export tests construct definitions from the authoring API.
 #[cfg(test)]
 use crate::{
-    definition::Factory, PluginComponent, PluginService, PluginSource as EnvelopeSource,
-    PluginTransformer as Transformer,
+    definition::Factory, PluginComponent, PluginContinuousModel as ContinuousModel, PluginService,
+    PluginSource as EnvelopeSource,
 };
 #[cfg(test)]
 use drasi_contracts::PluginIdentity;

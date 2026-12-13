@@ -252,8 +252,12 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         let mut expected = config.clone().with_assigned_id(query_id.clone());
         expected.inputs[0].component = drasi_lib::config::ComponentReference::by_id(source_id);
         anyhow::ensure!(
-            serde_json::to_value(core.get_query_config_by_name(&component_name()?).await?,)?
-                == serde_json::to_value(&expected)?,
+            serde_json::to_value(
+                core.get_continuous_model_config_by_name(&component_name()?)
+                    .await?
+                    .into_query()
+                    .expect("query form"),
+            )? == serde_json::to_value(&expected)?,
             "query configuration changed during construction"
         );
         anyhow::ensure!(
@@ -268,8 +272,10 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         total(&core, 5.0)
             .await
             .context("unexpected query results")?;
-        core.stop_query_by_name(&component_name()?).await?;
-        core.start_query_by_name(&component_name()?).await?;
+        core.stop_continuous_model_by_name(&component_name()?)
+            .await?;
+        core.start_continuous_model_by_name(&component_name()?)
+            .await?;
         emit(&sender, 7, 2).await?;
         total(&core, 7.0)
             .await
@@ -290,7 +296,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         later.id = None;
         later.name = drasi_core_types::ComponentName::try_new("later-query")
             .expect("fixture component name");
-        let later_handle = core.add_query_with_handle(later).await?;
+        let later_handle = core.add_continuous_model_with_handle(later).await?;
         tokio::time::timeout(Duration::from_secs(5), later_handle.wait_started()).await??;
         let later_id = core
             .component_by_name(&ComponentName::try_new("later-query")?)?
@@ -316,7 +322,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         let mut changed = config.clone();
         changed.query =
             "MATCH (n:PluginItem) WHERE n.value > 8 RETURN sum(n.value) AS total".into();
-        core.update_query_by_name(&component_name()?, changed.clone())
+        core.update_continuous_model_by_name(&component_name()?, changed.clone())
             .await?;
         core.component_by_name(&component_name()?)?
             .wait_started()
@@ -344,11 +350,12 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
                 .generation(),
             sibling_generation
         );
-        core.stop_query_by_name(&component_name()?).await?;
+        core.stop_continuous_model_by_name(&component_name()?)
+            .await?;
         changed.query =
             "MATCH (n:PluginItem) WHERE n.value > 10 RETURN sum(n.value) AS total".into();
         changed.auto_start = true;
-        core.update_query_by_name(&component_name()?, changed.clone())
+        core.update_continuous_model_by_name(&component_name()?, changed.clone())
             .await?;
         assert_eq!(
             core.component_by_name(&component_name()?)?
@@ -357,7 +364,8 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             ComponentLifecycle::Stopped
         );
         assert!(core.desired_configuration()?.pending_updates.is_empty());
-        core.start_query_by_name(&component_name()?).await?;
+        core.start_continuous_model_by_name(&component_name()?)
+            .await?;
         core.component_by_name(&component_name()?)?
             .wait_started()
             .await?;
@@ -365,7 +373,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         emit(&sender, 11, 5).await?;
         total(&core, 11.0).await?;
         let generation = core.component_by_name(&component_name()?)?.generation();
-        core.update_query_by_name(&component_name()?, changed)
+        core.update_continuous_model_by_name(&component_name()?, changed)
             .await?;
         assert_eq!(
             core.component_by_name(&component_name()?)?.generation(),
@@ -536,12 +544,14 @@ async fn configured_non_atomic_query() -> Result<()> {
                 .implementation
                 .name
                 .as_ref(),
-            drasi_transformer_query::QUERY_INDEXED,
+            drasi_continuous_query::QUERY_INDEXED,
         );
         emit(&sender, 5, 1).await?;
         total(&core, 5.0).await?;
-        core.stop_query_by_name(&component_name()?).await?;
-        core.start_query_by_name(&component_name()?).await?;
+        core.stop_continuous_model_by_name(&component_name()?)
+            .await?;
+        core.start_continuous_model_by_name(&component_name()?)
+            .await?;
         emit(&sender, 7, 2).await?;
         total(&core, 7.0).await?;
         Ok::<(), anyhow::Error>(())
@@ -646,8 +656,10 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
             rows.len() == 1 && rows[0]["expired"] == true,
             "missing expiry result: {rows:?}"
         );
-        core.stop_query_by_name(&component_name()?).await?;
-        core.start_query_by_name(&component_name()?).await?;
+        core.stop_continuous_model_by_name(&component_name()?)
+            .await?;
+        core.start_continuous_model_by_name(&component_name()?)
+            .await?;
         let reopened = clock.wake(Duration::from_secs(5)).await?;
         anyhow::ensure!(
             reopened.physical_time_ms == 2000
@@ -655,7 +667,8 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
                 && reopened.output_generation == due.output_generation,
             "clock or output frontier changed across restart: {reopened:?}"
         );
-        core.remove_query_by_name(&component_name()?).await?;
+        core.remove_continuous_model_by_name(&component_name()?)
+            .await?;
         anyhow::ensure!(
             clock.wake(Duration::from_secs(5)).await.is_err(),
             "removed query retained a live test-control endpoint"

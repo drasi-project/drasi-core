@@ -22,8 +22,8 @@
 # Note: the RocksDB index resource (GPU_STATE_DIR, 64 MiB budget) becomes store gpu-db-indexes for input-configuration and
 #   the postgres source, whose progress (the program's source_progress, shared with the query) must be durable. All
 #   other state is memory.
-# Note: queries load their inputs' current state (the volatile lab transformers keep none, so theirs is empty); the lab,
-#   policy and optimization transformers take no baseline and skip their inputs' state (`bootstrap: none`), as in the
+# Note: queries load their inputs' current state (the volatile lab continuous models keep none, so theirs is empty); the lab,
+#   Continuous Policies and Continuous Optimizers take no baseline and skip their inputs' state (`bootstrap: none`), as in the
 #   original; configuration gets its baseline from the host.
 # Note: dropped the generated plumbing: the query-results and database-results outlets, the two query catalogs and the
 #   memory index resource; gpu-ui-output-snapshots (the nine ui-* outputs, 5 s, 16 readers) becomes defaults.snapshots.
@@ -39,10 +39,10 @@
 #   and gpu-query-log (GPU_LAB_LOG_QUERIES set; its value selected its inputs) are left out. A definition has no switch
 #   that leaves a component out and no inputs chosen by pattern (3.15), and diagnostic-envelopes, an application reaction
 #   with two input ports (graph and query), has no form: an application reaction has the one input port `in` (3.12).
-# Note: the program writes the policy transformer's settings in snake_case (rego_version, output_label,
+# Note: the program writes the Continuous Policy's settings in snake_case (rego_version, output_label,
 #   copy_input_properties, output_properties, on_error, timeout_ms; shared/crates/contracts/src/policy.rs,
 #   shared/crates/server/src/plugins.rs), which the current plugin refuses; the seed uses its camelCase keys.
-# Note: the policy module sources must match shared/policies/*.rego exactly: the planner compares the policy transformer's
+# Note: the policy module sources must match shared/policies/*.rego exactly: the planner compares the Continuous Policy's
 #   policy_hash with gpu_contracts::policy::bundle_hash(). That function still hashes the key rego_version, while the
 #   plugin hashes regoVersion (src/policy.rs), so the two differ until the program follows the plugin.
 # Note: YAML anchors share the join sets and constraints that the code shares (cluster_settings, execution_settings, constraints).
@@ -107,7 +107,7 @@ sources:
 bootstrapProviders:
   postgres-bootstrap:
     kind: drasi.postgres/coordinated-bootstrap
-transformers:
+continuousModels:
   # One aggregate row of {table, value} records from every published table, persisted with its source position.
   input-configuration:
     kind: drasi.query/indexed

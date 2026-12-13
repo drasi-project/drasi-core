@@ -206,7 +206,9 @@ fn graph_with_reactions(
             participants.clone(),
             ResourceHandle::new(
                 ResourceRole::Component,
-                Arc::new(TransactionalTransformerRegistryResource(registry.clone())),
+                Arc::new(TransactionalContinuousModelRegistryResource(
+                    registry.clone(),
+                )),
             ),
         )?
         .source(
@@ -220,7 +222,7 @@ fn graph_with_reactions(
         .component(
             name("transaction"),
             definition.specification(&registry, participants, indexes.clone())?,
-            Arc::new(TransactionTransformerFactory::default()),
+            Arc::new(TransactionModelFactory::default()),
         )
         .connect(
             edge("stable", "transaction"),
@@ -274,45 +276,44 @@ pub(super) fn delivery_reaction_plugin() -> Result<Arc<PluginLibrary>> {
     plugins::load(path).map_err(anyhow::Error::from)
 }
 
-async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Result<()> {
+async fn separately_loaded_continuous_model_removes_only_its_owned_state_case() -> Result<()> {
     let plugin = delivery_reaction_plugin()?;
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "fixture/stateful-transformer"
-        })
-        .context("missing stateful transformer in recovery fixture")?;
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "fixture/stateful-model")
+        .context("missing stateful continuous model in recovery fixture")?;
     let directory = directory()?;
     let state_file = directory.path().join("component-state");
     let unrelated = directory.path().join("unrelated-state");
     std::fs::write(&state_file, b"owned")?;
     std::fs::write(&unrelated, b"unrelated")?;
 
-    let mut transformer =
-        factory.create_component(id("stateful"), json!({"state_file": state_file}))?;
-    transformer.initialize(&crate::hooks::initialize()).await?;
-    transformer.start(&crate::hooks::start()).await?;
-    assert!(transformer.dispose(&crate::hooks::erase()).await.is_err());
+    let mut model = factory.create_component(id("stateful"), json!({"state_file": state_file}))?;
+    model.initialize(&crate::hooks::initialize()).await?;
+    model.start(&crate::hooks::start()).await?;
+    assert!(model.dispose(&crate::hooks::erase()).await.is_err());
     assert!(state_file.exists());
-    transformer.stop(&crate::hooks::stop()).await?;
+    model.stop(&crate::hooks::stop()).await?;
     assert!(state_file.exists(), "plain stop must preserve state");
-    transformer.dispose(&crate::hooks::erase()).await?;
+    model.dispose(&crate::hooks::erase()).await?;
     assert!(!state_file.exists());
     assert_eq!(std::fs::read(&unrelated)?, b"unrelated");
-    transformer.dispose(&crate::hooks::erase()).await?;
-    assert!(transformer.start(&crate::hooks::start()).await.is_err());
+    model.dispose(&crate::hooks::erase()).await?;
+    assert!(model.start(&crate::hooks::start()).await.is_err());
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn separately_loaded_transformer_removes_only_its_owned_state_current_thread() -> Result<()> {
-    separately_loaded_transformer_removes_only_its_owned_state_case().await
+async fn separately_loaded_continuous_model_removes_only_its_owned_state_current_thread(
+) -> Result<()> {
+    separately_loaded_continuous_model_removes_only_its_owned_state_case().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn separately_loaded_transformer_removes_only_its_owned_state_multi_thread() -> Result<()> {
-    separately_loaded_transformer_removes_only_its_owned_state_case().await
+async fn separately_loaded_continuous_model_removes_only_its_owned_state_multi_thread() -> Result<()>
+{
+    separately_loaded_continuous_model_removes_only_its_owned_state_case().await
 }
 
 async fn delivery_channels(

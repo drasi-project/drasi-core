@@ -260,7 +260,7 @@ impl Component for Arithmetic {
 }
 
 #[async_trait]
-impl Transformer for Arithmetic {
+impl ContinuousModel for Arithmetic {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let annotated = input.envelope.append_context(ContextEntry::try_new(
             self.descriptor.id().clone(),
@@ -342,11 +342,11 @@ async fn run_pipeline(with_transforms: bool) -> anyhow::Result<()> {
         .bind_stream(endpoint("source", "out")?, StreamId::try_new("source/out")?);
     let edges = if with_transforms {
         builder = builder
-            .transformer(
+            .continuous_model(
                 ComponentName::try_new("double")?,
                 Box::new(Arithmetic::new("double", 2, 0)?),
             )
-            .transformer(
+            .continuous_model(
                 ComponentName::try_new("add-one")?,
                 Box::new(Arithmetic::new("add-one", 1, 1)?),
             )

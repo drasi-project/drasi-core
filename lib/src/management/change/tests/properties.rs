@@ -29,8 +29,8 @@ version: 1
 sources:
   orders: {kind: test/feed}
   stock: {kind: test/feed, description: Stock}
-transformers:
-  late: {kind: test/transformer, inputs: [orders, stock]}
+continuousModels:
+  late: {kind: test/model, inputs: [orders, stock]}
 reactions:
   alerts: {kind: test/plain-reaction, inputs: [late, orders], controlInputs: [stock]}
 "#,
@@ -45,9 +45,9 @@ sources:
   stock: {kind: test/feed, streams: {out: stock}}
 secretStores:
   vault: {kind: test/secret-store, config: {path: /secrets, key: "${env:DRASI_CHANGE_TESTS_KEY}"}}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: stock, pipe: {capacity: "${param:CAP}"}, policy: {propagateFailure: true}}, orders]
     inputMerge: eventTime
     recovery: {guarantees: [replay]}
@@ -65,13 +65,13 @@ identityProviders:
 defaults: {identity: login, snapshots: {maxReaders: 3}}
 sources:
   orders: {kind: test/source}
-  feed: {kind: test/admitting, admission: {storage: main}, waitForReaders: true}
+  feed: {kind: test/admitting, admission: {storage: main}, waitForSubscribers: true}
 bootstrapProviders:
   snap: {kind: test/provider}
-transformers:
+continuousModels:
   totals: {kind: test/stateful, storage: main, publication: nonAtomic, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 10}}]}
   plan: {kind: test/scheduled, inputs: [{from: orders, pipe: {kind: retained, storage: main, capacity: 100}}, {from: feed, pipe: {subscriber: planner}}]}
-  late: {kind: test/transformer, inputs: [orders], bootstrap: {provider: snap}}
+  late: {kind: test/model, inputs: [orders], bootstrap: {provider: snap}}
 reactions:
   alerts:
     kind: test/delivering
@@ -87,7 +87,7 @@ defaults: {storage: main}
 sources:
   orders: {kind: test/source}
   feed: {kind: test/admitting, admission: {storage: main, capacity: 20}}
-transformers:
+continuousModels:
   totals: {kind: test/stateful, identity: none, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 20, start: latest}}]}
 reactions:
   audit: {kind: test/plain-reaction, inputs: [totals, orders]}

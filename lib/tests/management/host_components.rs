@@ -28,7 +28,7 @@ const FIRST: &str = r#"
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   late:
     kind: drasi.query/indexed
     bootstrap: none
@@ -387,7 +387,7 @@ async fn an_authors_apply_merge_and_preview_never_touch_a_hosts_components() -> 
             &definition(
                 r#"
 version: 1
-transformers:
+continuousModels:
   extra:
     kind: drasi.query/indexed
     bootstrap: none
@@ -474,7 +474,7 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
         operation,
         ConfigurationOperation::Deleted {
             before: ChangeRecord::Connection(connection),
-        } if connection.consumer == view_id
+        } if connection.subscriber == view_id
     )));
     assert!(applied.change.directives.is_empty());
     assert_eq!(inputs(&core, VIEW)?, ["sums"]);
@@ -523,7 +523,7 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
     // An authored name may not begin with a reserved prefix.
     assert_eq!(
         refused(FIRST.replace("  totals:", "  drasi-server.totals:")).await,
-        ["transformers.drasi-server.totals"]
+        ["continuousModels.drasi-server.totals"]
     );
     // A definition that names a host's component, as an entry or an input,
     // names an unknown component.
@@ -533,12 +533,12 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
             "inputs: [drasi-server.view]\n    config: {query: \"MATCH (o:Order) RETURN count"
         ))
         .await,
-        ["transformers.totals.inputs[0]"]
+        ["continuousModels.totals.inputs[0]"]
     );
     let merge = core
         .apply_definition(
             &definition(&format!(
-                "version: 1\ntransformers:\n  extra:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [{VIEW}]\n    config: {{query: \"MATCH (o) RETURN o.id AS id\"}}\n"
+                "version: 1\ncontinuousModels:\n  extra:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [{VIEW}]\n    config: {{query: \"MATCH (o) RETURN o.id AS id\"}}\n"
             )),
             ApplyOptions {
                 mode: ApplyMode::Merge,
@@ -548,7 +548,7 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
         .await
         .err()
         .context("refused")?;
-    assert_eq!(locations(&merge), ["transformers.extra.inputs[0]"]);
+    assert_eq!(locations(&merge), ["continuousModels.extra.inputs[0]"]);
     let directed = core
         .apply_definition(
             &definition(FIRST),
@@ -628,7 +628,7 @@ async fn a_seed_refuses_a_name_with_a_reserved_prefix() -> anyhow::Result<()> {
         .err()
         .context("refused")?;
     assert!(
-        format!("{error:#}").contains("transformers.drasi-server.totals"),
+        format!("{error:#}").contains("continuousModels.drasi-server.totals"),
         "{error:#}"
     );
     Ok(())
@@ -814,7 +814,7 @@ storage:
   main: {kind: application}
 sources:
   orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   late:
     id: 00000000-0000-4000-8000-0000000000a2
     kind: drasi.query/indexed

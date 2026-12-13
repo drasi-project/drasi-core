@@ -153,7 +153,7 @@ pub fn claim_sets(
     )
 }
 
-/// Checks that a stateful transformer ([`crate::transformer::declare`]),
+/// Checks that a stateful continuous model ([`crate::continuous_model::declare`]),
 /// configured as `base` plus the shared options of each case, declares
 /// exactly the claims of its storage profile: in memory (`volatile`) a
 /// volatile output identity; otherwise `persistence`, a durable identity
@@ -161,7 +161,7 @@ pub fn claim_sets(
 /// of `persistence` of `processing`, `restartableOutput` of its input and
 /// `stableComponentIds`; always `startingState` on `out`. Every declaration
 /// is within the kind's lists.
-pub fn assert_stateful_transformer_claims(declarations: &KindDeclarations<'_>, base: &Value) {
+pub fn assert_stateful_continuous_model_claims(declarations: &KindDeclarations<'_>, base: &Value) {
     use drasi_contracts::{IdentityGrade, PortId};
     let out = PortId::output;
     let starting = Claim::output(Capability::StartingState, out());
@@ -253,13 +253,13 @@ pub fn assert_stateful_transformer_claims(declarations: &KindDeclarations<'_>, b
     }
 }
 
-/// Checks the change classes of a stateful transformer's shared options,
+/// Checks the change classes of a stateful continuous model's shared options,
 /// configured as `base`: `recovery` and `resetConfiguration` are `runtime`;
-/// `outboxCapacity` is `live` when the transformer applies it in place,
+/// `outboxCapacity` is `live` when the continuous model applies it in place,
 /// otherwise `runtime`; the settings DrasiLib derives (`bootstrap`,
 /// `volatile`, `publication`) enter neither fingerprint. Equal
 /// configurations have equal fingerprints.
-pub fn assert_stateful_transformer_marks(
+pub fn assert_stateful_continuous_model_marks(
     declarations: &KindDeclarations<'_>,
     base: &Value,
     live_retention: bool,

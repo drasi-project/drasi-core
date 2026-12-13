@@ -229,7 +229,7 @@ pub struct ComponentRecord {
     pub authored_initial_state: BTreeSet<EdgeDefinition>,
     /// The structural fields the author wrote whose home in the topology
     /// keeps only the effective value (`autoStart`, `inputMerge`,
-    /// `waitForReaders`, `bootstrap: inputs`, each `streams` entry): an
+    /// `waitForSubscribers`, `bootstrap: inputs`, each `streams` entry): an
     /// export writes each as stored even when it equals its effective
     /// default (3.13, rule 5).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -382,7 +382,7 @@ pub struct ReferenceSite {
 impl ReferenceSite {
     /// The field the reference is written in, in the definition the desired
     /// state `topology` belongs to, for example
-    /// `transformers.hot.inputs[0].pipe.capacity`.
+    /// `continuousModels.hot.inputs[0].pipe.capacity`.
     pub fn location(&self, topology: &DesiredTopology) -> String {
         let Some(id) = &self.component else {
             return self.field.clone();

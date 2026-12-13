@@ -246,7 +246,7 @@ async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> an
             .build()?,
     )
     .await?;
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(ComponentName::try_new("people")?)
             .query("MATCH (p:Person) RETURN p.name AS name")
             .with_input_by_name(ComponentName::try_new("source")?)

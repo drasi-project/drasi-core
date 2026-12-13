@@ -55,7 +55,7 @@ impl Component for PendingQuery {
 }
 
 #[async_trait::async_trait]
-impl Transformer for PendingQuery {
+impl ContinuousModel for PendingQuery {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::bail!("a pending query must not process input")
     }
@@ -89,7 +89,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
                     receiver,
                 }),
             )
-            .transformer(
+            .continuous_model(
                 ComponentName::try_new("pending")?,
                 Box::new(PendingQuery {
                     descriptor: ComponentDescriptor::try_new(
@@ -109,7 +109,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
                             ),
                         ],
                     )?
-                    .with_semantic_kind(ComponentSemanticKind::Query),
+                    .with_semantic_kind(ComponentSemanticKind::ContinuousQuery),
                     entered: entered.clone(),
                     stops: stops.clone(),
                 }),
@@ -148,18 +148,18 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
         core.start().await?;
         let pending_name =
             drasi_core_types::ComponentName::try_new("pending").expect("fixture component name");
-        let mut starting = Box::pin(core.start_query_by_name(&pending_name));
+        let mut starting = Box::pin(core.start_continuous_model_by_name(&pending_name));
         tokio::select! {
             result = &mut starting => panic!("query start did not remain pending: {result:?}"),
             _ = entered.notified() => {}
         }
-        core.stop_query_by_name(
+        core.stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("pending").expect("fixture component name"),
         )
         .await?;
         assert!(starting.await.is_err());
         assert_eq!(
-            core.get_query_status_by_name(
+            core.get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("pending")
                     .expect("fixture component name")
             )
@@ -307,7 +307,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
             )
             .build()?;
         core.add_components(batch).await?;
-        let queries = core.list_queries().await?;
+        let queries = core.list_continuous_models().await?;
         assert_eq!(queries.len(), 1);
         assert_eq!(
             queries[0].name,
@@ -315,11 +315,13 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
         );
         assert_eq!(queries[0].status, ComponentStatus::Added);
         assert_eq!(
-            core.get_query_config_by_name(
+            core.get_continuous_model_config_by_name(
                 &drasi_core_types::ComponentName::try_new("direct")
                     .expect("fixture component name")
             )
             .await?
+            .into_query()
+            .expect("query form")
             .query,
             "MATCH (n:Item) RETURN n.value AS value"
         );

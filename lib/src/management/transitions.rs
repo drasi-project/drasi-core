@@ -271,7 +271,7 @@ impl RecoveryTransitionRequired {
                         }
                     }
                     ResourceRole::Component => {
-                        resource.get::<crate::graph::TransactionalTransformerRegistryResource>()?;
+                        resource.get::<crate::graph::TransactionalContinuousModelRegistryResource>()?;
                     }
                     ResourceRole::Bootstrap => {
                         let bootstrap = resource.get::<crate::graph::QueryBootstrapResource>()?;

@@ -18,7 +18,7 @@ use drasi_contracts::{
     OutputCursor, OutputReadError, OutputSnapshot, Record, RecordImage, StreamId,
 };
 use drasi_core_types::models::{Element, SourceChange};
-use drasi_plugin_sdk::transformer::Rows;
+use drasi_plugin_sdk::continuous_model::Rows;
 use tokio::sync::watch;
 
 use crate::{BridgeError, PortableEnvelopeCodec};

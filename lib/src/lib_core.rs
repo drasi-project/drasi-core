@@ -117,7 +117,7 @@ pub struct ShutdownOutcome {
 /// version: 1
 /// sources:
 ///   events: {kind: application}
-/// transformers:
+/// continuousModels:
 ///   my-query:
 ///     kind: drasi.query/indexed
 ///     inputs: [events]
@@ -132,7 +132,7 @@ pub struct ShutdownOutcome {
 ///
 /// // List and inspect components
 /// let sources = core.list_sources().await?;
-/// let queries = core.list_queries().await?;
+/// let queries = core.list_continuous_models().await?;
 ///
 /// // Stop server
 /// core.stop().await?;
@@ -162,7 +162,7 @@ pub struct ShutdownOutcome {
 /// // Add components at runtime; `new_source` declares a source named "new-source"
 /// core.add_components(new_source).await?;
 ///
-/// core.add_query(
+/// core.add_continuous_model(
 ///     Query::cypher(drasi_lib::ComponentName::try_new("new-query")?)
 ///         .query("MATCH (n) RETURN n")
 ///         .with_input_by_name(drasi_lib::ComponentName::try_new("new-source")?)
@@ -171,11 +171,11 @@ pub struct ShutdownOutcome {
 /// ).await?;
 ///
 /// // Start/stop individual components
-/// core.stop_query_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
-/// core.start_query_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
+/// core.stop_continuous_model_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
+/// core.start_continuous_model_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
 ///
 /// // Remove components
-/// core.remove_query_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
+/// core.remove_continuous_model_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
 /// core.remove_source_by_name(&drasi_lib::ComponentName::try_new("new-source")?).await?;
 /// # core.shutdown().await?;
 /// # Ok(())
@@ -1073,11 +1073,15 @@ impl DrasiLib {
     // Configuration Snapshot
     // ============================================================================
 
-    /// Returns the instance configuration with the current query declarations.
+    /// Returns the instance configuration with the current continuous models.
     ///
-    /// The result holds the instance settings and every declared query's
-    /// configuration. Sources and reactions are graph components and are not
-    /// part of it: use [`list_sources`](Self::list_sources),
+    /// The result holds the instance settings and every continuous model's
+    /// configuration: a Continuous Query declared in DrasiLib's query form in
+    /// that form, and every other continuous model as the entry a definition
+    /// writes for it ([`export_definition`](Self::export_definition)). A
+    /// continuous model the program supplied as an object has no entry and
+    /// is not listed. Sources and reactions are not part of it: use
+    /// [`list_sources`](Self::list_sources),
     /// [`list_reactions`](Self::list_reactions) or
     /// [`snapshot_configuration`](Self::snapshot_configuration) for them.
     ///
@@ -1091,12 +1095,32 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let config = core.current_config().await?;
-    /// println!("Server has {} queries", config.queries.len());
+    /// println!("Server has {} continuous models", config.continuous_models.len());
     /// # Ok(())
     /// # }
     /// ```
     pub async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
-        self.inspection.current_config().await
+        let mut config = self.inspection.current_config().await?;
+        for model in self.list_continuous_models().await? {
+            if config
+                .continuous_models
+                .iter()
+                .any(|known| known.name() == &model.name)
+            {
+                continue;
+            }
+            // An object the program supplied has no entry.
+            if let Ok(entry) = self.export_component(&model.id) {
+                config.continuous_models.push(
+                    crate::config::ContinuousModelEntry {
+                        name: model.name,
+                        entry,
+                    }
+                    .into(),
+                );
+            }
+        }
+        Ok(config)
     }
 
     /// Captures a point-in-time configuration snapshot of all components.
@@ -1127,10 +1151,10 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let snapshot = core.snapshot_configuration().await?;
-    /// println!("Instance {} has {} sources, {} queries, {} reactions",
+    /// println!("Instance {} has {} sources, {} continuous models, {} reactions",
     ///     snapshot.instance_id,
     ///     snapshot.sources.len(),
-    ///     snapshot.queries.len(),
+    ///     snapshot.continuous_models.len(),
     ///     snapshot.reactions.len(),
     /// );
     ///
@@ -1154,7 +1178,7 @@ impl DrasiLib {
     /// Returns a builder for a new `DrasiLib` instance.
     ///
     /// The builder seeds the instance from a graph definition, adds builder
-    /// queries and graph components (sources, transformers and reactions,
+    /// queries and graph components (sources, continuous models and reactions,
     /// through `with_components()`) and sets instance options.
     ///
     /// # Example
@@ -1186,7 +1210,7 @@ impl DrasiLib {
     /// version: 1
     /// sources:
     ///   events: {kind: application}
-    /// transformers:
+    /// continuousModels:
     ///   my-query:
     ///     kind: drasi.query/indexed
     ///     inputs: [events]

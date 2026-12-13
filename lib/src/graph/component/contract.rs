@@ -298,11 +298,11 @@ pub trait EnvelopeSource: Component {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>>;
 }
 
-/// A stateful transformer with declared input and output ports.
+/// A stateful continuous model with declared input and output ports.
 #[async_trait]
-pub trait Transformer: Component {
+pub trait ContinuousModel: Component {
     /// Built-in query instrumentation selects its processing boundary only once
-    /// actual input, replay or scheduled work is known. Other transformers leave
+    /// actual input, replay or scheduled work is known. Other continuous models leave
     /// observation with the graph. The returned context also covers zero outputs.
     #[doc(hidden)]
     fn processing_context(&self) -> Option<crate::graph::ExecutionContext> {
@@ -324,13 +324,13 @@ pub trait Transformer: Component {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             bindings.destinations().is_empty(),
-            "this transformer does not support durable output destination tracking"
+            "this continuous model does not support durable output destination tracking"
         );
         Ok(())
     }
 
     /// Called only after every outgoing branch accepted every envelope in this
-    /// batch. A transformer relying on durable acceptance must require it on its
+    /// batch. A continuous model relying on durable acceptance must require it on its
     /// output ports. This is not downstream handling or external-effect completion.
     ///
     /// The host also calls this for wakeups and continuations, before continuing
@@ -347,7 +347,7 @@ pub trait Transformer: Component {
     }
     /// Produce the next bounded emission batch for the current input.
     async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("this transformer has no continuation")
+        anyhow::bail!("this continuous model has no continuation")
     }
 
     /// Observe scheduling notifications without requiring another input envelope.
@@ -356,7 +356,7 @@ pub trait Transformer: Component {
     }
     /// Process due work and return its ordered output emissions.
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("this transformer does not implement scheduled processing")
+        anyhow::bail!("this continuous model does not implement scheduled processing")
     }
     /// Produce zero, one, or many ordered emissions. Use ChangeEnvelope::derive to
     /// preserve input context and lineage, with this producer's output sequence.

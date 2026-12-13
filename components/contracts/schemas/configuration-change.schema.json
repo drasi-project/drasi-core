@@ -146,8 +146,8 @@
           "type": "string"
         },
         {
-          "const": "waitForReaders",
-          "description": "`waitForReaders`.",
+          "const": "waitForSubscribers",
+          "description": "`waitForSubscribers`.",
           "type": "string"
         },
         {
@@ -610,8 +610,8 @@
                 "null"
               ]
             },
-            "waitForReaders": {
-              "description": "Whether its producers wait for it before they report ready\n(`waitForReaders`).",
+            "waitForSubscribers": {
+              "description": "Whether its producers wait for it before they report ready\n(`waitForSubscribers`).",
               "type": "boolean"
             }
           },
@@ -628,22 +628,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "One connection from a producer's output port to a consumer's input\nport.",
+          "description": "One connection from a producer's output port to a subscriber's input\nport.",
           "properties": {
             "authored": {
-              "description": "The fields of the consumer's input the author wrote whose stored\nvalue does not say so: an export writes each even when it equals its\neffective default (3.13, rule 5).",
+              "description": "The fields of the subscriber's input the author wrote whose stored\nvalue does not say so: an export writes each even when it equals its\neffective default (3.13, rule 5).",
               "items": {
                 "$ref": "#/definitions/InputField"
               },
               "type": "array",
               "uniqueItems": true
             },
-            "consumer": {
-              "description": "The consumer's ID.",
-              "type": "string"
-            },
             "inputPort": {
-              "description": "The consumer's input port.",
+              "description": "The subscriber's input port.",
               "type": "string"
             },
             "outputPort": {
@@ -671,6 +667,10 @@
               },
               "type": "array"
             },
+            "subscriber": {
+              "description": "The subscriber's ID.",
+              "type": "string"
+            },
             "unbound": {
               "description": "Whether the connection waits for an endpoint the configuration does\nnot declare.",
               "type": "boolean"
@@ -678,7 +678,7 @@
           },
           "required": [
             "record",
-            "consumer",
+            "subscriber",
             "inputPort",
             "producer",
             "outputPort",
@@ -754,30 +754,30 @@
       "type": "object"
     },
     "ComponentRole": {
-      "description": "A component's execution role: its port shape and lifecycle contract.\n\nContinuous queries execute as [`ComponentRole::Transformer`] and declare\n[`ComponentSemanticKind::Query`] on their descriptor. A source that\nconsumes upstream changes or a reaction that emits results uses that\nsame input/output execution contract with its own semantic kind.",
+      "description": "A component's execution role: its port shape and lifecycle contract.\n\nContinuous Queries execute as [`ComponentRole::ContinuousModel`] and\ndeclare [`ComponentSemanticKind::ContinuousQuery`] on their descriptor. A source that\nconsumes upstream changes or a reaction that emits results uses that\nsame input/output execution contract with its own semantic kind.",
       "oneOf": [
         {
-          "const": "Source",
+          "const": "source",
           "description": "Brings changes into the graph from an external system.",
           "type": "string"
         },
         {
-          "const": "Transformer",
-          "description": "Reads changes on its inputs and writes changes on its outputs.",
+          "const": "continuousModel",
+          "description": "A continuous model: keeps its state up to date from the changes on its\ninputs and writes changes on its outputs when that state changes.",
           "type": "string"
         },
         {
-          "const": "Reaction",
+          "const": "reaction",
           "description": "Delivers its inputs outside the graph; it has no outputs.",
           "type": "string"
         },
         {
-          "const": "Service",
+          "const": "service",
           "description": "Runs alongside the graph without data ports.",
           "type": "string"
         },
         {
-          "const": "BootstrapProvider",
+          "const": "bootstrapProvider",
           "description": "Serves bootstrap snapshots through bootstrap output ports only. It has\nno data ports and answers addressed bootstrap requests per session.",
           "type": "string"
         }
@@ -1029,14 +1029,10 @@
     },
     "ConnectionKey": {
       "additionalProperties": false,
-      "description": "A connection's key: its consumer and input port, then its producer and\noutput port.",
+      "description": "A connection's key: its subscriber and input port, then its producer and\noutput port.",
       "properties": {
-        "consumer": {
-          "description": "The consumer's ID.",
-          "type": "string"
-        },
         "inputPort": {
-          "description": "The consumer's input port.",
+          "description": "The subscriber's input port.",
           "type": "string"
         },
         "outputPort": {
@@ -1046,10 +1042,14 @@
         "producer": {
           "description": "The producer's ID.",
           "type": "string"
+        },
+        "subscriber": {
+          "description": "The subscriber's ID.",
+          "type": "string"
         }
       },
       "required": [
-        "consumer",
+        "subscriber",
         "inputPort",
         "producer",
         "outputPort"
@@ -1125,8 +1125,8 @@
           "type": "string"
         },
         {
-          "const": "RebindOnConsumerReplace",
-          "description": "`policy.rebindOnConsumerReplace`.",
+          "const": "RebindOnSubscriberReplace",
+          "description": "`policy.rebindOnSubscriberReplace`.",
           "type": "string"
         },
         {
@@ -2497,10 +2497,10 @@
         },
         {
           "additionalProperties": false,
-          "description": "The transactional transformer registry.",
+          "description": "The transactional continuous model registry.",
           "properties": {
             "kind": {
-              "const": "transactionalTransformers",
+              "const": "transactionalContinuousModels",
               "type": "string"
             }
           },
@@ -2882,6 +2882,13 @@
             "null"
           ]
         },
+        "continuousModels": {
+          "description": "The store of continuous models.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reactions": {
           "description": "The store of reactions.",
           "type": [
@@ -2898,13 +2905,6 @@
         },
         "sources": {
           "description": "The store of sources.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "transformers": {
-          "description": "The store of transformers.",
           "type": [
             "string",
             "null"

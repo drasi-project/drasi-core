@@ -150,7 +150,7 @@ fn provided_text(producer: &InstanceClaims, output: &PortId, required: Capabilit
     }
 }
 
-/// Matches what a consumer's input requires of the producer's output and of
+/// Matches what a subscriber's input requires of the producer's output and of
 /// the connection between them (M1.a to M1.e, R4), with what the connection
 /// provides by the connection law ([`crate::connection_provides`]).
 ///
@@ -171,12 +171,12 @@ pub fn match_input(
     producer: &InstanceClaims,
     output: &PortId,
     connection: &BTreeSet<Capability>,
-    consumer: &InstanceClaims,
+    subscriber: &InstanceClaims,
     input: &PortId,
 ) -> Result<(), Incompatibility> {
     let input_site = Site::Input(input.clone());
     let output_site = Site::Output(output.clone());
-    let mut required: Vec<Capability> = consumer.required_at(&input_site).collect();
+    let mut required: Vec<Capability> = subscriber.required_at(&input_site).collect();
     required.sort_by_key(|capability| Rule::of_input(*capability));
     required.dedup();
     let refused = |required: Capability| Incompatibility::ProducerOutput {
@@ -222,19 +222,19 @@ pub fn match_input(
     Ok(())
 }
 
-/// The scope capabilities `consumer` requires at its component site that
+/// The scope capabilities `subscriber` requires at its component site that
 /// the `environment` of its scope does not provide. `stableComponentIds` is
 /// also provided by the component's own authored `id` (`authored_id`).
 /// `reconstructible` is asked of every component by a provider of
 /// `configurationPersistence`, and provided by every component the
 /// configuration can build again (`reconstructible`).
 pub fn match_scope(
-    consumer: &InstanceClaims,
+    subscriber: &InstanceClaims,
     environment: &BTreeSet<Capability>,
     authored_id: bool,
     reconstructible: bool,
 ) -> Vec<Capability> {
-    let mut unmet: Vec<Capability> = consumer
+    let mut unmet: Vec<Capability> = subscriber
         .with_laws()
         .requires
         .iter()
@@ -285,23 +285,25 @@ pub fn requires_reconstructible<'a>(
 /// Why one component waits for another before it starts (R1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Wait {
-    /// A reader with `activation: requiresRunning` waits for its producer to
+    /// A subscriber with `activation: requiresRunning` waits for its producer to
     /// run.
     RequiresRunning,
-    /// A producer with `waitForReaders` waits for its readers to be ready.
-    WaitForReaders,
-    /// A producer that declares `startsAfterReaders` waits for its readers
+    /// A producer with `waitForSubscribers` waits for its subscribers to be ready.
+    WaitForSubscribers,
+    /// A producer that declares `startsAfterSubscribers` waits for its subscribers
     /// to start.
-    StartsAfterReaders,
+    StartsAfterSubscribers,
 }
 
 impl fmt::Display for Wait {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::RequiresRunning => "waits for it to run (`activation: requiresRunning`)",
-            Self::WaitForReaders => "waits for its readers to be ready (`waitForReaders`)",
-            Self::StartsAfterReaders => {
-                "starts only after its readers have started (`startsAfterReaders`)"
+            Self::WaitForSubscribers => {
+                "waits for its subscribers to be ready (`waitForSubscribers`)"
+            }
+            Self::StartsAfterSubscribers => {
+                "starts only after its subscribers have started (`startsAfterSubscribers`)"
             }
         })
     }
@@ -317,7 +319,7 @@ pub struct WaitEdge<N> {
     /// Why it waits.
     pub wait: Wait,
     /// Whether an author wrote the setting that makes it wait (an explicit
-    /// `activation` or `waitForReaders`), rather than a default or a
+    /// `activation` or `waitForSubscribers`), rather than a default or a
     /// declaration.
     pub explicit: bool,
 }
@@ -377,7 +379,7 @@ pub fn wait_cycle<N: Ord + Clone>(edges: &[WaitEdge<N>]) -> Option<Vec<usize>> {
 }
 
 /// The edge of a wait cycle a refusal is placed at: the first an author
-/// wrote, else the first `waitForReaders`, else the first.
+/// wrote, else the first `waitForSubscribers`, else the first.
 pub fn cycle_culprit<N>(edges: &[WaitEdge<N>], cycle: &[usize]) -> Option<usize> {
     cycle
         .iter()
@@ -387,7 +389,7 @@ pub fn cycle_culprit<N>(edges: &[WaitEdge<N>], cycle: &[usize]) -> Option<usize>
             cycle
                 .iter()
                 .copied()
-                .find(|index| edges[*index].wait == Wait::WaitForReaders)
+                .find(|index| edges[*index].wait == Wait::WaitForSubscribers)
         })
         .or_else(|| cycle.first().copied())
 }

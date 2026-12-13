@@ -936,7 +936,7 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
     core.apply_desired_state(0, "configuration", desired(directory.path(), "left", true)?)
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let queries = core.list_queries().await?;
+    let queries = core.list_continuous_models().await?;
     assert_eq!(queries.len(), 1);
     assert_eq!(
         queries[0].name,
@@ -944,10 +944,12 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
     );
     assert_eq!(queries[0].status, drasi_lib::ComponentStatus::Added);
     assert_eq!(
-        core.get_query_config_by_name(
+        core.get_continuous_model_config_by_name(
             &drasi_core::ComponentName::try_new("query").expect("fixture component name")
         )
         .await?
+        .into_query()
+        .expect("query form")
         .query,
         "MATCH (n:Item) RETURN sum(n.value) AS total"
     );

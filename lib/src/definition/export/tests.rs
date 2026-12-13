@@ -126,8 +126,8 @@ fn rule_1_sections_follow_the_format_and_empty_ones_are_omitted() {
     let exported = Host::new().round(
         r#"
 version: 1
-transformers:
-  late: {kind: test/transformer, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
+continuousModels:
+  late: {kind: test/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
 sources:
   orders: {kind: test/source}
 storage:
@@ -146,7 +146,7 @@ instance: {shutdownTimeoutMs: 1000}
         "defaults:",
         "storage:",
         "sources:",
-        "transformers:",
+        "continuousModels:",
     ]
     .iter()
     .map(|section| {
@@ -207,9 +207,9 @@ parameters:
   THRESHOLD: {default: 25}
 sources:
   orders: {kind: test/source, config: {host: "${definition:dir}/orders"}}
-transformers:
+continuousModels:
   hot:
-    kind: test/transformer
+    kind: test/model
     inputs: [orders]
     config: {query: "MATCH (o) WHERE o.total > ${param:THRESHOLD} RETURN o"}
 "#,
@@ -227,7 +227,7 @@ transformers:
         json!("/srv/graph/orders")
     );
     assert_eq!(
-        written["transformers"]["hot"]["config"]["query"],
+        written["continuousModels"]["hot"]["config"]["query"],
         json!("MATCH (o) WHERE o.total > ${param:THRESHOLD} RETURN o")
     );
     assert_eq!(written["parameters"], json!({"THRESHOLD": {"default": 25}}));
@@ -274,26 +274,26 @@ fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)>
         ("defaults", "", "snapshots", json!({"maxReaders": 16})),
         ("storage", "main", "temporary", json!(false)),
         ("sources", "orders", "autoStart", json!(true)),
-        ("sources", "orders", "waitForReaders", json!(false)),
-        ("transformers", "late", "storage", json!("memory")),
-        ("transformers", "late", "publication", json!("atomic")),
-        ("transformers", "late", "inputMerge", json!("arrival")),
-        ("transformers", "late", "identity", json!("none")),
+        ("sources", "orders", "waitForSubscribers", json!(false)),
+        ("continuousModels", "late", "storage", json!("memory")),
+        ("continuousModels", "late", "publication", json!("atomic")),
+        ("continuousModels", "late", "inputMerge", json!("arrival")),
+        ("continuousModels", "late", "identity", json!("none")),
         (
-            "transformers",
+            "continuousModels",
             "late",
             "snapshots",
             json!({"outputs": ["orders"], "timeoutMs": 300000}),
         ),
-        ("transformers", "late", "bootstrap", json!("inputs")),
+        ("continuousModels", "late", "bootstrap", json!("inputs")),
         (
-            "transformers",
+            "continuousModels",
             "late",
             "streams",
             json!({"out": format!("{LATE}/out")}),
         ),
         (
-            "transformers",
+            "continuousModels",
             "late",
             "inputs",
             json!([{
@@ -314,7 +314,7 @@ fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)>
             json!([{"from": "late", "as": "late"}]),
         ),
         (
-            "transformers",
+            "continuousModels",
             "watch",
             "inputs",
             json!([{
@@ -339,7 +339,7 @@ fn written(fields: &[(&str, &str, &str, Value)]) -> GraphDefinition {
         "instance": {"allowExternalComponentIds": true},
         "storage": {"main": {"kind": "test/indexes", "config": {"path": "./data"}}},
         "sources": {"orders": {"kind": "test/source"}},
-        "transformers": {
+        "continuousModels": {
             "late": {"kind": "test/stateful", "id": LATE, "inputs": ["orders"]},
             "watch": {"kind": "test/stateful", "inputs": ["late"]},
         },
@@ -426,17 +426,17 @@ storage:
   main: {kind: test/indexes, config: {path: ./data}}
 sources:
   orders: {kind: test/source}
-transformers:
+continuousModels:
   late: {kind: test/stateful, storage: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
   other: {kind: test/stateful, inputs: [orders]}
 "#,
     );
     assert_eq!(
-        value(&exported)["transformers"]["late"]["storage"],
+        value(&exported)["continuousModels"]["late"]["storage"],
         json!("memory")
     );
     assert_eq!(
-        value(&exported)["transformers"]["other"].get("storage"),
+        value(&exported)["continuousModels"]["other"].get("storage"),
         None
     );
     // The author adds `defaults.storage` to the exported document: the
@@ -504,10 +504,13 @@ transformers:
     );
     let again = host.export(&stored, false);
     assert_eq!(
-        value(&again)["transformers"]["late"]["storage"],
+        value(&again)["continuousModels"]["late"]["storage"],
         json!("memory")
     );
-    assert_eq!(value(&again)["transformers"]["other"].get("storage"), None);
+    assert_eq!(
+        value(&again)["continuousModels"]["other"].get("storage"),
+        None
+    );
 }
 
 #[test]
@@ -517,15 +520,15 @@ fn rule_6_config_holds_exactly_the_keys_the_author_gave() {
 version: 1
 sources:
   orders: {kind: test/source, config: {}}
-transformers:
-  late: {kind: test/transformer, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
+continuousModels:
+  late: {kind: test/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
 "#,
     );
     let written = value(&exported);
     assert_eq!(written["sources"]["orders"].get("config"), None);
     // The stored settings hold the derived ones too; an export strips them.
     assert_eq!(
-        written["transformers"]["late"]["config"],
+        written["continuousModels"]["late"]["config"],
         json!({"query": "MATCH (o) RETURN o"})
     );
 }
@@ -581,16 +584,16 @@ version: 1
 sources:
   a: {kind: test/source}
   b: {kind: test/source}
-transformers:
+continuousModels:
   t:
-    kind: test/transformer
+    kind: test/model
     inputs:
     - {from: a, initialState: false}
     - {from: b, initialState: false}
 "#,
     );
     assert_eq!(
-        value(&none)["transformers"]["t"]["bootstrap"],
+        value(&none)["continuousModels"]["t"]["bootstrap"],
         json!("none")
     );
     assert_eq!(inputs(&none, "t"), [json!("a"), json!("b")]);
@@ -600,16 +603,16 @@ version: 1
 sources:
   a: {kind: test/source}
   b: {kind: test/source}
-transformers:
+continuousModels:
   t:
-    kind: test/transformer
+    kind: test/model
     bootstrap: inputs
     inputs: [a, {from: b, initialState: false}]
 "#,
     );
     // Written, `bootstrap: inputs` stays (rule 5).
     assert_eq!(
-        value(&some)["transformers"]["t"]["bootstrap"],
+        value(&some)["continuousModels"]["t"]["bootstrap"],
         json!("inputs")
     );
     assert_eq!(
@@ -626,13 +629,13 @@ version: 1
 sources:
   a: {kind: test/source}
   b: {kind: test/source}
-transformers:
+continuousModels:
   r: {kind: test/relay, inputs: [a]}
   t:
-    kind: test/transformer
+    kind: test/model
     bootstrap: none
     inputs: [{from: a, initialState: true}, {from: r, initialState: true}, b]
-  u: {kind: test/transformer, inputs: [r]}
+  u: {kind: test/model, inputs: [r]}
 "#;
     let exported = host.round(text);
     assert_eq!(
@@ -643,7 +646,10 @@ transformers:
             json!({"from": "b", "initialState": false}),
         ]
     );
-    assert_eq!(value(&exported)["transformers"]["t"].get("bootstrap"), None);
+    assert_eq!(
+        value(&exported)["continuousModels"]["t"].get("bootstrap"),
+        None
+    );
     // The record keeps the inputs the author wrote it on, with a state lane
     // (`a`) or without one (`r`), and nothing for a reader that did not.
     let stored = host.seed(&GraphDefinition::from_yaml(text).unwrap());
@@ -713,8 +719,8 @@ version: 1
 instance: {id: test-instance}
 sources:
   orders: {kind: test/source}
-transformers:
-  late: {kind: test/transformer, inputs: [orders]}
+continuousModels:
+  late: {kind: test/model, inputs: [orders]}
 "#,
     )
     .unwrap();
@@ -769,8 +775,8 @@ version: 1
 instance: {{allowExternalComponentIds: true}}
 sources:
   orders: {{kind: test/source, id: {chosen}}}
-transformers:
-  late: {{kind: test/transformer, inputs: [orders]}}
+continuousModels:
+  late: {{kind: test/model, inputs: [orders]}}
 "#
     ))
     .unwrap();
@@ -826,7 +832,7 @@ transformers:
     // component that replaces it under another name gets an allocated ID.
     let unwritten = |source: &str| {
         GraphDefinition::from_yaml(&format!(
-            "version: 1\ninstance: {{allowExternalComponentIds: true}}\nsources:\n  {source}: {{kind: test/source}}\ntransformers:\n  late: {{kind: test/transformer, inputs: [{source}]}}\n"
+            "version: 1\ninstance: {{allowExternalComponentIds: true}}\nsources:\n  {source}: {{kind: test/source}}\ncontinuousModels:\n  late: {{kind: test/model, inputs: [{source}]}}\n"
         ))
         .unwrap()
     };
@@ -856,9 +862,9 @@ sources:
   orders:
     kind: test/source
     config: {host: "${env:PGHOST:-localhost}", password: "${secret:vault/PG_PASSWORD}"}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [orders]
     config:
       target: orders
@@ -877,7 +883,7 @@ transformers:
         json!("${env:VAULT_KEY}")
     );
     assert_eq!(
-        written["transformers"]["late"]["config"],
+        written["continuousModels"]["late"]["config"],
         json!({
             "target": "orders",
             "namespace": "orders",
@@ -909,7 +915,7 @@ fn rule_12_a_generated_component_never_appears() {
 version: 1
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   windowed: {kind: test/scheduled, inputs: [orders]}
 "#,
     )
@@ -1006,9 +1012,9 @@ sources:
     config:
       host: "${env:DRASI_EXPORT_TEST_HOST}"
       password: "${env:DRASI_EXPORT_TEST_KEY}"
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     config:
       token: "${secret:API_TOKEN}"
       query: "MATCH (o) WHERE o.total > ${param:TOTAL} RETURN o"
@@ -1018,7 +1024,7 @@ transformers:
       policy: {stateTransfer: {temporaryFile: {maxFileBytes: "${param:TOTAL}"}}}
 "#,
     );
-    let InputEntry::Map(input) = &exported.transformers["late"].inputs[0] else {
+    let InputEntry::Map(input) = &exported.continuous_models["late"].inputs[0] else {
         panic!("the input is a map");
     };
     assert_eq!(
@@ -1068,8 +1074,8 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
             .unwrap_or_else(|| panic!("{definition} has no branch for {kind}"))
             .clone()
     };
-    let transformer = branch("ComponentEntry", "test/transformer");
-    let config = &transformer["then"]["properties"]["config"]["properties"];
+    let model = branch("ComponentEntry", "test/model");
+    let config = &model["then"]["properties"]["config"]["properties"];
     for derived in [
         "inputs",
         "stream",
@@ -1133,9 +1139,9 @@ sources:
   s:
     kind: test/source
     config: {host: "db-${param:P}", port: "${env:PORT}", password: "${secret:vault/PW}"}
-transformers:
+continuousModels:
   t:
-    kind: test/transformer
+    kind: test/model
     inputs: [s]
     config:
       query: "MATCH (n) WHERE n.v > ${param:P} RETURN n"
@@ -1159,9 +1165,9 @@ transformers:
     };
     assert_eq!(problems(&valid), Vec::<String>::new());
     for (pointer, value) in [
-        ("/transformers/t/config/target", json!("${env:TARGET}")),
+        ("/continuousModels/t/config/target", json!("${env:TARGET}")),
         (
-            "/transformers/t/config/readers/1/component",
+            "/continuousModels/t/config/readers/1/component",
             json!("${param:P}"),
         ),
         ("/sources/s/config/password", json!("hunter2")),
@@ -1178,7 +1184,7 @@ transformers:
         ),
         ("/defaults/pipeCapacity", json!("${env-json:CAP}")),
         ("/sources/s/kind", json!("${env:KIND}")),
-        ("/transformers/t/inputs/0", json!("${param:P}")),
+        ("/continuousModels/t/inputs/0", json!("${param:P}")),
     ] {
         let mut document = valid.clone();
         *document.pointer_mut(pointer).unwrap() = value.clone();

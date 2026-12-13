@@ -47,8 +47,12 @@ impl ComponentBatchBuilder {
         self
     }
 
-    pub fn transformer(mut self, name: ComponentName, transformer: Box<dyn Transformer>) -> Self {
-        self.inner = self.inner.transformer(name, transformer);
+    pub fn continuous_model(
+        mut self,
+        name: ComponentName,
+        model: Box<dyn ContinuousModel>,
+    ) -> Self {
+        self.inner = self.inner.continuous_model(name, model);
         self
     }
 

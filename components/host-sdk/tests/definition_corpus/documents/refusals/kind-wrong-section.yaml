@@ -1,5 +1,5 @@
-# A reaction's kind in the transformers section.
-# expect: transformers.audit.kind :: reaction
+# A reaction's kind in the continuousModels section.
+# expect: continuousModels.audit.kind :: reaction
 version: 1
-transformers:
+continuousModels:
   audit: {kind: drasi.standard/log}

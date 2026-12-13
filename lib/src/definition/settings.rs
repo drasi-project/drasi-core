@@ -282,8 +282,8 @@ impl<'r> Settings<'r> {
                 &mut policy.dynamically_replaceable,
             ),
             (
-                "rebindOnConsumerReplace",
-                &mut policy.rebind_on_consumer_replace,
+                "rebindOnSubscriberReplace",
+                &mut policy.rebind_on_subscriber_replace,
             ),
             ("propagateFailure", &mut policy.propagate_failure),
             (

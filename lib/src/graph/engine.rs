@@ -83,12 +83,13 @@ pub(crate) use update_plan::{comparable_inputs, replaced_state};
 
 use super::{
     validate_connection, validate_identifier, validate_reaction_completion, validate_schema,
-    ComponentDescriptor, ComponentGeneration, ComponentId, ComponentName, ContractError, Delivery,
-    EnvelopeMessage, EnvelopeReaction, EnvelopeReceiver, EnvelopeSender, EnvelopeSource,
-    ExecutionContext, GraphRevision, InputEnvelope, InputMergePolicy, LifecyclePolicy,
-    ObservedGraph, OutputEnvelope, OutputProgress, PipeCapabilities, PipeCapability, PipeControl,
-    PipeError, PipeProvider, PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind,
-    ReactionCompletion, RelationshipPolicy, ResourceId, SendFailure, StreamId, Transformer,
+    ComponentDescriptor, ComponentGeneration, ComponentId, ComponentName, ContinuousModel,
+    ContractError, Delivery, EnvelopeMessage, EnvelopeReaction, EnvelopeReceiver, EnvelopeSender,
+    EnvelopeSource, ExecutionContext, GraphRevision, InputEnvelope, InputMergePolicy,
+    LifecyclePolicy, ObservedGraph, OutputEnvelope, OutputProgress, PipeCapabilities,
+    PipeCapability, PipeControl, PipeError, PipeProvider, PipeRequirements, PortDescriptor,
+    PortDirection, PortId, PortKind, ReactionCompletion, RelationshipPolicy, ResourceId,
+    SendFailure, StreamId,
 };
 
 mod builder;

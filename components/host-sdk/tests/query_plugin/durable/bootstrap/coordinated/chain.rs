@@ -56,7 +56,7 @@ impl Child {
         .await
     }
 
-    /// The same middle position, held by another stateful transformer on the
+    /// The same middle position, held by another stateful continuous model on the
     /// runtime the query uses, with its own `settings`. Each passes the
     /// total through unchanged.
     async fn stateful_with_indexes(
@@ -123,7 +123,7 @@ impl Child {
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("downstream")
                         .expect("fixture component name"),
-                    ConstructedComponent::transformer(Box::new(query)),
+                    ConstructedComponent::continuous_model(Box::new(query)),
                 )
                 .auto_start(false)
                 .bind_stream(
@@ -218,8 +218,8 @@ impl Child {
 
 const SUM: &str = "MATCH (n) RETURN sum(n.total) AS total";
 
-/// The stateful transformer in the middle of a chain: the query, the
-/// stateful middleware, the view or geometry, all on the same transformer
+/// The stateful continuous model in the middle of a chain: the query, the
+/// stateful middleware, the view or geometry, all on the same continuous model
 /// runtime.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Middle {
@@ -298,13 +298,13 @@ impl Middle {
         match self {
             Self::Query => unreachable!("the query is created through its own factory"),
             Self::Middleware => (
-                "drasi_transformer_middleware",
+                "drasi_continuous_middleware",
                 "drasi.standard/stateful-middleware",
                 relabel(),
             ),
-            Self::View => ("drasi_transformer_view", "drasi.standard/view", relabel()),
+            Self::View => ("drasi_continuous_view", "drasi.standard/view", relabel()),
             Self::Geometry => (
-                "drasi_transformer_geometry",
+                "drasi_continuous_geometry",
                 "drasi.standard/geometry",
                 intersect_total(),
             ),
@@ -376,7 +376,7 @@ async fn add_leaf(graph: &Graph, middle: &Child) -> Result<ComponentHandle> {
         .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("leaf")?,
-                ConstructedComponent::transformer(Box::new(leaf)),
+                ConstructedComponent::continuous_model(Box::new(leaf)),
             )
             .auto_start(false)
             .bind_stream(out.clone(), leaf_stream),

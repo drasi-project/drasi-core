@@ -25,7 +25,7 @@ sources:
   input:
     kind: application
     streams: {out: input}
-transformers:
+continuousModels:
   query-0:
     kind: drasi.query/indexed
     id: 00000000-0000-0000-0000-0000000003e8

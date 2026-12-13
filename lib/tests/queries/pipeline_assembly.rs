@@ -65,7 +65,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             .await
             .unwrap();
         source.wait_created().await.unwrap();
-        core.add_query_with_handle(query("plain"))
+        core.add_continuous_model_with_handle(query("plain"))
             .await
             .unwrap()
             .wait_created()

@@ -240,7 +240,7 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl Transformer for Pending {
+    impl ContinuousModel for Pending {
         async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
             self.entered.notify_one();
             if self.cancel {
@@ -264,7 +264,7 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
                         vec![output(root(&id("source"), "source", 1, &[1]))],
                     )),
                 )
-                .transformer(
+                .continuous_model(
                     name("pending"),
                     Box::new(Pending {
                         descriptor: descriptor(&id("pending"), &["in"], &["out"]),
@@ -336,7 +336,7 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
         let spans = spans.0.lock().unwrap();
         let processing: Vec<_> = spans
             .iter()
-            .filter(|span| span.name == "transformer.process")
+            .filter(|span| span.name == "continuous_model.process")
             .collect();
         assert_eq!(processing.len(), 1);
         assert_eq!(
@@ -858,7 +858,7 @@ impl Burst {
 }
 
 #[async_trait]
-impl Transformer for Burst {
+impl ContinuousModel for Burst {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         tokio::time::sleep(Duration::from_millis(5)).await;
         self.pending = self.continuation;
@@ -887,7 +887,7 @@ async fn burst_case(count: usize, continuation: bool, tracing: bool) {
                     vec![output(root(&id("source"), "source", 1, &[7]))],
                 )),
             )
-            .transformer(
+            .continuous_model(
                 name("transform"),
                 Box::new(Burst {
                     descriptor: descriptor(&id("transform"), &["in"], &["out"]),
@@ -998,8 +998,8 @@ async fn burst_case(count: usize, continuation: bool, tracing: bool) {
     let number = |name| finished.iter().filter(|span| span.name == name).count();
     if tracing {
         assert_eq!(number("source.publish"), 1);
-        assert_eq!(number("transformer.process"), attempts);
-        assert_eq!(number("transformer.confirm_outputs"), attempts);
+        assert_eq!(number("continuous_model.process"), attempts);
+        assert_eq!(number("continuous_model.confirm_outputs"), attempts);
         assert_eq!(number("component.confirm_outputs"), 0);
         assert_eq!(number("pipe.send"), 1 + 2 * produced);
         assert_eq!(number("reaction.handle"), 2 * produced);

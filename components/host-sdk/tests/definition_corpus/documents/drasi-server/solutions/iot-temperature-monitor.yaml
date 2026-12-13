@@ -17,7 +17,7 @@ sources:
         type: sensorReading
         sensorCount: 5
       intervalMs: 5000
-transformers:
+continuousModels:
   high-temp-alert:
     kind: drasi.query/indexed
     inputs: [sensor-feed]

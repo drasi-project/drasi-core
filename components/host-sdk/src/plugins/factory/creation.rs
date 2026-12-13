@@ -124,7 +124,7 @@ impl PluginComponentFactory {
         )
     }
 
-    /// Construct a transformer with the actual graph-owned index provider.
+    /// Construct a continuous model with the actual graph-owned index provider.
     /// Index resources are acquired on start and retained through cleanup.
     pub fn create_component_with_processing(
         &self,

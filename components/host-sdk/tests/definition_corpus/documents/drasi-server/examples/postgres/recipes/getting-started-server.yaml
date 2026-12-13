@@ -35,7 +35,7 @@ bootstrapProviders:
         keyColumns: [messageid]
       tables: [message]
       user: ${env:POSTGRES_USER:-drasi_user}
-transformers:
+continuousModels:
   hello-world-from:
     kind: drasi.query/indexed
     inputs: [postgres-messages]

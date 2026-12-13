@@ -257,7 +257,7 @@ impl Component for Probe {
 }
 
 #[async_trait]
-impl Transformer for Probe {
+impl ContinuousModel for Probe {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         assert_eq!(ExecutionContext::current(), input.execution_context);
         tokio::task::yield_now().await;
@@ -313,7 +313,7 @@ async fn graph_scenario(instance: &str, seed: u8) {
                     .collect(),
             )),
         )
-        .transformer(
+        .continuous_model(
             name("middle"),
             Box::new(Probe {
                 descriptor: descriptor(&id("middle"), &["in"], &["out"]),
@@ -372,7 +372,7 @@ async fn graph_scenario(instance: &str, seed: u8) {
         }
     }
     logging.flush().await.unwrap();
-    let kind = ComponentSemanticKind::Transformer;
+    let kind = ComponentSemanticKind::ContinuousModel;
     let logs = logging
         .registry()
         .get_history_by_key(&ComponentLogKey::new(&runtime_instance, kind, id("middle")))

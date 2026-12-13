@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The checkpoint store of a query or transformer.
+//! The checkpoint store of a Continuous Query or another continuous model.
 //!
 //! Atomic checkpoint persistence for source sequence tracking, opaque source
 //! position bytes (for resuming a source's own change stream), and config hashing.

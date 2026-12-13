@@ -72,8 +72,8 @@ fn setup_settings(settings: TelemetrySettings) -> anyhow::Result<(Graph, Executi
     let binding = graph.telemetry().plugin_binding(
         TelemetryScope::graph("query-transport", "query-transport")?.component(
             ComponentId::try_new("d5bd71eb-52ae-4abb-a435-f707c5376509")?,
-            ComponentRole::Transformer,
-            ComponentSemanticKind::Query,
+            ComponentRole::ContinuousModel,
+            ComponentSemanticKind::ContinuousQuery,
         ),
         7,
         "query",
@@ -566,7 +566,7 @@ impl sdk::Factory for QueryFactory {
         let schema = GraphChangeCodec::schema();
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("query-probe", "1").unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
             ports: vec![
@@ -585,7 +585,7 @@ impl sdk::Factory for QueryFactory {
             ],
             completion: None,
             capabilities: sdk::Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::Query),
+                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
                 ..Default::default()
             },
             kind_capabilities: Default::default(),

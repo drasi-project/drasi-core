@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Transformer calls and the validation and forwarding of emissions.
+//! Continuous model calls and the validation and forwarding of emissions.
 
 use super::*;
 
-pub(super) enum TransformerCall {
+pub(super) enum ModelCall {
     Continue,
     Wakeup,
 }
@@ -24,18 +24,18 @@ pub(super) enum TransformerCall {
 // INVARIANT: a `Wakeup` call takes the branch above and never reaches the
 // inner match.
 #[allow(clippy::unreachable)]
-pub(super) async fn process_transformer(
-    transformer: &mut dyn super::super::Transformer,
+pub(super) async fn process_model(
+    model: &mut dyn super::super::ContinuousModel,
     node: &NodeSnapshot,
     scope: &mut crate::observability::ExecutionScope,
-    call: TransformerCall,
+    call: ModelCall,
 ) -> GraphResult<Vec<OutputEnvelope>> {
-    let owns_observation = transformer.processing_context().is_some();
-    let observation = if matches!(&call, TransformerCall::Wakeup) {
+    let owns_observation = model.processing_context().is_some();
+    let observation = if matches!(&call, ModelCall::Wakeup) {
         None
     } else {
         let (operation, parent, fields) = match &call {
-            TransformerCall::Continue => (
+            ModelCall::Continue => (
                 crate::observability::ObservedOperation::Continue,
                 scope.context(),
                 crate::observability::OperationFields {
@@ -43,7 +43,7 @@ pub(super) async fn process_transformer(
                     ..Default::default()
                 },
             ),
-            TransformerCall::Wakeup => unreachable!(),
+            ModelCall::Wakeup => unreachable!(),
         };
         Some(if owns_observation {
             crate::observability::ComponentObservations::current_or_disabled()
@@ -58,8 +58,8 @@ pub(super) async fn process_transformer(
     }
     let future = async {
         match call {
-            TransformerCall::Continue => transformer.continue_transform().await,
-            TransformerCall::Wakeup => transformer.on_wakeup().await,
+            ModelCall::Continue => model.continue_transform().await,
+            ModelCall::Wakeup => model.on_wakeup().await,
         }
     };
     let result = match observation {
@@ -68,7 +68,7 @@ pub(super) async fn process_transformer(
         None => scope.scope(future).await,
     };
     if owns_observation {
-        if let Some(context) = transformer.processing_context() {
+        if let Some(context) = model.processing_context() {
             *scope = scope.with_context(context);
         }
     }
@@ -224,7 +224,7 @@ pub(super) fn mark_relay_fanout(
     emissions: &[OutputEnvelope],
 ) -> GraphResult<Option<Vec<OutputEnvelope>>> {
     if emissions.len() < 2
-        || node.role != ComponentRole::Transformer
+        || node.role != ComponentRole::ContinuousModel
         || super::super::ProducerBoundary::of(node) != super::super::ProducerBoundary::Relay
     {
         return Ok(None);

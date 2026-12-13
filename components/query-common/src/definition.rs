@@ -120,6 +120,6 @@ pub fn query_descriptor(id: ComponentId) -> ComponentDescriptor {
         ],
     )
     .expect("typed query descriptor")
-    .with_semantic_kind(ComponentSemanticKind::Query)
+    .with_semantic_kind(ComponentSemanticKind::ContinuousQuery)
     .with_output_progress(OutputProgress::Origin)
 }

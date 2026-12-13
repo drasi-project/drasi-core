@@ -166,7 +166,7 @@ impl PortableEnvelopeCodec {
         if envelope.system().control().is_some() {
             return Err(event_local_control());
         }
-        // Source, query, transformer and transaction outputs are all ordinary
+        // Source, query, continuous model and transaction outputs are all ordinary
         // graph data. Records were validated by the schema when the envelope was
         // built or decoded and are not converted to `SourceChange`, so canonical
         // patches, removals and partial images cross unchanged. Query metadata is

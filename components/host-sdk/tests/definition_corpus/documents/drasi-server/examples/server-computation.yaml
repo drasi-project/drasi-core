@@ -22,7 +22,7 @@ sources:
       count: 4
       start: 2
       step: 3
-transformers:
+continuousModels:
   middleware:
     kind: drasi.standard/middleware
     inputs: [counter]

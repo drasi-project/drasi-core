@@ -12,11 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+mod continuous_model;
 mod input;
 mod recovery;
 pub(crate) mod runtime;
 pub(crate) mod schema;
 pub(crate) mod snapshot;
+pub use continuous_model::{
+    AssignedContinuousModelConfig, ContinuousModelConfig, ContinuousModelEntry,
+    ContinuousModelRuntime,
+};
 pub use input::QueryInputConfig;
 pub use recovery::RecoveryPolicy;
 
@@ -24,9 +29,7 @@ pub use recovery::RecoveryPolicy;
 mod tests;
 
 // Re-export runtime types
-pub use runtime::{
-    ComponentListEntry, QueryRuntime, ReactionRuntime, RuntimeConfig, SourceRuntime,
-};
+pub use runtime::{ComponentListEntry, ReactionRuntime, RuntimeConfig, SourceRuntime};
 
 // Re-export schema types
 pub use schema::{
@@ -37,6 +40,6 @@ pub use schema::{
 
 // Re-export snapshot types
 pub use snapshot::{
-    ComponentConfigurationUnavailable, ConfigurationSnapshot, QueryConfigurationSnapshot,
+    ComponentConfigurationUnavailable, ConfigurationSnapshot, ContinuousModelSnapshot,
     ReactionSnapshot, SourceSnapshot,
 };

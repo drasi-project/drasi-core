@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Network-only conversion. Graph events stay typed until the transport boundary.
-//! Source, transformer and query output reach a network reaction through the same
+//! Source, continuous model and query output reach a network reaction through the same
 //! standard graph-change decoding; only the configured output binding names
 //! the data, and no query annotation is read.
 
@@ -231,7 +231,7 @@ fn proto_json(value: prost_types::Value) -> Result<Value> {
 
 /// The configured output whose stream carried this reaction input.
 ///
-/// The output may be a source, transformer or query port: only the configured
+/// The output may be a source, continuous model or query port: only the configured
 /// binding identifies it, never an annotation carried by the data.
 pub fn bound_output<'a>(
     input: &InputEnvelope,
@@ -247,7 +247,7 @@ pub fn bound_output<'a>(
 /// The ordered changes of one standard graph-change input, each with its
 /// configured output binding.
 ///
-/// Source, transformer and query output decode identically and no query
+/// Source, continuous model and query output decode identically and no query
 /// annotation is read. Each notification states the real operation, the
 /// canonical element identity and only the images the record carries; a patch
 /// is delivered as a patch.

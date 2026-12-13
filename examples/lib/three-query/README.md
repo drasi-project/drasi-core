@@ -233,4 +233,4 @@ This crate depends on drasi-lib and the plugins via relative paths:
 - `drasi-host-sdk` - Registers statically linked plugins
 - `drasi-source-http` - HTTP source plugin
 - `drasi-reaction-log` - Log reaction plugin
-- `drasi-transformer-query` - Continuous query plugin
+- `drasi-continuous-query` - Continuous query plugin

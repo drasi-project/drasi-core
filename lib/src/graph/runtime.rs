@@ -357,7 +357,7 @@ impl Runtime {
         factory: Arc<dyn ComponentFactory>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
-            factory.descriptor().role == ComponentRole::Transformer
+            factory.descriptor().role == ComponentRole::ContinuousModel
                 && factory.query_authoring().is_some(),
             "selected factory does not support query authoring"
         );
@@ -484,7 +484,7 @@ impl Runtime {
             .send_modify(|value| *value = value.wrapping_add(1));
     }
 
-    pub(crate) async fn add_query(
+    pub(crate) async fn add_declared_query(
         self: &Arc<Self>,
         config: crate::config::QueryConfig,
         _start: bool,
@@ -554,12 +554,12 @@ impl Runtime {
         let publication = control.registry_snapshot();
         let kind = match kind {
             "source" => "source",
-            "query" => "query",
+            "continuousModel" => "continuousModel",
             "reaction" => "reaction",
             _ => anyhow::bail!("unsupported component kind {kind}"),
         };
         let observed = self.component_observation_at(&publication, id, kind)?;
-        if kind == "query" {
+        if Self::is_query_at(&publication, id) {
             let query = id.clone();
             if self
                 .query_declarations_at(&publication)?
@@ -606,13 +606,13 @@ impl Runtime {
         let control = self.control()?;
         let kind = match kind {
             "source" => "source",
-            "query" => "query",
+            "continuousModel" => "continuousModel",
             "reaction" => "reaction",
             _ => anyhow::bail!("unsupported component kind {kind}"),
         };
         let publication = control.registry_snapshot();
         let observed = self.component_observation_at(&publication, id, kind)?;
-        if kind == "query" {
+        if Self::is_query_at(&publication, id) {
             return graph_query::stop_query(&control, &id.clone(), None).await;
         }
         ensure_stoppable(kind, id, observed)?;

@@ -51,7 +51,7 @@ sources:
   feed:
     kind: drasi.standard/mock
     config: {intervalMs: 60000, dataType: {type: generic}}
-transformers:
+continuousModels:
   first:
     kind: drasi.query/indexed
     inputs: [feed]
@@ -381,7 +381,7 @@ sources:
   feed:
     kind: drasi.standard/mock
     config: {intervalMs: 60000, dataType: {type: generic}}
-transformers:
+continuousModels:
   kept:
     kind: drasi.query/indexed
     storage: durable
@@ -420,7 +420,7 @@ reactions:
     harness::settle(&core).await?;
     let seeded = GraphDefinition::from_yaml(yaml)?;
     let mut removed = seeded.clone();
-    removed.transformers.clear();
+    removed.continuous_models.clear();
     removed.reactions.clear();
     removed.storage.clear();
     removed.sources.clear();

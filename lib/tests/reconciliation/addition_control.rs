@@ -45,7 +45,7 @@ fn id(value: &str) -> ComponentId {
         "reaction" => 11,
         "failing" => 12,
         "pending" => 13,
-        "transformer" => 14,
+        "model" => 14,
         "existing" => 15,
         "broken" => 16,
         "healthy" => 17,
@@ -568,18 +568,18 @@ impl Component for Passthrough {
 }
 
 #[async_trait]
-impl Transformer for Passthrough {
+impl ContinuousModel for Passthrough {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let sequence = input.envelope.system().sequence();
         let envelope = GraphChangeCodec::encode_change(
             SourceChange::Delete {
                 metadata: ElementMetadata {
-                    reference: ElementReference::new("transformer", &sequence.to_string()),
+                    reference: ElementReference::new("model", &sequence.to_string()),
                     labels: Arc::from([]),
                     effective_from: sequence,
                 },
             },
-            stream("transformer/out"),
+            stream("model/out"),
             sequence,
             None,
         )?;
@@ -619,7 +619,7 @@ impl EnvelopeReaction for CountingReaction {
 }
 
 #[tokio::test]
-async fn individual_source_transformer_reaction_additions_can_be_connected_incrementally() {
+async fn individual_source_continuous_model_reaction_additions_can_be_connected_incrementally() {
     let (input, receiver) = mpsc::channel(2);
     let (output, mut results) = mpsc::unbounded_channel();
     let mut graph = Graph::empty("incremental").unwrap();
@@ -644,15 +644,15 @@ async fn individual_source_transformer_reaction_additions_can_be_connected_incre
             )
             .await
             .unwrap();
-        let transformer = control
+        let model = control
             .add_component(
                 ComponentAddition::new(
-                    ComponentName::try_new("transformer").unwrap(),
-                    ConstructedComponent::transformer(Box::new(Passthrough {
-                        descriptor: descriptor("transformer", true, true),
+                    ComponentName::try_new("model").unwrap(),
+                    ConstructedComponent::continuous_model(Box::new(Passthrough {
+                        descriptor: descriptor("model", true, true),
                     })),
                 )
-                .bind_stream(port("out"), stream("transformer/out"))
+                .bind_stream(port("out"), stream("model/out"))
                 .require_downstream_ready(),
             )
             .await
@@ -667,7 +667,7 @@ async fn individual_source_transformer_reaction_additions_can_be_connected_incre
             ))
             .await
             .unwrap();
-        for (from, to) in [("source", "transformer"), ("transformer", "output")] {
+        for (from, to) in [("source", "model"), ("model", "output")] {
             let report = control
                 .connect(
                     EdgeDefinition::new(
@@ -683,7 +683,7 @@ async fn individual_source_transformer_reaction_additions_can_be_connected_incre
         }
         tokio::time::timeout(Duration::from_secs(2), async {
             source.wait_started().await.unwrap();
-            transformer.wait_started().await.unwrap();
+            model.wait_started().await.unwrap();
             reaction.wait_started().await.unwrap();
         })
         .await

@@ -11,4 +11,4 @@ mod middleware_factory;
 mod middleware_recovery;
 mod source_transactions;
 mod time_merge;
-mod transaction_transformer;
+mod transaction_model;

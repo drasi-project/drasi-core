@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Read-only snapshots of graph outputs (a source, transformer or query
+//! Read-only snapshots of graph outputs (a source, continuous model or query
 //! output port). The host provides the capability to a component; each reader
 //! owns its cancellation and release independently. No catalogue, graph control
 //! or Rust object crosses this ABI: requests and replies are bounded
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(size_of::<OutputSnapshotHandle>(), 2 * pointer);
         assert_eq!(size_of::<OutputSnapshotVtable>(), 16 + 2 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(ABI_VERSION, "0.3.0");
         assert_eq!(WIRE_VERSION, 2);
     }
 }

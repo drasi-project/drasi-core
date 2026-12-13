@@ -20,7 +20,7 @@ sources:
   inventory:
     kind: application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     inputs: [inventory]

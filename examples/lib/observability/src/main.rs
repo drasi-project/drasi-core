@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! One source, optional transformer, query, and handled application reaction.
+//! One source, optional continuous model, query, and handled application reaction.
 //! See ../README.md for the one-command dashboard and Jaeger setup.
 
 mod dashboard;
@@ -37,7 +37,7 @@ use tracing_subscriber::{filter::filter_fn, prelude::*};
 
 const INSTANCE: &str = "source-trace-demo";
 const SERVICE: &str = "drasi-observability-demo";
-const TRANSFORMER: &str = "http-transform";
+const CONTINUOUS_MODEL: &str = "http-transform";
 
 fn setting(name: &str, default: &str) -> Result<String> {
     match env::var(name) {
@@ -77,25 +77,25 @@ fn resource(name: &str) -> Result<ResourceId> {
 
 /// The query plugin's query factory.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
+    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()
 }
 
 fn arithmetic_factory() -> Result<Arc<PluginComponentFactory>> {
-    let plugin = PluginLibrary::from_definition(drasi_transformer_arithmetic::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_arithmetic::plugin()?)?;
     plugin
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_arithmetic::STANDARD_ARITHMETIC
+                == drasi_continuous_arithmetic::STANDARD_ARITHMETIC
         })
         .cloned()
-        .context("demo arithmetic transformer factory")
+        .context("demo Continuous Arithmetic factory")
 }
 
 fn arithmetic_configuration() -> Result<Value> {
     Ok(json!({
-        "stream": stream(TRANSFORMER)?, "field": "value", "add": 0, "multiply": 2,
+        "stream": stream(CONTINUOUS_MODEL)?, "field": "value", "add": 0, "multiply": 2,
     }))
 }
 
@@ -303,20 +303,20 @@ async fn run(
     {
         let query_id = format!("{source}-query");
         let output_id = format!("{source}-output");
-        let query_input = if lab.config.uses_transformer() {
+        let query_input = if lab.config.uses_continuous_model() {
             let factory = arithmetic_factory()?;
             batch = batch
                 .component(
-                    ComponentName::try_new(TRANSFORMER)?,
-                    factory.specification(id(TRANSFORMER)?, arithmetic_configuration()?)?,
+                    ComponentName::try_new(CONTINUOUS_MODEL)?,
+                    factory.specification(id(CONTINUOUS_MODEL)?, arithmetic_configuration()?)?,
                     factory,
                 )
-                .bind_stream(endpoint(TRANSFORMER, "out")?, stream(TRANSFORMER)?)
+                .bind_stream(endpoint(CONTINUOUS_MODEL, "out")?, stream(CONTINUOUS_MODEL)?)
                 .connect(
-                    EdgeDefinition::new(endpoint(source, "out")?, endpoint(TRANSFORMER, "in")?),
+                    EdgeDefinition::new(endpoint(source, "out")?, endpoint(CONTINUOUS_MODEL, "in")?),
                     Box::new(BoundedPipeConfig { capacity: 32 }),
                 );
-            TRANSFORMER
+            CONTINUOUS_MODEL
         } else {
             source
         };
@@ -573,13 +573,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn demo_transformer_doubles_values_and_preserves_input_context() -> Result<()> {
-        let mut transformer = arithmetic_factory()?
-            .create_component(id(TRANSFORMER)?, arithmetic_configuration()?)?;
-        transformer
+    async fn demo_model_doubles_values_and_preserves_input_context() -> Result<()> {
+        let mut model = arithmetic_factory()?
+            .create_component(id(CONTINUOUS_MODEL)?, arithmetic_configuration()?)?;
+        model
             .initialize(&InitializeContext::new(scope()))
             .await?;
-        transformer.start(&StartContext::new(scope())).await?;
+        model.start(&StartContext::new(scope())).await?;
         let input_context = ExecutionContext::from_w3c_headers(
             Some(b"00-11111111111111111111111111111111-2222222222222222-01"),
             None,
@@ -605,7 +605,7 @@ mod tests {
         )?;
         let outputs = ExecutionScope::new(operation_context)
             .scope(
-                transformer.transform(
+                model.transform(
                     InputEnvelope::new(PortId::try_new("in")?, envelope)
                         .with_execution_context(input_context.clone()),
                 ),
@@ -613,19 +613,19 @@ mod tests {
             .await?;
         ensure!(
             outputs.len() == 1,
-            "arithmetic transformer must emit one envelope"
+            "Continuous Arithmetic must emit one envelope"
         );
         assert_eq!(outputs[0].execution_context, input_context);
-        assert_eq!(outputs[0].envelope.system().stream(), &stream(TRANSFORMER)?);
+        assert_eq!(outputs[0].envelope.system().stream(), &stream(CONTINUOUS_MODEL)?);
         let changes = GraphChangeCodec::decode_changes(&outputs[0].envelope)?;
         let [SourceChange::Insert {
             element: Element::Node { properties, .. },
         }] = changes.as_slice()
         else {
-            anyhow::bail!("arithmetic transformer did not preserve the insert");
+            anyhow::bail!("Continuous Arithmetic did not preserve the insert");
         };
         assert_eq!(properties.get("value"), Some(&ElementValue::Integer(14)));
-        transformer
+        model
             .stop(&StopContext::new(scope(), StopMode::Drain))
             .await?;
         Ok(())

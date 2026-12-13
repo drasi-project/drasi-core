@@ -17,13 +17,13 @@ use persistent_faults::{provider, Fault, FaultProvider};
 #[cfg(unix)]
 mod processes;
 
-async fn create(path: &Path, config: SourceTimeMergeDefinition) -> SourceTimeMergeTransformer {
-    SourceTimeMergeTransformer::new_durable(config, schema(), provider(path))
+async fn create(path: &Path, config: SourceTimeMergeDefinition) -> SourceTimeMergeModel {
+    SourceTimeMergeModel::new_durable(config, schema(), provider(path))
         .await
         .expect("construct durable merger")
 }
 
-async fn durable(path: &Path, config: SourceTimeMergeDefinition) -> SourceTimeMergeTransformer {
+async fn durable(path: &Path, config: SourceTimeMergeDefinition) -> SourceTimeMergeModel {
     let mut merger = create(path, config).await;
     merger
         .start(&lifecycle_contexts::start())
@@ -212,7 +212,7 @@ async fn configuration_changes_and_volatile_producers_are_rejected() {
     let mut merger = create(directory.path(), changed).await;
     assert!(merger.start(&lifecycle_contexts::start()).await.is_err());
     merger.stop(&lifecycle_contexts::stop()).await.unwrap();
-    assert!(SourceTimeMergeTransformer::new_durable(
+    assert!(SourceTimeMergeModel::new_durable(
         definition(),
         schema(),
         Arc::new(InMemoryIndexProvider)
@@ -239,7 +239,7 @@ async fn durable_output_cannot_connect_to_a_volatile_pipe() {
             ComponentName::try_new("b").expect("source b name"),
             Box::new(FiniteSource::new(source_b.clone(), vec![])),
         )
-        .transformer(
+        .continuous_model(
             ComponentName::try_new("merge").expect("merger name"),
             Box::new(merger),
         )
@@ -280,7 +280,7 @@ async fn commit_errors_and_cancellation_fence_owner_and_recover_exact_admission(
             inner: provider(directory.path()),
             fault: fault.clone(),
         });
-        let mut merger = SourceTimeMergeTransformer::new_durable(definition(), schema(), injected)
+        let mut merger = SourceTimeMergeModel::new_durable(definition(), schema(), injected)
             .await
             .unwrap();
         merger.start(&lifecycle_contexts::start()).await.unwrap();
@@ -376,10 +376,9 @@ async fn output_commit_and_confirmation_failures_preserve_the_exact_obligation()
                 inner: provider(directory.path()),
                 fault: fault.clone(),
             });
-            let mut merger =
-                SourceTimeMergeTransformer::new_durable(definition(), schema(), injected)
-                    .await
-                    .unwrap();
+            let mut merger = SourceTimeMergeModel::new_durable(definition(), schema(), injected)
+                .await
+                .unwrap();
             merger.start(&lifecycle_contexts::start()).await.unwrap();
             merger.transform(input(event("a", 1, 10))).await.unwrap();
             tokio::time::advance(Duration::from_millis(1000)).await;

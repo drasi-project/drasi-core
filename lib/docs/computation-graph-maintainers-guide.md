@@ -87,7 +87,7 @@ relying on line numbers, which move with edits.
 | `drasi-core-types` | [`core-types/`](../../core-types/src/lib.rs) | Shared values: `ComponentId`, `ComponentName`, `StreamId`, element models and `DataValue` |
 | `drasi-core` | [`core/`](../../core/src/lib.rs) | The query evaluator, indexes and the [computation adapter](../../core/src/computation/query_adapter.rs) that binds an evaluator to transactional storage |
 | `drasi-query-common` | [`components/query-common/`](../../components/query-common/src/lib.rs) | Query execution, publication, recovery and output state shared by the query plugin and DrasiLib's query APIs |
-| `drasi-transformer-query` | [`components/transformers/query/`](../../components/transformers/query/src/lib.rs) | The query transformer that configured queries use when it is registered |
+| `drasi-continuous-query` | [`components/continuous-models/query/`](../../components/continuous-models/query/src/lib.rs) | The query transformer that configured queries use when it is registered |
 | `drasi-plugin-abi` | [`components/plugin-abi/`](../../components/plugin-abi/src/lib.rs) | The C ABI of plugin libraries: versions, tables and extension symbols |
 | `drasi-plugin-sdk` | [`components/plugin-sdk/`](../../components/plugin-sdk/README.md) | The traits plugin authors implement, the export machinery and the conformance kit |
 | `drasi-host-sdk` | [`components/host-sdk/`](../../components/host-sdk/README.md) | Loading plugin libraries, the proxies that drive them, Host services and managed recipes |
@@ -709,7 +709,7 @@ custom-schema ports connect directly; differing formats need an intentional
 conversion. See
 [Choosing a port format](computation-graph-schemas-ports-pipes.md#choosing-a-port-format).
 
-The [stateful view transformer](../../components/transformers/view/README.md)
+The [stateful view transformer](../../components/continuous-models/view/README.md)
 provides a separate maintained projection on the shared stateful transformer
 runtime. It is not a mode of `map` or `jq`. `ORDER BY`, `LIMIT` and `SKIP` are not
 supported query syntax.
@@ -1383,7 +1383,7 @@ recovery, both policies and batch isolation.
 
 ### The runtime wraps the evaluator; it does not replace it
 
-`drasi-transformer-query` handles graph input and output,
+`drasi-continuous-query` handles graph input and output,
 configuration, progress, recovery and publication through shared
 `drasi-query-common` helpers. Its Host adapter binds the processing resources
 and the ordinary read and catalogue facades. It is a separately loadable
@@ -1410,7 +1410,7 @@ input, wrong progress or bad publication belongs in the computation adapter or
 runtime. Do not compensate for an evaluator bug by adding query-language logic
 to `run_node`.
 
-Follow the [indexed adapter](../../components/transformers/query/src/indexed.rs)
+Follow the [indexed adapter](../../components/continuous-models/query/src/indexed.rs)
 and [shared execution](../../components/query-common/src/execution.rs) from
 input progress validation through the evaluator's pre-commit hook. That hook
 stages result changes, materialized result rows and source checkpoints while the
@@ -3763,7 +3763,7 @@ journal for the connecting pipes.
 | Familiar place or responsibility | Owner in ComputationGraph and first files to inspect |
 |---|---|
 | Manager registration and object lookup | [`runtime/mod.rs`](../src/computation/runtime/mod.rs) assembles declarations; [`graph/registry.rs`](../src/computation/v1/graph/registry.rs) publishes the authoritative objects and state; components are addressed by ID or by name |
-| Query worker, subscription forwarders and future-queue reader | [`pipeline.rs`](../src/computation/v1/pipeline.rs) and the [Host query adapter](../../components/host-sdk/src/computation/query.rs) assemble resources and helpers; [`graph.rs`](../src/computation/v1/graph.rs) runs nodes; the [query plugin](../../components/transformers/query/src/lib.rs) uses [shared execution](../../components/query-common/src/execution.rs) |
+| Query worker, subscription forwarders and future-queue reader | [`pipeline.rs`](../src/computation/v1/pipeline.rs) and the [Host query adapter](../../components/host-sdk/src/computation/query.rs) assemble resources and helpers; [`graph.rs`](../src/computation/v1/graph.rs) runs nodes; the [query plugin](../../components/continuous-models/query/src/lib.rs) uses [shared execution](../../components/query-common/src/execution.rs) |
 | Query-language evaluation | [`core/src/computation/query_adapter.rs`](../../core/src/computation/query_adapter.rs) calls the shared [`QueryEvaluator`](../../core/src/query/evaluator.rs) |
 | Source and result channels | [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs) adapts ordinary admission; pipes own per-connection acceptance and handling; [`query_catalog.rs`](../src/computation/v1/query_catalog.rs) serves ordinary result subscriptions |
 | Component start, stop and status updates | [`graph/controller.rs`](../src/computation/v1/graph/controller.rs) owns operations and the lifecycle hooks; registry publication drives [`runtime/events.rs`](../src/computation/runtime/events.rs) synchronously |

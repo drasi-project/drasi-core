@@ -1019,7 +1019,7 @@ fn a_producers_progress_must_be_its_own_port_view() {
     assert!(crate::graph::CommittedProgressPublication::for_reader(view).is_err());
 }
 
-/// A transformer that numbers its own outputs and binds a port view, without
+/// A continuous model that numbers its own outputs and binds a port view, without
 /// an ordering rule.
 struct Numbering {
     descriptor: ComponentDescriptor,
@@ -1042,7 +1042,7 @@ impl crate::graph::Component for Numbering {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::Transformer for Numbering {
+impl crate::graph::ContinuousModel for Numbering {
     async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.sequence += 1;
         Ok(vec![OutputEnvelope {
@@ -1058,15 +1058,15 @@ impl crate::graph::Transformer for Numbering {
     }
 }
 
-/// Nothing is source-only: a transformer without an ordering rule keeps a
+/// Nothing is source-only: a continuous model without an ordering rule keeps a
 /// port view too, ordered by its own numbering under its stream.
-async fn a_transformer_keeps_a_port_view_ordered_by_its_own_numbering() {
+async fn a_continuous_model_keeps_a_port_view_ordered_by_its_own_numbering() {
     const NUMBERING: u128 = 0x5405;
     let log = Arc::new(ReplayLog::default());
     let received = Received::default();
     let schema = GraphChangeCodec::schema().descriptor().clone();
     let view = Arc::new(
-        QuerySourceProgress::port_view(GRAPH, id(NUMBERING), None).expect("transformer view"),
+        QuerySourceProgress::port_view(GRAPH, id(NUMBERING), None).expect("continuous model view"),
     );
     let subscriber = subscriber(FIRST);
     let mut graph = Graph::builder(GRAPH)
@@ -1079,7 +1079,7 @@ async fn a_transformer_keeps_a_port_view_ordered_by_its_own_numbering() {
             )),
         )
         .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
-        .transformer(
+        .continuous_model(
             name("numbering"),
             Box::new(Numbering {
                 descriptor: ComponentDescriptor::try_new(
@@ -1099,7 +1099,7 @@ async fn a_transformer_keeps_a_port_view_ordered_by_its_own_numbering() {
                         ),
                     ],
                 )
-                .expect("transformer descriptor"),
+                .expect("continuous model descriptor"),
                 view: view.clone(),
                 sequence: 0,
             }),
@@ -1126,7 +1126,7 @@ async fn a_transformer_keeps_a_port_view_ordered_by_its_own_numbering() {
     let (result, ()) = tokio::join!(run, async {
         log.append(3);
         eventually("the subscriber", || received.count() == 3).await;
-        eventually("the transformer's view", || {
+        eventually("the continuous model's view", || {
             view.snapshot()
                 .checkpoints
                 .get(&key)
@@ -1230,7 +1230,7 @@ macro_rules! both_flavors {
 both_flavors!(
     the_producer_starts_at_once_and_a_recovering_subscriber_holds_confirmation,
     subscribing_and_unsubscribing_never_waits_for_or_restarts_the_producer,
-    a_transformer_keeps_a_port_view_ordered_by_its_own_numbering,
+    a_continuous_model_keeps_a_port_view_ordered_by_its_own_numbering,
     a_stopped_producer_resumes_from_the_same_view,
 );
 

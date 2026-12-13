@@ -24,7 +24,7 @@ sources:
   catalog:
     kind: application
     description: Reads the file at start and every 250 ms; emits each Warehouse row's insert, replace or delete.
-transformers:
+continuousModels:
   warehouse-alerts:
     kind: drasi.query/indexed
     inputs: [inventory, catalog]

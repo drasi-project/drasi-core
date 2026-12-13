@@ -114,7 +114,7 @@ axum = "0.8"
 prost = "0.14"
 prost-types = "0.14"
 tonic = "0.14"
-drasi-transformer-query = { path = "../transformers/query" }
+drasi-continuous-query = { path = "../continuous-models/query" }
 drasi-identity-test-fixture = { workspace = true }
 drasi-secret-store-file = { workspace = true }
 yaml_serde = "0.10"
@@ -128,12 +128,12 @@ drasi-reaction-storedproc-postgres = { workspace = true }
 drasi-source-bridge = { workspace = true }
 drasi-source-counter = { path = "../sources/counter" }
 drasi-source-mock = { path = "../sources/mock" }
-drasi-transformer-arithmetic = { path = "../transformers/arithmetic" }
-drasi-transformer-geometry = { path = "../transformers/geometry" }
-drasi-transformer-middleware = { path = "../transformers/middleware" }
-drasi-transformer-optimization = { path = "../transformers/optimization" }
-drasi-transformer-policy = { path = "../transformers/policy" }
-drasi-transformer-view = { path = "../transformers/view" }
+drasi-continuous-arithmetic = { path = "../continuous-models/arithmetic" }
+drasi-continuous-geometry = { path = "../continuous-models/geometry" }
+drasi-continuous-middleware = { path = "../continuous-models/middleware" }
+drasi-continuous-optimizer = { path = "../continuous-models/optimizer" }
+drasi-continuous-policy = { path = "../continuous-models/policy" }
+drasi-continuous-view = { path = "../continuous-models/view" }
 # The migration suite runs graphs of the deterministic test components.
 drasi-test-components = { workspace = true }
 

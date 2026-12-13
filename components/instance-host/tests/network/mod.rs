@@ -456,7 +456,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
     }))?);
     standard(
         &mut config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "arithmetic",
         json!({
             "kind": "drasi.standard/arithmetic", "config": {"add": 10},

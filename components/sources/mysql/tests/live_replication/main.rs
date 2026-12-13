@@ -725,14 +725,14 @@ impl LiveQuery {
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
         use drasi_lib::graph::{GraphQueryLanguage, QueryRecoveryPolicy};
         let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_transformer_query::plugin()?,
+            drasi_continuous_query::plugin()?,
         )?;
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_transformer_query::QUERY_INDEXED
+                    == drasi_continuous_query::QUERY_INDEXED
             })
             .context("indexed query factory")?;
         let definition = &settings.definition;
@@ -941,7 +941,7 @@ impl LiveResults {
 /// The query plugin's query factory.
 pub(crate) fn plugin_query_factory(
 ) -> Result<std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .query_factory()
 }
 
@@ -1233,8 +1233,8 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             Endpoint::new(component.clone(), PortId::try_new(port).unwrap())
         };
         let graph = Graph::builder("plugin-mysql")
-            .transformer(
-                drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
+            .continuous_model(
+                drasi_lib::graph::ComponentName::try_new("fixture-model-1")
                     .expect("fixture component name"),
                 Box::new(query.into_component()),
             )

@@ -490,14 +490,14 @@ async fn query_reconfiguration() -> Result<()> {
             .enable_bootstrap(false)
             .with_outbox_capacity(16)
             .build();
-        let error = app.core.update_query_by_name(&component_name("names")?, unsupported)
+        let error = app.core.update_continuous_model_by_name(&component_name("names")?, unsupported)
             .await.expect_err("live input rebinding must be rejected before replacement");
         assert!(error.to_string().contains("cannot change live inputs"), "{error}");
         assert_eq!(names.observed()?.generation, generation);
         assert_eq!(lib_integration_tests::query_rows(&app.core, "names").await?,
             [json!({"name":"Alice"})]);
         app.core
-            .update_query_by_name(
+            .update_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 drasi_lib::Query::cypher(
                     drasi_core::ComponentName::try_new("names").expect("fixture component name"),
@@ -534,7 +534,7 @@ async fn query_reconfiguration() -> Result<()> {
         );
         observer.row("name", json!("Bob")).await?;
         app.core
-            .stop_query_by_name(
+            .stop_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
             )
             .await?;
@@ -553,7 +553,7 @@ async fn query_reconfiguration() -> Result<()> {
             .await?;
         observer.row("name", json!("While paused")).await?;
         app.core
-            .start_query_by_name(
+            .start_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
             )
             .await?;
@@ -583,9 +583,9 @@ async fn query_reconfiguration() -> Result<()> {
             .await?
             .iter()
             .any(|row| row["name"] == json!("While paused")));
-        app.core.stop_query_by_name(&component_name("names")?).await?;
+        app.core.stop_continuous_model_by_name(&component_name("names")?).await?;
         let observer_generation = app.core.component_by_id(&observer.id)?.generation();
-        app.core.update_query_by_name(&component_name("names")?,
+        app.core.update_continuous_model_by_name(&component_name("names")?,
             drasi_lib::Query::cypher(component_name("names")?)
                 .query("MATCH (p:Person) WHERE p.name <> 'Bob' RETURN p.name AS name, true AS updated")
                 .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
@@ -599,7 +599,7 @@ async fn query_reconfiguration() -> Result<()> {
         assert_eq!(app.core.component_by_id(&observer.id)?.observed()?.generation,
             observer_generation);
         assert_eq!(lib_integration_tests::query_rows(&app.core, "observer").await?.len(), 4);
-        app.core.start_query_by_name(&component_name("names")?).await?;
+        app.core.start_continuous_model_by_name(&component_name("names")?).await?;
         app.core.component_by_id(&output.id)?.wait_started().await?;
         assert!(lib_integration_tests::query_rows(&app.core, "names").await?.is_empty(),
             "streaming-only semantic replacement must clear incompatible rows");
@@ -615,7 +615,7 @@ async fn query_reconfiguration() -> Result<()> {
             )
             .await?;
         app.core
-            .remove_query_by_name(
+            .remove_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
             )
             .await?;
@@ -739,7 +739,7 @@ async fn late_source_case(
             );
         }
         if explicit_stop {
-            core.stop_query_by_name(
+            core.stop_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
             )
             .await.context("stop initial waiting query")?;
@@ -760,7 +760,7 @@ async fn late_source_case(
                     drasi_lib::graph::PortId::try_new("out").expect("fixture PortId"),
                 );
             }
-            core.update_query_by_name(
+            core.update_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
                 replacement,
             )
@@ -801,7 +801,7 @@ async fn late_source_case(
         core.add_components(batch).await?;
         if !auto_start || explicit_stop {
             assert_ne!(query.observed()?.lifecycle, ComponentLifecycle::Running);
-            core.start_query_by_name(
+            core.start_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
             )
             .await.context("start resolved waiting query")?;
@@ -1029,7 +1029,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         .with_outbox_capacity(16)
         .build();
         app.core
-            .update_query_by_name(
+            .update_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 replacement.clone(),
             )
@@ -1058,7 +1058,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         );
         // A second update must recognize the internal boundary by logical input.
         app.core
-            .update_query_by_name(
+            .update_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 replacement,
             )
@@ -1151,7 +1151,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
             loop {
                 match app
                     .core
-                    .get_query_status_by_name(
+                    .get_continuous_model_status_by_name(
                         &drasi_core::ComponentName::try_new("names")
                             .expect("fixture component name"),
                     )
@@ -1205,7 +1205,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
             json!({"name":"Ready","updated":true})
         );
         app.core
-            .stop_query_by_name(
+            .stop_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
             )
             .await?;
@@ -1267,7 +1267,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
         bootstrap.hold.store(true, Ordering::Release);
         let name = component_name("seeded")?;
         let update = app.core
-            .update_query_by_name(
+            .update_continuous_model_by_name(
                 &name,
                 drasi_lib::Query::cypher(
                     drasi_core::ComponentName::try_new("seeded").expect("fixture component name"),
@@ -1353,7 +1353,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
             json!({"name":"Live","updated":true})
         );
         bootstrap.fail.store(true, Ordering::Release);
-        let error = app.core.update_query_by_name(&name,
+        let error = app.core.update_continuous_model_by_name(&name,
             drasi_lib::Query::cypher(name.clone())
                 .query("MATCH (p:Person) RETURN p.name AS name, false AS updated")
                 .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
@@ -1401,7 +1401,7 @@ async fn custom_inputs_are_not_replaced() -> Result<()> {
         );
         let error = app
             .core
-            .update_query_by_name(
+            .update_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 drasi_lib::Query::cypher(
                     drasi_core::ComponentName::try_new("names").expect("fixture component name"),
@@ -1634,7 +1634,9 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
             };
             let first = app
                 .core
-                .add_query_with_handle(definition("MATCH (p:Person) RETURN p.name AS name"))
+                .add_continuous_model_with_handle(definition(
+                    "MATCH (p:Person) RETURN p.name AS name",
+                ))
                 .await?;
             first.wait_started().await?;
             assert_eq!(
@@ -1642,7 +1644,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
                 [json!({"name":"Seed row"})]
             );
             app.core
-                .update_query_by_name(
+                .update_continuous_model_by_name(
                     &name,
                     definition("MATCH (p:Person) RETURN p.name AS name, true AS revised"),
                 )

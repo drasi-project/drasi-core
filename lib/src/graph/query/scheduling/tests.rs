@@ -192,7 +192,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
     .with_function_registry(functions)
     .build()
     .await;
-    let mut query_transformer = ContinuousQueryTransformer::new(
+    let mut query_model = ContinuousQueryModel::new(
         ContinuousQueryDefinition {
             graph_id: "scheduled-order".into(),
             id: crate::test_fixtures::component_id(46),
@@ -205,7 +205,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
     )
     .await
     .unwrap();
-    query_transformer
+    query_model
         .start(&lifecycle_contexts::start())
         .await
         .unwrap();
@@ -216,7 +216,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
             .await
             .unwrap()
             .is_empty());
-        assert!(query_transformer
+        assert!(query_model
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: PortId::try_new("in").unwrap(),
@@ -338,7 +338,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
             }
         }
         let (envelope, _, _) = delivered.into_parts();
-        let mut output = query_transformer
+        let mut output = query_model
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: PortId::try_new("in").unwrap(),
@@ -354,10 +354,10 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
                         .results,
                 );
             }
-            if !query_transformer.has_pending_emissions() {
+            if !query_model.has_pending_emissions() {
                 break;
             }
-            output = query_transformer.continue_transform().await.unwrap();
+            output = query_model.continue_transform().await.unwrap();
             assert!(
                 output.len() <= 1,
                 "scheduled batches must stream bounded emissions"
@@ -373,8 +373,5 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
     assert!(
         matches!(&actual[2], ResultDiff::Delete { data, .. } if data == &serde_json::json!({"name":"two"}))
     );
-    query_transformer
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .unwrap();
+    query_model.stop(&lifecycle_contexts::stop()).await.unwrap();
 }

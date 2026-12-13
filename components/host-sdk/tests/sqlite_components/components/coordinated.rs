@@ -183,7 +183,7 @@ impl ComponentFactory for PairedProviderNode {
             let source = PluginSourceBootstrapResource::registered(
                 &scope.instance_id,
                 &scope.graph_id,
-                &request.consumer,
+                &request.subscriber,
                 Some(&running),
             )
             .context("source coordinator is not registered")?;

@@ -8,7 +8,7 @@ instance:
   allowExternalComponentIds: true
 defaults:
   storage:
-    transformers: indexes
+    continuousModels: indexes
 storage:
   indexes:
     kind: drasi.rocksdb/indexes
@@ -48,7 +48,7 @@ bootstrapProviders:
     kind: drasi.standard/script-file-bootstrap
     config:
       filePaths: [../../locations.jsonl]
-transformers:
+continuousModels:
   all-messages:
     kind: drasi.query/indexed
     id: 67ff1d64-e938-4a9b-b80e-074666bdef95

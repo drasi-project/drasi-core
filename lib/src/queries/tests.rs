@@ -119,7 +119,7 @@ mod query_api_tests {
         _graph: &crate::component_graph::ComponentGraphView,
         config: QueryConfig,
     ) -> anyhow::Result<()> {
-        Ok(core.add_query(config).await?)
+        Ok(core.add_continuous_model(config).await?)
     }
 
     /// Helper: remove a query from the instance.
@@ -128,7 +128,7 @@ mod query_api_tests {
         _graph: &crate::component_graph::ComponentGraphView,
         id: &drasi_core_types::ComponentName,
     ) -> anyhow::Result<()> {
-        Ok(core.remove_query_by_name(id).await?)
+        Ok(core.remove_continuous_model_by_name(id).await?)
     }
 
     #[tokio::test]
@@ -145,7 +145,7 @@ mod query_api_tests {
         assert!(result.is_ok());
 
         // Verify query was added
-        let queries = core.list_queries().await.unwrap();
+        let queries = core.list_continuous_models().await.unwrap();
         assert_eq!(queries.len(), 1);
         assert_eq!(
             queries[0].name,
@@ -173,7 +173,7 @@ mod query_api_tests {
             format!("{error:#}").contains("component name already belongs to 'test-query'"),
             "unexpected duplicate-query error: {error:#}"
         );
-        assert_eq!(core.list_queries().await.unwrap().len(), 1);
+        assert_eq!(core.list_continuous_models().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -197,7 +197,7 @@ mod query_api_tests {
         assert!(result.is_ok());
 
         // Verify query was removed
-        let queries = core.list_queries().await.unwrap();
+        let queries = core.list_continuous_models().await.unwrap();
         assert_eq!(queries.len(), 0);
     }
 
@@ -220,7 +220,7 @@ mod query_api_tests {
         add_query(&core, &graph, config).await.unwrap();
 
         let result = core
-            .start_query_by_name(
+            .start_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -274,7 +274,7 @@ mod query_api_tests {
         ));
         add_query(&core, &graph, config).await.unwrap();
 
-        core.start_query_by_name(
+        core.start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("test-query")
                 .expect("fixture component name"),
         )
@@ -293,7 +293,7 @@ mod query_api_tests {
 
         // Stop the query
         let result = core
-            .stop_query_by_name(
+            .stop_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -337,7 +337,7 @@ mod query_api_tests {
         add_query(&core, &graph, config).await.unwrap();
 
         let result = core
-            .start_query_by_name(
+            .start_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -345,7 +345,7 @@ mod query_api_tests {
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("source2"));
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -361,7 +361,7 @@ mod query_api_tests {
         .await
         .unwrap();
         let _source2 = core.add_application_source("source2").await.unwrap();
-        assert!(core.list_queries().await.unwrap().is_empty());
+        assert!(core.list_continuous_models().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -379,7 +379,7 @@ mod query_api_tests {
         assert!(result.is_ok());
 
         // Verify query was added
-        let queries = core.list_queries().await.unwrap();
+        let queries = core.list_continuous_models().await.unwrap();
         assert_eq!(queries.len(), 1);
         assert_eq!(
             queries[0].name,
@@ -408,7 +408,7 @@ mod query_api_tests {
         add_query(&core, &graph, config).await.unwrap();
 
         let result = core
-            .start_query_by_name(
+            .start_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("test-gql-query")
                     .expect("fixture component name"),
             )
@@ -466,7 +466,7 @@ mod query_api_tests {
         assert!(add_query(&core, &graph, gql_config).await.is_ok());
 
         // Verify both queries were added
-        let queries = core.list_queries().await.unwrap();
+        let queries = core.list_continuous_models().await.unwrap();
         assert_eq!(queries.len(), 2);
 
         let query_names: Vec<_> = queries.iter().map(|entry| entry.name.clone()).collect();
@@ -493,10 +493,10 @@ mod query_api_tests {
             .unwrap()
             .id()
             .clone();
-        let retrieved = core.get_query_config_by_name(&config.name).await;
+        let retrieved = core.get_continuous_model_config_by_name(&config.name).await;
         assert!(retrieved.is_ok());
 
-        let retrieved = retrieved.unwrap();
+        let retrieved = retrieved.unwrap().into_query().expect("query form");
         assert_eq!(retrieved.id, id);
         assert_eq!(retrieved.name, config.name);
         assert_eq!(retrieved.query, config.query);
@@ -522,11 +522,16 @@ mod query_api_tests {
         // A new query text is a state change: the query keeps its ID and is
         // built again, its results reset (7.3).
         config.query = "MATCH (n:Updated) RETURN n".to_string();
-        core.update_query_by_name(&config.name, config.clone())
+        core.update_continuous_model_by_name(&config.name, config.clone())
             .await
             .unwrap();
 
-        let retrieved = core.get_query_config_by_id(handle.id()).await.unwrap();
+        let retrieved = core
+            .get_continuous_model_config_by_id(handle.id())
+            .await
+            .unwrap()
+            .into_query()
+            .expect("query form");
         assert_eq!(retrieved.query, config.query);
         let current = core
             .component_by_name(
@@ -556,7 +561,7 @@ mod query_api_tests {
 
         // Verify query is in Added state
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -568,7 +573,7 @@ mod query_api_tests {
         let mut event_rx = graph.subscribe().unwrap();
 
         // Start the query
-        core.start_query_by_name(
+        core.start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("test-query")
                 .expect("fixture component name"),
         )
@@ -585,7 +590,7 @@ mod query_api_tests {
         )
         .await;
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -594,7 +599,7 @@ mod query_api_tests {
         assert!(matches!(status, ComponentStatus::Running));
 
         // Stop the query
-        core.stop_query_by_name(
+        core.stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("test-query")
                 .expect("fixture component name"),
         )
@@ -611,7 +616,7 @@ mod query_api_tests {
         )
         .await;
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
@@ -652,7 +657,7 @@ mod query_api_tests {
 
         // Query should be in Added state
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("no-auto-start-query")
                     .expect("fixture component name"),
             )
@@ -684,7 +689,7 @@ mod query_api_tests {
 
         // Query should be in Added state initially
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("manual-query")
                     .expect("fixture component name"),
             )
@@ -699,7 +704,7 @@ mod query_api_tests {
         let mut event_rx = graph.subscribe().unwrap();
 
         // Manually start the query
-        core.start_query_by_name(
+        core.start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("manual-query")
                 .expect("fixture component name"),
         )
@@ -718,7 +723,7 @@ mod query_api_tests {
 
         // Query should now be running
         let status = core
-            .get_query_status_by_name(
+            .get_continuous_model_status_by_name(
                 &drasi_core_types::ComponentName::try_new("manual-query")
                     .expect("fixture component name"),
             )
@@ -745,12 +750,14 @@ mod query_api_tests {
 
         // Retrieve config and verify auto_start is preserved
         let retrieved = core
-            .get_query_config_by_name(
+            .get_continuous_model_config_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
             .await
-            .unwrap();
+            .unwrap()
+            .into_query()
+            .expect("query form");
         assert!(
             !retrieved.auto_start,
             "Retrieved config should preserve auto_start=false"
@@ -766,12 +773,14 @@ mod query_api_tests {
         add_query(&core, &graph, config2).await.unwrap();
 
         let retrieved2 = core
-            .get_query_config_by_name(
+            .get_continuous_model_config_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query-2")
                     .expect("fixture component name"),
             )
             .await
-            .unwrap();
+            .unwrap()
+            .into_query()
+            .expect("query form");
         assert!(
             retrieved2.auto_start,
             "Retrieved config should preserve auto_start=true"
@@ -799,18 +808,24 @@ mod query_api_tests {
             .unwrap();
 
         // Verify events exist
-        let events: Vec<_> =
-            futures::StreamExt::collect(core.get_query_events_by_name(&query_name).await.unwrap())
-                .await;
+        let events: Vec<_> = futures::StreamExt::collect(
+            core.get_continuous_model_events_by_name(&query_name)
+                .await
+                .unwrap(),
+        )
+        .await;
         assert!(!events.is_empty(), "Expected events after recording");
 
         // Delete the query
         delete_query(&core, &graph, &query_name).await.unwrap();
 
         // Verify events are cleaned up
-        let events_after: Vec<_> =
-            futures::StreamExt::collect(core.get_query_events_by_id(&query_id).await.unwrap())
-                .await;
+        let events_after: Vec<_> = futures::StreamExt::collect(
+            core.get_continuous_model_events_by_id(&query_id)
+                .await
+                .unwrap(),
+        )
+        .await;
         assert!(events_after.is_empty(), "Expected no events after deletion");
     }
 
@@ -834,7 +849,7 @@ mod query_api_tests {
         // Generate a log via subscribe (which creates the channel) then check
         // First subscribe to create the channel
         let result = core
-            .subscribe_query_logs_by_name(
+            .subscribe_continuous_model_logs_by_name(
                 &drasi_core_types::ComponentName::try_new("cleanup-logs-query")
                     .expect("fixture component name"),
             )
@@ -853,7 +868,7 @@ mod query_api_tests {
 
         // Verify logs are cleaned up (subscribe should fail for non-existent query)
         let result = core
-            .subscribe_query_logs_by_name(
+            .subscribe_continuous_model_logs_by_name(
                 &drasi_core_types::ComponentName::try_new("cleanup-logs-query")
                     .expect("fixture component name"),
             )
@@ -994,7 +1009,7 @@ mod output_state_integration_tests {
         _graph: &crate::component_graph::ComponentGraphView,
         config: QueryConfig,
     ) -> anyhow::Result<()> {
-        Ok(core.add_query(config).await?)
+        Ok(core.add_continuous_model(config).await?)
     }
 
     const READ: std::time::Duration = std::time::Duration::from_secs(5);
@@ -1210,7 +1225,7 @@ mod output_state_integration_tests {
                 .expect("fixture component name")],
         ));
         add_query(&core, &graph, config).await.unwrap();
-        core.start_query_by_name(
+        core.start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
         )
         .await
@@ -1227,7 +1242,7 @@ mod output_state_integration_tests {
         .await;
 
         // Stop the query to put it into Stopped state
-        core.stop_query_by_name(
+        core.stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
         )
         .await

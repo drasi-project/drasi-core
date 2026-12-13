@@ -61,14 +61,14 @@ members = [
   "components/bootstrap/postgres",
   "components/bootstrap/sqlite",
 
-  # Transformers
-  "components/transformers/arithmetic",
-  "components/transformers/geometry",
-  "components/transformers/middleware",
-  "components/transformers/optimization",
-  "components/transformers/policy",
-  "components/transformers/query",
-  "components/transformers/view",
+  # Continuous models
+  "components/continuous-models/arithmetic",
+  "components/continuous-models/geometry",
+  "components/continuous-models/middleware",
+  "components/continuous-models/optimizer",
+  "components/continuous-models/policy",
+  "components/continuous-models/query",
+  "components/continuous-models/view",
 
   # Reactions
   "components/reactions/bridge",

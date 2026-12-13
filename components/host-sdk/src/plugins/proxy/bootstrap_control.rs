@@ -36,7 +36,7 @@ impl ControlHandler for BootstrapControl {
 }
 
 impl PluginComponentProxy {
-    /// Bind graph bootstrap: a transformer with connected bootstrap inputs
+    /// Bind graph bootstrap: a continuous model with connected bootstrap inputs
     /// reads its snapshot from them. A query's bootstrap resource is its
     /// component-wide seed and replaces them; without either it keeps a
     /// directly bound provider, or none.

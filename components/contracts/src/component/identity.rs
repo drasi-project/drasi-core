@@ -62,17 +62,19 @@ impl ImplementationIdentity {
 
 /// A component's execution role: its port shape and lifecycle contract.
 ///
-/// Continuous queries execute as [`ComponentRole::Transformer`] and declare
-/// [`ComponentSemanticKind::Query`] on their descriptor. A source that
+/// Continuous Queries execute as [`ComponentRole::ContinuousModel`] and
+/// declare [`ComponentSemanticKind::ContinuousQuery`] on their descriptor. A source that
 /// consumes upstream changes or a reaction that emits results uses that
 /// same input/output execution contract with its own semantic kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComponentRole {
     /// Brings changes into the graph from an external system.
     Source,
-    /// Reads changes on its inputs and writes changes on its outputs.
-    Transformer,
+    /// A continuous model: keeps its state up to date from the changes on its
+    /// inputs and writes changes on its outputs when that state changes.
+    ContinuousModel,
     /// Delivers its inputs outside the graph; it has no outputs.
     Reaction,
     /// Runs alongside the graph without data ports.
@@ -87,10 +89,10 @@ impl ComponentRole {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Source => "source",
-            Self::Transformer => "transformer",
+            Self::ContinuousModel => "continuousModel",
             Self::Reaction => "reaction",
             Self::Service => "service",
-            Self::BootstrapProvider => "bootstrap_provider",
+            Self::BootstrapProvider => "bootstrapProvider",
         }
     }
 }
@@ -102,13 +104,14 @@ impl ComponentRole {
 /// its graph view. A descriptor may declare it through
 /// [`ComponentDescriptor::with_semantic_kind`]; otherwise it follows the role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ComponentSemanticKind {
     /// A source.
     Source,
-    /// A transformer.
-    Transformer,
-    /// A continuous query; it executes as a [`ComponentRole::Transformer`].
-    Query,
+    /// A continuous model.
+    ContinuousModel,
+    /// A Continuous Query; it executes as a [`ComponentRole::ContinuousModel`].
+    ContinuousQuery,
     /// A reaction.
     Reaction,
     /// A service.
@@ -121,7 +124,7 @@ impl From<ComponentRole> for ComponentSemanticKind {
     fn from(role: ComponentRole) -> Self {
         match role {
             ComponentRole::Source => Self::Source,
-            ComponentRole::Transformer => Self::Transformer,
+            ComponentRole::ContinuousModel => Self::ContinuousModel,
             ComponentRole::Reaction => Self::Reaction,
             ComponentRole::Service => Self::Service,
             ComponentRole::BootstrapProvider => Self::BootstrapProvider,
@@ -134,11 +137,11 @@ impl ComponentSemanticKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Source => "source",
-            Self::Transformer => "transformer",
-            Self::Query => "query",
+            Self::ContinuousModel => "continuousModel",
+            Self::ContinuousQuery => "continuousQuery",
             Self::Reaction => "reaction",
             Self::Service => "service",
-            Self::BootstrapProvider => "bootstrap_provider",
+            Self::BootstrapProvider => "bootstrapProvider",
         }
     }
 
@@ -146,8 +149,8 @@ impl ComponentSemanticKind {
     pub fn parse(value: &str) -> Option<Self> {
         [
             Self::Source,
-            Self::Transformer,
-            Self::Query,
+            Self::ContinuousModel,
+            Self::ContinuousQuery,
             Self::Reaction,
             Self::Service,
             Self::BootstrapProvider,

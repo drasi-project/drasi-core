@@ -43,7 +43,7 @@ bootstrapProviders:
         keyColumns: [order_id]
       - table: products
         keyColumns: [sku]
-transformers:
+continuousModels:
   user-changes:
     kind: drasi.query/indexed
     inputs: [app-database]

@@ -14,7 +14,7 @@ drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-host-sdk.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-contracts.workspace = true
-drasi-transformer-query = { path = "../components/transformers/query" }
+drasi-continuous-query = { path = "../components/continuous-models/query" }
 # Tests read query results through the results view reaction.
 drasi-test-components.workspace = true
 drasi-core.workspace = true

@@ -146,7 +146,7 @@ impl sdk::Factory for TestFactory {
     fn metadata(&self) -> FactoryMetadata {
         let ports = match self.role {
             ComponentRole::Source => vec![port(PortDirection::Output)],
-            ComponentRole::Transformer => {
+            ComponentRole::ContinuousModel => {
                 vec![port(PortDirection::Input), port(PortDirection::Output)]
             }
             ComponentRole::Reaction => vec![port(PortDirection::Input)],
@@ -211,10 +211,10 @@ impl sdk::Factory for TestFactory {
         Ok(sdk::CreatedComponent {
             component: match self.role {
                 ComponentRole::Source => sdk::Component::Source(component),
-                ComponentRole::Transformer if self.transactional => {
+                ComponentRole::ContinuousModel if self.transactional => {
                     sdk::Component::Transactional(component)
                 }
-                ComponentRole::Transformer => sdk::Component::Transformer(component),
+                ComponentRole::ContinuousModel => sdk::Component::ContinuousModel(component),
                 ComponentRole::Reaction => sdk::Component::Reaction(component),
                 ComponentRole::Service => sdk::Component::Service(component),
                 _ => unreachable!(),
@@ -291,7 +291,7 @@ impl sdk::PluginSource for TestComponent {
     }
 }
 #[async_trait]
-impl sdk::PluginTransformer for TestComponent {
+impl sdk::PluginContinuousModel for TestComponent {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             self.configuration["fail_transform"] != true,
@@ -493,8 +493,8 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
                 transactional: false,
             }),
             Arc::new(TestFactory {
-                role: ComponentRole::Transformer,
-                name: "test/transformer",
+                role: ComponentRole::ContinuousModel,
+                name: "test/model",
                 controlled: false,
                 transactional: false,
             }),
@@ -517,7 +517,7 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
                 transactional: false,
             }),
             Arc::new(TestFactory {
-                role: ComponentRole::Transformer,
+                role: ComponentRole::ContinuousModel,
                 name: "test/transaction",
                 controlled: false,
                 transactional: true,
@@ -895,7 +895,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
     )
     .await
     .unwrap();
-    let mut transformer = initialized_component(
+    let mut model = initialized_component(
         plugin.factories()[1]
             .create_component(
                 ComponentId::try_new("a39a8c15-faa9-556c-9da7-6ebbcbc88c98").unwrap(),
@@ -924,7 +924,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
-    transformer
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
@@ -934,7 +934,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
         .unwrap();
     for sequence in 1..=2 {
         let original = source.next().await.unwrap().unwrap();
-        let outputs = transformer
+        let outputs = model
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: PortId::try_new("in").unwrap(),
@@ -956,7 +956,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
             })
             .await
             .unwrap();
-        transformer.delivery_completed(&outputs).await.unwrap();
+        model.delivery_completed(&outputs).await.unwrap();
     }
     assert!(source.next().await.unwrap().is_none());
     assert_eq!(source.configuration().unwrap()["seen"], 2);
@@ -965,7 +965,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
@@ -1094,7 +1094,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
     let mut bad = bytes.clone();
     bad[position + field.len()] = 123;
     assert!(blocked.codec.decode(&bad).is_err());
-    let mut transformer = initialized_component(
+    let mut model = initialized_component(
         plugin.factories()[1]
             .create_component(
                 ComponentId::try_new("a39a8c15-faa9-556c-9da7-6ebbcbc88c98").unwrap(),
@@ -1104,11 +1104,11 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
     )
     .await
     .unwrap();
-    transformer
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
-    assert!(transformer
+    assert!(model
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in").unwrap(),
@@ -1116,7 +1116,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
         })
         .await
         .is_err());
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
@@ -1258,43 +1258,43 @@ async fn host_graph_factories_and_control_progress_while_data_is_pending() {
 fn strict_metadata_roles_versions_schema_and_required_fields() {
     let plugin = plugin();
     let mut metadata = plugin.metadata().clone();
-    metadata.factories[0].capabilities.semantic_kind = Some(ComponentSemanticKind::Query);
-    assert_ne!(metadata.factories[0].role, ComponentRole::Transformer);
+    metadata.factories[0].capabilities.semantic_kind = Some(ComponentSemanticKind::ContinuousQuery);
+    assert_ne!(metadata.factories[0].role, ComponentRole::ContinuousModel);
     assert!(metadata.validate().is_err());
     let mut json = serde_json::to_value(plugin.metadata()).unwrap();
-    json["factories"][0]["role"] = json!("Query");
+    json["factories"][0]["role"] = json!("continuousQuery");
     assert!(serde_json::from_value::<PluginMetadata>(json).is_err());
     let mut metadata = plugin.metadata().clone();
-    let transformer = metadata
+    let model = metadata
         .factories
         .iter_mut()
         .find(|factory| {
-            factory.role == ComponentRole::Transformer && !factory.capabilities.transactional
+            factory.role == ComponentRole::ContinuousModel && !factory.capabilities.transactional
         })
-        .expect("fixture transformer factory");
-    transformer.capabilities.semantic_kind = Some(ComponentSemanticKind::Query);
-    transformer.capabilities.output_progress = Some(OutputProgress::Origin);
+        .expect("fixture continuous model factory");
+    model.capabilities.semantic_kind = Some(ComponentSemanticKind::ContinuousQuery);
+    model.capabilities.output_progress = Some(OutputProgress::Origin);
     assert_eq!(
-        transformer.semantic_kind(),
-        ComponentSemanticKind::Query,
-        "a transformer may declare continuous-query semantics"
+        model.semantic_kind(),
+        ComponentSemanticKind::ContinuousQuery,
+        "a continuous model may declare continuous-query semantics"
     );
     let id = ComponentId::try_new("ab0805ae-3611-5039-b178-9fe3a3348ed2").unwrap();
-    let descriptor = transformer.descriptor(id.clone()).unwrap();
+    let descriptor = model.descriptor(id.clone()).unwrap();
     assert_eq!(descriptor.output_progress(), Some(OutputProgress::Origin));
-    assert!(transformer.validate_instance(&descriptor, &id).is_ok());
-    assert!(transformer
+    assert!(model.validate_instance(&descriptor, &id).is_ok());
+    assert!(model
         .validate_instance(&descriptor.with_output_progress(OutputProgress::Relay), &id)
         .is_err());
     metadata.validate().unwrap();
     let mut json = serde_json::to_value(&metadata).unwrap();
-    let transformer = json["factories"]
+    let model = json["factories"]
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|factory| factory["role"] == "Transformer")
+        .find(|factory| factory["role"] == "continuousModel")
         .unwrap();
-    transformer["capabilities"]["output_progress"] = json!("invalid");
+    model["capabilities"]["output_progress"] = json!("invalid");
     assert!(serde_json::from_value::<PluginMetadata>(json).is_err());
     let mut metadata = plugin.metadata().clone();
     let source = metadata
@@ -1341,9 +1341,9 @@ fn strict_metadata_roles_versions_schema_and_required_fields() {
 fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
     let plugin = plugin();
     let factory = plugin.transactional_factories().pop().unwrap();
-    let mut registry = TransactionalTransformerRegistry::default();
+    let mut registry = TransactionalContinuousModelRegistry::default();
     registry.register(factory.clone()).unwrap();
-    let mut definition = TransactionTransformerDefinition {
+    let mut definition = TransactionModelDefinition {
         graph_id: "plugin-transaction-contract".into(),
         id: ComponentId::try_new("7b39f4a9-9a34-5a19-af64-36f3debf4f77").unwrap(),
         output_stream: StreamId::try_new("container/out").unwrap(),
@@ -1376,12 +1376,12 @@ fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
     definition.steps[0].configuration_version = 2;
     assert!(definition.descriptor(&registry).is_err());
     assert!(
-        TransactionalTransformerFactory::create(
+        TransactionalContinuousModelFactory::create(
             plugin.factories()[1].as_ref(),
             &definition.steps[1]
         )
         .is_err(),
-        "a plain transformer cannot opt in by merely claiming a capability"
+        "a plain continuous model cannot opt in by merely claiming a capability"
     );
 }
 

@@ -575,7 +575,7 @@ async fn fixture(
             Box::new(source),
         )
         .component(
-            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-model-1")
                 .expect("fixture component name"),
             query,
             query_factory,
@@ -619,7 +619,7 @@ async fn fixture(
     } else {
         let storage = ResourceId::try_new("processor-storage")?;
         let registry = ResourceId::try_new("middleware-registry")?;
-        let definition = MiddlewareTransformerDefinition {
+        let definition = MiddlewareModelDefinition {
             id: ComponentId::try_new(PROCESSOR_ID)?,
             output_stream: StreamId::try_new("processor/out")?,
             middleware: vec![],
@@ -682,7 +682,7 @@ async fn fixture(
                         outbox_capacity: size(TOTAL as usize + 4),
                     },
                 )?,
-                Arc::new(MiddlewareTransformerFactory::default()),
+                Arc::new(MiddlewareModelFactory::default()),
             )
             .bind_stream(
                 endpoint(&processor_id, "out")?,

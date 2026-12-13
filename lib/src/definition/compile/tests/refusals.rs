@@ -17,7 +17,7 @@ sources:
   d: {kind: test/reaction}
   e: {kind: drasi.lib/query-scheduled-source}
   f: {kind: test/versioned, version: "2"}
-transformers:
+continuousModels:
   g: {kind: test/slotted}
 "#,
     )
@@ -40,7 +40,9 @@ transformers:
     );
     assert!(refused_at(&error, "sources.e.kind").contains("is internal"));
     assert!(error.at("sources.f").is_none() && error.at("sources.f.kind").is_none());
-    assert!(error.at("transformers.g").is_none() && error.at("transformers.g.kind").is_none());
+    assert!(
+        error.at("continuousModels.g").is_none() && error.at("continuousModels.g.kind").is_none()
+    );
     assert_eq!(error.issues.len(), 5, "{error}");
 }
 
@@ -58,12 +60,12 @@ identityProviders:
   a/b: {kind: test/identity}
 sources:
   orders: {kind: test/feed}
-transformers:
-  orders: {kind: test/transformer}
+continuousModels:
+  orders: {kind: test/model}
 "#,
     )
     .unwrap_err();
-    assert!(refused_at(&error, "transformers.orders").contains("also declared under sources"));
+    assert!(refused_at(&error, "continuousModels.orders").contains("also declared under sources"));
     assert!(refused_at(&error, "storage.memory").contains("`memory` is reserved"));
     assert!(refused_at(&error, "storage.vault").contains("also declared under secretStores"));
     assert!(refused_at(&error, "identityProviders.a/b").contains("contains no `/`"));
@@ -84,15 +86,15 @@ sources:
     bootstrap: none
     admission: {storage: memory}
     completion: handled
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     storage: missing
     identity: someone
     controlInputs: [ghost]
     inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 4}}]
   tail:
-    kind: test/transformer
+    kind: test/model
     inputs: [{from: orders, pipe: {kind: bounded, storage: memory, capacity: 0}}]
 reactions:
   log:
@@ -118,17 +120,20 @@ reactions:
             "does not admit writes from outside the graph",
         ),
         ("sources.orders.completion", "declares its own"),
-        ("transformers.late.storage", "declares no store `missing`"),
         (
-            "transformers.late.identity",
+            "continuousModels.late.storage",
+            "declares no store `missing`",
+        ),
+        (
+            "continuousModels.late.identity",
             "declares no identity provider `someone`",
         ),
         (
-            "transformers.late.controlInputs[0]",
+            "continuousModels.late.controlInputs[0]",
             "declares no component `ghost`",
         ),
         (
-            "transformers.tail.inputs[0].pipe.storage",
+            "continuousModels.tail.inputs[0].pipe.storage",
             "does not apply to a bounded pipe",
         ),
         ("reactions.log.publication", "takes no `publication`"),
@@ -172,12 +177,12 @@ secretStores:
 #[test]
 fn application_components_take_no_version_and_need_a_constructor() {
     let error = compile_against(
-        "version: 1\ntransformers:\n  mine: {kind: application, version: \"1\"}\n",
+        "version: 1\ncontinuousModels:\n  mine: {kind: application, version: \"1\"}\n",
         None,
         &["mine"],
     )
     .unwrap_err();
-    assert!(refused_at(&error, "transformers.mine.version").contains("takes no `version`"));
+    assert!(refused_at(&error, "continuousModels.mine.version").contains("takes no `version`"));
 
     let error = compile_against(
         "version: 1\nsources:\n  feed: {kind: application}\n",
@@ -235,9 +240,9 @@ storage:
   main: {kind: application}
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     storage: main
     publication: nonAtomic
     recovery: {guarantees: [committedProcessing]}
@@ -245,7 +250,7 @@ transformers:
     config: {query: MATCH (o) RETURN o}
 "#;
     assert_eq!(
-        refusal(text, "transformers.late.recovery.guarantees[0]"),
+        refusal(text, "continuousModels.late.recovery.guarantees[0]"),
         "`committedProcessing` requires `atomicCommit` of the component itself [M1.e]; with `publication: nonAtomic` it publishes its output outside the commit of its state"
     );
 }

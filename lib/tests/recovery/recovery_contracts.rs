@@ -869,10 +869,10 @@ impl WakeupSource for Timer {
     }
 }
 
-struct WakefulTransformer(ComponentDescriptor);
+struct WakefulModel(ComponentDescriptor);
 
 #[async_trait]
-impl Component for WakefulTransformer {
+impl Component for WakefulModel {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -886,7 +886,7 @@ impl Component for WakefulTransformer {
 }
 
 #[async_trait]
-impl Transformer for WakefulTransformer {
+impl ContinuousModel for WakefulModel {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         Some(Arc::new(Timer))
     }
@@ -904,7 +904,7 @@ fn a_timer_cannot_hide_behind_a_stateless_declaration() -> GraphResult<()> {
                     .expect("fixture UUID"),
                 memory_source(),
             ))
-            .fixture_transformer(Box::new(WakefulTransformer(descriptor(
+            .fixture_model(Box::new(WakefulModel(descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b9")
                     .expect("fixture UUID"),
                 &["in"],

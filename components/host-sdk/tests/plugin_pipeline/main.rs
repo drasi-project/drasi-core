@@ -60,9 +60,9 @@ fn workspace() -> PathBuf {
 fn plugin_package(name: &str) -> &'static str {
     match name {
         STANDARD_COUNTER => "drasi-source-counter",
-        STANDARD_MIDDLEWARE => "drasi-transformer-middleware",
+        STANDARD_MIDDLEWARE => "drasi-continuous-middleware",
         STANDARD_CAPTURE => "drasi-reaction-capture",
-        STANDARD_ARITHMETIC => "drasi-transformer-arithmetic",
+        STANDARD_ARITHMETIC => "drasi-continuous-arithmetic",
         drasi_bootstrap_sqlite::SQLITE_SNAPSHOT => "drasi-bootstrap-sqlite",
         _ => panic!("unknown test factory {name}"),
     }
@@ -124,7 +124,7 @@ fn query_plugin() -> Arc<PluginLibrary> {
     PLUGIN
         .get_or_init(|| {
             PluginLibrary::from_definition(
-                drasi_transformer_query::plugin().expect("query plugin definition"),
+                drasi_continuous_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
         })
@@ -175,7 +175,7 @@ fn id(name: &str) -> ComponentId {
         "step" => "00000000-0000-4000-8000-000000000014",
         "terminal" => "00000000-0000-4000-8000-000000000015",
         "transaction" => "00000000-0000-4000-8000-000000000016",
-        "transformer" => "00000000-0000-4000-8000-000000000017",
+        "model" => "00000000-0000-4000-8000-000000000017",
         _ => panic!("missing explicit fixture component ID for {name}"),
     };
     ComponentId::try_new(uuid).expect("fixture UUID")
@@ -779,10 +779,10 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
         json!({"path":capture_path,"append":false,"onPermanentFailure":"stall"})
     );
 
-    let participants = registry.transactional_transformer_registry(Arc::new(
+    let participants = registry.transactional_continuous_model_registry(Arc::new(
         drasi_core::middleware::MiddlewareTypeRegistry::new(),
     ))?;
-    let mut transaction = TransactionTransformer::new(
+    let mut transaction = TransactionModel::new(
         transaction_definition(&direct)?,
         participants,
         storage(&directory.path().join("registered-transactions")),
@@ -1221,7 +1221,7 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
 
 fn transaction_registry(
     plugin: &[Arc<PluginLibrary>],
-) -> Result<Arc<TransactionalTransformerRegistry>> {
+) -> Result<Arc<TransactionalContinuousModelRegistry>> {
     let factories: Vec<_> = plugin
         .iter()
         .flat_map(|plugin| plugin.transactional_factories())
@@ -1231,20 +1231,18 @@ fn transaction_registry(
         factories[0].implementation().name.as_ref(),
         STANDARD_ARITHMETIC
     );
-    let mut registry = TransactionalTransformerRegistry::default();
+    let mut registry = TransactionalContinuousModelRegistry::default();
     for factory in factories {
         registry.register(factory)?;
     }
     Ok(Arc::new(registry))
 }
-fn transaction_definition(
-    plugin: &[Arc<PluginLibrary>],
-) -> Result<TransactionTransformerDefinition> {
+fn transaction_definition(plugin: &[Arc<PluginLibrary>]) -> Result<TransactionModelDefinition> {
     let implementation = factory(plugin, STANDARD_ARITHMETIC)?
         .metadata()
         .implementation
         .clone();
-    Ok(TransactionTransformerDefinition {
+    Ok(TransactionModelDefinition {
         graph_id: "plugin-transactions".into(), id: id("transaction"), output_stream: stream("transaction/out"),
         steps: [
             ("first", json!({"stream":"first/out","add":2,"multiply":1,"counterProperty":"first_count"})),
@@ -1269,8 +1267,8 @@ fn index_resource(provider: Arc<dyn IndexProvider>) -> ResourceHandle {
     QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
         .with_shared_identity(provider)
 }
-async fn transaction(plugin: &[Arc<PluginLibrary>], root: &Path) -> Result<TransactionTransformer> {
-    let mut value = TransactionTransformer::new(
+async fn transaction(plugin: &[Arc<PluginLibrary>], root: &Path) -> Result<TransactionModel> {
+    let mut value = TransactionModel::new(
         transaction_definition(plugin)?,
         transaction_registry(plugin)?,
         storage(root),
@@ -1537,12 +1535,12 @@ async fn fault_transaction(
     plugin: &[Arc<PluginLibrary>],
     root: &Path,
     gate: Arc<Gate>,
-) -> Result<TransactionTransformer> {
+) -> Result<TransactionModel> {
     let provider = Arc::new(FaultProvider {
         inner: rocksdb(root, false, false),
         gate,
     });
-    let mut subject = TransactionTransformer::new(
+    let mut subject = TransactionModel::new(
         transaction_definition(plugin)?,
         transaction_registry(plugin)?,
         provider,
@@ -1792,7 +1790,9 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
             participants.clone(),
             ResourceHandle::new(
                 ResourceRole::Component,
-                Arc::new(TransactionalTransformerRegistryResource(registry.clone())),
+                Arc::new(TransactionalContinuousModelRegistryResource(
+                    registry.clone(),
+                )),
             ),
         )?
         .declare_resource(ResourceSpecification {
@@ -1811,7 +1811,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         .component(
             name("transaction"),
             specification.clone(),
-            Arc::new(TransactionTransformerFactory::default()),
+            Arc::new(TransactionModelFactory::default()),
         )
         .component(
             name("capture"),
@@ -1871,7 +1871,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         participants,
         ResourceHandle::new(
             ResourceRole::Component,
-            Arc::new(TransactionalTransformerRegistryResource(registry)),
+            Arc::new(TransactionalContinuousModelRegistryResource(registry)),
         ),
     );
     bindings.resources.insert(

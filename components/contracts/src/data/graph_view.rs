@@ -15,7 +15,7 @@
 //! Producer-neutral view of standard graph changes, for reactions.
 //!
 //! A reaction that accepts the default graph-change schema decodes the same way
-//! whether a source, a transformer or a query produced the envelope. The view
+//! whether a source, a continuous model or a query produced the envelope. The view
 //! uses only the envelope's records and its own system metadata. It never
 //! needs optional query annotations, and it never invents a query identity.
 //!

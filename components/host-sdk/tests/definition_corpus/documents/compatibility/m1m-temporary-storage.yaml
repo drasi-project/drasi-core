@@ -4,7 +4,7 @@ storage:
   scratch: {kind: drasi.rocksdb/indexes, temporary: true}
 sources:
   ticks: {kind: drasi.standard/counter, config: {count: 4}}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     storage: scratch

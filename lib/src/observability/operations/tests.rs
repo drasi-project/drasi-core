@@ -18,17 +18,17 @@ fn confirmation_span_names_follow_component_identity() {
     ] {
         for (role, kind, expected) in [
             (
-                ComponentRole::Transformer,
-                ComponentSemanticKind::Query,
+                ComponentRole::ContinuousModel,
+                ComponentSemanticKind::ContinuousQuery,
                 "query.confirm_outputs",
             ),
             (
-                ComponentRole::Transformer,
-                ComponentSemanticKind::Transformer,
-                "transformer.confirm_outputs",
+                ComponentRole::ContinuousModel,
+                ComponentSemanticKind::ContinuousModel,
+                "continuous_model.confirm_outputs",
             ),
             (
-                ComponentRole::Transformer,
+                ComponentRole::ContinuousModel,
                 ComponentSemanticKind::Service,
                 "component.confirm_outputs",
             ),
@@ -72,10 +72,13 @@ fn processing_span_names_follow_component_identity() {
         TelemetryProfile::Persistence,
     ] {
         for (role, kind) in [
-            (ComponentRole::Transformer, ComponentSemanticKind::Query),
             (
-                ComponentRole::Transformer,
-                ComponentSemanticKind::Transformer,
+                ComponentRole::ContinuousModel,
+                ComponentSemanticKind::ContinuousQuery,
+            ),
+            (
+                ComponentRole::ContinuousModel,
+                ComponentSemanticKind::ContinuousModel,
             ),
             (ComponentRole::Service, ComponentSemanticKind::Service),
         ] {
@@ -98,19 +101,19 @@ fn processing_span_names_follow_component_identity() {
                             1,
                         )
                         .unwrap();
-                    let expected = if kind == ComponentSemanticKind::Query
+                    let expected = if kind == ComponentSemanticKind::ContinuousQuery
                         && matches!(
                             operation,
                             ObservedOperation::Transform | ObservedOperation::Continue
                         ) {
                         "query.process"
-                    } else if kind == ComponentSemanticKind::Transformer
+                    } else if kind == ComponentSemanticKind::ContinuousModel
                         && matches!(
                             operation,
                             ObservedOperation::Transform | ObservedOperation::Continue
                         )
                     {
-                        "transformer.process"
+                        "continuous_model.process"
                     } else {
                         "component.process"
                     };
@@ -141,9 +144,9 @@ fn implementation_identity_is_owned_by_the_component_generation() {
     let owner = |generation| {
         graph
             .observations(
-                crate::test_fixtures::named_component_id("transformer"),
-                ComponentRole::Transformer,
-                ComponentSemanticKind::Transformer,
+                crate::test_fixtures::named_component_id("model"),
+                ComponentRole::ContinuousModel,
+                ComponentSemanticKind::ContinuousModel,
                 generation,
             )
             .unwrap()
@@ -254,8 +257,8 @@ fn query_hooks_stay_unbound_when_detail_collection_is_disabled() {
             let owner = graph
                 .observations(
                     crate::test_fixtures::named_component_id("query"),
-                    ComponentRole::Transformer,
-                    ComponentSemanticKind::Query,
+                    ComponentRole::ContinuousModel,
+                    ComponentSemanticKind::ContinuousQuery,
                     1,
                 )
                 .unwrap();

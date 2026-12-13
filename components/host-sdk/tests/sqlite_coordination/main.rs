@@ -283,13 +283,13 @@ impl std::ops::DerefMut for Query {
 fn query_factory() -> Result<Arc<PluginComponentFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
+        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)
             .map_err(anyhow::Error::from)
     })?
     .factories()
     .iter()
     .find(|factory| {
-        factory.metadata().implementation.name.as_ref() == drasi_transformer_query::QUERY_INDEXED
+        factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
     })
     .cloned()
     .context("indexed query factory")

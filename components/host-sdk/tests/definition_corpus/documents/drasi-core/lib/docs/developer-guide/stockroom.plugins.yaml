@@ -35,7 +35,7 @@ sources:
       port: 9080
       ingressCapacity: 32
       maxMessageBytes: 65536
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     inputs: [inventory]

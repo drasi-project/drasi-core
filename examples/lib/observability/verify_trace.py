@@ -40,7 +40,7 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
         for span in scope["spans"]
     ]
     latency = source == "http" and scenario == "latency"
-    transformer = source == "http" and scenario in ["follow", "controls"]
+    continuous_model = source == "http" and scenario in ["follow", "controls"]
     rows = 10 if latency else 1
     outputs = ["http-fast", "http-slow"] if latency else [f"{source}-output"]
     expected = Counter({
@@ -55,12 +55,12 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
         "query.confirm_outputs": 1,
         "reaction.handle": len(outputs),
     })
-    if transformer:
-        expected["transformer.process"] = 1
+    if continuous_model:
+        expected["continuous_model.process"] = 1
         expected["pipe.send"] += 1
-        expected["transformer.confirm_outputs"] = 1
+        expected["continuous_model.confirm_outputs"] = 1
     if profile != "debug":
-        for name in ["query.evaluate", "query.commit", "query.prepare_input", "query.prepare_output", "query.finalize", "pipe.send", "query.confirm_outputs", "transformer.confirm_outputs"]:
+        for name in ["query.evaluate", "query.commit", "query.prepare_input", "query.prepare_output", "query.finalize", "pipe.send", "query.confirm_outputs", "continuous_model.confirm_outputs"]:
             expected.pop(name, None)
     actual = Counter(span["name"] for span in spans)
     require(actual == expected, f"unexpected span counts: observed {dict(actual)}, expected {dict(expected)}")
@@ -87,11 +87,11 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
     require(text(publication, "component_id") == source, "wrong source identity")
     require(text(processing, "component_id") == f"{source}-query", "wrong query identity")
     require(processing.get("parentSpanId") == publication["spanId"], "query parent is not publication")
-    transforming = component_span("transformer.process", "http-transform") if transformer else None
+    transforming = component_span("continuous_model.process", "http-transform") if continuous_model else None
     if transforming:
-        require(text(transforming, "component_kind") == "transformer", "wrong transformer semantic identity")
-        require(text(transforming, "implementation") == "drasi.standard/arithmetic", "wrong transformer implementation")
-        require(transforming.get("parentSpanId") == publication["spanId"], "wrong transformer parent")
+        require(text(transforming, "component_kind") == "continuousModel", "wrong continuous model semantic identity")
+        require(text(transforming, "implementation") == "drasi.standard/arithmetic", "wrong continuous model implementation")
+        require(transforming.get("parentSpanId") == publication["spanId"], "wrong continuous model parent")
         count(transforming, "input_count", 1)
         count(transforming, "output_count", 1)
     if profile == "debug":
@@ -113,10 +113,10 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
     if profile == "debug":
         require(component_span("query.confirm_outputs", f"{source}-query").get("parentSpanId") == processing["spanId"], "wrong query confirmation parent")
         if transforming:
-            require(component_span("transformer.confirm_outputs", "http-transform").get("parentSpanId") == transforming["spanId"], "wrong transformer confirmation parent")
+            require(component_span("continuous_model.confirm_outputs", "http-transform").get("parentSpanId") == transforming["spanId"], "wrong continuous model confirmation parent")
         require(
             Counter(span.get("parentSpanId") for span in spans if span["name"] == "pipe.send")
-            == Counter([publication["spanId"]] * (2 if transformer else 1) + [processing["spanId"]] * len(outputs)),
+            == Counter([publication["spanId"]] * (2 if continuous_model else 1) + [processing["spanId"]] * len(outputs)),
             "wrong pipe acceptance parents",
         )
     for handling in handlers:

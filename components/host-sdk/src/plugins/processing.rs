@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host-owned index sessions for opted-in transformers.
+//! Host-owned index sessions for opted-in continuous models.
 
 use anyhow::Context;
 use drasi_contracts::sync::MutexExt;

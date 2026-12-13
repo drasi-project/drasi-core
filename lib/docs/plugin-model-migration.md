@@ -24,7 +24,7 @@ over the package names of the legacy crates they replace, with a new version.
 | `computation-plugins/sources/<x>` (`drasi-computation-source-<x>`) | `components/sources/<x>` | `drasi-source-<x>` |
 | `computation-plugins/bootstrappers/<x>` (`drasi-computation-bootstrap-<x>`) | `components/bootstrappers/<x>` | `drasi-bootstrap-<x>` |
 | `computation-plugins/sinks/<x>` (`drasi-computation-sink-<x>`) | `components/reactions/<x>` | `drasi-reaction-<x>` |
-| `computation-plugins/transformers/<x>` (`drasi-computation-transformer-<x>`) | `components/transformers/<x>` | `drasi-transformer-<x>` |
+| `computation-plugins/transformers/<x>` (`drasi-computation-transformer-<x>`) | `components/continuous-models/<x>` | `drasi-continuous-<x>` |
 | `computation-plugins/common/<x>` (`drasi-computation-<x>-common`) | `components/<x>-common` | `drasi-<x>-common` |
 | `drasi-computation-secret-store-file` | `components/secret_stores/file` | `drasi-secret-store-file` |
 | `drasi-computation-identity-test-fixture` | `components/identity/test-fixture` | `drasi-identity-test-fixture` |
@@ -33,7 +33,7 @@ over the package names of the legacy crates they replace, with a new version.
 | `computation-plugin-sdk` | `components/plugin-sdk` | `drasi-plugin-sdk` |
 | `state_stores/redb` (configuration store part) | `components/config_stores/redb` | `drasi-config-store-redb` |
 | `sources/mapping` (`drasi-source-mapping`) | `components/mapping-common` | `drasi-mapping-common` |
-| `*/NATIVE-*-GUIDE.md`, `computation-plugins/*.md` | `sources/SOURCE-GUIDE.md`, `bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md`, `transformers/TRANSFORMER-GUIDE.md`, `reactions/REACTION-GUIDE.md`, `PLUGINS.md`, `STANDARD-COMPONENTS.md`, `reactions/REACTION-INPUT.md`, `network-common/NETWORK.md` | – |
+| `*/NATIVE-*-GUIDE.md`, `computation-plugins/*.md` | `sources/SOURCE-GUIDE.md`, `bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md`, `continuous-models/CONTINUOUS-MODEL-GUIDE.md`, `reactions/REACTION-GUIDE.md`, `PLUGINS.md`, `STANDARD-COMPONENTS.md`, `reactions/REACTION-INPUT.md`, `network-common/NETWORK.md` | – |
 
 Plugin kinds (`drasi.postgres/changes`, ...), the ABI family `computation`, the
 binary ABI marker and the FFI symbol names did not change, so OCI references
@@ -72,7 +72,7 @@ nothing may depend on them.
 | `add_storage_backend`, `DrasiLibConfig.storage_backends`, `StorageBackendSpec::Plugin`, `IndexFactory`, `StorageBackendConfig` | `with_index_provider` / `with_default_index_provider` with a `ComputationIndexProvider`; a query's storage names a registered provider |
 | `with_ordinary_component_resolver`, `OrdinaryComponent*` records, `ManagementOptions.ordinary`, `DesiredInstance.ordinary`, `NewComponentDefinition::Ordinary`, `ComponentUpdateDefinition::Ordinary`, `create_managed_ordinary_component` | Graph component definitions: `NewComponentDefinition::Component`, `ComponentUpdateDefinition::Component` |
 | `get_reaction_metrics_*`, `get_lifecycle_metrics`, `borrow_computation_source/reaction_*`, `computation_plugin_services` | Component status, events and telemetry |
-| `DrasiLib::default_middleware_registry()`, `middleware_registry()` and the `middleware-*` features of `drasi-lib` | The query plugin's `middleware-*` features and `drasi_transformer_query::default_middleware_registry()` |
+| `DrasiLib::default_middleware_registry()`, `middleware_registry()` and the `middleware-*` features of `drasi-lib` | The query plugin's `middleware-*` features and `drasi_continuous_query::default_middleware_registry()` |
 | `ResourceRole::LegacySource`, `LegacyReaction`, `Wal`, `SourceSubscription` | – (`ResourceRole::StateStore` remains for QoS journals) |
 | Query input `nodes` and `relations` label selections | Select labels in the graph; a query input with a label selection is refused |
 
@@ -155,7 +155,7 @@ outside comments and `components/legacy/`.
 
 | Removed feature | Now |
 |---|---|
-| `drasi-lib` `middleware-*` | Features of `drasi-transformer-query` |
+| `drasi-lib` `middleware-*` | Features of `drasi-continuous-query` |
 | `drasi-core/computation`, `drasi-index-{rocksdb,garnet}/computation` | Always built |
 | `drasi-contracts` `metrics-facade`, `tracing-context` | Always built |
 | `drasi-middleware/engine-adapter` | Always built |

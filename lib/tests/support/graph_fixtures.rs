@@ -358,7 +358,7 @@ impl EnvelopeSource for FiniteSource {
 }
 
 #[async_trait]
-impl Transformer for PluginTransform {
+impl ContinuousModel for PluginTransform {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         assert_eq!(input.port, port("in"));
         (self.transform)(input)

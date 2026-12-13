@@ -356,7 +356,7 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
         return Ok(factory.clone());
     }
     let factory =
-        PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
+        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?;
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 

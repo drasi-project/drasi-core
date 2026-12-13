@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Generic discovery and reading of source, query and transformer outputs.
+//! Generic discovery and reading of source, query and continuous model outputs.
 //!
 //! The catalogue owns nothing. It resolves the providers that components
 //! registered per output port (see [`Component::output_readers`]),

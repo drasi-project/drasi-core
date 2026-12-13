@@ -251,8 +251,8 @@ pub(super) unsafe extern "C" fn create_component(
                     );
                     drasi_contracts::ComponentRole::Source
                 }
-                Component::Transformer(_) | Component::Transactional(_) => {
-                    drasi_contracts::ComponentRole::Transformer
+                Component::ContinuousModel(_) | Component::Transactional(_) => {
+                    drasi_contracts::ComponentRole::ContinuousModel
                 }
                 Component::Reaction(reaction) => {
                     anyhow::ensure!(
@@ -308,9 +308,9 @@ pub(super) unsafe extern "C" fn create_component(
                     == metadata.capabilities.input_binding_updates,
                 "input-binding handler does not match its declared capability"
             );
-            if let Ok(transformer) = component.transformer_mut() {
+            if let Ok(model) = component.continuous_model_mut() {
                 use drasi_contracts::BootstrapAcceptance;
-                let bootstrap = transformer.bootstrap_input().map(|input| match input {
+                let bootstrap = model.bootstrap_input().map(|input| match input {
                     crate::BootstrapInput::Quiescent(_) => BootstrapAcceptance::Quiescent,
                     crate::BootstrapInput::Bounded(_) => BootstrapAcceptance::Bounded,
                     crate::BootstrapInput::Durable(_) => BootstrapAcceptance::Durable,
@@ -324,12 +324,12 @@ pub(super) unsafe extern "C" fn create_component(
                     "bootstrap handler does not match its declared bootstrap input"
                 );
                 anyhow::ensure!(
-                    transformer.durable_output().is_some() == metadata.capabilities.durable_output,
+                    model.durable_output().is_some() == metadata.capabilities.durable_output,
                     "durable output handler does not match its declared capability"
                 );
             }
             let wakeup = component
-                .transformer()
+                .continuous_model()
                 .and_then(|value| value.wakeup_source());
             anyhow::ensure!(
                 wakeup.is_some() == metadata.capabilities.wakeups,
@@ -338,7 +338,7 @@ pub(super) unsafe extern "C" fn create_component(
             anyhow::ensure!(
                 metadata.capabilities.continuations
                     || !component
-                        .transformer()
+                        .continuous_model()
                         .is_some_and(|value| value.has_pending_emissions()),
                 "component has undeclared continuations"
             );

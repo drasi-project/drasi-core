@@ -565,7 +565,7 @@ impl ComponentFactory for ProviderNode {
             let source = PluginSourceBootstrapResource::registered(
                 &scope.instance_id,
                 &scope.graph_id,
-                &request.consumer,
+                &request.subscriber,
                 Some(&running),
             )
             .context("source coordinator is not registered")?;
@@ -1298,10 +1298,9 @@ fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
     if let Some(factory) = FACTORY.get() {
         return Ok(factory.clone());
     }
-    let factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin()?,
-    )?
-    .query_factory()?;
+    let factory =
+        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+            .query_factory()?;
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 

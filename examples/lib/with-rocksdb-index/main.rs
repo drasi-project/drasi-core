@@ -146,7 +146,7 @@ async fn main() -> Result<()> {
         PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
     }
     let query_factory =
-        PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
+        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?;
     let batch = components(&factories, query_factory.clone(), &indexes, &journal)?;
 
     // =========================================================================

@@ -116,7 +116,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         .factories()
         .iter()
         .find(|f| {
-            f.metadata().implementation.name.as_ref() == drasi_transformer_query::QUERY_INDEXED
+            f.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory")?;
     let query = |id, name_: &str, label, bootstrap| -> Result<ComponentAddition> {
@@ -130,7 +130,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         )?;
         Ok(ComponentAddition::new(
             name(name_)?,
-            ConstructedComponent::transformer(Box::new(component)),
+            ConstructedComponent::continuous_model(Box::new(component)),
         )
         .auto_start(false)
         .bind_stream(PortId::try_new("out")?, StreamId::try_new(stream)?))
@@ -152,11 +152,11 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         )?)
         .await?;
     let mapper_library = plugins::load(library().with_file_name(format!(
-        "{}drasi_transformer_middleware{}",
+        "{}drasi_continuous_middleware{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     )))?;
-    // Materialized state is the stateful middleware, the same transformer
+    // Materialized state is the stateful middleware, the same continuous model
     // runtime as the queries around it; stateless middleware projects reads.
     let kind = if materialized {
         "drasi.standard/stateful-middleware"
@@ -177,7 +177,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         mapper_configuration["volatile"] = json!(true);
         ComponentAddition::new(
             name("mapper")?,
-            ConstructedComponent::transformer(Box::new(
+            ConstructedComponent::continuous_model(Box::new(
                 mapper_factory.create_component_with_processing(
                     mapper_id,
                     mapper_configuration,

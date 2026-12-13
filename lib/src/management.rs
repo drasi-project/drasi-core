@@ -119,7 +119,7 @@ pub struct ComponentDefinition {
 ///
 /// Earlier formats, which held separate source, query and reaction records,
 /// are refused, not migrated.
-pub const DESIRED_INSTANCE_VERSION: u32 = 4;
+pub const DESIRED_INSTANCE_VERSION: u32 = 5;
 
 /// A stored desired configuration uses a format this release does not read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -135,7 +135,7 @@ pub struct UnsupportedDesiredInstanceVersion {
 }
 
 /// Declaratively managed components in a DrasiLib instance. A query is stored
-/// as a component like any other transformer. Instance-provided services are
+/// as a component like any other continuous model. Instance-provided services are
 /// not reconstruction recipes.
 ///
 /// Decoding checks [`DESIRED_INSTANCE_VERSION`] before any other field, so a
@@ -877,6 +877,23 @@ impl crate::DrasiLib {
         })
     }
 
+    /// The entry a definition writes for the component `id` (6.1), with the
+    /// IDs the author wrote; refused, as an export is, for what its entry
+    /// cannot say, such as an object the program supplied.
+    pub(crate) fn export_component(
+        &self,
+        id: &ComponentId,
+    ) -> crate::Result<drasi_contracts::definition::ComponentEntry> {
+        let management = self.management()?;
+        let committed = management.configuration()?;
+        let (factories, context) = management.definition_context();
+        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
+            .with_provider_registry(&context.providers);
+        crate::definition::export_component(&committed.desired, &compile, id).map_err(|refused| {
+            crate::DrasiError::invalid_config(refused.to_string()).with_cause(refused)
+        })
+    }
+
     /// The normal form of `definition` (3.13), with each omitted `version`
     /// filled from this instance's registered factories.
     ///
@@ -1166,7 +1183,7 @@ mod tests {
         let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
         assert!(
             error.to_string().starts_with(
-                "unsupported desired instance version 2; this release reads version 4"
+                "unsupported desired instance version 2; this release reads version 5"
             ),
             "{error}"
         );
@@ -1188,11 +1205,20 @@ mod tests {
         let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
         assert!(
             error.to_string().starts_with(
-                "unsupported desired instance version 3; this release reads version 4"
+                "unsupported desired instance version 3; this release reads version 5"
             ),
             "{error}"
         );
         record.as_object_mut().unwrap().remove("queries");
+        // Version 4 named the role `transformer` and its section `transformers`.
+        record["version"] = 4.into();
+        let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
+        assert!(
+            error.to_string().starts_with(
+                "unsupported desired instance version 4; this release reads version 5"
+            ),
+            "{error}"
+        );
         record.as_object_mut().unwrap().remove("version");
         let error = serde_json::from_value::<DesiredInstance>(record).unwrap_err();
         assert!(

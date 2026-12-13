@@ -17,7 +17,7 @@ fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate
     let specification = |query: &str| -> Result<ComponentSpecification> {
         Ok(ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id.clone(), Vec::new())?,
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             completion: None,
             implementation: ImplementationIdentity::try_new("drasi.query/indexed", "1")?,
             configuration_version: 1,

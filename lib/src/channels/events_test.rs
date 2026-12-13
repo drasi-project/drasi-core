@@ -187,7 +187,7 @@ mod tests {
     fn test_component_type_variants() {
         let types = [
             ComponentSemanticKind::Source,
-            ComponentSemanticKind::Query,
+            ComponentSemanticKind::ContinuousQuery,
             ComponentSemanticKind::Reaction,
         ];
 

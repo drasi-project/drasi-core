@@ -29,7 +29,7 @@ instance: {{id: pruning-e2e, allowExternalComponentIds: true}}
 storage:
   main: {{kind: drasi.rocksdb/indexes, config: {{path: main}}}}
 defaults:
-  storage: {{transformers: main}}
+  storage: {{continuousModels: main}}
 sources:
   rows:
     id: {ROWS}
@@ -41,7 +41,7 @@ sources:
     if with_query {
         graph.push_str(&format!(
             r#"
-transformers:
+continuousModels:
   current:
     id: {CURRENT}
     kind: drasi.query/indexed
@@ -67,7 +67,7 @@ fn builder(
     for definition in [
         drasi_test_components::plugin(),
         drasi_index_rocksdb::provider::plugin(),
-        drasi_transformer_query::plugin(),
+        drasi_continuous_query::plugin(),
         drasi_reaction_log::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
@@ -171,13 +171,13 @@ instance: {{id: pruning-predictable}}
 storage:
   main: {{kind: drasi.rocksdb/indexes, config: {{path: main}}}}
 defaults:
-  storage: {{transformers: main}}
+  storage: {{continuousModels: main}}
 sources:
   rows:
     kind: drasi.test/sequence
     admission: {{storage: main, capacity: 1000}}
     config: {{seed: 7, keys: 4, groups: 2, label: Row}}
-transformers:
+continuousModels:
   current:
     kind: drasi.query/indexed
     inputs: [rows]

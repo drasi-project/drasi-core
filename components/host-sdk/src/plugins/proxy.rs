@@ -89,7 +89,7 @@ pub struct PluginComponentProxy {
     /// with any bootstrap edges from upstream components.
     query_bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     bootstrap_relay: Option<Arc<BootstrapRelay>>,
-    /// Serves this transformer's committed output on its bootstrap output.
+    /// Serves this continuous model's committed output on its bootstrap output.
     snapshot_server: Option<Arc<BootstrapSnapshotServer>>,
     /// Whether this activation decided if live delivery waits for the first
     /// bootstrap boundary.
@@ -225,7 +225,7 @@ mod position_policy_tests {
         )?)?;
         let dynamic = super::super::factory::tests::recovery_fixture()?;
         for plugin in [linked, dynamic] {
-            for role in [ComponentRole::Source, ComponentRole::Transformer] {
+            for role in [ComponentRole::Source, ComponentRole::ContinuousModel] {
                 let factory = plugin
                     .factories()
                     .iter()

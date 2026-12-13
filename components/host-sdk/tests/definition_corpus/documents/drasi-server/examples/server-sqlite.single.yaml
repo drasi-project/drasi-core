@@ -58,7 +58,7 @@ sources:
 bootstrapProviders:
   source-bootstrap:
     kind: drasi.sqlite/coordinated-bootstrap
-transformers:
+continuousModels:
   first:
     kind: drasi.query/indexed
     inputs: [source]

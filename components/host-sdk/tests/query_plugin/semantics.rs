@@ -12,14 +12,14 @@ async fn semantics() -> Result<()> {
         let plugin = if loaded {
             plugins::load(library())?
         } else {
-            plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+            plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         };
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_transformer_query::QUERY_INDEXED
+                    == drasi_continuous_query::QUERY_INDEXED
             })
             .context("indexed factory")?;
         for persistent in [false, true] {

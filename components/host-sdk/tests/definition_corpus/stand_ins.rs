@@ -5,7 +5,7 @@
 //! guide's stockroom, the move-a-wall and GPU cluster lab demos), and a kind
 //! registered at two versions for the refusal corpus. Each
 //! declares its kind's role and ports and accepts any settings; a source
-//! emits nothing, a transformer drops its inputs, a reaction accepts its
+//! emits nothing, a continuous model drops its inputs, a reaction accepts its
 //! inputs and a service waits to be stopped. The lab's middleware kind
 //! passes each change through.
 
@@ -45,12 +45,12 @@ impl Reads {
 const KINDS: &[(&str, ComponentRole, Option<Reads>)] = &[
     (
         "gpu.lab/configuration",
-        ComponentRole::Transformer,
+        ComponentRole::ContinuousModel,
         Some(Reads::QueryResults),
     ),
     (
         "gpu.lab/placement-planner",
-        ComponentRole::Transformer,
+        ComponentRole::ContinuousModel,
         Some(Reads::QueryResults),
     ),
     (
@@ -61,7 +61,7 @@ const KINDS: &[(&str, ComponentRole, Option<Reads>)] = &[
     ("gpu.lab/runtime-status", ComponentRole::Source, None),
     (
         "gpu.lab/telemetry-simulator",
-        ComponentRole::Transformer,
+        ComponentRole::ContinuousModel,
         Some(Reads::QueryResults),
     ),
     ("move-a-wall/scene", ComponentRole::Source, None),
@@ -112,7 +112,7 @@ struct StandIn {
 impl StandIn {
     fn new(kind: &str, version: &str, role: ComponentRole, reads: Option<Reads>) -> Self {
         let mut fields = BTreeMap::new();
-        if matches!(role, ComponentRole::Source | ComponentRole::Transformer) {
+        if matches!(role, ComponentRole::Source | ComponentRole::ContinuousModel) {
             fields.insert(
                 Arc::from("stream"),
                 ConfigurationField {
@@ -155,7 +155,7 @@ impl StandIn {
         }
         if matches!(
             self.descriptor.role,
-            ComponentRole::Source | ComponentRole::Transformer
+            ComponentRole::Source | ComponentRole::ContinuousModel
         ) {
             ports.push(PortDescriptor::new(
                 PortId::try_new("out")?,
@@ -179,7 +179,7 @@ impl ComponentFactory for StandIn {
             self.reads.and_then(|_| PortId::try_new("in").ok()),
             matches!(
                 self.descriptor.role,
-                ComponentRole::Source | ComponentRole::Transformer
+                ComponentRole::Source | ComponentRole::ContinuousModel
             )
             .then(|| PortId::try_new("out").ok())
             .flatten(),
@@ -224,7 +224,7 @@ impl ComponentFactory for StandIn {
             ComponentRole::Source => ComponentSemanticKind::Source,
             ComponentRole::Reaction => ComponentSemanticKind::Reaction,
             ComponentRole::Service => ComponentSemanticKind::Service,
-            _ => ComponentSemanticKind::Transformer,
+            _ => ComponentSemanticKind::ContinuousModel,
         };
         Ok(ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id, self.ports()?)?
@@ -281,14 +281,14 @@ impl ComponentFactory for StandIn {
                 ComponentRole::Service => {
                     ConstructedComponent::service(Box::new(Passive { descriptor }))
                 }
-                _ => ConstructedComponent::transformer(Box::new(Passive { descriptor })),
+                _ => ConstructedComponent::continuous_model(Box::new(Passive { descriptor })),
             })
         };
         construct().map_err(ComponentCreationError::terminal)
     }
 }
 
-/// A transformer that drops its inputs, or a service that waits to be
+/// A continuous model that drops its inputs, or a service that waits to be
 /// stopped.
 struct Passive {
     descriptor: ComponentDescriptor,
@@ -306,7 +306,7 @@ impl Component for Passive {
 }
 
 #[async_trait]
-impl Transformer for Passive {
+impl ContinuousModel for Passive {
     async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -325,7 +325,7 @@ const MIDDLEWARE_KIND: &str = "gpu-postgres-json";
 /// The query plugin's middleware registry with the lab's middleware kind,
 /// which passes each change through.
 pub fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
-    let standard = drasi_transformer_query::default_middleware_registry();
+    let standard = drasi_continuous_query::default_middleware_registry();
     let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
     for kind in standard.kinds() {
         registry.register(standard.get(kind).expect("a registered kind"));

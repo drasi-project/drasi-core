@@ -20,7 +20,7 @@ sources:
   # The program builds orders with {"capacity": 16}.
   orders:
     kind: application
-transformers:
+continuousModels:
   orders-query:
     kind: drasi.query/indexed
     inputs: [orders]

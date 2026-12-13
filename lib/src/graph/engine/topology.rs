@@ -22,7 +22,7 @@ use std::{
 
 /// A data binding owns its initial-state session; only seed providers have a
 /// separate bootstrap relationship.
-pub const DESIRED_TOPOLOGY_VERSION: u32 = 4;
+pub const DESIRED_TOPOLOGY_VERSION: u32 = 5;
 
 /// Opaque reference to a process-local object, never a component ID or name.
 /// Serializing a token does not make its object reconstructible or grant access.
@@ -537,10 +537,10 @@ impl DesiredTopology {
     }
 
     /// Reconstructing a component discards the history its output published.
-    /// Every downstream transformer maintains or projects state derived from
+    /// Every downstream continuous model maintains or projects state derived from
     /// that history, so none may follow the reconstructed output.
-    /// Refuses resetting `component`'s state while a transformer downstream
-    /// of it keeps state built from it, unless that transformer is
+    /// Refuses resetting `component`'s state while a continuous model downstream
+    /// of it keeps state built from it, unless that continuous model is
     /// recreated with it (`recreated`, 7.3).
     pub(crate) fn validate_state_reset_consumers(
         &self,
@@ -575,8 +575,8 @@ impl DesiredTopology {
                 .any(|node| node.descriptor.id() != component
                     && downstream.contains(node.descriptor.id())
                     && !recreated.contains(node.descriptor.id())
-                    && node.role == ComponentRole::Transformer),
-            "state reconstruction does not support resetting downstream transformer state"
+                    && node.role == ComponentRole::ContinuousModel),
+            "state reconstruction does not support resetting downstream continuous model state"
         );
         Ok(())
     }

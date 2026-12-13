@@ -33,7 +33,7 @@ sources:
 bootstrapProviders:
   mysql-source-bootstrap:
     kind: drasi.mysql/coordinated-bootstrap
-transformers:
+continuousModels:
   all-items:
     kind: drasi.query/indexed
     inputs: [mysql-source]

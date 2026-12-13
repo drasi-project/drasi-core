@@ -41,7 +41,7 @@ mod tests {
     fn schema_extension_preserves_base_layouts() {
         assert_eq!(size_of::<PluginSourceSchema>(), 16 + 2 * size_of::<usize>());
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * size_of::<usize>());
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(ABI_VERSION, "0.3.0");
         assert_eq!(WIRE_VERSION, 2);
     }
 }

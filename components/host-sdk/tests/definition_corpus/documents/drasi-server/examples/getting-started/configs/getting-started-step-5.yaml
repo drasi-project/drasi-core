@@ -46,7 +46,7 @@ bootstrapProviders:
         table: Message
       tables: [Message]
       user: ${env:DRASI_PG_MY_POSTGRES_USER}
-transformers:
+continuousModels:
   all-messages:
     kind: drasi.query/indexed
     inputs: [my-postgres]

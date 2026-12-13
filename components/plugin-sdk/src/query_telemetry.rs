@@ -14,7 +14,7 @@ use std::{
     thread::{self, ThreadId},
 };
 
-/// The plugin's binding to the Host's query telemetry, for a transformer that
+/// The plugin's binding to the Host's query telemetry, for a continuous model that
 /// declares query instrumentation.
 #[derive(Clone)]
 pub struct QueryTelemetry {

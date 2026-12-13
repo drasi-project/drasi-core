@@ -1,15 +1,15 @@
 # A transaction step whose kind cannot take part in a transaction, and two
 # steps with one name.
-# expect: transformers.normalize.config.steps[0].kind :: transaction
-# expect: transformers.normalize.config.steps[2].name :: clean
+# expect: continuousModels.normalize.config.steps[0].kind :: transaction
+# expect: continuousModels.normalize.config.steps[2].name :: clean
 version: 1
 storage:
   main: {kind: application}
 sources:
   orders: {kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   normalize:
-    kind: drasi.lib/transaction-transformer
+    kind: drasi.lib/transaction
     inputs: [orders]
     storage: main
     config:
@@ -19,8 +19,8 @@ transformers:
         kind: drasi.query/indexed
         config: {query: "MATCH (o:Order) RETURN o.id AS id"}
       - name: clean
-        kind: drasi.lib/middleware-transformer
+        kind: drasi.lib/middleware
         config: {middleware: [], pipeline: []}
       - name: clean
-        kind: drasi.lib/middleware-transformer
+        kind: drasi.lib/middleware
         config: {middleware: [], pipeline: []}

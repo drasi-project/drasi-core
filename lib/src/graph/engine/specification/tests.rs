@@ -98,7 +98,7 @@ fn a_slot_provides_what_every_resource_bound_to_it_provides() {
     };
     let specification = ComponentSpecification {
         descriptor: descriptor(),
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         completion: None,
         implementation: ImplementationIdentity::try_new("test/kind", "1").expect("identity"),
         configuration_version: 1,
@@ -165,13 +165,13 @@ fn built_in_declarations_stay_within_their_kinds_lists() {
     let cases: Vec<(&str, KindCapabilities, InstanceDeclaration)> = vec![
         (
             "time merge, persistent",
-            crate::graph::transformers::built_in_kind_capabilities("storage"),
-            crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, true),
+            crate::graph::continuous_models::built_in_kind_capabilities("storage"),
+            crate::graph::continuous_models::time_merge::time_merge_declaration(&descriptor, true),
         ),
         (
             "time merge, volatile",
-            crate::graph::transformers::built_in_kind_capabilities("storage"),
-            crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, false),
+            crate::graph::continuous_models::built_in_kind_capabilities("storage"),
+            crate::graph::continuous_models::time_merge::time_merge_declaration(&descriptor, false),
         ),
         (
             "query on a persistent store",
@@ -214,11 +214,11 @@ fn built_in_declarations_stay_within_their_kinds_lists() {
     assert!(!memory.provides(Capability::Persistence, &Site::Component));
 }
 
-/// The claims of every storage profile of the built-in transformers and of
+/// The claims of every storage profile of the built-in continuous models and of
 /// a declared query, each within its kind's lists.
 #[test]
-fn built_in_transformers_declare_the_claims_of_their_storage_profile() {
-    use crate::graph::transformers::{built_in_declaration, built_in_kind_capabilities};
+fn built_in_continuous_models_declare_the_claims_of_their_storage_profile() {
+    use crate::graph::continuous_models::{built_in_declaration, built_in_kind_capabilities};
     use drasi_contracts::Claim;
     use std::collections::BTreeSet;
     let descriptor = descriptor();
@@ -270,7 +270,7 @@ fn built_in_transformers_declare_the_claims_of_their_storage_profile() {
         (
             "persistent time merge",
             built_in_kind_capabilities("storage"),
-            crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, true),
+            crate::graph::continuous_models::time_merge::time_merge_declaration(&descriptor, true),
             persistent("storage", false),
         ),
         (
@@ -487,7 +487,7 @@ fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
         descriptor: FactoryDescriptor {
             implementation: ImplementationIdentity::try_new("test/claiming", "1")
                 .expect("identity"),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),
             dependencies: BTreeMap::from([(
@@ -500,7 +500,7 @@ fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
     };
     let specification = ComponentSpecification {
         descriptor: descriptor(),
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         completion: None,
         implementation: ImplementationIdentity::try_new("test/claiming", "1").expect("identity"),
         configuration_version: 1,

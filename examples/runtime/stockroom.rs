@@ -119,7 +119,7 @@ async fn finish(core: &DrasiLib, work: anyhow::Result<()>) -> anyhow::Result<()>
 
 /// The query plugin's query factory.
 fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .query_factory()
 }
 
@@ -153,7 +153,7 @@ async fn basic() -> anyhow::Result<()> {
             .build()?,
     )
     .await?;
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("low-stock").expect("fixture component name"),
         )
@@ -317,7 +317,7 @@ impl Component for Audit {
 }
 
 #[async_trait]
-impl Transformer for Audit {
+impl ContinuousModel for Audit {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
         self.sequence = self.sequence.checked_add(1).context("sequence exhausted")?;
@@ -414,7 +414,7 @@ async fn graph() -> anyhow::Result<()> {
         .insert(Arc::from("indexes"), vec![indexes.clone()]);
     let mut batch = ComponentBatch::builder()
         .source(ComponentName::try_new("inventory")?, Box::new(inventory))
-        .transformer(ComponentName::try_new("audit")?, Box::new(audit))
+        .continuous_model(ComponentName::try_new("audit")?, Box::new(audit))
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,

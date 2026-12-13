@@ -24,7 +24,7 @@ impl Factory for QueryFactory {
         let schema = GraphChangeCodec::schema();
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("query/capability", "1").unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
             ports: vec![
@@ -43,7 +43,7 @@ impl Factory for QueryFactory {
             ],
             completion: None,
             capabilities: Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::Query),
+                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
                 ..Default::default()
             },
             kind_capabilities: Default::default(),

@@ -32,7 +32,7 @@ const TEMPORARY: &str = r#"
 version: 1
 storage:
   scratch: {kind: test/temporary-indexes, temporary: true}
-transformers:
+continuousModels:
   late: {kind: test/stateful, storage: scratch}
 "#;
 
@@ -75,7 +75,7 @@ storage:
 sources:
   orders: {{kind: test/feed}}
   tracked: {{kind: test/progress-source, storage: scratch}}
-transformers:
+continuousModels:
   totals: {{kind: test/stateful, storage: scratch, inputs: [orders]}}
 "#
         )

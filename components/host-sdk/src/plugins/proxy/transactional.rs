@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The transactional transformer proxy.
+//! The transactional continuous model proxy.
 
 use super::*;
 
@@ -56,7 +56,7 @@ impl Component for PluginTransactionalProxy {
     }
 }
 #[async_trait]
-impl Transformer for PluginTransactionalProxy {
+impl ContinuousModel for PluginTransactionalProxy {
     fn processing_context(&self) -> Option<ExecutionContext> {
         self.component.processing_context()
     }
@@ -73,7 +73,7 @@ impl Transformer for PluginTransactionalProxy {
     }
 }
 #[async_trait]
-impl TransactionalTransformer for PluginTransactionalProxy {
+impl TransactionalContinuousModel for PluginTransactionalProxy {
     fn transaction_input_schema(&self) -> Arc<Schema> {
         self.input.clone()
     }

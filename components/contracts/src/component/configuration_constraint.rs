@@ -194,7 +194,7 @@ impl ConfigurationConstraint {
     }
 
     /// One `{name, kind, config}` middleware declaration whose `kind` is one of
-    /// `kinds`: the shape every middleware-hosting transformer publishes for
+    /// `kinds`: the shape every middleware-hosting continuous model publishes for
     /// its `middleware` field, so a definition naming an unsupported kind is
     /// rejected when the graph binds the component.
     pub fn middleware_declaration(kinds: &[&str]) -> Value {

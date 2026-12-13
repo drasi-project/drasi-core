@@ -223,7 +223,7 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
     drop(core.subscribe_source_events_by_id(uuid_named.id()).await?);
 
     let query = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             Query::cypher(
                 drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
             )
@@ -291,7 +291,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     )
     .await?;
     source.wait_started().await?;
-    core.start_query_by_id(query.id()).await?;
+    core.start_continuous_model_by_id(query.id()).await?;
     query.wait_started().await?;
     core.start_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
@@ -300,37 +300,42 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     reaction.wait_started().await?;
 
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
         )
         .await?,
         ComponentStatus::Running
     );
     assert_eq!(
-        core.get_query_status_by_id(query.id()).await?,
+        core.get_continuous_model_status_by_id(query.id()).await?,
         ComponentStatus::Running
     );
     assert!(results::snapshot(&core, "view").await?.is_empty());
     assert_eq!(
-        core.get_query_info_by_id(query.id()).await?.name,
+        core.get_continuous_model_info_by_id(query.id()).await?.name,
         drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
     );
     assert_eq!(
-        core.get_query_config_by_name(
+        core.get_continuous_model_config_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
         )
         .await?
+        .into_query()
+        .expect("query form")
         .name,
         drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
     );
-    drop(core.get_query_events_by_id(query.id()).await?);
+    drop(core.get_continuous_model_events_by_id(query.id()).await?);
     drop(
-        core.subscribe_query_logs_by_name(
+        core.subscribe_continuous_model_logs_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
         )
         .await?,
     );
-    drop(core.subscribe_query_events_by_id(query.id()).await?);
+    drop(
+        core.subscribe_continuous_model_events_by_id(query.id())
+            .await?,
+    );
     let _ = core
         .get_query_output_metrics_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
@@ -391,21 +396,23 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     assert!(core.can_remove_component_by_id(source.id()).await.is_err());
 
     core.stop_reaction_by_id(reaction.id()).await?;
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
     )
     .await?;
 
     let mut update = core
-        .get_query_config_by_name(
+        .get_continuous_model_config_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
         )
         .await?
+        .into_query()
+        .expect("query form")
         .into_authoring();
     // The query plugin accepts valid semantic updates; an unparsable one fails.
     update.query = "MATCH (n RETURN n AS first_update".into();
     let error = core
-        .update_query_by_name(
+        .update_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
             update,
         )
@@ -418,19 +425,21 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
             subject: drasi_lib::error::OperationSubject::Id(component_id),
             operation,
             ..
-        } if component_type == "query"
+        } if component_type == "continuousModel"
             && component_id == query.id()
             && operation == "update"
     ));
 
     let mut update = core
-        .get_query_config_by_id(query.id())
+        .get_continuous_model_config_by_id(query.id())
         .await?
+        .into_query()
+        .expect("query form")
         .into_authoring();
     // The query plugin accepts valid semantic updates; an unparsable one fails.
     update.query = "MATCH (n RETURN n AS second_update".into();
     let error = core
-        .update_query_by_id(query.id(), update)
+        .update_continuous_model_by_id(query.id(), update)
         .await
         .unwrap_err();
     assert!(matches!(
@@ -440,7 +449,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
             subject: drasi_lib::error::OperationSubject::Id(component_id),
             operation,
             ..
-        } if component_type == "query"
+        } if component_type == "continuousModel"
             && component_id == query.id()
             && operation == "update"
     ));
@@ -449,7 +458,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
         &drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
     )
     .await?;
-    core.remove_query_by_id(query.id()).await?;
+    core.remove_continuous_model_by_id(query.id()).await?;
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
     )

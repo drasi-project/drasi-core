@@ -1,6 +1,6 @@
 # SQLite bootstrap providers
 
-Independent bootstrap library (ComputationGraph ABI 0.2.0),
+Independent bootstrap library (ComputationGraph ABI 0.3.0),
 implementation/configuration version `1`. It exports no processing component,
 dummy service or Source-plugin callback. Configuration is flat camelCase and
 uses the same field names (`path`, `tables`, `tableKeys`) as the
@@ -22,7 +22,7 @@ Load `libdrasi_bootstrap_sqlite.dylib` on macOS,
 `drasi_bootstrap_sqlite.dll` on Windows. The bootstrap
 extension supplies its query-scoped factory. The component-factory list is
 intentionally empty; hosts must validate the bootstrap catalogue as well.
-Use an ABI 0.2.0 host with bootstrap-only catalogue support; an empty
+Use an ABI 0.3.0 host with bootstrap-only catalogue support; an empty
 processing-factory list is not an empty bootstrap catalogue.
 
 ## File snapshots
@@ -104,7 +104,7 @@ Server example is `drasi-server/examples/native-sqlite.rs`, using its `file` mod
 This does not turn file initialization into coordinated journal ownership:
 writers must remain quiescent until both queries finish loading.
 
-A [`drasi.query/indexed`](../../transformers/query/README.md#durable-provider-bootstrap)
+A [`drasi.query/indexed`](../../continuous-models/query/README.md#durable-provider-bootstrap)
 query configured with `bootstrap: true`, or the standard
 `drasi.standard/middleware` transformer (which accepts only quiescent
 providers), can bootstrap from the same provider node connected to its

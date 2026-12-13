@@ -180,7 +180,7 @@ fn definition(source: &str, query: &str, reaction: Option<&str>) -> String {
 version: 1
 sources:
   {source}: {{kind: application}}
-transformers:
+continuousModels:
   {query}:
     kind: drasi.query/indexed
     bootstrap: none
@@ -378,7 +378,7 @@ async fn test_query_event_streaming() {
 
     // Subscribe to query events BEFORE starting
     let (initial_events, mut event_receiver) = drasi
-        .subscribe_query_events_by_name(
+        .subscribe_continuous_model_events_by_name(
             &drasi_core::ComponentName::try_new("test-query-events")
                 .expect("fixture component name"),
         )
@@ -471,7 +471,7 @@ async fn test_query_log_streaming() {
 
     // Get log history
     let (history, _receiver) = drasi
-        .subscribe_query_logs_by_name(
+        .subscribe_continuous_model_logs_by_name(
             &drasi_core::ComponentName::try_new("test-query-logs").expect("fixture component name"),
         )
         .await
@@ -642,7 +642,7 @@ async fn test_full_lifecycle_streaming() {
         .expect("Failed to subscribe to source events");
 
     let (_query_events, mut query_event_rx) = drasi
-        .subscribe_query_events_by_name(
+        .subscribe_continuous_model_events_by_name(
             &drasi_core::ComponentName::try_new("full-lifecycle-query")
                 .expect("fixture component name"),
         )
@@ -769,7 +769,7 @@ async fn test_subscribe_nonexistent_component() {
     );
 
     let result = drasi
-        .subscribe_query_events_by_name(
+        .subscribe_continuous_model_events_by_name(
             &drasi_core::ComponentName::try_new("nonexistent").expect("fixture component name"),
         )
         .await;

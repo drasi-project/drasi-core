@@ -1,0 +1,23 @@
+# `drasi.lib/middleware` (4.5) on a durable store: an empty
+# middleware pipeline over the admission journal of an application source,
+# read through a durable `qos` pipe.
+
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+continuousModels:
+  cleaned:
+    kind: drasi.lib/middleware
+    inputs: [orders]
+    storage: main
+    config:
+      middleware: []
+      pipeline: []
+      outboxCapacity: 16
+reactions:
+  audit:
+    kind: application
+    completion: handled
+    inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 16}}]

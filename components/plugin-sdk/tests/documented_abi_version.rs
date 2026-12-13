@@ -37,7 +37,7 @@ fn markdown_under(directory: &Path, files: &mut Vec<PathBuf>) {
 const PLUGIN_DIRECTORIES: &[&str] = &[
     "sources",
     "bootstrap",
-    "transformers",
+    "continuous-models",
     "reactions",
     "secret_stores",
     "identity",

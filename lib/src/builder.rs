@@ -19,7 +19,7 @@
 //!
 //! # Components
 //!
-//! Sources, transformers and reactions are graph components: built-in
+//! Sources, continuous models and reactions are graph components: built-in
 //! [`crate::application`] components, plugin components loaded through the
 //! Host SDK, or components assembled in process with [`crate::graph`].
 //! Add them with [`DrasiLibBuilder::with_components`] or
@@ -60,7 +60,7 @@
 //! version: 1
 //! sources:
 //!   events: {kind: application}
-//! transformers:
+//! continuousModels:
 //!   my-query:
 //!     kind: drasi.query/indexed
 //!     inputs: [events]
@@ -119,9 +119,9 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///
 /// DrasiLib has no built-in query evaluator. A graph definition
 /// ([`with_definition_yaml`](Self::with_definition_yaml)) declares a query as
-/// a transformer of the query plugin's kind, registered with
+/// a continuous model of the query plugin's kind, registered with
 /// [`with_component_factories`](Self::with_component_factories). A query
-/// [`DrasiLib::add_query`] declares requires the plugin's query factory
+/// [`DrasiLib::add_continuous_model`] declares requires the plugin's query factory
 /// ([`with_query_factory`](Self::with_query_factory)), normally loaded
 /// through the Host SDK.
 ///
@@ -161,7 +161,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// version: 1
 /// sources:
 ///   my-source: {kind: application}
-/// transformers:
+/// continuousModels:
 ///   my-query:
 ///     kind: drasi.query/indexed
 ///     inputs: [my-source]
@@ -191,7 +191,6 @@ pub struct DrasiLibBuilder {
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
     index_providers: HashMap<String, Arc<dyn IndexProvider>>,
-    default_recovery_policy: Option<crate::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::graph::ComponentBatch>,
     component_batch_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
@@ -343,7 +342,7 @@ impl DrasiLibBuilder {
     /// Use the query plugin's query factory (for example the Host SDK's
     /// `PluginLibrary::query_factory`). The factory must support query
     /// authoring; execution failures never fall back to another
-    /// implementation. Without a factory, [`DrasiLib::add_query`] fails.
+    /// implementation. Without a factory, [`DrasiLib::add_continuous_model`] fails.
     pub fn with_query_factory(mut self, factory: Arc<dyn crate::graph::ComponentFactory>) -> Self {
         self.query_factory = Some(factory);
         self
@@ -474,7 +473,6 @@ impl DrasiLibBuilder {
             #[cfg(feature = "test-support")]
             query_test_controls: Vec::new(),
             index_providers: HashMap::new(),
-            default_recovery_policy: None,
             default_index_backend: None,
             component_batches: Vec::new(),
             component_batch_factories: Vec::new(),
@@ -624,15 +622,6 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Sets the default recovery policy of persistent queries.
-    ///
-    /// Per-query `QueryConfig::recovery_policy` overrides this.
-    /// If neither is set, defaults to [`RecoveryPolicy::Strict`](crate::RecoveryPolicy::Strict).
-    pub fn with_default_recovery_policy(mut self, policy: crate::RecoveryPolicy) -> Self {
-        self.default_recovery_policy = Some(policy);
-        self
-    }
-
     /// Sets the deadline of each component's activation, including input,
     /// start and output binding, in milliseconds.
     ///
@@ -700,7 +689,7 @@ impl DrasiLibBuilder {
     }
 
     /// Attaches a deterministic physical clock and output frontier to the
-    /// query named `query_name` that [`DrasiLib::add_query`] declares.
+    /// query named `query_name` that [`DrasiLib::add_continuous_model`] declares.
     ///
     /// Requires `test-support`. Controls do not change query identities, source
     /// timestamps, logical evaluation clocks or queries without a control.
@@ -1008,7 +997,7 @@ impl DrasiLibBuilder {
             resource_construction_timeout_ms: self.resource_construction_timeout_ms,
             cleanup_timeout_ms: self.cleanup_timeout_ms,
             feedback_shutdown: self.feedback_shutdown.unwrap_or(false),
-            queries: Vec::new(),
+            continuous_models: Vec::new(),
         };
         config.validate()?;
 
@@ -1019,11 +1008,7 @@ impl DrasiLibBuilder {
         )
         .map_err(|error| DrasiError::validation(error.to_string()).with_cause(error))?;
 
-        let runtime_config = Arc::new(crate::config::RuntimeConfig::new(
-            config,
-            index_providers,
-            self.default_recovery_policy.take(),
-        ));
+        let runtime_config = Arc::new(crate::config::RuntimeConfig::new(config, index_providers));
         let telemetry = self
             .telemetry
             .resolve("__drasi_lib_runtime__", Some(&runtime_config.id))
@@ -1216,7 +1201,7 @@ impl Query {
 
     /// Adds the primary output of the named upstream component as an input.
     ///
-    /// The component may be a source, another query or a transformer. Buffered
+    /// The component may be a source, another query or a continuous model. Buffered
     /// same-timestamp events are grouped by the order inputs are added, then
     /// ordered by sequence within each input. This merge policy can affect
     /// intermediate join results; it is not arrival ordering. The queue does not

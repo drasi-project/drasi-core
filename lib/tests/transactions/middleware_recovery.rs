@@ -162,8 +162,8 @@ fn config(kind: &str, name: &str, value: serde_json::Value) -> SourceMiddlewareC
         value.as_object().expect("configuration object").clone(),
     )
 }
-fn definition() -> MiddlewareTransformerDefinition {
-    MiddlewareTransformerDefinition {
+fn definition() -> MiddlewareModelDefinition {
+    MiddlewareModelDefinition {
         id: id("middleware"),
         output_stream: stream("middleware"),
         middleware: vec![
@@ -180,18 +180,17 @@ fn definition() -> MiddlewareTransformerDefinition {
 async fn open(
     provider: Arc<dyn IndexProvider>,
     registry: Arc<MiddlewareTypeRegistry>,
-    definition: MiddlewareTransformerDefinition,
+    definition: MiddlewareModelDefinition,
     size: usize,
-) -> MiddlewareTransformer {
-    let mut transformer =
-        MiddlewareTransformer::new_durable(definition, registry, provider, options(size))
-            .await
-            .expect("durable middleware");
-    transformer
+) -> MiddlewareModel {
+    let mut model = MiddlewareModel::new_durable(definition, registry, provider, options(size))
+        .await
+        .expect("durable middleware");
+    model
         .start(&lifecycle_contexts::start())
         .await
         .expect("recover middleware");
-    transformer
+    model
 }
 fn parent(source: &str, key: &str, time: u64, items: serde_json::Value) -> Element {
     Element::Node {
@@ -826,7 +825,7 @@ async fn partial_batch_failure_and_cancellation_roll_back_prior_element_mutation
 async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_volatile_middleware()
 {
     let registry = registry(Arc::new(ProbeState::default()));
-    assert!(MiddlewareTransformer::new_durable(
+    assert!(MiddlewareModel::new_durable(
         definition(),
         registry.clone(),
         Arc::new(InMemoryIndexProvider),
@@ -836,7 +835,7 @@ async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_v
     .is_err());
     let directory = scratch();
     let provider = provider(directory.path());
-    let mut middleware = MiddlewareTransformer::new(definition(), registry).unwrap();
+    let mut middleware = MiddlewareModel::new(definition(), registry).unwrap();
     middleware
         .start(&lifecycle_contexts::start())
         .await
@@ -872,7 +871,7 @@ async fn configuration_and_retained_input_identity_mismatches_are_rejected() {
     let mut changed = definition();
     changed.pipeline = vec!["probe".into()];
     let mut middleware =
-        MiddlewareTransformer::new_durable(changed, registry.clone(), provider.clone(), options(2))
+        MiddlewareModel::new_durable(changed, registry.clone(), provider.clone(), options(2))
             .await
             .unwrap();
     assert!(middleware
@@ -899,16 +898,12 @@ async fn configuration_and_retained_input_identity_mismatches_are_rejected() {
     middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
     drop(middleware);
     let progress = Arc::new(QuerySourceProgress::new(GRAPH, definition().id).unwrap());
-    let mut verified = MiddlewareTransformer::new_durable(
-        definition(),
-        registry.clone(),
-        provider.clone(),
-        options(2),
-    )
-    .await
-    .unwrap()
-    .with_source_progress(progress.clone())
-    .unwrap();
+    let mut verified =
+        MiddlewareModel::new_durable(definition(), registry.clone(), provider.clone(), options(2))
+            .await
+            .unwrap()
+            .with_source_progress(progress.clone())
+            .unwrap();
     verified.start(&lifecycle_contexts::start()).await.unwrap();
     assert_eq!(
         progress.snapshot().transport_sequences[&stream("source")],
@@ -932,10 +927,9 @@ async fn configuration_and_retained_input_identity_mismatches_are_rejected() {
     drop(verified);
     let mut changed = definition();
     changed.output_stream = stream("different");
-    let mut middleware =
-        MiddlewareTransformer::new_durable(changed, registry, provider, options(2))
-            .await
-            .unwrap();
+    let mut middleware = MiddlewareModel::new_durable(changed, registry, provider, options(2))
+        .await
+        .unwrap();
     assert!(middleware
         .start(&lifecycle_contexts::start())
         .await
@@ -952,7 +946,7 @@ async fn raw_zero_and_generic_progress_are_distinct_from_chained_logical_output_
         probe.mode.store(3, Ordering::SeqCst);
         let registry = registry(probe.clone());
         let source_progress = Arc::new(QuerySourceProgress::new(GRAPH, id("middleware")).unwrap());
-        let mut first = MiddlewareTransformer::new_durable(
+        let mut first = MiddlewareModel::new_durable(
             definition(),
             registry.clone(),
             provider.clone(),
@@ -968,7 +962,7 @@ async fn raw_zero_and_generic_progress_are_distinct_from_chained_logical_output_
         second_definition.output_stream = stream("second");
         second_definition.pipeline.clear();
         let second_progress = Arc::new(QuerySourceProgress::new(GRAPH, id("second")).unwrap());
-        let mut second = MiddlewareTransformer::new_durable(
+        let mut second = MiddlewareModel::new_durable(
             second_definition.clone(),
             registry.clone(),
             provider.clone(),
@@ -1025,7 +1019,7 @@ async fn raw_zero_and_generic_progress_are_distinct_from_chained_logical_output_
         query.stop(&lifecycle_contexts::stop()).await.unwrap();
         drop((first, second, query));
 
-        let mut first = MiddlewareTransformer::new_durable(
+        let mut first = MiddlewareModel::new_durable(
             definition(),
             registry.clone(),
             provider.clone(),
@@ -1193,7 +1187,7 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
     let spec = definition()
         .durable_specification(registry_id.clone(), indexes_id.clone(), options(4))
         .unwrap();
-    let factory = MiddlewareTransformerFactory::default();
+    let factory = MiddlewareModelFactory::default();
     factory.validate(&spec).unwrap();
     let output = spec
         .descriptor
@@ -1565,7 +1559,7 @@ async fn element_outbox_checkpoint_and_commit_failures_rollback_the_whole_input(
         let registry = registry(Arc::new(ProbeState::default()));
         let progress = Arc::new(QuerySourceProgress::new(GRAPH, id("middleware")).unwrap());
         let mut middleware =
-            MiddlewareTransformer::new_durable(definition(), registry.clone(), faulty, options(1))
+            MiddlewareModel::new_durable(definition(), registry.clone(), faulty, options(1))
                 .await
                 .unwrap()
                 .with_source_progress(progress.clone())
@@ -1918,9 +1912,8 @@ fn source_resume_checkpoint_cannot_skip_an_intervening_middleware_boundary() {
             descriptor: descriptor("source", PortDirection::Output),
             progress,
         }))
-        .fixture_transformer(Box::new(
-            MiddlewareTransformer::new(definition(), registry(Arc::new(ProbeState::default())))
-                .unwrap(),
+        .fixture_model(Box::new(
+            MiddlewareModel::new(definition(), registry(Arc::new(ProbeState::default()))).unwrap(),
         ))
         .fixture_reaction(Box::new(ProgressReaction(descriptor(
             "query",
@@ -2044,7 +2037,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
             inner: provider(directory.path()),
             shape,
         });
-        assert!(MiddlewareTransformer::new_durable(
+        assert!(MiddlewareModel::new_durable(
             definition(),
             registry(Arc::new(ProbeState::default())),
             provider,
@@ -2058,7 +2051,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
         inner: provider(directory.path()),
         shape: ResourceShape::NoQuiescence,
     });
-    let mut middleware = MiddlewareTransformer::new_durable(
+    let mut middleware = MiddlewareModel::new_durable(
         definition(),
         registry(Arc::new(ProbeState::default())),
         provider,
@@ -2393,10 +2386,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
             // The source's own port view; the middleware is its subscriber.
             progress: Arc::new(QuerySourceProgress::port_view(GRAPH, id("source"), None).unwrap()),
         }))
-        .fixture_component(
-            specification,
-            Arc::new(MiddlewareTransformerFactory::default()),
-        )
+        .fixture_component(specification, Arc::new(MiddlewareModelFactory::default()))
         .bind_stream(endpoint("source", "out"), stream("source"))
         .bind_stream(endpoint("middleware", "out"), stream("middleware"))
         .connect(

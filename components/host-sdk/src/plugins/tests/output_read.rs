@@ -41,7 +41,7 @@ enum Kind {
     Both,
     SnapshotOnly,
     ReplayOnly,
-    Transformer,
+    ContinuousModel,
     DeclaredNotRegistered,
     RegisteredNotDeclared,
     UnknownPort,
@@ -366,7 +366,7 @@ impl sdk::PluginComponent for Node {
         let provider = Arc::new(Provider(self.shared.clone()));
         let readers = OutputReaders::new();
         match self.kind {
-            Kind::Both | Kind::Transformer => readers
+            Kind::Both | Kind::ContinuousModel => readers
                 .with_snapshot(out(), provider.clone())
                 .with_replay(out(), provider),
             Kind::SnapshotOnly | Kind::RegisteredNotDeclared => {
@@ -393,7 +393,7 @@ impl sdk::PluginSource for Node {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for Node {
+impl sdk::PluginContinuousModel for Node {
     async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -407,10 +407,10 @@ struct Factory {
 }
 
 impl Factory {
-    fn transformer(&self) -> bool {
+    fn continuous_model(&self) -> bool {
         matches!(
             self.kind,
-            Kind::Transformer | Kind::InputPort | Kind::FollowInputPort
+            Kind::ContinuousModel | Kind::InputPort | Kind::FollowInputPort
         )
     }
 }
@@ -445,13 +445,13 @@ impl sdk::Factory for Factory {
         Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
-        let ports = if self.transformer() {
+        let ports = if self.continuous_model() {
             vec![port(PortDirection::Input), port(PortDirection::Output)]
         } else {
             vec![port(PortDirection::Output)]
         };
         let (output_snapshots, output_replays) = match self.kind {
-            Kind::Both | Kind::Transformer | Kind::Follow => (vec![out()], vec![out()]),
+            Kind::Both | Kind::ContinuousModel | Kind::Follow => (vec![out()], vec![out()]),
             Kind::SnapshotOnly | Kind::DeclaredNotRegistered => (vec![out()], vec![]),
             Kind::ReplayOnly => (vec![], vec![out()]),
             Kind::RegisteredNotDeclared
@@ -469,8 +469,8 @@ impl sdk::Factory for Factory {
         };
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/output-reads", "1").unwrap(),
-            role: if self.transformer() {
-                ComponentRole::Transformer
+            role: if self.continuous_model() {
+                ComponentRole::ContinuousModel
             } else {
                 ComponentRole::Source
             },
@@ -513,8 +513,8 @@ impl sdk::Factory for Factory {
             kind: self.kind,
         };
         Ok(sdk::CreatedComponent {
-            component: if self.transformer() {
-                sdk::Component::Transformer(Box::new(node))
+            component: if self.continuous_model() {
+                sdk::Component::ContinuousModel(Box::new(node))
             } else {
                 sdk::Component::Source(Box::new(node))
             },
@@ -553,7 +553,7 @@ impl Fixture {
         let id = component_id(match name {
             "source" => 1,
             "component" => 2,
-            "transformer" => 3,
+            "model" => 3,
             "mismatch" => 4,
             "paged-observation" => 5,
             "paged-release" => 6,
@@ -660,7 +660,7 @@ async fn snapshot_and_replay_capabilities_are_independent_per_output() -> anyhow
         (Kind::SnapshotOnly, true, false),
         (Kind::ReplayOnly, false, true),
         (Kind::Both, true, true),
-        (Kind::Transformer, true, true),
+        (Kind::ContinuousModel, true, true),
     ] {
         let fixture = fixture(kind)?;
         let capabilities = &fixture.plugin.factories()[0].metadata().capabilities;
@@ -673,8 +673,8 @@ async fn snapshot_and_replay_capabilities_are_independent_per_output() -> anyhow
         assert_eq!(registered.replay().is_some(), replay, "{kind:?}");
         assert_eq!(readers.ports().len(), 1);
     }
-    let fixture = fixture(Kind::Transformer)?;
-    let (mut proxy, shared) = fixture.create("transformer").await?;
+    let fixture = fixture(Kind::ContinuousModel)?;
+    let (mut proxy, shared) = fixture.create("model").await?;
     shared.commit(2);
     proxy
         .start(&drasi_lib::test_support::lifecycle_contexts::start())

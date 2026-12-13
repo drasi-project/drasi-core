@@ -198,7 +198,7 @@ impl Component for ScheduledRelay {
 }
 
 #[async_trait]
-impl Transformer for ScheduledRelay {
+impl ContinuousModel for ScheduledRelay {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         Some(self.timer.clone())
     }
@@ -686,7 +686,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
     let callback_release = Arc::new(Semaphore::new(0));
     let consumer_release = Arc::new(Semaphore::new(0));
     let mut batch = ComponentBatch::builder()
-        .transformer(
+        .continuous_model(
             ComponentName::try_new("scheduled-relay").expect("name"),
             Box::new(ScheduledRelay {
                 descriptor: ComponentDescriptor::try_new(

@@ -36,7 +36,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
 version: 1
 sources:
   source: {kind: application}
-transformers:
+continuousModels:
   query:
     kind: drasi.query/indexed
     bootstrap: none
@@ -159,14 +159,14 @@ transformers:
             .await
             .unwrap()
             .contains_by_name(&source_name));
-        core.remove_query_by_name(
+        core.remove_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .await
         .unwrap();
         assert!(!view.snapshot().await.unwrap().contains_by_name(&query_name));
         assert!(core
-            .get_query_info_by_name(
+            .get_continuous_model_info_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
             )
             .await
@@ -236,7 +236,7 @@ version: 1
 sources:
   source-1: {kind: application}
   source-2: {kind: application}
-transformers:
+continuousModels:
   query-1:
     kind: drasi.query/indexed
     bootstrap: none
@@ -296,8 +296,8 @@ reactions:
                 "test-instance:instance".into(),
                 "source-1:source".into(),
                 "source-2:source".into(),
-                "query-1:query".into(),
-                "query-2:query".into(),
+                "query-1:continuousQuery".into(),
+                "query-2:continuousQuery".into(),
                 "reaction-1:reaction".into(),
             ])
         );
@@ -373,7 +373,7 @@ reactions:
             .await
             .is_err());
         assert!(core
-            .remove_query_by_name(
+            .remove_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("test-instance")
                     .expect("fixture component name")
             )
@@ -394,7 +394,7 @@ reactions:
             .await
             .is_err());
         assert!(core
-            .remove_query_by_name(
+            .remove_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("query-1")
                     .expect("fixture component name")
             )
@@ -412,7 +412,7 @@ reactions:
         .await
         .unwrap();
         for id in ["query-1", "query-2"] {
-            core.remove_query_by_name(
+            core.remove_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new(id).expect("fixture component name"),
             )
             .await

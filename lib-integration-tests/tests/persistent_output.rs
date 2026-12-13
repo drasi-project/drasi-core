@@ -321,11 +321,11 @@ async fn deleting_and_recreating_a_query_preserves_a_distinct_persistent_output_
     let (core, source) = build(directory.path(), instance, query_config.clone()).await?;
     insert(&source, "old").await?;
     let old = snapshot(&core, 1).await?;
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
     )
     .await?;
-    core.add_query(query_config).await?;
+    core.add_continuous_model(query_config).await?;
     ready(&core).await?;
     let recreated = snapshot(&core, 0).await?;
     assert!(recreated.to_vec().is_empty());
@@ -352,7 +352,7 @@ async fn reconfiguration_resets_persistent_output_and_reopens_the_new_generation
     insert(&source, "old").await?;
     let old = snapshot(&core, 1).await?;
     let old_generation = old.output_generation;
-    core.update_query_by_name(
+    core.update_continuous_model_by_name(
         &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
         config(UPDATED_TEXT, 8),
     )

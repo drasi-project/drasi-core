@@ -107,7 +107,7 @@ fn change(value: u64) -> SourceChange {
 
 /// The query plugin's query factory.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .query_factory()
 }
 
@@ -152,7 +152,7 @@ async fn main() -> Result<()> {
             .build()?,
     )
     .await?;
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("projection").expect("fixture component name"),
         )

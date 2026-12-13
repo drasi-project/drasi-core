@@ -12,7 +12,7 @@ use drasi_contracts::{
     ProducerStatus, SystemMetadata,
 };
 use drasi_plugin_sdk::{
-    transformer::{apply_operations, difference, Rows},
+    continuous_model::{apply_operations, difference, Rows},
     AdmissionErrorKind, HostAdmission,
 };
 use futures::{stream::FuturesUnordered, StreamExt};

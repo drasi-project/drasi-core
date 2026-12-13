@@ -10,7 +10,7 @@ instance:
   id: audit
 defaults:
   storage:
-    transformers: indexes
+    continuousModels: indexes
 storage:
   indexes:
     kind: drasi.rocksdb/indexes
@@ -23,7 +23,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 2000
-transformers:
+continuousModels:
   all-audits:
     kind: drasi.query/indexed
     inputs: [{from: audit-events, pipe: {kind: qos, storage: indexes, capacity: 64}}]

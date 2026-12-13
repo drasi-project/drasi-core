@@ -7,7 +7,7 @@ sources:
   hook:
     kind: drasi.network/http-source
     config: {host: 0.0.0.0, port: 9000}
-transformers:
+continuousModels:
   all:
     kind: drasi.query/indexed
     inputs: [hook]

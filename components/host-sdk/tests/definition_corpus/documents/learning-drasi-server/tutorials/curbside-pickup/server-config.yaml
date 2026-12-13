@@ -8,7 +8,7 @@ instance:
   allowExternalComponentIds: true
 defaults:
   storage:
-    transformers: indexes
+    continuousModels: indexes
 storage:
   indexes:
     kind: drasi.rocksdb/indexes
@@ -64,7 +64,7 @@ bootstrapProviders:
       tableKeys:
       - table: vehicles
         keyColumns: [plate]
-transformers:
+continuousModels:
   orders-preparing:
     kind: drasi.query/indexed
     id: 06d6824e-99a3-4c61-9961-78d59d6da38a

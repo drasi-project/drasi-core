@@ -43,9 +43,9 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/stateful-transformer", "1")
+            implementation: ImplementationIdentity::try_new("fixture/stateful-model", "1")
                 .expect("fixture identity"),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {
                 fields: [(
@@ -99,7 +99,7 @@ impl sdk::Factory for Factory {
             .get("state_file")
             .and_then(serde_json::Value::as_str)
             .context("missing state file")?;
-        Ok(sdk::Component::Transformer(Box::new(Transformer {
+        Ok(sdk::Component::ContinuousModel(Box::new(ContinuousModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             state_file: PathBuf::from(state_file),
             configuration: request.configuration.clone(),
@@ -108,14 +108,14 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Transformer {
+struct ContinuousModel {
     descriptor: ComponentDescriptor,
     state_file: PathBuf,
     configuration: serde_json::Value,
 }
 
 #[async_trait]
-impl sdk::PluginComponent for Transformer {
+impl sdk::PluginComponent for ContinuousModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -147,7 +147,7 @@ impl sdk::PluginComponent for Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for Transformer {
+impl sdk::PluginContinuousModel for ContinuousModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }

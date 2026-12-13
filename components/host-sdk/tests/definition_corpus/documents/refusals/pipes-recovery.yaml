@@ -1,9 +1,9 @@
 # A component whose `recovery` asks for more than its pipes and store give.
-# expect: transformers.totals.recovery :: committedProcessing
+# expect: continuousModels.totals.recovery :: committedProcessing
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     inputs: [orders]

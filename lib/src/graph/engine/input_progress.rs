@@ -25,10 +25,10 @@ pub(super) fn validate(
         return Ok(());
     };
     anyhow::ensure!(
-        node.role == ComponentRole::Transformer
+        node.role == ComponentRole::ContinuousModel
             || (node.role == ComponentRole::Reaction
                 && node.completion == Some(ReactionCompletion::Handled)),
-        "volatile input progress requires a transformer or Handled reaction"
+        "volatile input progress requires a continuous model or Handled reaction"
     );
     anyhow::ensure!(
         contract.committed_progress.is_none()

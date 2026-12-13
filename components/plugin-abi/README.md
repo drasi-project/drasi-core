@@ -1,7 +1,7 @@
 # Plugin ABI
 
 This dependency-free crate freezes the C layouts for plugins.
-The ABI version is **0.2.0**, independent of crate releases and of the
+The ABI version is **0.3.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
 `drasi_plugin_metadata` and `drasi_plugin_entry`. Both return a `Status`: when
@@ -252,7 +252,7 @@ the process lifetime. On success the plugin writes its own
 argument; its `set_max_level` changes the library's level after load and
 refuses an unknown level code. Both tables carry `logging::VERSION`.
 
-Both extensions leave base tables, strict metadata, ABI 0.2 and wire 2 unchanged.
+Both extensions leave base tables, strict metadata, ABI 0.3 and wire 2 unchanged.
 Only negotiated, bound factories may use them; missing services never imply
 recovery guarantees. See the SDK's authoring and lifecycle contracts.
 

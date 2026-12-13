@@ -21,7 +21,7 @@ pub(crate) fn query_plugin() -> Arc<PluginLibrary> {
     PLUGIN
         .get_or_init(|| {
             PluginLibrary::from_definition(
-                drasi_transformer_query::plugin().expect("query plugin definition"),
+                drasi_continuous_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
         })
@@ -39,8 +39,7 @@ pub(crate) fn indexed_query_factory() -> Arc<PluginComponentFactory> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .cloned()
         .expect("indexed query factory")

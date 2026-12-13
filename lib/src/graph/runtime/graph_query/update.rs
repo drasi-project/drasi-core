@@ -102,7 +102,7 @@ impl Runtime {
             Arc::from(self.config.id.as_str()),
             middleware.0.clone(),
             self.config.index_providers.clone(),
-            self.config.default_recovery_policy.unwrap_or_default(),
+            crate::RecoveryPolicy::default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
         )?
         .query_factory(factory);

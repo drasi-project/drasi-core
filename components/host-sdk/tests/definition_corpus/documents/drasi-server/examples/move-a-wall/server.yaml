@@ -5,11 +5,11 @@
 # App plugin (built by the demo): move-a-wall/scene
 # Note: the example's explicit connections are written as each consumer's inputs.
 # Note: memoryIndexes/processing resources become `storage: memory`; the geometry
-#   transformer's `volatile: true` and every `stream` setting follow from that and from names.
+#   continuous model's `volatile: true` and every `stream` setting follow from that and from names.
 # Note: the example's queryCatalog resource and query-results outlet no longer exist; query
 #   results leave the graph only through a reaction.
 # Note: the SSE reaction's `outputs` aliases (keyed by component UUID) become its input names.
-# Note: only the geometry transformer keeps its pinned ID: ops/check-browser.mjs looks for it.
+# Note: only the Continuous Geometry keeps its pinned ID: ops/check-browser.mjs looks for it.
 # Note: the example wires no bootstrap connections and the volatile scene keeps no readable state, so
 #   the scene's readers have `bootstrap: none` (for affected-journeys, on its scene input only).
 
@@ -27,7 +27,7 @@ sources:
   scene:
     kind: move-a-wall/scene
     version: "1"
-transformers:
+continuousModels:
   scene-inputs:
     kind: drasi.query/indexed
     inputs: [scene]

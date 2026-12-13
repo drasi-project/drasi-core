@@ -939,14 +939,14 @@ impl EnvelopeSource for CustomSource {
     }
 }
 
-struct CustomTransformer {
+struct CustomModel {
     lifecycle: Lifecycle,
     next_sequence: u64,
 }
-component_lifecycle!(CustomTransformer);
+component_lifecycle!(CustomModel);
 
 #[async_trait]
-impl Transformer for CustomTransformer {
+impl ContinuousModel for CustomModel {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.lifecycle.require_running()?;
         anyhow::ensure!(input.port.as_str() == "in", "wrong port");
@@ -1023,7 +1023,7 @@ async fn external_stateful_components_are_object_safe_and_support_zero_one_many_
             envelope(2, vec![added(0), added(1)]),
         ]),
     });
-    let mut transform: Box<dyn Transformer> = Box::new(CustomTransformer {
+    let mut transform: Box<dyn ContinuousModel> = Box::new(CustomModel {
         lifecycle: Lifecycle::new(
             fixture_support::component_id(2),
             vec![
@@ -1327,7 +1327,7 @@ fn public_data_and_trait_objects_are_send_and_sync() {
     assert_send_sync::<ChangeSet>();
     assert_send_sync::<ProcessingContext>();
     assert_send_sync::<dyn RecordValidator>();
-    assert_send_sync::<dyn Transformer>();
+    assert_send_sync::<dyn ContinuousModel>();
     assert_send_sync::<dyn EnvelopeSource>();
     assert_send_sync::<dyn EnvelopeReaction>();
     assert_send_sync::<dyn Pipe>();

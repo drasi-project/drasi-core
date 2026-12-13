@@ -292,7 +292,7 @@ async fn open(
             node,
         )
         .connect(pairing, Box::new(BoundedPipeConfig { capacity: 8 }))
-        .transformer(
+        .continuous_model(
             drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
             Box::new(query.into_component()),
         )

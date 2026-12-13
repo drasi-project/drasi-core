@@ -53,7 +53,7 @@ bootstrapProviders:
       maxDurationMs: 5000
       outputCapacity: 2
       shutdownTimeoutMs: 5000
-transformers:
+continuousModels:
   first:
     kind: drasi.query/indexed
     inputs: [source]

@@ -276,7 +276,7 @@ impl Spec {
         if !providers.is_empty() {
             document.insert("bootstrapProviders".into(), Value::Object(providers));
         }
-        let mut transformers = Map::new();
+        let mut models = Map::new();
         for (name, total) in &self.totals {
             let mut config = json!({
                 "groupBy": total.group_by,
@@ -292,7 +292,7 @@ impl Spec {
             if total.no_bootstrap {
                 entry.insert("bootstrap".into(), json!("none"));
             }
-            transformers.insert(name.clone(), Value::Object(entry));
+            models.insert(name.clone(), Value::Object(entry));
         }
         for (name, filter) in &self.filters {
             let mut entry = entry(
@@ -306,10 +306,10 @@ impl Spec {
                 }),
             );
             entry.insert("inputs".into(), input(&filter.input, filter.pipe));
-            transformers.insert(name.clone(), Value::Object(entry));
+            models.insert(name.clone(), Value::Object(entry));
         }
-        if !transformers.is_empty() {
-            document.insert("transformers".into(), Value::Object(transformers));
+        if !models.is_empty() {
+            document.insert("continuousModels".into(), Value::Object(models));
         }
         let mut reactions = Map::new();
         for (name, recorder) in &self.recorders {
@@ -431,7 +431,7 @@ impl Spec {
     /// The definition of only the components `names`, for a merge.
     pub fn partial(&self, names: &[&str]) -> GraphDefinition {
         let mut document = self.to_json();
-        for section in ["sources", "transformers", "reactions"] {
+        for section in ["sources", "continuousModels", "reactions"] {
             if let Some(Value::Object(entries)) = document.get_mut(section) {
                 entries.retain(|name, _| names.contains(&name.as_str()));
             }

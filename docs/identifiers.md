@@ -58,7 +58,7 @@ their graph resources, including the result catalog.
 A Rust constant holding a kind is named after the kind: the family and name
 in upper snake case (`drasi.postgres/transactions` is `POSTGRES_TRANSACTIONS`,
 `drasi.network/http-source` is `NETWORK_HTTP_SOURCE`,
-`drasi.standard/capture` is `STANDARD_CAPTURE`, `drasi.lib/middleware-transformer`
+`drasi.standard/capture` is `STANDARD_CAPTURE`, `drasi.lib/middleware`
 is `LIB_MIDDLEWARE_TRANSFORMER`). Every built-in kind has one such constant,
 and code uses it instead of repeating the string.
 
@@ -70,7 +70,7 @@ and the factory type say one name:
   `drasi.mssql/snapshot` is `MsSqlSnapshotFactory`);
 - every other plugin crate `drasi-<role>-<name>` names its factory
   `<Name><Role>Factory` (`drasi-reaction-capture`, `drasi.standard/capture`,
-  `CaptureReactionFactory`; `drasi-transformer-view`, `drasi.standard/view`,
+  `CaptureReactionFactory`; `drasi-continuous-view`, `drasi.standard/view`,
   `ViewTransformerFactory`), and a second kind in the same crate uses its own
   name (`drasi.network/http-delivery` is `HttpDeliveryReactionFactory`).
 

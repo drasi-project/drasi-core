@@ -1,7 +1,7 @@
 # A bootstrap provider the definition does not declare.
-# expect: transformers.relay.bootstrap.provider :: nobody
+# expect: continuousModels.relay.bootstrap.provider :: nobody
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   relay: {kind: application, inputs: [orders], bootstrap: {provider: nobody}}

@@ -421,7 +421,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
 
     // Explicitly recreate the in-memory query, first from an empty portfolio,
     // then from a complete snapshot. Stop/start alone is not a reset contract.
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
             .expect("fixture component name"),
     )
@@ -449,7 +449,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         .to_vec()
         .is_empty());
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
             .expect("fixture component name"),
     )

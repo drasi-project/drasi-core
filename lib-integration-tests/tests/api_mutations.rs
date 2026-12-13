@@ -182,8 +182,8 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     .with_input_by_name(drasi_core::ComponentName::try_new("left").expect("fixture component name"))
     .enable_bootstrap(false)
     .build();
-    core.add_query(config).await?;
-    core.add_query(sibling).await?;
+    core.add_continuous_model(config).await?;
+    core.add_continuous_model(sibling).await?;
     let graph_items: Option<BTreeSet<ComponentId>> = None;
     let mut received = add_application_reaction(
         &core,
@@ -243,7 +243,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
             .enable_bootstrap(false)
             .build();
     let error = core
-        .update_query_by_name(
+        .update_continuous_model_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
             replacement,
         )
@@ -254,10 +254,12 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         "unexpected replacement failure: {error:#}"
     );
     let current = core
-        .get_query_config_by_name(
+        .get_continuous_model_config_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
         )
-        .await?;
+        .await?
+        .into_query()
+        .expect("query form");
     assert_eq!(
         current.name,
         drasi_core::ComponentName::try_new("items").expect("fixture component name")
@@ -271,14 +273,14 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         )?)
     );
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name")
         )
         .await?,
         ComponentStatus::Running
     );
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core::ComponentName::try_new("sibling").expect("fixture component name")
         )
         .await?,
@@ -353,7 +355,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         );
     } else {
         assert!(
-            core.remove_query_by_name(
+            core.remove_continuous_model_by_name(
                 &drasi_core::ComponentName::try_new("items").expect("fixture component name")
             )
             .await
@@ -362,7 +364,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         );
     }
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name")
         )
         .await?,
@@ -379,13 +381,13 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     if plugin {
         remove_graph_components(&core, graph_items.as_ref().expect("query component set")).await?;
     } else {
-        core.remove_query_by_name(
+        core.remove_continuous_model_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
         )
         .await?;
     }
     assert!(core
-        .get_query_config_by_name(
+        .get_continuous_model_config_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name")
         )
         .await
@@ -393,7 +395,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     assert!(core.component_by_id(&items_id).is_err());
     assert_eq!(core.graph_info().await?.id, root);
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core::ComponentName::try_new("sibling").expect("fixture component name")
         )
         .await?,

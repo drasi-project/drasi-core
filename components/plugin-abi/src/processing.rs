@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host-owned processing sessions for transformers: each operation runs inside
-//! a Host transaction over the transformer's indexes and progress.
+//! Host-owned processing sessions for continuous models: each operation runs
+//! inside a Host transaction over the continuous model's indexes and progress.
 
 use crate::*;
 
@@ -265,6 +265,6 @@ mod tests {
         assert_eq!(size_of::<ProcessingWork>(), 16 + 4 * pointer);
         assert_eq!(size_of::<OutputProcessingWork>(), 24 + 4 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(ABI_VERSION, "0.3.0");
     }
 }

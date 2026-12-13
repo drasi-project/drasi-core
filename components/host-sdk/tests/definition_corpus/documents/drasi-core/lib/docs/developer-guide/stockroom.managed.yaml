@@ -32,7 +32,7 @@ sources:
     version: "1"
     config:
       path: inventory.json
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     inputs: [inventory]

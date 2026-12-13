@@ -61,14 +61,14 @@ impl Component for ArithmeticStep {
 }
 
 #[async_trait]
-impl Transformer for ArithmeticStep {
+impl ContinuousModel for ArithmeticStep {
     async fn transform(&mut self, _: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         anyhow::bail!("the transaction container must call its participants directly")
     }
 }
 
 #[async_trait]
-impl TransactionalTransformer for ArithmeticStep {
+impl TransactionalContinuousModel for ArithmeticStep {
     fn transaction_input_schema(&self) -> Arc<Schema> {
         GraphChangeCodec::schema()
     }
@@ -133,7 +133,7 @@ struct ArithmeticFactory {
     crash_before_commit: bool,
 }
 
-impl TransactionalTransformerFactory for ArithmeticFactory {
+impl TransactionalContinuousModelFactory for ArithmeticFactory {
     fn implementation(&self) -> ImplementationIdentity {
         ImplementationIdentity::try_new("test/crash-arithmetic", "1").expect("implementation")
     }
@@ -143,7 +143,7 @@ impl TransactionalTransformerFactory for ArithmeticFactory {
     fn create(
         &self,
         step: &TransactionStepDefinition,
-    ) -> Result<Box<dyn TransactionalTransformer>> {
+    ) -> Result<Box<dyn TransactionalContinuousModel>> {
         Ok(Box::new(ArithmeticStep {
             descriptor: ComponentDescriptor::try_new(
                 step.id.clone(),
@@ -180,24 +180,21 @@ fn storage(root: &Path) -> Arc<dyn IndexProvider> {
     lib_integration_tests::rocksdb_indexes(root)
 }
 
-async fn transaction(root: &Path, crash_before_commit: bool) -> Result<TransactionTransformer> {
+async fn transaction(root: &Path, crash_before_commit: bool) -> Result<TransactionModel> {
     let mut subject = transaction_unstarted(root, crash_before_commit).await?;
     subject.start(&lifecycle_contexts::start()).await?;
     Ok(subject)
 }
 
-async fn transaction_unstarted(
-    root: &Path,
-    crash_before_commit: bool,
-) -> Result<TransactionTransformer> {
+async fn transaction_unstarted(root: &Path, crash_before_commit: bool) -> Result<TransactionModel> {
     let factory = Arc::new(ArithmeticFactory {
         trace: root.join("steps.log"),
         crash_before_commit,
     });
-    let mut registry = TransactionalTransformerRegistry::default();
+    let mut registry = TransactionalContinuousModelRegistry::default();
     registry.register(factory.clone())?;
-    let subject = TransactionTransformer::new(
-        TransactionTransformerDefinition {
+    let subject = TransactionModel::new(
+        TransactionModelDefinition {
             graph_id: "transaction-crash".into(),
             id: ComponentId::try_new(TRANSACTION_ID)?,
             output_stream: StreamId::try_new("sequence/out")?,
@@ -260,15 +257,13 @@ async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
 
 /// A persistent query from the continuous query plugin.
 async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
-    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin()?,
-    )?;
+    let plugin =
+        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory")?;
     factory.create_component_with_processing(
@@ -376,13 +371,13 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     let query_id = ComponentId::try_new(CONNECTED_QUERY_ID)?;
     let reaction_id = ComponentId::try_new("04136f2d-e10f-57e8-a2ff-d8150254a16f")?;
     let mut builder = Graph::builder("transaction-crash")
-        .transformer(
-            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
+        .continuous_model(
+            drasi_lib::graph::ComponentName::try_new("fixture-model-1")
                 .expect("fixture component name"),
             Box::new(transaction_unstarted(root, false).await?),
         )
-        .transformer(
-            drasi_lib::graph::ComponentName::try_new("fixture-transformer-2")
+        .continuous_model(
+            drasi_lib::graph::ComponentName::try_new("fixture-model-2")
                 .expect("fixture component name"),
             Box::new(query_unstarted(root, "connected-query", query_id.clone()).await?),
         )

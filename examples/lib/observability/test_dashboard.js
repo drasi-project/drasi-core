@@ -69,18 +69,18 @@ test("invalid trace links are rejected", () => {
     assert.throws(() => renderer.traceUrl("javascript:alert(1)", "a".repeat(32)), /HTTP/);
 });
 
-test("the existing main demo shows the real transformer without another scenario", () => {
+test("the existing main demo shows the real continuous model without another scenario", () => {
     assert.equal(
-        renderer.pipelineTopology({ scenario: "follow", source: "http", transformer: true }),
-        "HTTP → arithmetic transformer (value * 2) → continuous query → application reaction (handled callback)",
+        renderer.pipelineTopology({ scenario: "follow", source: "http", continuous_model: true }),
+        "HTTP → Continuous Arithmetic (value * 2) → continuous query → application reaction (handled callback)",
     );
     assert.equal(vm.runInContext("makeTargets.follow", renderer), "observability-demo");
-    assert.equal(vm.runInContext("Object.hasOwn(makeTargets, 'transformer')", renderer), false);
+    assert.equal(vm.runInContext("Object.hasOwn(makeTargets, 'continuous_model')", renderer), false);
     assert.match(vm.runInContext("stories.follow[1]", renderer), /preserves input trace context/);
-    assert.match(vm.runInContext("stories.follow[1]", renderer), /transformer\.process/);
+    assert.match(vm.runInContext("stories.follow[1]", renderer), /continuous_model\.process/);
     assert.match(vm.runInContext("stories.follow[1]", renderer), /implementation=drasi\.standard\/arithmetic/);
     assert.equal(
-        renderer.pipelineTopology({ scenario: "postgres", source: "postgres", transformer: false }),
+        renderer.pipelineTopology({ scenario: "postgres", source: "postgres", continuous_model: false }),
         "PostgreSQL logical replication → continuous query → application reaction (handled callback)",
     );
 });

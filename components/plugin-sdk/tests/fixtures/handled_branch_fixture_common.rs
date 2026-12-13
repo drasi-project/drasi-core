@@ -6,7 +6,7 @@ use drasi_contracts::{
     ComponentDescriptor, ComponentRole, ImplementationIdentity, InputEnvelope, OutputEnvelope,
     PortDescriptor, PortDirection, PortId, QueryChangeCodec, StreamId, SystemMetadata,
 };
-use drasi_plugin_sdk::{self as sdk, PluginComponent, PluginTransformer};
+use drasi_plugin_sdk::{self as sdk, PluginComponent, PluginContinuousModel};
 use std::sync::Arc;
 
 struct Factory;
@@ -42,7 +42,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/handled-branch", "1")
                 .expect("literal"),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {
                 fields: Default::default(),
@@ -76,7 +76,7 @@ impl sdk::Factory for Factory {
         _: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
         Ok(sdk::CreatedComponent {
-            component: sdk::Component::Transformer(Box::new(Transformer {
+            component: sdk::Component::ContinuousModel(Box::new(ContinuousModel {
                 descriptor: self.metadata().descriptor(request.id.clone())?,
                 input: None,
                 sequence: 0,
@@ -86,13 +86,13 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Transformer {
+struct ContinuousModel {
     descriptor: ComponentDescriptor,
     input: Option<InputEnvelope>,
     sequence: u64,
 }
 #[async_trait]
-impl PluginComponent for Transformer {
+impl PluginComponent for ContinuousModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -117,7 +117,7 @@ impl PluginComponent for Transformer {
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
-impl PluginTransformer for Transformer {
+impl PluginContinuousModel for ContinuousModel {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(self.input.is_none(), "fixture input already retained");
         self.input = Some(input);

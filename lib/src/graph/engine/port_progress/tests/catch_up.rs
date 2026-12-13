@@ -10,9 +10,9 @@ use super::*;
 use crate::graph::{
     BootstrapPorts, BootstrapRequest, BootstrapState, ChangeEnvelope, ComponentControl,
     ComponentFactory, ComponentSpecification, ConfigurationSchema, ConstructedComponent,
-    ConstructionContext, DesiredMutation, FactoryDescriptor, ImplementationIdentity,
-    PipeBootstrapProvider, PipeProvider, QueryRecoveryPolicy, StartContext,
-    SubscriberBootstrapProvider, TopologyBindings, Transformer,
+    ConstructionContext, ContinuousModel, DesiredMutation, FactoryDescriptor,
+    ImplementationIdentity, PipeBootstrapProvider, PipeProvider, QueryRecoveryPolicy, StartContext,
+    SubscriberBootstrapProvider, TopologyBindings,
 };
 use crate::test_fixtures::replayable_source::{self, ReplayLog, ReplayableSource};
 use futures::StreamExt;
@@ -599,7 +599,7 @@ impl crate::graph::Component for Relay {
 }
 
 #[async_trait::async_trait]
-impl Transformer for Relay {
+impl ContinuousModel for Relay {
     async fn transform(
         &mut self,
         input: InputEnvelope,
@@ -1377,7 +1377,7 @@ async fn a_restarted_relay_passes_on_what_it_skipped() {
         let relayed_progress = subscriber(RELAYED);
         let mut graph = source
             .add(Graph::builder(GRAPH), answer)
-            .transformer(name("relay"), Box::new(Relay::new()))
+            .continuous_model(name("relay"), Box::new(Relay::new()))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
             .reaction(
                 name("relayed"),
@@ -1457,7 +1457,7 @@ async fn a_subscriber_behind_a_running_relay_catches_up_through_a_reread() {
     );
     let mut graph = source
         .add(Graph::builder(GRAPH), Answer::Reread)
-        .transformer(name("relay"), Box::new(Relay::new()))
+        .continuous_model(name("relay"), Box::new(Relay::new()))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
         .reaction(
             name("relayed"),
@@ -1567,7 +1567,7 @@ fn diamond_builder(
 ) -> crate::graph::GraphBuilder {
     let builder = source
         .add(Graph::builder(GRAPH), answer)
-        .transformer(name("relay"), Box::new(Relay::gated(gate)))
+        .continuous_model(name("relay"), Box::new(Relay::gated(gate)))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
         .reaction(name("durable"), Box::new(durable))
         // Room for the relay's input, so a held relay does not hold back
@@ -1839,7 +1839,7 @@ async fn a_relay_that_derives_several_changes_from_one_passes_on_every_one() {
         let mut graph = Graph::builder(GRAPH)
             .source(name("source"), Box::new(source))
             .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
-            .transformer(name("relay"), Box::new(Relay::fanning_out(2)))
+            .continuous_model(name("relay"), Box::new(Relay::fanning_out(2)))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
             .reaction(
                 name("sibling"),

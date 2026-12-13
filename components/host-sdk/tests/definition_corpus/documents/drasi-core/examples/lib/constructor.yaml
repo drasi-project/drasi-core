@@ -31,7 +31,7 @@ bootstrapProviders:
   stock-prices-bootstrap:
     kind: application
     description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
-transformers:
+continuousModels:
   all-prices:
     kind: drasi.query/indexed
     inputs: [stock-prices]

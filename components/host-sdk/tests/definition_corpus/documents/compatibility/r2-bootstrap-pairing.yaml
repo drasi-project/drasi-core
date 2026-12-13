@@ -18,7 +18,7 @@ sources:
       startFrom: snapshot
 bootstrapProviders:
   binlog-snapshot: {kind: drasi.mysql/coordinated-bootstrap}
-transformers:
+continuousModels:
   all-items:
     kind: drasi.query/indexed
     inputs: [binlog]

@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
         ExecutionContext, ExecutionScope, OpenTelemetryContextAdapter, TraceContext,
         TraceContextAdapter,
     },
-    PluginComponent, PluginReaction, PluginSource, PluginTransformer,
+    PluginComponent, PluginContinuousModel, PluginReaction, PluginSource,
 };
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
@@ -99,7 +99,7 @@ pub fn definition() -> anyhow::Result<sdk::PluginDefinition> {
         "1",
         vec![
             Arc::new(Factory(ComponentRole::Source)),
-            Arc::new(Factory(ComponentRole::Transformer)),
+            Arc::new(Factory(ComponentRole::ContinuousModel)),
             Arc::new(Factory(ComponentRole::Reaction)),
         ],
         vec![GraphChangeCodec::schema()],
@@ -138,12 +138,12 @@ impl sdk::Factory for Factory {
     fn metadata(&self) -> sdk::FactoryMetadata {
         let name = match self.0 {
             ComponentRole::Source => "test/context-source",
-            ComponentRole::Transformer => "test/context-transformer",
+            ComponentRole::ContinuousModel => "test/context-model",
             _ => "test/context-reaction",
         };
         let directions = match self.0 {
             ComponentRole::Source => vec![PortDirection::Output],
-            ComponentRole::Transformer => vec![PortDirection::Input, PortDirection::Output],
+            ComponentRole::ContinuousModel => vec![PortDirection::Input, PortDirection::Output],
             _ => vec![PortDirection::Input],
         };
         sdk::FactoryMetadata {
@@ -216,7 +216,7 @@ impl sdk::Factory for Factory {
         Ok(sdk::CreatedComponent {
             component: match self.0 {
                 ComponentRole::Source => sdk::Component::Source(value),
-                ComponentRole::Transformer => sdk::Component::Transformer(value),
+                ComponentRole::ContinuousModel => sdk::Component::ContinuousModel(value),
                 _ => sdk::Component::Reaction(value),
             },
             control_handler: None,
@@ -370,9 +370,9 @@ impl PluginSource for Probe {
 }
 
 #[async_trait]
-impl PluginTransformer for Probe {
+impl PluginContinuousModel for Probe {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::ensure!(self.running, "transformer stopped");
+        anyhow::ensure!(self.running, "continuous model stopped");
         let operation = ExecutionContext::current();
         let span = if self.tracing() {
             tracing::info_span!("fixture.transform")

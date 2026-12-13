@@ -11,7 +11,7 @@ sources:
       dataType:
         type: sensorReading
       intervalMs: 1000
-transformers:
+continuousModels:
   sensor-readings:
     kind: drasi.query/indexed
     inputs: [live-data]

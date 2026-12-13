@@ -58,10 +58,10 @@ jobs:
             --features drasi-lib/otel-context --lib --test observability
           # jq middleware against the system libjq (bundled-jq stays unbuilt: flaky source build).
           - >-
-            cargo nextest run --locked -p drasi-middleware -p drasi-transformer-query
-            --features drasi-middleware/all,drasi-transformer-query/middleware-jq
-            && cargo test --locked -p drasi-middleware -p drasi-transformer-query
-            --features drasi-middleware/all,drasi-transformer-query/middleware-jq --doc
+            cargo nextest run --locked -p drasi-middleware -p drasi-continuous-query
+            --features drasi-middleware/all,drasi-continuous-query/middleware-jq
+            && cargo test --locked -p drasi-middleware -p drasi-continuous-query
+            --features drasi-middleware/all,drasi-continuous-query/middleware-jq --doc
           # SQL Server plugins with the rustls TLS backend instead of the default native-tls.
           - >-
             cargo nextest run --locked -p drasi-mssql-common -p drasi-source-mssql

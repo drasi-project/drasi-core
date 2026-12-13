@@ -784,12 +784,12 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
 fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     let package = match implementation {
         "drasi.standard/counter" => "drasi-source-counter",
-        "drasi.standard/middleware" => "drasi-transformer-middleware",
-        "drasi.standard/arithmetic" => "drasi-transformer-arithmetic",
+        "drasi.standard/middleware" => "drasi-continuous-middleware",
+        "drasi.standard/arithmetic" => "drasi-continuous-arithmetic",
         "drasi.standard/capture" => "drasi-reaction-capture",
         "drasi.sqlite/changes" => "drasi-source-sqlite",
         "drasi.sqlite/snapshot" => "drasi-bootstrap-sqlite",
-        "drasi.query/indexed" => "drasi-transformer-query",
+        "drasi.query/indexed" => "drasi-continuous-query",
         "drasi.test/keyed-total" | "drasi.test/results-view" => "drasi-test-components",
         _ => anyhow::bail!("unknown test implementation {implementation}"),
     };
@@ -976,7 +976,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
     )?;
     standard(
         &mut parent_config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "arithmetic",
         json!({
             "kind": "drasi.standard/arithmetic", "config": {"add": 10},
@@ -1230,7 +1230,7 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
     )?;
     standard(
         &mut config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "arithmetic",
         json!({
             "kind": "drasi.standard/arithmetic", "config": {"add": 10},
@@ -1258,13 +1258,13 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
     // not before; CW-142.)
     let mut arithmetic = config
         .definition
-        .transformers
+        .continuous_models
         .remove("arithmetic")
         .context("arithmetic")?;
     arithmetic.config = Some(serde_json::from_value(json!({"add": 20}))?);
     config
         .definition
-        .transformers
+        .continuous_models
         .insert("plus-twenty".into(), arithmetic);
     config
         .definition
@@ -1540,7 +1540,7 @@ fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<(
     items(&mut config, &directory.join("items.db"), port)?;
     standard(
         &mut config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "summary",
         json!({
             "kind": "drasi.query/indexed", "inputs": ["items"], "isolation": "gpu",
@@ -1549,7 +1549,7 @@ fn readers_in_a_child_start_from_a_parent_sources_current_contents() -> Result<(
     )?;
     standard(
         &mut config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "totals",
         json!({
             "kind": "drasi.test/keyed-total", "inputs": ["items"], "isolation": "gpu",
@@ -1628,7 +1628,7 @@ fn readers_in_the_parent_start_from_a_child_sources_current_contents() -> Result
     isolate(&mut config, "items-rows", Some("db"));
     standard(
         &mut config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "summary",
         json!({
             "kind": "drasi.query/indexed", "inputs": ["items"],
@@ -1739,7 +1739,7 @@ fn rebuilt_totals(
 ) -> Result<(PathBuf, PathBuf)> {
     standard(
         config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "totals",
         json!({
             "kind": "drasi.test/keyed-total", "inputs": ["items"],
@@ -1749,7 +1749,7 @@ fn rebuilt_totals(
     isolate(config, "totals", totals);
     standard(
         config,
-        RoleSection::Transformers,
+        RoleSection::ContinuousModels,
         "sums",
         json!({
             "kind": "drasi.test/keyed-total", "inputs": ["totals"],
@@ -1769,7 +1769,7 @@ fn rebuilt_totals(
 fn rescale(config: &mut HostConfig, scale: i64) -> Result<()> {
     config
         .definition
-        .transformers
+        .continuous_models
         .get_mut("totals")
         .context("totals")?
         .config = Some(serde_json::from_value(

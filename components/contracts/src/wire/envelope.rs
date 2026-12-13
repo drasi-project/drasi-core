@@ -296,7 +296,7 @@ impl Lineage {
 
 /// Immutable description of a change to a set at a time.
 ///
-/// A processing component cannot change this event or its records. A transformer
+/// A processing component cannot change this event or its records. A continuous model
 /// emits a new event through [`ChangeEnvelope::derive`] instead.
 #[derive(Debug)]
 pub struct ChangeEvent {

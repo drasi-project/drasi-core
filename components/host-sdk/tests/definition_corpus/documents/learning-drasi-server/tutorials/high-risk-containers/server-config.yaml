@@ -42,7 +42,7 @@ bootstrapProviders:
     kind: drasi.postgres/coordinated-changes-bootstrap
   k8s-bootstrap:
     kind: drasi.kubernetes/snapshot
-transformers:
+continuousModels:
   pod-containers:
     kind: drasi.query/indexed
     id: e670943a-e9b5-45d4-9b88-c55ac28ce994

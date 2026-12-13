@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Deterministic physical eligibility clocks for queries
-//! [`crate::DrasiLib::add_query`] declares.
+//! [`crate::DrasiLib::add_continuous_model`] declares.
 //!
 //! Enable `drasi-lib/test-support` and attach a control with
 //! [`crate::DrasiLibBuilder::with_query_test_control_by_name`]. Drains use the existing
@@ -37,7 +37,7 @@ pub mod reconciliation;
 pub mod results;
 
 /// Builds an instance, then declares queries in it with
-/// [`crate::DrasiLib::add_query`].
+/// [`crate::DrasiLib::add_continuous_model`].
 #[allow(async_fn_in_trait)]
 pub trait BuildWithQueries {
     /// Builds the instance, then declares `queries` in order.
@@ -58,7 +58,7 @@ impl BuildWithQueries for crate::DrasiLibBuilder {
     ) -> Result<crate::DrasiLib> {
         let core = self.build().await?;
         for query in queries {
-            core.add_query(query).await?;
+            core.add_continuous_model(query).await?;
         }
         Ok(core)
     }

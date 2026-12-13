@@ -32,9 +32,9 @@ sources:
   feed:
     kind: test/admitting
     admission: {storage: main, capacity: "${param:CAP}"}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs:
       - from: orders
         pipe: {capacity: "${param:CAP}"}
@@ -172,27 +172,27 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
             ],
         ),
         (
-            "transformers.late.inputs[0].pipe.capacity".into(),
+            "continuousModels.late.inputs[0].pipe.capacity".into(),
             vec![connection(&late, ConnectionSetting::Capacity)],
         ),
         (
-            "transformers.late.inputs[0].policy.propagateFailure".into(),
+            "continuousModels.late.inputs[0].policy.propagateFailure".into(),
             vec![connection(&late, ConnectionSetting::PropagateFailure)],
         ),
         (
-            "transformers.late.inputs[0].config.nodes[0]".into(),
+            "continuousModels.late.inputs[0].config.nodes[0]".into(),
             vec![configuration("late", "/inputs/0/nodes/0", Some("string"))],
         ),
         (
-            "transformers.late.config.query".into(),
+            "continuousModels.late.config.query".into(),
             vec![configuration("late", "/query", None)],
         ),
         (
-            "transformers.kept.snapshots.maxReaders".into(),
+            "continuousModels.kept.snapshots.maxReaders".into(),
             vec![entry(&snapshots, ResourceSetting::MaxReaders)],
         ),
         (
-            "transformers.kept.inputs[0].pipe.capacity".into(),
+            "continuousModels.kept.inputs[0].pipe.capacity".into(),
             vec![
                 entry(&channel, ResourceSetting::Capacity),
                 connection(&kept, ConnectionSetting::Capacity),
@@ -258,13 +258,13 @@ fn a_later_run_resolves_every_site_with_its_own_values() {
         .map(|site| site.location(&desired.topology))
         .collect();
     assert!(changed.contains("defaults.pipeCapacity"));
-    assert!(changed.contains("transformers.late.config.query"));
+    assert!(changed.contains("continuousModels.late.config.query"));
     assert!(!changed.contains("sources.orders.config.port"));
     // A site written in a component's entry names the component by ID.
     let query = resolution
         .changed
         .iter()
-        .find(|site| site.location(&desired.topology) == "transformers.late.config.query")
+        .find(|site| site.location(&desired.topology) == "continuousModels.late.config.query")
         .unwrap();
     assert_eq!(query.component, Some(id(desired, "late")));
     assert_eq!(query.field, "config.query");
@@ -278,17 +278,19 @@ fn a_later_run_resolves_every_site_with_its_own_values() {
 #[test]
 fn a_reference_that_does_not_resolve_is_refused_at_its_field() {
     let text = "version: 1\nparameters:\n  CAP: {default: 4}\nsources:\n  orders: {kind: test/source}\n\
-                transformers:\n  late:\n    kind: test/transformer\n    inputs:\n      - from: orders\n        \
+                continuousModels:\n  late:\n    kind: test/model\n    inputs:\n      - from: orders\n        \
                 pipe: {capacity: \"${env:DRASI_RUN_VALUES_UNSET}\", maxBytes: \"${param:CAP}\"}\n        \
                 policy: {activation: \"${param:MISSING}\", requiredForBinding: \"x-${param:CAP}\"}\n";
     let error = compile_with(text, &BTreeMap::from([("EXTRA".into(), json!(1))])).unwrap_err();
     let at = |location| refused_at(&error, location);
-    assert!(at("transformers.late.inputs[0].pipe.capacity")
+    assert!(at("continuousModels.late.inputs[0].pipe.capacity")
         .contains("the environment variable DRASI_RUN_VALUES_UNSET is unset"));
-    assert!(at("transformers.late.inputs[0].policy.activation")
+    assert!(at("continuousModels.late.inputs[0].policy.activation")
         .contains("parameter MISSING is not declared"));
-    assert!(at("transformers.late.inputs[0].policy.requiredForBinding")
-        .contains("only a string setting takes a reference inside a longer string"));
+    assert!(
+        at("continuousModels.late.inputs[0].policy.requiredForBinding")
+            .contains("only a string setting takes a reference inside a longer string")
+    );
     assert!(at("parameters.EXTRA").contains("does not declare"));
 
     let stored = compile_with(SETTINGS, &BTreeMap::new()).unwrap();
@@ -300,10 +302,10 @@ fn a_reference_that_does_not_resolve_is_refused_at_its_field() {
         Ok(_) => panic!("the values do not resolve"),
     };
     assert!(
-        refused_at(&error, "transformers.late.inputs[0].pipe.capacity")
+        refused_at(&error, "continuousModels.late.inputs[0].pipe.capacity")
             .starts_with("`${param:CAP}`: resolves to \"lots\"")
     );
-    assert!(refused_at(&error, "transformers.late.config.query")
+    assert!(refused_at(&error, "continuousModels.late.config.query")
         .contains("cannot be part of a longer string"));
 }
 
@@ -321,9 +323,9 @@ sources:
   feed: {kind: test/feed, description: "${env:TEXT}", streams: {out: "${env:STREAM}"}}
 bootstrapProviders:
   history: {kind: test/provider}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     storage: "${env:STORE}"
     identity: "${env:IDENTITY}"
     controlInputs: ["${env:CONTROL}"]
@@ -341,16 +343,16 @@ transformers:
         ("sources.orders.version", "version"),
         ("sources.feed.description", "description"),
         ("sources.feed.streams.out", "out"),
-        ("transformers.late.storage", "storage"),
-        ("transformers.late.identity", "identity"),
-        ("transformers.late.controlInputs[0]", "controlInputs"),
-        ("transformers.late.bootstrap.provider", "provider"),
-        ("transformers.late.inputs[0]", "inputs"),
-        ("transformers.late.inputs[1].from", "from"),
-        ("transformers.late.inputs[1].port", "port"),
-        ("transformers.late.inputs[1].toPort", "toPort"),
-        ("transformers.late.inputs[1].as", "as"),
-        ("transformers.late.inputs[1].pipe.storage", "storage"),
+        ("continuousModels.late.storage", "storage"),
+        ("continuousModels.late.identity", "identity"),
+        ("continuousModels.late.controlInputs[0]", "controlInputs"),
+        ("continuousModels.late.bootstrap.provider", "provider"),
+        ("continuousModels.late.inputs[0]", "inputs"),
+        ("continuousModels.late.inputs[1].from", "from"),
+        ("continuousModels.late.inputs[1].port", "port"),
+        ("continuousModels.late.inputs[1].toPort", "toPort"),
+        ("continuousModels.late.inputs[1].as", "as"),
+        ("continuousModels.late.inputs[1].pipe.storage", "storage"),
     ] {
         assert!(
             error.issues.contains(&DefinitionIssue::new(
@@ -389,7 +391,7 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     let text = "version: 1\nparameters:\n  ARCHIVE: {default: false}\n  DIR: {default: /data}\n\
                 storage:\n  history: {kind: memory, config: {enableArchive: \"${param:ARCHIVE}\"}}\n  \
                 main: {kind: test/indexes, config: {path: \"${param:DIR}/indexes\"}}\n\
-                transformers:\n  past: {kind: test/stateful, storage: history}\n  \
+                continuousModels:\n  past: {kind: test/stateful, storage: history}\n  \
                 kept: {kind: test/stateful, storage: main}\n";
     let stored = compile_with(text, &BTreeMap::new()).unwrap();
     let entry = |desired: &DesiredInstance, name: &str| {
@@ -443,7 +445,7 @@ fn a_temporary_files_limit_takes_a_reference_and_the_state_transfer_does_not() {
     let text = |transfer: &str| {
         format!(
             "version: 1\nparameters:\n  BYTES: {{default: 1024}}\nsources:\n  orders: {{kind: test/source}}\n\
-             transformers:\n  late:\n    kind: test/transformer\n    inputs:\n      - from: orders\n        \
+             continuousModels:\n  late:\n    kind: test/model\n    inputs:\n      - from: orders\n        \
              policy: {{stateTransfer: {transfer}}}\n"
         )
     };
@@ -463,7 +465,7 @@ fn a_temporary_files_limit_takes_a_reference_and_the_state_transfer_does_not() {
     );
     assert_eq!(
         sites(&stored)
-            ["transformers.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"],
+            ["continuousModels.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"],
         vec![ReferenceAddress::Connection {
             edge: edge(&stored, "orders", "late"),
             setting: ConnectionSetting::MaxFileBytes,
@@ -487,12 +489,12 @@ fn a_temporary_files_limit_takes_a_reference_and_the_state_transfer_does_not() {
     .unwrap_err();
     assert!(refused_at(
         &error,
-        "transformers.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"
+        "continuousModels.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"
     )
     .contains("at least 1"));
     let error = compile_with(&text("\"${env:TRANSFER}\""), &BTreeMap::new()).unwrap_err();
     assert_eq!(
-        refused_at(&error, "transformers.late.inputs[0].policy.stateTransfer"),
+        refused_at(&error, "continuousModels.late.inputs[0].policy.stateTransfer"),
         "`stateTransfer` takes no reference: it is part of the graph's shape, or a setting written literally"
     );
 }

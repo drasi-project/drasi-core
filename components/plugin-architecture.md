@@ -43,8 +43,8 @@ own. A host registers the query plugin's factory once
 (`PluginLibrary::query_factory` passed to `DrasiLibBuilder::with_query_factory`
 or `DrasiLib::register_query_factory`); an instance without a registered query
 factory refuses queries. The query plugin owns middleware selection
-(`drasi_transformer_query::default_middleware_registry()`). See the
-[query plugin guide](transformers/query/README.md).
+(`drasi_continuous_query::default_middleware_registry()`). See the
+[query plugin guide](continuous-models/query/README.md).
 
 **Durable state is graph-owned and stored through index providers.** Plugins do
 not bring their own storage:
@@ -125,7 +125,7 @@ declared per reaction input port and must match the handlers the reaction regist
 Start with the [plugin SDK guide](plugin-sdk/README.md) and the guide for the
 component's type: [sources](sources/SOURCE-GUIDE.md),
 [bootstrap providers](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md),
-[transformers](transformers/TRANSFORMER-GUIDE.md) and
+[transformers](continuous-models/CONTINUOUS-MODEL-GUIDE.md) and
 [reactions](reactions/REACTION-GUIDE.md). Network plugins share the
 [network contract and limits](network-common/NETWORK.md).
 
@@ -219,7 +219,7 @@ resolution use the declared family and the marker, never the package version.
 
 | Host interface | Accepted plugin interface |
 |---|---|
-| Plugin ABI 0.2.0 | Same major and minor (0.2) while pre-1.0, matching target and wire version 2; rejected before any callback otherwise |
+| Plugin ABI 0.3.0 | Same major and minor (0.3) while pre-1.0, matching target and wire version 2; rejected before any callback otherwise |
 | From version 1.0 of the ABI | Same major with an older or equal minor; tables grow only by appending fields |
 | Missing metadata, wrong target, other ABI family or unknown interface | Rejected; a compatible layout is never guessed |
 
@@ -376,7 +376,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"
-abi-version = "0.2.0"
+abi-version = "0.3.0"
 kind = "example"
 ```
 

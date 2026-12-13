@@ -1,7 +1,7 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode normalize)
 # Runtime-only (not in the seed): the reader edits encoded-inventory.json; readiness waits, health
 #   reporting and Ctrl-C as in stockroom.default.yaml.
-# Note: `normalize` is the library's MiddlewareTransformer (in-memory; its middleware registry holds
+# Note: `normalize` is the library's MiddlewareModel (in-memory; its middleware registry holds
 #   drasi-middleware's source middleware factories) built from a declarative definition, written as
 #   drasi.standard/middleware: its middleware list and pipeline are that plugin's own settings, and each
 #   middleware's config takes that middleware's own keys, in their current camelCase spelling (parseJson,
@@ -24,7 +24,7 @@ sources:
   inventory:
     kind: application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
-transformers:
+continuousModels:
   normalize:
     kind: drasi.standard/middleware
     inputs: [inventory]

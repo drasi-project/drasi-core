@@ -855,7 +855,7 @@ fn shared_graph_with_pipes(
             let is_middleware = matches!(producer, SharedProducer::Middleware);
             let (specification, factory, resource): (_, Arc<dyn ComponentFactory>, _) =
                 if is_middleware {
-                    let definition = MiddlewareTransformerDefinition {
+                    let definition = MiddlewareModelDefinition {
                         id: ComponentId::try_new("d327b5f6-f8a9-5b60-bbc8-1fe7e076a197")?,
                         output_stream: StreamId::try_new("query/out")?,
                         middleware: vec![],
@@ -870,15 +870,16 @@ fn shared_graph_with_pipes(
                                 outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
                             },
                         )?,
-                        Arc::new(MiddlewareTransformerFactory::default()),
+                        Arc::new(MiddlewareModelFactory::default()),
                         ResourceHandle::new(
                             ResourceRole::Middleware,
                             Arc::new(QueryMiddlewareResource(middleware)),
                         ),
                     )
                 } else {
-                    let registry = Arc::new(TransactionalTransformerRegistry::standard(middleware));
-                    let definition = TransactionTransformerDefinition {
+                    let registry =
+                        Arc::new(TransactionalContinuousModelRegistry::standard(middleware));
+                    let definition = TransactionModelDefinition {
                     graph_id: "query-graph".into(),
                     id: ComponentId::try_new("d327b5f6-f8a9-5b60-bbc8-1fe7e076a197")?,
                     output_stream: StreamId::try_new("query/out")?,
@@ -893,7 +894,7 @@ fn shared_graph_with_pipes(
                             name: id.into(),
                             id: ComponentId::try_new(id)?,
                             implementation: ImplementationIdentity::try_new(
-                                drasi_lib::graph::LIB_MIDDLEWARE_TRANSFORMER,
+                                drasi_lib::graph::LIB_MIDDLEWARE,
                                 "1",
                             )?,
                             configuration_version: 1,
@@ -908,10 +909,10 @@ fn shared_graph_with_pipes(
                             registry_id.clone(),
                             storage.clone(),
                         )?,
-                        Arc::new(TransactionTransformerFactory::default()),
+                        Arc::new(TransactionModelFactory::default()),
                         ResourceHandle::new(
                             ResourceRole::Component,
-                            Arc::new(TransactionalTransformerRegistryResource(registry)),
+                            Arc::new(TransactionalContinuousModelRegistryResource(registry)),
                         ),
                     )
                 };

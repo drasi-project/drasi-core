@@ -197,7 +197,7 @@ impl Graph {
             .add_component(
                 ComponentAddition::new(
                     component_name()?,
-                    ConstructedComponent::transformer(Box::new(query)),
+                    ConstructedComponent::continuous_model(Box::new(query)),
                 )
                 .auto_start(false)
                 .bind_stream(
@@ -563,8 +563,10 @@ async fn library_read_api() -> Result<()> {
         assert_eq!(
             graph
                 .core
-                .get_query_config_by_name(&component_name()?)
+                .get_continuous_model_config_by_name(&component_name()?)
                 .await?
+                .into_query()
+                .expect("query form")
                 .query,
             TEXT
         );

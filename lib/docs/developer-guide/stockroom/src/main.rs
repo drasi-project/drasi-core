@@ -428,7 +428,7 @@ impl Component for Audit {
 
 // ANCHOR: audit-transform
 #[async_trait]
-impl Transformer for Audit {
+impl ContinuousModel for Audit {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
         self.sequence = self.sequence.checked_add(1).context("sequence exhausted")?;
@@ -709,11 +709,11 @@ impl Alerts {
 
 // ANCHOR: late-query
 async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result<()> {
-    // `add_query` constructs queries with the instance's registered query factory.
+    // `add_continuous_model` constructs queries with the instance's registered query factory.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
     let query = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             drasi_lib::Query::cypher(name.clone())
                 .query("MATCH (r:Result) RETURN count(r) AS items")
                 .with_input_by_name(ComponentName::try_new("low-stock")?)
@@ -771,9 +771,9 @@ fn application_callback(
 
 #[cfg(feature = "normalize")]
 // ANCHOR: normalization
-fn normalization() -> anyhow::Result<MiddlewareTransformer> {
-    MiddlewareTransformer::new(
-        MiddlewareTransformerDefinition {
+fn normalization() -> anyhow::Result<MiddlewareModel> {
+    MiddlewareModel::new(
+        MiddlewareModelDefinition {
             id: component_id(760),
             output_stream: StreamId::try_new("normalize/out")?,
             middleware: serde_json::from_value(serde_json::json!([
@@ -811,7 +811,7 @@ fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::plugins::PluginLibrary>>
         return Ok(plugin.clone());
     }
     let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin()?,
+        drasi_continuous_query::plugin()?,
     )?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
@@ -1094,7 +1094,7 @@ async fn build_application(
         vec![("inventory", inventory_id.clone()), (query_name, query_component_id.clone())];
     let mut edges = if audit {
         let schema = GraphChangeCodec::schema().descriptor().clone();
-        batch = batch.transformer(
+        batch = batch.continuous_model(
             ComponentName::try_new("audit")?,
             Box::new(Audit {
                 descriptor: descriptor(
@@ -1118,7 +1118,7 @@ async fn build_application(
         #[cfg(feature = "normalize")]
         {
             let normalize = normalization()?;
-            batch = batch.transformer(ComponentName::try_new("normalize")?, Box::new(normalize));
+            batch = batch.continuous_model(ComponentName::try_new("normalize")?, Box::new(normalize));
             let normalize_id = component_id(760);
             producers.push(("normalize", normalize_id.clone()));
             vec![
@@ -2221,10 +2221,10 @@ mod tests {
                 warehouse: "west".into(),
                 payload: Some(payload),
             };
-            let mut transformer = normalization()?;
-            transformer.initialize(&initialize_context()).await?;
-            transformer.start(&start_context()).await?;
-            let error = transformer
+            let mut model = normalization()?;
+            model.initialize(&initialize_context()).await?;
+            model.start(&start_context()).await?;
+            let error = model
                 .transform(InputEnvelope {
                     execution_context: Default::default(),
                     port: PortId::try_new("in")?,
@@ -2239,7 +2239,7 @@ mod tests {
                 })
                 .await
                 .expect_err("the configured limit must reject this input");
-            transformer.stop(&stop_context()).await?;
+            model.stop(&stop_context()).await?;
             ensure!(format!("{error:#}").contains(expected), "{error:#}");
         }
         Ok(())

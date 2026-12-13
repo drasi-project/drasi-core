@@ -37,7 +37,7 @@ impl Drop for BootstrapCounts {
     }
 }
 
-impl ContinuousQueryTransformer {
+impl ContinuousQueryModel {
     /// Wipes every durable trace of the query's output so a recreated query
     /// starts a new incarnation at sequence 1.
     ///

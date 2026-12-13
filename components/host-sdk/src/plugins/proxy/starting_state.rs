@@ -4,7 +4,7 @@
 //! A reaction's starting state: each of its snapshot inputs
 //! (`Capabilities::snapshot_inputs`) has a bootstrap input, which the graph
 //! connects to the current contents of the input's producers exactly as it
-//! does a transformer's bootstrap. At each start the proxy reads them and
+//! does a continuous model's bootstrap. At each start the proxy reads them and
 //! hands them to the plugin's snapshot handler before any change, then ends
 //! each input's starting state; changes the read already covered are then
 //! skipped.

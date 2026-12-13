@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(size_of::<BootstrapVtable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<crate::ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<crate::Transaction>(), 16 + 4 * pointer);
-        assert_eq!(crate::ABI_VERSION, "0.2.0");
+        assert_eq!(crate::ABI_VERSION, "0.3.0");
         assert_eq!(crate::WIRE_VERSION, 2);
     }
 }

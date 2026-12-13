@@ -1,7 +1,7 @@
 # HTTP reactions
 
 `drasi-reaction-http` provides two ComputationGraph factories
-(implementation `1`, configuration version `1`, plugin ABI 0.2). Both consume
+(implementation `1`, configuration version `1`, plugin ABI 0.3). Both consume
 standard graph-change envelopes on their `in` port from any producer: a source,
 a transformer or a query ([reaction input contract](../REACTION-INPUT.md)).
 

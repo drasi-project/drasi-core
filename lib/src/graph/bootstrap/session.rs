@@ -193,7 +193,7 @@ impl BootstrapSessionReader {
             .ok_or_else(|| anyhow::anyhow!("bootstrap input is not bound"))?;
         let request = BootstrapRequest {
             session: self.session,
-            consumer: control.id().clone(),
+            subscriber: control.id().clone(),
             input_port: self.edge.input_port.clone(),
             output_port: self.edge.producer.port.clone(),
             persistent,

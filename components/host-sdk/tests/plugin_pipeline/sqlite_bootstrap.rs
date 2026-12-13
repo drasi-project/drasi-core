@@ -415,7 +415,7 @@ async fn hosted_file_snapshot() -> Result<()> {
             ),
         ] {
             if remove_primary {
-                core.remove_query_by_name(
+                core.remove_continuous_model_by_name(
                     &drasi_core_types::ComponentName::try_new("query")
                         .expect("fixture component name"),
                 )

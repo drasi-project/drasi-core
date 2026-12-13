@@ -15,7 +15,7 @@ sources:
   # The program builds inventory with {"capacity": 8}.
   inventory:
     kind: application
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     inputs: [inventory]

@@ -516,7 +516,7 @@ mod unread_reaction {
             )
             .build()
             .await?;
-        core.add_query(
+        core.add_continuous_model(
             Query::cypher(query.clone())
                 .query("MATCH (n:Item) RETURN n.value AS value")
                 .with_input_by_name(ComponentName::try_new("input")?)
@@ -560,9 +560,12 @@ mod unread_reaction {
         // Let the query's output back up behind the unread reaction.
         tokio::time::sleep(Duration::from_millis(300)).await;
         if !terminal {
-            timeout(Duration::from_secs(10), core.stop_query_by_name(&query))
-                .await
-                .context("the unread reaction held back the query's stop")??;
+            timeout(
+                Duration::from_secs(10),
+                core.stop_continuous_model_by_name(&query),
+            )
+            .await
+            .context("the unread reaction held back the query's stop")??;
         }
         timeout(Duration::from_secs(10), core.shutdown())
             .await

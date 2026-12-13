@@ -347,7 +347,7 @@ storage:
   main: {kind: application}
 sources:
   orders: {kind: test/definition-source}
-transformers:
+continuousModels:
   big:
     kind: drasi.query/indexed
     storage: main
@@ -429,7 +429,7 @@ async fn derived_query_settings() -> anyhow::Result<()> {
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   big:
     kind: drasi.query/indexed
     publication: nonAtomic
@@ -451,7 +451,7 @@ reactions:
     .context("an authored derived setting is refused")?;
     let message = format!("{error:#}");
     assert!(
-        message.contains("transformers.big.config.stream") && message.contains("derived"),
+        message.contains("continuousModels.big.config.stream") && message.contains("derived"),
         "{message}"
     );
 
@@ -558,7 +558,7 @@ storage:
   main: {kind: application}
 sources:
   orders: {id: 00000000-0000-4000-8000-0000000000b1, kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   big:
     id: 00000000-0000-4000-8000-0000000000b2
     kind: drasi.query/indexed

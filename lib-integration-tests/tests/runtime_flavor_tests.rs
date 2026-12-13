@@ -267,7 +267,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         match operation {
             "query" => {
                 drasi
-                    .stop_query_by_name(
+                    .stop_continuous_model_by_name(
                         &drasi_core::ComponentName::try_new("query")
                             .expect("fixture component name"),
                     )
@@ -287,7 +287,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         if operation == "query" {
             assert_eq!(
                 drasi
-                    .get_query_status_by_name(
+                    .get_continuous_model_status_by_name(
                         &drasi_core::ComponentName::try_new("sibling")
                             .expect("fixture component name")
                     )
@@ -322,7 +322,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         }
         if operation == "query" {
             let error = drasi
-                .stop_query_by_name(
+                .stop_continuous_model_by_name(
                     &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
                 )
                 .await

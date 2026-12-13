@@ -151,8 +151,8 @@ impl Compiler<'_, '_> {
 
     /// Settles the default `activation` of each input once every slot is
     /// bound (3.4): `requiresRunning` when the input supplies starting
-    /// state, unless its producer starts only after its readers
-    /// (`startsAfterReaders`, R1), which would then never start. An
+    /// state, unless its producer starts only after its subscribers
+    /// (`startsAfterSubscribers`, R1), which would then never start. An
     /// `activation` the author wrote is kept; a cycle it closes is refused
     /// when the state is matched.
     pub(super) fn activations(&mut self) {
@@ -193,7 +193,7 @@ impl Compiler<'_, '_> {
                 if !fact.requires_running || fact.activation_written {
                     continue;
                 }
-                if !self.starts_after_readers(fact.producer) {
+                if !self.starts_after_subscribers(fact.producer) {
                     continue;
                 }
                 let member = &mut self.members[index];
@@ -291,10 +291,10 @@ impl Compiler<'_, '_> {
             .collect()
     }
 
-    /// Whether `producer` starts only after its readers have started: a
+    /// Whether `producer` starts only after its subscribers have started: a
     /// bootstrap provider paired with it is attached (a graph fact), or its
     /// declaration says so.
-    fn starts_after_readers(&self, producer: usize) -> bool {
+    fn starts_after_subscribers(&self, producer: usize) -> bool {
         let member = &self.members[producer];
         if member.section == RoleSection::Sources {
             if let Some(BootstrapEntry::Provider(provider)) = &member.entry.bootstrap {
@@ -309,7 +309,7 @@ impl Compiler<'_, '_> {
             }
         }
         self.producer_declaration(producer)
-            .is_some_and(|declared| declared.relations.starts_after_readers)
+            .is_some_and(|declared| declared.relations.starts_after_subscribers)
     }
 
     /// The declaration of the member at `producer`, with the values
@@ -518,7 +518,7 @@ impl Compiler<'_, '_> {
                     self.issue(&field("from"), message);
                     continue;
                 }
-                RoleSection::Sources | RoleSection::Transformers => {}
+                RoleSection::Sources | RoleSection::ContinuousModels => {}
             }
             // A producer or consumer whose `config` was refused has no known
             // ports: the input's own settings are still checked.
@@ -985,8 +985,8 @@ impl Compiler<'_, '_> {
                     ConnectionSetting::DynamicallyReplaceable,
                 ),
                 (
-                    location.key("rebindOnConsumerReplace"),
-                    ConnectionSetting::RebindOnConsumerReplace,
+                    location.key("rebindOnSubscriberReplace"),
+                    ConnectionSetting::RebindOnSubscriberReplace,
                 ),
                 (location.key("activation"), ConnectionSetting::Activation),
                 (
@@ -1013,8 +1013,8 @@ impl Compiler<'_, '_> {
                 .unwrap_or(defaults.required_for_binding),
             dynamically_replaceable: lit(&entry.dynamically_replaceable)
                 .unwrap_or(defaults.dynamically_replaceable),
-            rebind_on_consumer_replace: lit(&entry.rebind_on_consumer_replace)
-                .unwrap_or(defaults.rebind_on_consumer_replace),
+            rebind_on_subscriber_replace: lit(&entry.rebind_on_subscriber_replace)
+                .unwrap_or(defaults.rebind_on_subscriber_replace),
             activation: match lit(&entry.activation) {
                 Some(activation) => references::activation(activation),
                 None if requires_running => g::ActivationCoupling::RequiresRunning,

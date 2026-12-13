@@ -239,7 +239,7 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
                 .is_err());
         }
         let producer_owner = Arc::new(QuerySourceProgress::new(GRAPH, id(749))?);
-        let producer = factory(&plugin, ComponentRole::Transformer)
+        let producer = factory(&plugin, ComponentRole::ContinuousModel)
             .create_component_with_services(
                 id(749),
                 json!({"mode":"fanout"}),
@@ -291,7 +291,7 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
             .factories()
             .iter()
             .find(|factory| {
-                factory.metadata().role == ComponentRole::Transformer
+                factory.metadata().role == ComponentRole::ContinuousModel
                     && factory.metadata().capabilities.transactional
             })
             .expect("transaction-capable factory");
@@ -675,10 +675,10 @@ mod graph_inputs {
         Ok(serde_json::to_value(result.results)?)
     }
 
-    /// A plugin transformer with input progress fans out to two plugin
+    /// A plugin continuous model with input progress fans out to two plugin
     /// queries and two plugin reactions, each subscribed through its own edge and
     /// reporting its own progress. Every subscriber handles every input once.
-    async fn transformer_fanout(instance: &str) -> anyhow::Result<()> {
+    async fn continuous_model_fanout(instance: &str) -> anyhow::Result<()> {
         let library = plugin()?;
         let core = drasi_lib::DrasiLib::builder()
             .with_allow_external_component_ids(true)
@@ -713,7 +713,7 @@ mod graph_inputs {
                     .map(Arc::new)
                 })
                 .collect::<std::result::Result<_, _>>()?;
-            let proxy = factory(&library, ComponentRole::Transformer)
+            let proxy = factory(&library, ComponentRole::ContinuousModel)
                 .create_component_with_services(
                     named_id("producer"),
                     json!({"mode":"fanout"}),
@@ -742,7 +742,7 @@ mod graph_inputs {
                         stops: source_stops.clone(),
                     }),
                 )
-                .transformer(ComponentName::try_new("producer")?, Box::new(proxy))
+                .continuous_model(ComponentName::try_new("producer")?, Box::new(proxy))
                 .bind_stream(endpoint("input", "out"), StreamId::try_new("input/out")?)
                 .bind_stream(
                     endpoint("producer", "out"),
@@ -767,7 +767,7 @@ mod graph_inputs {
                     .context("query result snapshot reader")?;
                 results.push((name.to_owned(), reader));
                 builder = builder
-                    .transformer(ComponentName::try_new(name)?, Box::new(query))
+                    .continuous_model(ComponentName::try_new(name)?, Box::new(query))
                     .bind_stream(
                         endpoint(name, "out"),
                         StreamId::try_new(format!("{}/out", owner.component_id()))?,
@@ -959,7 +959,7 @@ mod graph_inputs {
         })
         .await;
         let cleanup = tokio::time::timeout(TIMEOUT, core.shutdown()).await;
-        result.context("transformer fanout timed out")??;
+        result.context("continuous model fanout timed out")??;
         cleanup.context("DrasiLib shutdown timed out")??;
         anyhow::ensure!(source_stops.load(Ordering::SeqCst) == 1);
         for (_, name, receiver, stops) in &mut captures {
@@ -983,13 +983,13 @@ mod graph_inputs {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn transformer_fanout_current_thread() -> anyhow::Result<()> {
-        transformer_fanout("input-progress-fanout-current").await
+    async fn continuous_model_fanout_current_thread() -> anyhow::Result<()> {
+        continuous_model_fanout("input-progress-fanout-current").await
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn transformer_fanout_multi_thread() -> anyhow::Result<()> {
-        transformer_fanout("input-progress-fanout-multi").await
+    async fn continuous_model_fanout_multi_thread() -> anyhow::Result<()> {
+        continuous_model_fanout("input-progress-fanout-multi").await
     }
 
     fn effects(count: u64) -> Vec<Value> {

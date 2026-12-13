@@ -1,14 +1,14 @@
 # Several problems in two components: every one is reported (4.1: a compile
 # reports every error it finds, not only the first).
-# expect: transformers.totals.inputs[0] :: missing
-# expect: transformers.totals.config.stream :: derived
+# expect: continuousModels.totals.inputs[0] :: missing
+# expect: continuousModels.totals.config.stream :: derived
 # expect: reactions.audit.storage :: nowhere
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
   orders: {kind: application}
   shipments: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     inputs: [missing]

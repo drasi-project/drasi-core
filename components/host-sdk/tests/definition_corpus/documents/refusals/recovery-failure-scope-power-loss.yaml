@@ -1,11 +1,11 @@
 # Persistence is one capability: `recovery.failureScope` takes only
 # `processRestart`; `powerLoss` and `storageLoss` are removed.
-# expect: transformers.totals.recovery.failureScope :: powerLoss
+# expect: continuousModels.totals.recovery.failureScope :: powerLoss
 # expect: reactions.watch.recovery.failureScope :: storageLoss
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     inputs: [orders]

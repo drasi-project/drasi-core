@@ -41,13 +41,13 @@ use tokio::sync::broadcast;
 /// Status is available through runtime information methods on [`DrasiLib`](crate::DrasiLib):
 ///
 /// - [`get_source_status_by_name()`](crate::DrasiLib::get_source_status_by_name)
-/// - [`get_query_status_by_name()`](crate::DrasiLib::get_query_status_by_name)
+/// - [`get_continuous_model_status_by_name()`](crate::DrasiLib::get_continuous_model_status_by_name)
 /// - [`get_reaction_status_by_name()`](crate::DrasiLib::get_reaction_status_by_name)
 ///
 /// And through runtime info structs:
 ///
 /// - [`SourceRuntime`](crate::SourceRuntime)
-/// - [`QueryRuntime`](crate::QueryRuntime)
+/// - [`ContinuousModelRuntime`](crate::ContinuousModelRuntime)
 /// - [`ReactionRuntime`](crate::ReactionRuntime)
 ///
 /// # Examples
@@ -102,7 +102,7 @@ use tokio::sync::broadcast;
 /// }
 ///
 /// // Check all queries
-/// let queries = core.list_queries().await?;
+/// let queries = core.list_continuous_models().await?;
 /// for component in queries {
 ///     println!("Query {}: {:?}", component.id, component.status);
 /// }

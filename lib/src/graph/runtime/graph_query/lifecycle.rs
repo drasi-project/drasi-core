@@ -153,7 +153,7 @@ pub(in crate::graph::runtime) async fn stop_query(
             .keys()
             .any(|member| super::super::needs_stop(&publication.observed.components[member]))
     {
-        super::super::ensure_stoppable("query", id, state)?;
+        super::super::ensure_stoppable("continuous model", id, state)?;
     }
     let report = control.stop_members(members).await?;
     if report.summary != OperationSummary::Completed {

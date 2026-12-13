@@ -2,7 +2,7 @@
 
 `drasi-reaction-storedproc-postgres` provides one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
-configuration version `1`, plugin ABI 0.2). This document describes how it
+configuration version `1`, plugin ABI 0.3). This document describes how it
 works. [CONFIGURATION.md](CONFIGURATION.md) lists every setting and how to
 operate the reaction.
 

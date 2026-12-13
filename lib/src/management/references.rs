@@ -749,7 +749,9 @@ fn connection(
         S::RequiredForCreation => set(&mut policy.required_for_creation, convert(value)?),
         S::RequiredForBinding => set(&mut policy.required_for_binding, convert(value)?),
         S::DynamicallyReplaceable => set(&mut policy.dynamically_replaceable, convert(value)?),
-        S::RebindOnConsumerReplace => set(&mut policy.rebind_on_consumer_replace, convert(value)?),
+        S::RebindOnSubscriberReplace => {
+            set(&mut policy.rebind_on_subscriber_replace, convert(value)?)
+        }
         S::Activation => set(&mut policy.activation, activation(convert(value)?)),
         S::PropagateFailure => set(&mut policy.propagate_failure, convert(value)?),
         S::FenceProducerOnFailure => set(&mut policy.fence_producer_on_failure, convert(value)?),

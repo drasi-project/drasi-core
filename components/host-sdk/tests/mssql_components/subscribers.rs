@@ -210,14 +210,14 @@ pub(crate) async fn wait_started(core: &DrasiLib, name: &str) -> Result<()> {
 
 /// Starts query `name` and waits until it runs.
 pub(crate) async fn start_query(core: &DrasiLib, name: &str) -> Result<()> {
-    core.start_query_by_name(&drasi_core_types::ComponentName::try_new(name)?)
+    core.start_continuous_model_by_name(&drasi_core_types::ComponentName::try_new(name)?)
         .await?;
     wait_started(core, name).await
 }
 
 /// Stops query `name`.
 pub(crate) async fn stop_query(core: &DrasiLib, name: &str) -> Result<()> {
-    core.stop_query_by_name(&drasi_core_types::ComponentName::try_new(name)?)
+    core.stop_continuous_model_by_name(&drasi_core_types::ComponentName::try_new(name)?)
         .await?;
     Ok(())
 }

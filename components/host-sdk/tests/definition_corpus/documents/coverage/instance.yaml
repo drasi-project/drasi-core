@@ -39,7 +39,7 @@ defaults:
   storage:
     sources: main
     bootstrapProviders: main
-    transformers: main
+    continuousModels: main
     reactions: main
     services: main
   identity: db-login
@@ -75,7 +75,7 @@ sources:
       user: drasi
       publication: orders_pub
       tables: [orders]
-transformers:
+continuousModels:
   large-orders:
     kind: drasi.query/indexed
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]

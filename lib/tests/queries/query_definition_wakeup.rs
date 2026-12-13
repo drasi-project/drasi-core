@@ -21,7 +21,7 @@ const GRAPH: &str = r#"
 version: 1
 sources:
   items: {kind: application}
-transformers:
+continuousModels:
   held:
     kind: drasi.query/indexed
     bootstrap: none

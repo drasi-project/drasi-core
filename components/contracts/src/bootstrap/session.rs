@@ -3,9 +3,9 @@
 
 //! Addressed bootstrap sessions between graph components.
 //!
-//! A consumer asks one producer for a snapshot with a [`BootstrapRequest`]
+//! A subscriber asks one producer for a snapshot with a [`BootstrapRequest`]
 //! sent upstream over the control plane. The producer answers on the bootstrap
-//! edge to that consumer only: a `bootstrap/begin` marker, the snapshot records
+//! edge to that subscriber only: a `bootstrap/begin` marker, the snapshot records
 //! tagged `bootstrap/record`, then the provider's handover or the output
 //! reader's committed cut. On an output replay request the reply carries the
 //! original retained envelopes and their head, or a typed recovery failure.
@@ -29,7 +29,7 @@ use crate::{
 pub const BOOTSTRAP_BEGIN: &str = "bootstrap/begin";
 /// Control kind of a snapshot record within a session reply.
 pub const BOOTSTRAP_RECORD: &str = "bootstrap/record";
-/// Control kind of provider state the consumer must retain.
+/// Control kind of provider state the subscriber must retain.
 pub const BOOTSTRAP_STATE: &str = "bootstrap/state";
 const OUTPUT_REPLAY: &str = "bootstrap/output-replay";
 const OUTPUT_COMPLETE: &str = "bootstrap/output-complete";
@@ -37,7 +37,7 @@ const REPLAY_FAILED: &str = "bootstrap/replay-failed";
 const CATCH_UP_FAILED: &str = "bootstrap/catch-up-failed";
 
 /// The conventional bootstrap input port of a source or bootstrapping
-/// transformer: where its upstream provider (or a source relay) connects.
+/// continuous model: where its upstream provider (or a source relay) connects.
 pub const BOOTSTRAP_INPUT_PORT: &str = "bootstrap";
 
 /// The conventional bootstrap output port of a source, query or provider.
@@ -94,51 +94,51 @@ impl std::fmt::Display for BootstrapSessionId {
 
 /// An upstream request for one snapshot, addressed to an immediate producer.
 ///
-/// `consumer`/`input_port` select the bootstrap edge the reply travels on;
+/// `subscriber`/`input_port` select the bootstrap edge the reply travels on;
 /// `output_port` names the producer's bootstrap output. `state` is the
-/// completion state this producer returned to the consumer by an earlier
-/// completed session, if any. `persistent` reports whether the consumer
+/// completion state this producer returned to the subscriber by an earlier
+/// completed session, if any. `persistent` reports whether the subscriber
 /// retains its bootstrap outcome durably, so the producer can choose a
 /// resumable (persistent) or a volatile handover. `origin` is the component
 /// whose bootstrap the request serves when an intermediate component, such as
-/// a source relaying to its provider, forwards it; `None` means `consumer`.
+/// a source relaying to its provider, forwards it; `None` means `subscriber`.
 ///
-/// A `resume` request comes from a persistent consumer that already completed
+/// A `resume` request comes from a persistent subscriber that already completed
 /// its bootstrap and is restarting: the producer restores what its saved
 /// `state` describes, such as a paired source's live handover, and completes
 /// without records. It never produces a snapshot.
 ///
 /// `labels` are the labels the origin declares it reads (a query's node and
 /// relation labels). A relay forwards its origin's labels unchanged. `None`
-/// means the origin does not restrict the snapshot (for example a transformer
-/// that maps labels); providers then select every configured element.
+/// means the origin does not restrict the snapshot (for example a continuous
+/// model that maps labels); providers then select every configured element.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapRequest {
     /// The session the request opens.
     pub session: BootstrapSessionId,
-    /// The consumer the reply travels to.
-    pub consumer: ComponentId,
-    /// The consumer's bootstrap input port.
+    /// The subscriber the reply travels to.
+    pub subscriber: ComponentId,
+    /// The subscriber's bootstrap input port.
     pub input_port: PortId,
     /// The producer's bootstrap output port.
     pub output_port: PortId,
-    /// Whether the consumer retains its bootstrap outcome durably.
+    /// Whether the subscriber retains its bootstrap outcome durably.
     #[serde(default)]
     pub persistent: bool,
-    /// The completion state this producer returned to the consumer earlier, if
+    /// The completion state this producer returned to the subscriber earlier, if
     /// any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<Bytes>,
     /// The component whose bootstrap the request serves; `None` means
-    /// `consumer`.
+    /// `subscriber`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<ComponentId>,
-    /// Whether a persistent consumer that already completed its bootstrap is
+    /// Whether a persistent subscriber that already completed its bootstrap is
     /// restarting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resume: bool,
-    /// The consumer's committed logical cursor; the producer replays retained
+    /// The subscriber's committed logical cursor; the producer replays retained
     /// output strictly after it. Distinct from restoring an opaque
     /// provider/connector handover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,7 +236,7 @@ impl BootstrapRequest {
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.resume || (self.persistent && self.state.is_some()),
-            "a resumed bootstrap session requires a persistent consumer and its saved state"
+            "a resumed bootstrap session requires a persistent subscriber and its saved state"
         );
         if let Some(after) = &self.catch_up_after {
             after.validate()?;
@@ -264,7 +264,7 @@ impl BootstrapRequest {
 
     /// Returns the component whose bootstrap this request ultimately serves.
     pub fn origin(&self) -> &ComponentId {
-        self.origin.as_ref().unwrap_or(&self.consumer)
+        self.origin.as_ref().unwrap_or(&self.subscriber)
     }
 }
 
@@ -373,9 +373,9 @@ pub enum BootstrapSessionEvent {
     OutputComplete(OutputCursor),
     /// An output replay failed with a typed recovery failure.
     ReplayFailed(BootstrapReplayError),
-    /// Provider state the consumer must retain durably before it continues,
+    /// Provider state the subscriber must retain durably before it continues,
     /// such as a handover a restarted session resumes or releases. The
-    /// consumer returns the latest state with its next request.
+    /// subscriber returns the latest state with its next request.
     State {
         /// The provider state.
         state: Bytes,
@@ -384,7 +384,7 @@ pub enum BootstrapSessionEvent {
     Complete {
         /// The source watermarks the snapshot reached.
         watermarks: Vec<BootstrapWatermark>,
-        /// The completion state the consumer returns with its next request.
+        /// The completion state the subscriber returns with its next request.
         state: Option<Bytes>,
     },
     /// The session failed.
@@ -911,7 +911,7 @@ mod tests {
         assert!(state.to_control().is_err());
         let request = BootstrapRequest {
             session,
-            consumer: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
+            subscriber: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
             input_port: PortId::try_new("bootstrap")?,
             output_port: PortId::try_new("bootstrap")?,
             persistent: false,
@@ -932,7 +932,7 @@ mod tests {
     fn request_round_trips_through_serde() -> anyhow::Result<()> {
         let request = BootstrapRequest {
             session: BootstrapSessionId::new(),
-            consumer: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
+            subscriber: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
             input_port: PortId::try_new("bootstrap")?,
             output_port: PortId::try_new("snapshot")?,
             persistent: true,
@@ -961,7 +961,7 @@ mod tests {
         );
         let request = BootstrapRequest {
             session: BootstrapSessionId::new(),
-            consumer: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
+            subscriber: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
             input_port: PortId::try_new("bootstrap")?,
             output_port: PortId::try_new("snapshot")?,
             persistent: true,

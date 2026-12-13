@@ -416,7 +416,10 @@ async fn failed_handler_never_records_success_latency() {
 }
 
 #[allow(dead_code)]
-pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expected_sample: bool) {
+pub(crate) async fn continuous_model_pipeline(
+    model: Box<dyn ContinuousModel>,
+    expected_sample: bool,
+) {
     let metrics = RecordingMetrics::default();
     let (reaction, gate) = reaction("reaction", ReactionCompletion::Handled, false);
     let mut graph = Graph::builder("handled-latency")
@@ -433,7 +436,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
             }),
         )
         .plugin_query()
-        .transformer(name("plugin"), transformer)
+        .continuous_model(name("plugin"), model)
         .reaction(name("reaction"), Box::new(reaction))
         .bind_stream(endpoint("source", "out"), stream("source"))
         .bind_stream(endpoint("plugin", "out"), stream("plugin"))
@@ -466,7 +469,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
                     component.failure.as_ref().map(|failure| (id, failure))
                 })
                 .collect::<Vec<_>>();
-            panic!("transformer did not deliver its retained input: {failures:?}");
+            panic!("continuous model did not deliver its retained input: {failures:?}");
         }
         assert!(metrics.histogram(LATENCY, &[]).is_empty());
         tokio::time::advance(Duration::from_millis(123)).await;

@@ -738,7 +738,7 @@ impl Component for GraphRelay {
 }
 
 #[async_trait]
-impl Transformer for GraphRelay {
+impl ContinuousModel for GraphRelay {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.sequence += 1;
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
@@ -809,7 +809,7 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
         Graph::builder("query-graph").bind_stream(endpoint("source", "out"), stream("source/out"));
     if relay {
         builder = builder
-            .fixture_transformer(Box::new(GraphRelay {
+            .fixture_model(Box::new(GraphRelay {
                 descriptor: ComponentDescriptor::try_new(
                     id("relay"),
                     vec![

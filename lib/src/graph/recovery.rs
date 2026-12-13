@@ -202,7 +202,7 @@ impl ComponentRecovery {
     }
 
     /// Let the graph publish this instance's completed inputs in memory.
-    /// Only transformers and Handled reactions may opt in. Publication follows all
+    /// Only continuous models and Handled reactions may opt in. Publication follows all
     /// output delivery/continuation hooks, not queue acceptance, and is fenced
     /// by failed or interrupted processing and lifecycle operations. This is
     /// neither component-owned atomic progress nor persistent recovery.

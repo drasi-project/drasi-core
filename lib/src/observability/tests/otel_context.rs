@@ -43,8 +43,8 @@ async fn record_filtered(
     let owner = config
         .observations(
             crate::test_fixtures::named_component_id("query"),
-            ComponentRole::Transformer,
-            ComponentSemanticKind::Query,
+            ComponentRole::ContinuousModel,
+            ComponentSemanticKind::ContinuousQuery,
             1,
         )
         .unwrap();
@@ -55,8 +55,8 @@ async fn record_filtered(
                     .unwrap()
                     .component(
                         crate::test_fixtures::named_component_id("query"),
-                        ComponentRole::Transformer,
-                        ComponentSemanticKind::Query,
+                        ComponentRole::ContinuousModel,
+                        ComponentSemanticKind::ContinuousQuery,
                     ),
                 1,
             )
@@ -134,7 +134,7 @@ fn field<'a>(span: &'a SpanData, name: &str) -> Option<&'a opentelemetry::Value>
 }
 
 async fn observed_transform(
-    query: &mut ContinuousQueryTransformer,
+    query: &mut ContinuousQueryModel,
     input: InputEnvelope,
 ) -> Vec<OutputEnvelope> {
     let observation = ComponentObservations::current_or_disabled()
@@ -419,7 +419,7 @@ async fn query_phase_detail_is_debug_only_bounded_and_keeps_output_parentage() {
         TelemetryProfile::Persistence,
     ] {
         let spans = record_filtered(profile, true, async {
-            let mut query = ContinuousQueryTransformer::new(
+            let mut query = ContinuousQueryModel::new(
                 definition("MATCH (a:Item), (b:Item) RETURN a.name AS first, b.name AS second"),
                 Arc::new(InMemoryIndexProvider),
             )
@@ -636,7 +636,7 @@ async fn query_phase_enabled_overhead_characterization() {
         } {
             let mut elapsed = std::time::Duration::ZERO;
             let spans = record_filtered(TelemetryProfile::Debug, enabled, async {
-                let mut query = ContinuousQueryTransformer::new(
+                let mut query = ContinuousQueryModel::new(
                     definition("MATCH (n:Item) RETURN n.name AS name"),
                     Arc::new(InMemoryIndexProvider),
                 )
@@ -693,7 +693,7 @@ async fn query_phase_enabled_overhead_characterization() {
 #[tokio::test]
 async fn scheduled_work_is_a_new_attempt_even_without_output_and_empty_probes_are_silent() {
     let spans = record(async {
-        let mut query = ContinuousQueryTransformer::new(
+        let mut query = ContinuousQueryModel::new(
             definition("MATCH (n:Item) WITH n, drasi.trueNowOrLater(datetime.realtime().epochMillis >= n.report_time + 1000, n.report_time + 1000) AS expired RETURN n.name AS name"),
             Arc::new(InMemoryIndexProvider),
         ).await.unwrap();
@@ -731,7 +731,7 @@ async fn scheduled_work_is_a_new_attempt_even_without_output_and_empty_probes_ar
         Some(&opentelemetry::Value::I64(0))
     );
     assert!(!spans.iter().any(|span| span.name == "component.process"
-        || span.name == "transformer.process"
+        || span.name == "continuous_model.process"
         || span.name == "query.process"));
     for name in ["query.evaluate", "query.commit"] {
         let children: Vec<_> = spans
@@ -862,7 +862,7 @@ async fn prepared_input_replay_is_not_bootstrap_and_does_not_duplicate_processin
             replay: Mutex::new(vec![]),
             preparations: Mutex::new(vec![]),
         });
-        let mut query = ContinuousQueryTransformer::new(
+        let mut query = ContinuousQueryModel::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
             Arc::new(InMemoryIndexProvider),
         )
@@ -917,7 +917,7 @@ async fn prepared_input_replay_is_not_bootstrap_and_does_not_duplicate_processin
         1
     );
     assert!(!spans.iter().any(|span| span.name == "component.process"
-        || span.name == "transformer.process"
+        || span.name == "continuous_model.process"
         || span.name == "query.process"));
     let evaluation = spans
         .iter()
@@ -982,7 +982,7 @@ impl SubscriberBootstrapProvider for PendingBootstrap {
 #[tokio::test]
 async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
     let spans = record(async {
-        let mut query = ContinuousQueryTransformer::new(
+        let mut query = ContinuousQueryModel::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
             Arc::new(InMemoryIndexProvider),
         )
@@ -1018,13 +1018,11 @@ async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() 
     let directory = tempfile::tempdir().unwrap();
     let spans = record(async {
         let make = || Arc::new(drasi_index_rocksdb::testing::provider(directory.path()));
-        let mut first = ContinuousQueryTransformer::new(
-            definition("MATCH (n:Item) RETURN n.name AS name"),
-            make(),
-        )
-        .await
-        .unwrap()
-        .with_delivery_tracking();
+        let mut first =
+            ContinuousQueryModel::new(definition("MATCH (n:Item) RETURN n.name AS name"), make())
+                .await
+                .unwrap()
+                .with_delivery_tracking();
         first.start(&lifecycle_contexts::start()).await.unwrap();
         let output = first.transform(input(1)).await.unwrap();
         assert_eq!(output.len(), 1);
@@ -1036,13 +1034,11 @@ async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() 
         let original_context = output[0].execution_context.clone();
         first.stop(&lifecycle_contexts::stop()).await.unwrap();
         drop(first);
-        let mut recovered = ContinuousQueryTransformer::new(
-            definition("MATCH (n:Item) RETURN n.name AS name"),
-            make(),
-        )
-        .await
-        .unwrap()
-        .with_delivery_tracking();
+        let mut recovered =
+            ContinuousQueryModel::new(definition("MATCH (n:Item) RETURN n.name AS name"), make())
+                .await
+                .unwrap()
+                .with_delivery_tracking();
         recovered.start(&lifecycle_contexts::start()).await.unwrap();
         let replay = recovered.on_wakeup().await.unwrap();
         assert_eq!(replay.len(), 1);

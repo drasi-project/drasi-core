@@ -21,7 +21,7 @@ sources:
   input:
     kind: application
     description: Emits one Bench node insert per value the program sends.
-transformers:
+continuousModels:
   plugin:
     kind: drasi.standard/arithmetic
     inputs: [input]

@@ -137,7 +137,7 @@ mod tests {
         Header::new::<ProviderVtable>()
             .validate::<ProviderVtable>()
             .unwrap();
-        assert_eq!(crate::ABI_VERSION, "0.2.0");
+        assert_eq!(crate::ABI_VERSION, "0.3.0");
     }
 
     #[test]

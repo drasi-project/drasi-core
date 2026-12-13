@@ -3,8 +3,8 @@
 
 use super::ApplicationBootstrapProvider;
 use crate::graph::{
-    Component, ComponentId, ContinuousQueryDefinition, ContinuousQueryTransformer,
-    GraphChangeCodec, GraphQueryLanguage, StreamId, SubscriberBootstrapProvider,
+    Component, ComponentId, ContinuousQueryDefinition, ContinuousQueryModel, GraphChangeCodec,
+    GraphQueryLanguage, StreamId, SubscriberBootstrapProvider,
 };
 use drasi_core::{
     graph::InMemoryIndexProvider,
@@ -203,7 +203,7 @@ fn a_query_receives_the_application_snapshot() {
             node("two", "Person"),
         ]));
         let bootstrap = Arc::new(ApplicationBootstrapProvider::with_shared_data(data));
-        let mut query = ContinuousQueryTransformer::new(
+        let mut query = ContinuousQueryModel::new(
             ContinuousQueryDefinition {
                 graph_id: "application-bootstrap-test".into(),
                 id: ComponentId::try_new("3107f144-36ab-55ef-8d78-c4789acfbf5e").unwrap(),

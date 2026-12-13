@@ -170,7 +170,7 @@ fn left_out(document: &Document, definition: &GraphDefinition) -> Option<String>
                 .into(),
         );
     }
-    let unsupplied: Vec<&String> = [RoleSection::Transformers, RoleSection::Services]
+    let unsupplied: Vec<&String> = [RoleSection::ContinuousModels, RoleSection::Services]
         .into_iter()
         .flat_map(|section| definition.section(section))
         .filter(|(_, entry)| entry.kind == APPLICATION_KIND)

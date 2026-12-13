@@ -93,7 +93,7 @@ fn addressed(
     let reader = BootstrapSessionReader::new(ports.clone(), input.clone());
     let request = BootstrapRequest {
         session: reader.session(),
-        consumer,
+        subscriber: consumer,
         input_port: input.input_port,
         output_port: input.producer.port,
         persistent: true,

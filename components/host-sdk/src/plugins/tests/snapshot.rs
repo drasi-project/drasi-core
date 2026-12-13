@@ -118,7 +118,7 @@ impl sdk::Factory for Factory {
                 ids(&["out"]),
             ),
             Claim::NonReaction => (
-                ComponentRole::Transformer,
+                ComponentRole::ContinuousModel,
                 vec![
                     port("a", PortDirection::Input),
                     port("out", PortDirection::Output),

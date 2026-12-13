@@ -20,7 +20,7 @@ isolation:
   gpu: {description: GPU-bound work}
 sources:
   orders: {kind: test/source}
-transformers:
+continuousModels:
   heavy: {kind: test/passthrough, isolation: gpu, inputs: [orders]}
 reactions:
   alerts: {kind: test/reaction, inputs: [heavy]}
@@ -344,11 +344,11 @@ fn an_export_writes_isolation_never_the_bridges_and_the_laws_hold() {
     // Law 1.
     assert_eq!(exported, normalize(&definition, &context).unwrap());
     assert_eq!(
-        exported.transformers["heavy"].isolation.as_deref(),
+        exported.continuous_models["heavy"].isolation.as_deref(),
         Some("gpu")
     );
     assert_eq!(
-        serde_json::to_value(&exported.transformers["heavy"].inputs).unwrap(),
+        serde_json::to_value(&exported.continuous_models["heavy"].inputs).unwrap(),
         json!(["orders"])
     );
     assert_eq!(
@@ -427,7 +427,9 @@ fn a_component_that_moves_into_out_of_or_between_groups_is_a_new_component() {
         Some(&isolated),
     )
     .unwrap_err();
-    assert!(refused_at(&error, "transformers.heavy.isolation").contains("remove `id` to move it"));
+    assert!(
+        refused_at(&error, "continuousModels.heavy.isolation").contains("remove `id` to move it")
+    );
 }
 
 #[test]
@@ -441,7 +443,7 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
         ISOLATED,
         &crate::definition::HostFacts::new().with_temporary_directory(Path::new(TEMPORARY)),
     );
-    let message = refused_at(&error, "transformers.heavy.isolation");
+    let message = refused_at(&error, "continuousModels.heavy.isolation");
     assert!(
         message.contains("does not run child instances"),
         "{message}"
@@ -452,12 +454,12 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
         ISOLATED,
         &crate::definition::HostFacts::new().with_child_instances(true),
     );
-    let message = refused_at(&error, "transformers.heavy.isolation");
+    let message = refused_at(&error, "continuousModels.heavy.isolation");
     assert!(message.contains("temporary directory"), "{message}");
     assert!(message.contains("[M1.m]"), "{message}");
     assert!(refused(
         &ISOLATED.replace("isolation: gpu,", "isolation: a/b,"),
-        "transformers.heavy.isolation"
+        "continuousModels.heavy.isolation"
     )
     .contains("isolation group's name"));
     assert!(refused(
@@ -474,12 +476,12 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
             "sources:",
             "storage:\n  main: {kind: test/indexes, config: {path: /data}}\nsources:",
         );
-    assert!(refused(&qos, "transformers.heavy.inputs[0].pipe.kind").contains("volatile bridge"));
+    assert!(refused(&qos, "continuousModels.heavy.inputs[0].pipe.kind").contains("volatile bridge"));
     let control = ISOLATED.replace(
         "inputs: [orders]}",
         "inputs: [orders], controlInputs: [orders]}",
     );
-    assert!(refused(&control, "transformers.heavy.controlInputs[0]")
+    assert!(refused(&control, "continuousModels.heavy.controlInputs[0]")
         .contains("does not cross an isolation boundary"));
     let application = r#"
 version: 1

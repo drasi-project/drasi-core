@@ -2,16 +2,16 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The one middleware implementation behind the `drasi.standard/middleware`
-//! and `drasi.standard/view` transformers: the declared kinds, the shared
+//! and `drasi.standard/view` continuous models: the declared kinds, the shared
 //! `stream`/`middleware`/`pipeline` configuration, and the pipeline that runs
 //! the declared steps.
 //!
-//! The kinds a transformer supports are part of its published configuration
+//! The kinds a continuous model supports are part of its published configuration
 //! schema (a constraint on the `middleware` field), so the graph rejects a
 //! definition that names an unsupported kind when it binds the component, not
 //! when the plugin constructs it. The kind list is a constant, not whatever the
 //! build happened to compile, so Cargo feature unification cannot change what
-//! a transformer declares.
+//! a continuous model declares.
 
 #![deny(missing_docs)]
 #![warn(unreachable_pub)]
@@ -39,20 +39,20 @@ use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
 
-/// The middleware kinds both transformers declare. Every kind is stateless: it
-/// never reads stored elements, so the transformer needs no element index.
+/// The middleware kinds both continuous models declare. Every kind is stateless: it
+/// never reads stored elements, so the continuous model needs no element index.
 /// `unwind` reads the previous image of an element and is available only in
-/// the query transformer; `jq` needs the system libjq and is available only in
-/// query transformer builds that enable it.
+/// the Continuous Query; `jq` needs the system libjq and is available only in
+/// Continuous Query builds that enable it.
 pub const STATELESS_KINDS: [&str; 5] = ["decoder", "map", "parseJson", "promote", "relabel"];
 
 /// What a pipeline transforms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Change events, for the stateless middleware transformer. A step may
+    /// Change events, for the stateless Continuous Middleware. A step may
     /// turn one change into any number of changes of any kind.
     Events,
-    /// Complete element images, for the view transformer. Every step must
+    /// Complete element images, for the Continuous View. Every step must
     /// return complete images, so map declarations accept only insert rules
     /// that emit `Insert` or `Replace`.
     Images,
@@ -134,7 +134,7 @@ fn name_schema() -> Value {
     json!({"type": "string", "minLength": 1, "pattern": ComponentName::JSON_SCHEMA_PATTERN})
 }
 
-/// The declared steps of one transformer, in pipeline order.
+/// The declared steps of one continuous model, in pipeline order.
 pub struct Pipeline {
     steps: Vec<(String, Arc<dyn StatelessMiddleware>)>,
 }
@@ -167,7 +167,7 @@ impl Pipeline {
                 mode.kinds().contains(&kind),
                 &at,
                 format!(
-                    "middleware {name} names kind {kind}, which this transformer does not declare; \
+                    "middleware {name} names kind {kind}, which this continuous model does not declare; \
                      declared kinds: {}",
                     mode.kinds().join(", ")
                 ),

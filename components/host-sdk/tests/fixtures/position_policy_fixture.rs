@@ -17,7 +17,7 @@ use std::sync::{
 pub fn factories() -> Vec<Arc<dyn sdk::Factory>> {
     vec![
         Arc::new(Factory(ComponentRole::Source)),
-        Arc::new(Factory(ComponentRole::Transformer)),
+        Arc::new(Factory(ComponentRole::ContinuousModel)),
         Arc::new(ReactionFactory(ReactionCompletion::Handled)),
         Arc::new(ReactionFactory(ReactionCompletion::Accepted)),
     ]
@@ -41,7 +41,7 @@ impl sdk::Factory for Factory {
     fn metadata(&self) -> sdk::FactoryMetadata {
         let directions = match self.0 {
             ComponentRole::Source => vec![PortDirection::Output],
-            ComponentRole::Transformer => vec![PortDirection::Input, PortDirection::Output],
+            ComponentRole::ContinuousModel => vec![PortDirection::Input, PortDirection::Output],
             ComponentRole::Reaction => vec![PortDirection::Input],
             _ => vec![],
         };
@@ -136,7 +136,7 @@ impl sdk::Factory for Factory {
         };
         let component = match self.0 {
             ComponentRole::Source => sdk::Component::Source(Box::new(producer)),
-            ComponentRole::Transformer => sdk::Component::Transformer(Box::new(producer)),
+            ComponentRole::ContinuousModel => sdk::Component::ContinuousModel(Box::new(producer)),
             _ => anyhow::bail!("fixture requires a producer role"),
         };
         Ok(sdk::CreatedComponent {
@@ -198,7 +198,7 @@ impl sdk::PluginSource for Producer {
     }
 }
 #[async_trait]
-impl sdk::PluginTransformer for Producer {
+impl sdk::PluginContinuousModel for Producer {
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         let sequence = self.commands.transforms.fetch_add(1, Ordering::SeqCst) + 1;
         if self.mode == "positions" {

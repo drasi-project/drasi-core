@@ -256,7 +256,7 @@ impl OutputCursor {
     /// in `owner`'s output, under the incarnation of the output it projects,
     /// whose numbering the projected one follows. A projected numbering
     /// begins again exactly when the projected one does, and is ordered as it
-    /// is. The transformer's transport counter is not a logical output
+    /// is. The continuous model's transport counter is not a logical output
     /// position.
     ///
     /// # Errors

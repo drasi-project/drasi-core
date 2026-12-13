@@ -1232,7 +1232,7 @@ fn an_inconsistent_bootstrap_request_is_invalid_with_its_reason_not_too_large() 
     let port = |name: &str| drasi_contracts::PortId::try_new(name).expect("port");
     let request = drasi_contracts::BootstrapRequest {
         session: drasi_contracts::BootstrapSessionId::new(),
-        consumer: id("reaction"),
+        subscriber: id("reaction"),
         input_port: port("input"),
         output_port: port("output"),
         persistent: false,

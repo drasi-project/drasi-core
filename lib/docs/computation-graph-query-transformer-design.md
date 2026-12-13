@@ -53,7 +53,7 @@ implemented capability with its own atomic-persistent profile, not missing query
 temporal-function support.
 
 For runnable registration and profile details, see the
-[query plugin guide](../../components/transformers/query/README.md).
+[query plugin guide](../../components/continuous-models/query/README.md).
 
 ## Ownership and reuse
 

@@ -200,7 +200,7 @@ async fn snapshot_then_live(
                 .expect("fixture component name"),
         )?;
         let source_generation = source.observed()?.generation;
-        core.remove_query_by_name(
+        core.remove_continuous_model_by_name(
             &drasi_core::ComponentName::try_new("observer").expect("fixture component name"),
         )
         .await?;

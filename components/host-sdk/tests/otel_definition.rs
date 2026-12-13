@@ -31,7 +31,7 @@ fn registry() -> Result<PluginRegistry> {
     for definition in [
         drasi_source_otel::plugin(),
         drasi_index_rocksdb::provider::plugin(),
-        drasi_transformer_query::plugin(),
+        drasi_continuous_query::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
     }
@@ -61,7 +61,7 @@ fn definition(port: u16, top: Value, extra: Value) -> Result<GraphDefinition> {
         "version": 1,
         "instance": {"id": "otel-definition", "allowExternalComponentIds": true},
         "sources": {"otel": source},
-        "transformers": {
+        "continuousModels": {
             "services": {
                 "id": "00000000-0000-4000-8000-0000000000c2",
                 "kind": "drasi.query/indexed",

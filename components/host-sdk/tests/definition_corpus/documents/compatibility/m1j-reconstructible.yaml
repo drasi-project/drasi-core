@@ -5,7 +5,7 @@
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   big:
     kind: drasi.query/indexed
     inputs: [orders]

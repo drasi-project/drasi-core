@@ -64,7 +64,7 @@ fn definition(port: u16) -> Result<GraphDefinition> {
                 "config": {"seed": SETTINGS.seed, "keys": SETTINGS.keys, "groups": SETTINGS.groups, "label": "Row"},
             },
         },
-        "transformers": {
+        "continuousModels": {
             "items": {
                 "kind": "drasi.query/indexed",
                 "id": QUERY_ID,
@@ -95,7 +95,7 @@ fn registry() -> Result<PluginRegistry> {
     for definition in [
         drasi_test_components::plugin(),
         drasi_index_rocksdb::provider::plugin(),
-        drasi_transformer_query::plugin(),
+        drasi_continuous_query::plugin(),
         drasi_reaction_grpc::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;

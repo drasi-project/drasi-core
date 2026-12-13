@@ -11,7 +11,7 @@ sources:
       dataType:
         type: sensorReading
       intervalMs: 500
-transformers:
+continuousModels:
   health-status:
     kind: drasi.query/indexed
     inputs: [health-checks]

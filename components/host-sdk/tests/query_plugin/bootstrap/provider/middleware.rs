@@ -100,13 +100,13 @@ async fn transformed_bootstrap(
     mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
     assert_ne!(
         mapper.descriptor().semantic_kind(),
-        Some(ComponentSemanticKind::Query)
+        Some(ComponentSemanticKind::ContinuousQuery)
     );
     let mapper = core
         .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new("mapper").expect("fixture component name"),
-                ConstructedComponent::transformer(Box::new(mapper)),
+                ConstructedComponent::continuous_model(Box::new(mapper)),
             )
             .auto_start(false)
             .bind_stream(PortId::try_new("out")?, StreamId::try_new("mapper/out")?),
@@ -239,14 +239,14 @@ fn relabel() -> serde_json::Value {
 
 fn middleware() -> (&'static str, &'static str, serde_json::Value) {
     (
-        "drasi_transformer_middleware",
+        "drasi_continuous_middleware",
         "drasi.standard/stateful-middleware",
         relabel(),
     )
 }
 
 fn view() -> (&'static str, &'static str, serde_json::Value) {
-    ("drasi_transformer_view", "drasi.standard/view", relabel())
+    ("drasi_continuous_view", "drasi.standard/view", relabel())
 }
 
 /// Each item is a point in two sets that intersects only itself, so it has
@@ -254,7 +254,7 @@ fn view() -> (&'static str, &'static str, serde_json::Value) {
 fn geometry() -> (&'static str, &'static str, serde_json::Value) {
     let point = json!({"type":"point","x":"amount","y":"id"});
     (
-        "drasi_transformer_geometry",
+        "drasi_continuous_geometry",
         "drasi.standard/geometry",
         json!({
             "sets":[{"name":"left","label":"items","geometry":point},

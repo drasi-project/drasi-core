@@ -288,7 +288,7 @@ impl QueryApi {
             #[cfg(test)]
             QueryApiOutput::Local(_) => {
                 anyhow::bail!(
-                    "linked queries bind their configuration on the executing transformer"
+                    "linked queries bind their configuration on the executing continuous model"
                 )
             }
         };

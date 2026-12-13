@@ -5,7 +5,7 @@
 # Note: component UUID, sourceId and host-setting notes as in observability.follow.yaml. This scenario
 #   requires metrics without exclusions (the program refuses otherwise) and turns on handled-branch
 #   latency measurement with its default limits.
-# Note: no transformer: the source feeds the query directly, and the query's output fans out to two
+# Note: no continuous model: the source feeds the query directly, and the query's output fans out to two
 #   callback reactions whose pipes have capacity 2 (the source-to-query pipe keeps 32).
 # Note: the query is built by the query plugin's authoring factory (in-memory index provider,
 #   outbox_capacity 32) and connected by data edges only: bootstrap: none.
@@ -29,7 +29,7 @@ sources:
     config:
       host: 127.0.0.1
       port: ${env:HTTP_PORT:-19090}
-transformers:
+continuousModels:
   http-query:
     kind: drasi.query/indexed
     inputs: [http]

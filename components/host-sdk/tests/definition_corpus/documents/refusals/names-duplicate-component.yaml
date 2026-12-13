@@ -1,7 +1,7 @@
 # One name in two role sections.
-# expect: transformers.orders :: orders
+# expect: continuousModels.orders :: orders
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   orders: {kind: application}

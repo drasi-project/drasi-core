@@ -147,7 +147,7 @@ pub enum QueryLanguage {
 /// version: 1
 /// sources:
 ///   my-source: {kind: application}
-/// transformers:
+/// continuousModels:
 ///   my-query:
 ///     kind: drasi.query/indexed
 ///     inputs: [my-source]
@@ -163,7 +163,8 @@ pub enum QueryLanguage {
 /// # Validation
 ///
 /// Call [`validate()`](DrasiLibConfig::validate) to check the timeouts, the
-/// uniqueness of query IDs and names, and each query's declarations.
+/// uniqueness of continuous model IDs and names, and each Continuous
+/// Query's declarations.
 /// Components are validated when they are added.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -202,9 +203,9 @@ pub struct DrasiLibConfig {
     /// Coordinate a finite same-graph feedback drain before whole-graph stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feedback_shutdown: bool,
-    /// Query declarations.
+    /// Continuous models of every kind, Continuous Queries included.
     #[serde(default)]
-    pub queries: Vec<QueryConfig>,
+    pub continuous_models: Vec<super::ContinuousModelConfig>,
 }
 
 impl Default for DrasiLibConfig {
@@ -220,7 +221,7 @@ impl Default for DrasiLibConfig {
             resource_construction_timeout_ms: None,
             cleanup_timeout_ms: None,
             feedback_shutdown: false,
-            queries: Vec::new(),
+            continuous_models: Vec::new(),
         }
     }
 }
@@ -716,21 +717,31 @@ impl DrasiLibConfig {
                 );
             }
         }
-        // Validate unique query ids
-        let mut query_ids = std::collections::HashSet::new();
-        let mut query_names = std::collections::HashSet::new();
-        for query in &self.queries {
-            if let Some(id) = &query.id {
-                if !query_ids.insert(id) {
-                    return Err(anyhow::anyhow!("Duplicate query id: '{id}'"));
+        let mut ids = std::collections::HashSet::new();
+        let mut names = std::collections::HashSet::new();
+        for model in &self.continuous_models {
+            let id = match model {
+                super::ContinuousModelConfig::Query(query) => query.id.as_ref(),
+                super::ContinuousModelConfig::Entry(entry) => entry.entry.id.as_ref(),
+            };
+            if let Some(id) = id {
+                if !ids.insert(id.to_string()) {
+                    return Err(anyhow::anyhow!("Duplicate continuous model id: '{id}'"));
                 }
             }
-            if !query_names.insert(&query.name) {
-                return Err(anyhow::anyhow!("Duplicate query name: '{}'", query.name));
+            if !names.insert(model.name()) {
+                return Err(anyhow::anyhow!(
+                    "Duplicate continuous model name: '{}'",
+                    model.name()
+                ));
             }
         }
 
-        for query in &self.queries {
+        for query in self
+            .continuous_models
+            .iter()
+            .filter_map(super::ContinuousModelConfig::as_query)
+        {
             query.check_declarations()?;
         }
 

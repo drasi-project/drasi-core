@@ -5,7 +5,7 @@ version: 1
 sources:
   orders: {kind: application}
   shipments: {kind: application}
-transformers:
+continuousModels:
   ordered:
     kind: drasi.lib/source-time-merge
     inputs: [orders, shipments]

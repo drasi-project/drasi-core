@@ -19,7 +19,7 @@ storage:
 sources:
   feed: {kind: test/restartable}
   other: {kind: test/restartable}
-transformers:
+continuousModels:
   upper:
     kind: test/fingerprinted
     inputs: [feed]

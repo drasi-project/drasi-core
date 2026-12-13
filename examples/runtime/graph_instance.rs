@@ -31,7 +31,7 @@ fn component_id(value: u128) -> ComponentId {
 
 /// The query plugin's query factory.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .query_factory()
 }
 
@@ -156,7 +156,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
     );
 
     drasi
-        .stop_query_by_name(
+        .stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("observer").expect("fixture component name"),
         )
         .await?;
@@ -172,7 +172,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
     let result = tokio::time::timeout(Duration::from_secs(5), next(&mut primary)).await??;
     println!("With the observer query stopped: {:?}", result.results);
     drasi
-        .start_query_by_name(
+        .start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("observer").expect("fixture component name"),
         )
         .await?;

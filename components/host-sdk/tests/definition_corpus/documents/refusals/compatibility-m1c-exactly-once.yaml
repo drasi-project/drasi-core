@@ -8,7 +8,7 @@ storage:
   durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
 sources:
   orders: {kind: application, admission: {storage: durable}}
-transformers:
+continuousModels:
   big:
     kind: drasi.query/indexed
     inputs: [orders]

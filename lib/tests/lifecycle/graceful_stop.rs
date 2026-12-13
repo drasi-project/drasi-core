@@ -356,7 +356,7 @@ mod durable {
         }
     }
     #[async_trait]
-    impl Transformer for Continuation {
+    impl ContinuousModel for Continuation {
         async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
             self.pending = true;
             Ok(vec![output(root(
@@ -428,7 +428,7 @@ mod durable {
                 descriptor: descriptor(&component(77), &[], &["out"]),
                 input: events,
             }))
-            .fixture_transformer(Box::new(Continuation {
+            .fixture_model(Box::new(Continuation {
                 descriptor: descriptor(&component(429), &["in"], &["out"]),
                 gate: gate.clone(),
                 query,

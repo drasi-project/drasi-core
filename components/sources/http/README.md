@@ -1,7 +1,7 @@
 # HTTP source
 
 `drasi-source-http` provides `drasi.network/http-source`
-(implementation `1`, configuration version `1`, plugin ABI 0.2). It accepts
+(implementation `1`, configuration version `1`, plugin ABI 0.3). It accepts
 graph changes over HTTP, through standard event routes or configured webhook
 routes, and emits them on its `out` port as `GraphChangeCodec` envelopes.
 

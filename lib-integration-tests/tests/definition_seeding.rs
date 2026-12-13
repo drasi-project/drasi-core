@@ -42,7 +42,7 @@ storage:
   history: {kind: memory, config: {enableArchive: true}}
 sources:
   orders: {kind: application, description: Orders from the program.}
-transformers:
+continuousModels:
   relay: {kind: application, inputs: [orders]}
 reactions:
   audit: {kind: application, completion: accepted, inputs: [relay], storage: history}
@@ -79,7 +79,7 @@ impl Calls {
     }
 }
 
-/// A transformer that forwards one record per input on its own stream.
+/// A continuous model that forwards one record per input on its own stream.
 struct Relay {
     descriptor: ComponentDescriptor,
     stream: StreamId,
@@ -97,7 +97,7 @@ impl Component for Relay {
 }
 
 #[async_trait]
-impl Transformer for Relay {
+impl ContinuousModel for Relay {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let sequence = input.envelope.system().sequence();
         let envelope = GraphChangeCodec::encode_change(
@@ -157,7 +157,7 @@ fn with_reaction_named(
         .with_application_component("relay", move |context: ApplicationContext| {
             relay.record(&context);
             let stream = context.stream("out").context("the relay's stream")?.clone();
-            Ok(ConstructedComponent::transformer(Box::new(Relay {
+            Ok(ConstructedComponent::continuous_model(Box::new(Relay {
                 descriptor: context.descriptor().clone(),
                 stream,
             })))

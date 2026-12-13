@@ -23,7 +23,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 2500
-transformers:
+continuousModels:
   customer-orders:
     kind: drasi.query/indexed
     inputs: [customer-service, order-service]

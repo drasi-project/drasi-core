@@ -10,8 +10,8 @@ version: 1
 sources:
   orders: {kind: test/feed}
   stock: {kind: test/feed}
-transformers:
-  late: {kind: test/transformer, inputs: [orders]}
+continuousModels:
+  late: {kind: test/model, inputs: [orders]}
 "#;
 
 #[test]
@@ -31,8 +31,8 @@ sources:
   orders: {{kind: test/feed}}
   inventory: {{kind: test/feed, id: {stock}}}
   returns: {{kind: test/feed}}
-transformers:
-  late: {{kind: test/transformer, inputs: [orders, inventory]}}
+continuousModels:
+  late: {{kind: test/model, inputs: [orders, inventory]}}
 "#
         ),
         Some(&current),

@@ -18,7 +18,7 @@
 //! reads from a definition are deferred. The built-in kinds' slots are bound
 //! as 4.5 says for each kind; a transaction's steps resolve among the
 //! registered factories; a durable time merge, middleware
-//! transformer or transaction is read only through durable `qos` pipes.
+//! continuous model or transaction is read only through durable `qos` pipes.
 //!
 //! Environment and parameter references are resolved with the values of
 //! this run before anything is compiled; the compiled state holds the
@@ -204,7 +204,7 @@ impl<'a> CompileContext<'a> {
 /// # Errors
 ///
 /// Returns every problem found, each at its place in the document, for
-/// example `transformers.late-orders.config.query`.
+/// example `continuousModels.late-orders.config.query`.
 pub fn compile(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
@@ -747,7 +747,7 @@ pub(super) struct Compiler<'d, 'c> {
     dependencies: BTreeMap<g::ResourceId, BTreeMap<g::ResourceId, g::ResourceRole>>,
     /// The components DrasiLib generated, with their stored form.
     generated: Vec<g::DesiredComponent>,
-    /// Components with `waitForReaders`.
+    /// Components with `waitForSubscribers`.
     readiness: BTreeSet<g::ComponentId>,
     /// Components whose `scheduling` slot is bound, with its entry; each is
     /// served by a generated scheduled source.
@@ -968,7 +968,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 for (key, store) in [
                     ("sources", &roles.sources),
                     ("bootstrapProviders", &roles.bootstrap_providers),
-                    ("transformers", &roles.transformers),
+                    ("continuousModels", &roles.continuous_models),
                     ("reactions", &roles.reactions),
                     ("services", &roles.services),
                 ] {
@@ -1017,7 +1017,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             Some(StorageDefault::ByRole(roles)) => match section {
                 RoleSection::Sources => roles.sources.clone(),
                 RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
-                RoleSection::Transformers => roles.transformers.clone(),
+                RoleSection::ContinuousModels => roles.continuous_models.clone(),
                 RoleSection::Reactions => roles.reactions.clone(),
                 RoleSection::Services => roles.services.clone(),
             }
@@ -1918,8 +1918,8 @@ fn authored_fields(entry: &ComponentEntry) -> BTreeSet<AuthoredField> {
         (entry.auto_start.is_some(), AuthoredField::AutoStart),
         (entry.input_merge.is_some(), AuthoredField::InputMerge),
         (
-            entry.wait_for_readers.is_some(),
-            AuthoredField::WaitForReaders,
+            entry.wait_for_subscribers.is_some(),
+            AuthoredField::WaitForSubscribers,
         ),
         (
             entry.bootstrap == Some(super::BootstrapEntry::Mode(super::BootstrapMode::Inputs)),

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Source, transformer, reaction, snapshot consumer and service roles of a plugin component.
+//! Source, continuous model, reaction, snapshot consumer and service roles of a plugin component.
 
 use super::*;
 
@@ -53,7 +53,7 @@ impl EnvelopeSource for PluginComponentProxy {
     }
 }
 #[async_trait]
-impl Transformer for PluginComponentProxy {
+impl ContinuousModel for PluginComponentProxy {
     fn processing_context(&self) -> Option<ExecutionContext> {
         self.telemetry_binding
             .as_ref()
@@ -76,7 +76,7 @@ impl Transformer for PluginComponentProxy {
             None => {
                 anyhow::ensure!(
                     bindings.destinations().is_empty(),
-                    "transformer does not track durable output destinations"
+                    "continuous model does not track durable output destinations"
                 );
             }
         }

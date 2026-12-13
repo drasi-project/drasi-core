@@ -52,7 +52,7 @@ async fn interrupt_provider(replace: bool) -> anyhow::Result<()> {
     let mut reader = BootstrapSessionReader::new(ports.clone(), input.clone());
     let request = BootstrapRequest {
         session: reader.session(),
-        consumer,
+        subscriber: consumer,
         input_port: input.input_port,
         output_port: input.producer.port,
         persistent: false,
@@ -247,7 +247,7 @@ async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> a
         let mut reader = BootstrapSessionReader::new(ports.clone(), input.clone());
         let request = BootstrapRequest {
             session: reader.session(),
-            consumer: consumer.clone(),
+            subscriber: consumer.clone(),
             input_port: input.input_port.clone(),
             output_port: input.producer.port.clone(),
             persistent: true,

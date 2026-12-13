@@ -37,7 +37,7 @@ sources:
 bootstrapProviders:
   my-postgres-bootstrap:
     kind: drasi.postgres/coordinated-changes-bootstrap
-transformers:
+continuousModels:
   all-messages:
     kind: drasi.query/indexed
     id: 67ff1d64-e938-4a9b-b80e-074666bdef95

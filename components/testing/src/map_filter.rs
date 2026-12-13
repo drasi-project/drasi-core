@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The map-filter (`drasi.test/map-filter`): a stateless transformer. It
+//! The map-filter (`drasi.test/map-filter`): a stateless continuous model. It
 //! passes the changes of the elements whose ID is `k<n>` with
 //! `n mod modulus = remainder`, relabels them with `label` and multiplies
 //! their `value` property by `scale`. Elements keep their identity. It keeps
@@ -30,14 +30,14 @@ use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
-    PluginComponent, PluginManagement, PluginTransformer, ServiceBindings,
+    PluginComponent, PluginContinuousModel, PluginManagement, ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::script;
 
-/// The transformer's factory kind.
+/// The continuous model's factory kind.
 pub const TEST_MAP_FILTER: &str = "drasi.test/map-filter";
 
 pub(crate) fn definition() -> Schema {
@@ -66,7 +66,7 @@ pub(crate) fn definition() -> Schema {
             "scale",
             Integer,
             true,
-            "Multiplies the value property. A change restarts the transformer.",
+            "Multiplies the value property. A change restarts the continuous model.",
         )
         .minimum(i64::MIN)
         .maximum(i64::MAX as u64)
@@ -75,7 +75,7 @@ pub(crate) fn definition() -> Schema {
             "label",
             String,
             true,
-            "The label of every output element. A change recreates the transformer.",
+            "The label of every output element. A change recreates the continuous model.",
         )
         .change(ChangeClass::Runtime),
     ])
@@ -242,7 +242,7 @@ impl PluginManagement for MapFilter {
 }
 
 #[async_trait]
-impl PluginTransformer for MapFilter {
+impl PluginContinuousModel for MapFilter {
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             input.port == PortId::input(),
@@ -308,14 +308,14 @@ impl PluginTransformer for MapFilter {
     }
 }
 
-/// Creates [`TEST_MAP_FILTER`] transformers.
-pub struct MapFilterTransformerFactory;
+/// Creates [`TEST_MAP_FILTER`] continuous models.
+pub struct MapFilterModelFactory;
 
-impl Factory for MapFilterTransformerFactory {
+impl Factory for MapFilterModelFactory {
     /// Outputs carry a producer identity that is new on every construction.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         MapFilterConfig::parse(&request.request.configuration)?;
-        Ok(request.volatile_transformer())
+        Ok(request.volatile_continuous_model())
     }
 
     fn configuration(&self) -> Schema {
@@ -323,14 +323,14 @@ impl Factory for MapFilterTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(TEST_MAP_FILTER, &definition())
+        FactoryMetadata::continuous_model(TEST_MAP_FILTER, &definition())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
                 ..Capabilities::default()
             })
             .with_record_namespace(RecordNamespace::FromInput)
-            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_continuous_model())
     }
 
     fn create(
@@ -339,7 +339,7 @@ impl Factory for MapFilterTransformerFactory {
         _control: ControlSender,
         _services: ServiceBindings,
     ) -> Result<CreatedComponent> {
-        Ok(Component::Transformer(Box::new(MapFilter {
+        Ok(Component::ContinuousModel(Box::new(MapFilter {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             config: MapFilterConfig::parse(&request.configuration)?,
             sequence: 0,

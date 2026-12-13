@@ -866,7 +866,7 @@ fn relay_descriptor(id: u128) -> ComponentDescriptor {
     .expect("relay descriptor")
 }
 
-/// A stateless transformer whose output gives its input's starting state,
+/// A stateless continuous model whose output gives its input's starting state,
 /// read through it.
 struct Relay {
     descriptor: ComponentDescriptor,
@@ -887,7 +887,7 @@ impl Component for Relay {
 }
 
 #[async_trait]
-impl Transformer for Relay {
+impl ContinuousModel for Relay {
     async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -925,7 +925,7 @@ async fn binding_follows_the_relay_of_starting_state() {
             );
         for relay in 2..2 + relays {
             builder = builder
-                .transformer(
+                .continuous_model(
                     name(&format!("relay-{relay}")),
                     Box::new(Relay {
                         descriptor: relay_descriptor(relay),

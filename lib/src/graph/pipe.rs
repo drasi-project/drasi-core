@@ -182,7 +182,7 @@ impl Delivery {
         &self.envelope
     }
 
-    /// The host retains the handle separately while invoking a reaction/transformer;
+    /// The host retains the handle separately while invoking a reaction or continuous model;
     /// neither processing success nor dropping the handle implicitly completes it.
     pub fn into_parts(
         self,

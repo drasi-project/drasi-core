@@ -531,7 +531,7 @@ async fn ready_output_burst_fairness() {
                 &[1],
             ))],
         )))
-        .fixture_transformer(Box::new(PluginTransform::new(
+        .fixture_model(Box::new(PluginTransform::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
                 .expect("fixture UUID"),
             |_| {
@@ -679,14 +679,14 @@ async fn stop_ready_source() {
 
 both_tokio_flavors!(ready_source_control_commands, stop_ready_source);
 
-struct ContinuingTransformer {
+struct ContinuingModel {
     descriptor: ComponentDescriptor,
     remaining: usize,
     progressed: Arc<AtomicUsize>,
 }
 
 #[async_trait]
-impl Component for ContinuingTransformer {
+impl Component for ContinuingModel {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -697,7 +697,7 @@ impl Component for ContinuingTransformer {
 }
 
 #[async_trait]
-impl Transformer for ContinuingTransformer {
+impl ContinuousModel for ContinuingModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.remaining = 4096;
         Ok(vec![])
@@ -726,7 +726,7 @@ async fn stop_ready_continuation() {
                 &[1],
             ))],
         )))
-        .fixture_transformer(Box::new(ContinuingTransformer {
+        .fixture_model(Box::new(ContinuingModel {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
                     .expect("fixture UUID"),
@@ -842,7 +842,7 @@ async fn independent_activation() {
                 &[7],
             ))],
         ))
-        .fixture_transformer(Box::new(transform))
+        .fixture_model(Box::new(transform))
         .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
@@ -1613,12 +1613,12 @@ async fn explicit_failure_propagation_stops_only_its_dependent_closure() {
     );
 }
 
-struct FailingTransformer {
+struct FailingModel {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl Component for FailingTransformer {
+impl Component for FailingModel {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1629,7 +1629,7 @@ impl Component for FailingTransformer {
 }
 
 #[async_trait]
-impl Transformer for FailingTransformer {
+impl ContinuousModel for FailingModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::bail!("the consumer cannot process its input")
     }
@@ -1649,7 +1649,7 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
             producer.clone(),
             vec![output(root(&producer_id, "fenced", 1, &[7]))],
         ))
-        .fixture_transformer(Box::new(FailingTransformer {
+        .fixture_model(Box::new(FailingModel {
             descriptor: descriptor(&consumer_id, &["in"], &["out"]),
         }))
         .fixture_source(source(&other_id, Arc::new(Calls::default()), vec![]))

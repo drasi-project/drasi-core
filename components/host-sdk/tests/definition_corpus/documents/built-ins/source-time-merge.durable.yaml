@@ -8,7 +8,7 @@ storage:
 sources:
   orders: {kind: application, admission: {storage: main}}
   shipments: {kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   ordered:
     kind: drasi.lib/source-time-merge
     inputs: [orders, shipments]

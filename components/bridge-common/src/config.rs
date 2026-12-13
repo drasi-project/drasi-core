@@ -41,7 +41,7 @@ pub enum Profile {
 /// authority declaration over graph element namespaces
 /// (`ElementReference::namespace`), not an instruction to modify a business ID.
 ///
-/// Source, query and transformer outputs are the same graph data, so one list
+/// Source, query and continuous model outputs are the same graph data, so one list
 /// covers physical source namespaces and derived output dataset namespaces
 /// (`drasi.output/<hash>`). An entry ending in `/` is a prefix that needs at
 /// least one more character; any other entry is one exact namespace.

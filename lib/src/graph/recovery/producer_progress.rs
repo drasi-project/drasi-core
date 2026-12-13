@@ -133,7 +133,7 @@ pub(in crate::graph) struct PositionedInput {
 
 /// How a producer relates to the replay progress carried by its outputs.
 ///
-/// Sources originate progress; transformers declare whether their outputs
+/// Sources originate progress; continuous models declare whether their outputs
 /// originate or relay it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProducerBoundary {
@@ -143,7 +143,7 @@ pub(crate) enum ProducerBoundary {
 
 impl ProducerBoundary {
     pub(crate) fn of(node: &crate::graph::NodeSnapshot) -> Self {
-        if node.role != crate::graph::ComponentRole::Transformer {
+        if node.role != crate::graph::ComponentRole::ContinuousModel {
             return Self::Origin;
         }
         match node
@@ -881,15 +881,15 @@ mod tests {
         );
         assert_eq!(
             ProducerBoundary::of(&node(
-                crate::graph::ComponentRole::Transformer,
-                Some(crate::graph::ComponentSemanticKind::Query),
+                crate::graph::ComponentRole::ContinuousModel,
+                Some(crate::graph::ComponentSemanticKind::ContinuousQuery),
                 None,
             )),
             ProducerBoundary::Relay
         );
         assert_eq!(
             ProducerBoundary::of(&node(
-                crate::graph::ComponentRole::Transformer,
+                crate::graph::ComponentRole::ContinuousModel,
                 None,
                 Some(crate::graph::OutputProgress::Origin),
             )),

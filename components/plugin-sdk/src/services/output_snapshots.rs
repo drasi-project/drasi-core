@@ -4,7 +4,7 @@
 //! Host-provided read capability over graph output snapshots.
 //!
 //! A component names one real output endpoint (component and port) of a source,
-//! transformer or query. The host answers with the output's logical position
+//! continuous model or query. The host answers with the output's logical position
 //! (producer epoch and sequence), dataset and declared schema, then streams the
 //! full-image records one bounded call at a time. Typed read outcomes (absent
 //! capability, unknown output, not ready, retired) arrive as

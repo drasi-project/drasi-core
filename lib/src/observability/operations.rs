@@ -124,30 +124,30 @@ impl ObservedOperation {
             Self::Send => "pipe.send",
             Self::Transform | Self::Continue
                 if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::Query) =>
+                    == Some(ComponentSemanticKind::ContinuousQuery) =>
             {
                 "query.process"
             }
             Self::Transform | Self::Continue
                 if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::Transformer) =>
+                    == Some(ComponentSemanticKind::ContinuousModel) =>
             {
-                "transformer.process"
+                "continuous_model.process"
             }
             Self::Transform | Self::Continue => "component.process",
             Self::Handle => "reaction.handle",
             Self::HandleBatch => "reaction.handle_batch",
             Self::Confirm
                 if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::Query) =>
+                    == Some(ComponentSemanticKind::ContinuousQuery) =>
             {
                 "query.confirm_outputs"
             }
             Self::Confirm
                 if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::Transformer) =>
+                    == Some(ComponentSemanticKind::ContinuousModel) =>
             {
-                "transformer.confirm_outputs"
+                "continuous_model.confirm_outputs"
             }
             Self::Confirm => "component.confirm_outputs",
             Self::Acknowledge => "pipe.acknowledge",
@@ -197,10 +197,15 @@ impl ObservedOperation {
         match self {
             Self::Start | Self::Stop | Self::Reconfigure => true,
             Self::Next | Self::Publish => role == ComponentRole::Source,
-            Self::Transform | Self::Continue | Self::Confirm => role == ComponentRole::Transformer,
+            Self::Transform | Self::Continue | Self::Confirm => {
+                role == ComponentRole::ContinuousModel
+            }
             Self::Handle | Self::HandleBatch => role == ComponentRole::Reaction,
             Self::Acknowledge => {
-                matches!(role, ComponentRole::Transformer | ComponentRole::Reaction)
+                matches!(
+                    role,
+                    ComponentRole::ContinuousModel | ComponentRole::Reaction
+                )
             }
             Self::Run => role == ComponentRole::Service,
             Self::ServiceWork => role == ComponentRole::Service,
@@ -351,7 +356,7 @@ impl ComponentObservations {
             {
                 let role = config.scope().and_then(TelemetryScope::role);
                 let supported = match completion {
-                    "transformed" => matches!(role, Some(ComponentRole::Transformer)),
+                    "transformed" => matches!(role, Some(ComponentRole::ContinuousModel)),
                     "handled" => {
                         role == Some(ComponentRole::Reaction)
                             || config.scope().and_then(TelemetryScope::semantic_kind)
@@ -368,7 +373,7 @@ impl ComponentObservations {
             }
             if matches!(
                 config.scope().and_then(TelemetryScope::role),
-                Some(ComponentRole::Source | ComponentRole::Transformer)
+                Some(ComponentRole::Source | ComponentRole::ContinuousModel)
             ) {
                 outputs = counter(
                     drasi_contracts::telemetry::metric_names::COMPONENT_OUTPUTS_EMITTED,
@@ -453,7 +458,7 @@ impl ComponentObservations {
         if !self.config.policy().metrics_enabled()
             || self.query.get().is_some()
             || self.config.scope().and_then(TelemetryScope::semantic_kind)
-                != Some(drasi_contracts::ComponentSemanticKind::Query)
+                != Some(drasi_contracts::ComponentSemanticKind::ContinuousQuery)
         {
             return Ok(());
         }
@@ -1379,9 +1384,9 @@ fn operation_span(
             span!("query.process")
         }
         ObservedOperation::Transform | ObservedOperation::Continue
-            if operation.span_name(scope) == Some("transformer.process") =>
+            if operation.span_name(scope) == Some("continuous_model.process") =>
         {
-            span!("transformer.process")
+            span!("continuous_model.process")
         }
         ObservedOperation::Transform | ObservedOperation::Continue => span!("component.process"),
         ObservedOperation::Handle => span!("reaction.handle"),
@@ -1392,9 +1397,9 @@ fn operation_span(
             span!("query.confirm_outputs")
         }
         ObservedOperation::Confirm
-            if operation.span_name(scope) == Some("transformer.confirm_outputs") =>
+            if operation.span_name(scope) == Some("continuous_model.confirm_outputs") =>
         {
-            span!("transformer.confirm_outputs")
+            span!("continuous_model.confirm_outputs")
         }
         ObservedOperation::Confirm => span!("component.confirm_outputs"),
         ObservedOperation::Acknowledge => span!("pipe.acknowledge"),

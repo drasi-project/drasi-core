@@ -44,11 +44,11 @@ pub(super) unsafe extern "C" fn supports_query_factory(
         let supported = factory.supports_query_instrumentation();
         let metadata = &state.plugin.definition.metadata.factories[state.index];
         if supported
-            && (metadata.role != ComponentRole::Transformer
-                || metadata.semantic_kind() != ComponentSemanticKind::Query)
+            && (metadata.role != ComponentRole::ContinuousModel
+                || metadata.semantic_kind() != ComponentSemanticKind::ContinuousQuery)
         {
             return Err(Failure::protocol(
-                "query instrumentation requires a semantic query transformer",
+                "query instrumentation requires a semantic Continuous Query",
             ));
         }
         // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
@@ -219,7 +219,7 @@ pub(super) fn start_contextual_operation(
             instance.factory.role == drasi_contracts::ComponentRole::Source && !instance.admission
         }
         TRANSFORM | DELIVERY_COMPLETED => {
-            instance.factory.role == drasi_contracts::ComponentRole::Transformer
+            instance.factory.role == drasi_contracts::ComponentRole::ContinuousModel
         }
         HANDLE => instance.factory.role == drasi_contracts::ComponentRole::Reaction,
         HANDLE_BATCH => instance.batching,

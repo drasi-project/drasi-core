@@ -25,13 +25,13 @@ sources:
       tables: [orders]
       persistent: true
   shipments: {kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   late-orders:
     kind: drasi.query/indexed
     storage: main
     publication: nonAtomic
     inputMerge: eventTime
-    waitForReaders: true
+    waitForSubscribers: true
     inputs: [orders, shipments]
     config:
       query: MATCH (o:orders) WHERE o.status = 'late' RETURN o.id AS id

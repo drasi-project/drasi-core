@@ -67,7 +67,7 @@ fn named_component(name: &str) -> ComponentId {
         "reaction" => 2_018,
         "dynamic-source" => 1019,
         "dynamic-reaction" => 1020,
-        "transformer" => 431,
+        "model" => 431,
         "output" => 101,
         "service" => 432,
         "first" => 451,
@@ -360,7 +360,11 @@ fn subscription_graph() -> Graph {
     ));
     for (id, kind, semantic_kind) in [
         ("public-source", "source", ComponentSemanticKind::Source),
-        ("public-query", "query", ComponentSemanticKind::Query),
+        (
+            "public-query",
+            "query",
+            ComponentSemanticKind::ContinuousQuery,
+        ),
         (
             "public-reaction",
             "reaction",
@@ -579,11 +583,11 @@ fn descriptor_semantic_metadata_is_optional_and_part_of_descriptor_equality() {
             original
         );
         for (kind, serialized) in [
-            (ComponentSemanticKind::Source, "Source"),
-            (ComponentSemanticKind::Transformer, "Transformer"),
-            (ComponentSemanticKind::Query, "Query"),
-            (ComponentSemanticKind::Reaction, "Reaction"),
-            (ComponentSemanticKind::Service, "Service"),
+            (ComponentSemanticKind::Source, "source"),
+            (ComponentSemanticKind::ContinuousModel, "continuousModel"),
+            (ComponentSemanticKind::ContinuousQuery, "continuousQuery"),
+            (ComponentSemanticKind::Reaction, "reaction"),
+            (ComponentSemanticKind::Service, "service"),
         ] {
             let annotated = original.clone().with_semantic_kind(kind);
             assert_eq!(annotated.semantic_kind(), Some(kind));
@@ -620,7 +624,7 @@ fn descriptor_semantic_metadata_is_optional_and_part_of_descriptor_equality() {
 fn explicit_semantic_metadata_is_independent_of_construction_and_survives_import() {
     let cases = [
         ("source", ComponentSemanticKind::Source),
-        ("query", ComponentSemanticKind::Query),
+        ("query", ComponentSemanticKind::ContinuousQuery),
         ("reaction", ComponentSemanticKind::Reaction),
     ];
     let mut builder = Graph::builder("explicit-semantics");
@@ -857,7 +861,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             .contains_key(&subscription("public-source", "control-only")));
         for (id, kind) in [
             ("public-source", ComponentSemanticKind::Source),
-            ("public-query", ComponentSemanticKind::Query),
+            ("public-query", ComponentSemanticKind::ContinuousQuery),
             ("public-reaction", ComponentSemanticKind::Reaction),
         ] {
             let GraphEntity::Component(node) =
@@ -1123,7 +1127,12 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
             ComponentSemanticKind::Source,
             true,
         ),
-        ("public-query", "query", ComponentSemanticKind::Query, false),
+        (
+            "public-query",
+            "query",
+            ComponentSemanticKind::ContinuousQuery,
+            false,
+        ),
         (
             "public-reaction",
             "reaction",
@@ -1185,11 +1194,11 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
         );
         assert_eq!(
             node.get_property("role"),
-            &ElementValue::String(Arc::from("Service"))
+            &ElementValue::String(Arc::from("service"))
         );
         assert_eq!(
             node.get_property("kind"),
-            &ElementValue::String(Arc::from(format!("{expected_kind:?}")))
+            &ElementValue::String(Arc::from(expected_kind.as_str()))
         );
         assert_eq!(
             node.get_property("pluginId"),
@@ -1516,7 +1525,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
     {
         assert_eq!(
             node.get_property("kind"),
-            &ElementValue::String(Arc::from("Service"))
+            &ElementValue::String(Arc::from("service"))
         );
     }
     for marker in [
@@ -1580,18 +1589,18 @@ fn semantic_kinds_follow_declared_execution_roles() {
                 .expect("fixture UUID"),
             vec![],
         )))
-        .fixture_transformer(Box::new(PluginTransform::new(
+        .fixture_model(Box::new(PluginTransform::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001af")
                 .expect("fixture UUID"),
             |_| Ok(vec![]),
         )))
-        .fixture_transformer(Box::new(
+        .fixture_model(Box::new(
             PluginTransform::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                     .expect("fixture UUID"),
                 |_| Ok(vec![]),
             )
-            .with_semantic_kind(ComponentSemanticKind::Query)
+            .with_semantic_kind(ComponentSemanticKind::ContinuousQuery)
             .with_output_progress(OutputProgress::Origin),
         ))
         .fixture_reaction(Box::new(CollectReaction::new(
@@ -1606,9 +1615,7 @@ fn semantic_kinds_follow_declared_execution_roles() {
                 .expect("fixture UUID"),
             None,
         ));
-    for (producer, consumer) in
-        [("source", "transformer"), ("transformer", "query"), ("query", "output")]
-    {
+    for (producer, consumer) in [("source", "model"), ("model", "query"), ("query", "output")] {
         builder = builder
             .bind_stream(
                 endpoint(&named_component(producer), "out"),
@@ -1628,14 +1635,14 @@ fn semantic_kinds_follow_declared_execution_roles() {
             ComponentSemanticKind::Source,
         ),
         (
-            "transformer",
-            ComponentRole::Transformer,
-            ComponentSemanticKind::Transformer,
+            "model",
+            ComponentRole::ContinuousModel,
+            ComponentSemanticKind::ContinuousModel,
         ),
         (
             "query",
-            ComponentRole::Transformer,
-            ComponentSemanticKind::Query,
+            ComponentRole::ContinuousModel,
+            ComponentSemanticKind::ContinuousQuery,
         ),
         (
             "output",
@@ -1687,12 +1694,15 @@ fn semantic_kinds_follow_declared_execution_roles() {
         construction: ComponentConstruction::Factory(specification),
     };
     let serialized = serde_json::to_value(&desired).expect("desired component");
-    assert_eq!(serialized["role"], "Transformer");
-    assert_eq!(serialized["descriptor"]["semantic_kind"], "Query");
+    assert_eq!(serialized["role"], "continuousModel");
+    assert_eq!(serialized["descriptor"]["semantic_kind"], "continuousQuery");
     assert_eq!(serialized["descriptor"]["output_progress"], "Origin");
-    assert_eq!(serialized["construction"]["Factory"]["role"], "Transformer");
+    assert_eq!(
+        serialized["construction"]["Factory"]["role"],
+        "continuousModel"
+    );
     let restored: DesiredComponent =
-        serde_json::from_value(serialized).expect("current query transformer");
+        serde_json::from_value(serialized).expect("current Continuous Query");
     assert_eq!(restored, desired);
 }
 

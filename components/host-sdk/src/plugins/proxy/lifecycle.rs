@@ -142,7 +142,7 @@ impl Component for PluginComponentProxy {
                     }));
                 }
             }
-            ComponentRole::Transformer => {
+            ComponentRole::ContinuousModel => {
                 if let Some((snapshot, replay)) = self
                     .metadata
                     .capabilities
@@ -252,7 +252,7 @@ impl Component for PluginComponentProxy {
             && self.bootstrap.is_none()
             && self.query_bootstrap.is_none();
         // Connected inputs, none of which carries initial state: an empty
-        // bootstrap initializes a transformer configured to bootstrap.
+        // bootstrap initializes a continuous model configured to bootstrap.
         let stateless_inputs = !unconnected
             && self.bootstrap.is_none()
             && self

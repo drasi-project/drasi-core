@@ -4,7 +4,7 @@
 use anyhow::Context;
 use drasi_lib::graph::{
     FactoryRegistry, RecordId, RecordImage, RecordValidationError, RecordValidator, Schema,
-    SchemaDescriptor, TransactionalTransformerFactory,
+    SchemaDescriptor, TransactionalContinuousModelFactory,
 };
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
@@ -172,11 +172,11 @@ impl PluginLibrary {
         })();
         result.map_err(crate::HostError::load)
     }
-    pub fn transactional_factories(&self) -> Vec<Arc<dyn TransactionalTransformerFactory>> {
+    pub fn transactional_factories(&self) -> Vec<Arc<dyn TransactionalContinuousModelFactory>> {
         self.factories
             .iter()
             .filter(|factory| factory.metadata().capabilities.transactional)
-            .map(|factory| factory.clone() as Arc<dyn TransactionalTransformerFactory>)
+            .map(|factory| factory.clone() as Arc<dyn TransactionalContinuousModelFactory>)
             .collect()
     }
 

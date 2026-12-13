@@ -325,11 +325,11 @@ the graph's processing traits in process; they are not plugins.
 Each `DrasiLib` owns one graph.
 
 Stockroom runs its queries through the continuous query plugin
-(`drasi-transformer-query`), loaded statically with
+(`drasi-continuous-query`), loaded statically with
 `PluginLibrary::from_definition`; `DrasiLib` has no built-in query runtime.
 Every application that runs queries registers the plugin's query factory with
 `with_query_factory`, `register_query_factory` or pipeline `query_factory`.
-The [query plugin guide](../../../components/transformers/query/README.md)
+The [query plugin guide](../../../components/continuous-models/query/README.md)
 shows both static plugin registration and dynamic loading. Both paths reuse
 the same Core evaluator and shared query implementation.
 
@@ -2149,7 +2149,7 @@ Use an event mapper for
 reshaping each event. If you need a *maintained* derived dataset (retracting
 outputs that stop matching a filter, or re-keying outputs), that is a different,
 stateful component: the
-[view transformer](../../../components/transformers/view/README.md).
+[view transformer](../../../components/continuous-models/view/README.md).
 Its `drasi.standard/view` factory reconstructs complete images, applies a
 pipeline of declared stateless middleware (decoder, map, parseJson, promote,
 relabel) and remembers the exact outputs to retract. Configure
@@ -2181,11 +2181,11 @@ and each is configured like the HTTP and SSE plugins earlier in this chapter:
 
 | Transformer | Factory | Maintains |
 |---|---|---|
-| [Arithmetic](../../../components/transformers/arithmetic/README.md) | `drasi.standard/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
-| [Policy](../../../components/transformers/policy/README.md) | `drasi.standard/policy` | One decision record per input element, evaluated by your Rego policy |
-| [Optimization](../../../components/transformers/optimization/README.md) | `drasi.standard/optimization` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
-| [Geometry](../../../components/transformers/geometry/README.md) | `drasi.standard/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
-| [View](../../../components/transformers/view/README.md) | `drasi.standard/view` | A retractable projection of its input, described above |
+| [Arithmetic](../../../components/continuous-models/arithmetic/README.md) | `drasi.standard/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
+| [Policy](../../../components/continuous-models/policy/README.md) | `drasi.standard/policy` | One decision record per input element, evaluated by your Rego policy |
+| [Optimization](../../../components/continuous-models/optimizer/README.md) | `drasi.standard/optimization` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
+| [Geometry](../../../components/continuous-models/geometry/README.md) | `drasi.standard/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
+| [View](../../../components/continuous-models/view/README.md) | `drasi.standard/view` | A retractable projection of its input, described above |
 
 Use a query when the calculation is a pattern over graph data, and one of
 these when it is a decision, a model or a geometric relation over the current
@@ -5478,7 +5478,7 @@ a stable ID, implementation identity, configuration version, and configuration.
 
 For example, the decoder and parser from Chapter 5 can be registered through
 `TransactionalTransformerRegistry::standard` and configured as two
-`drasi.lib/middleware-transformer` steps. Construction takes:
+`drasi.lib/middleware` steps. Construction takes:
 
 <!-- illustration: transaction-container -->
 ```rust
@@ -7488,7 +7488,7 @@ The [plugin SDK guide](../../../components/plugin-sdk/README.md)
 contains export and factory examples, and the
 [source](../../../components/sources/SOURCE-GUIDE.md),
 [reaction](../../../components/reactions/REACTION-GUIDE.md) and
-[transformer](../../../components/transformers/TRANSFORMER-GUIDE.md)
+[transformer](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md)
 standards state what a production component must do. Exact ABI layouts and
 signatures belong to those references, not to the application data model.
 
@@ -7834,7 +7834,7 @@ The kit constructs components without host services, so it exercises a
 factory's standalone path. Test services, the external system, security
 boundaries and every recovery claim separately. There is no kit for
 transformers; the
-[transformer standard](../../../components/transformers/TRANSFORMER-GUIDE.md#tests)
+[transformer standard](../../../components/continuous-models/CONTINUOUS-MODEL-GUIDE.md#tests)
 lists what each transformer's tests cover. The
 [source](../../../components/sources/SOURCE-GUIDE.md#tests)
 and [reaction](../../../components/reactions/REACTION-GUIDE.md#tests)
@@ -7894,14 +7894,14 @@ to the source it pairs with
 
 | Transformer | Factory | Use | Recovery |
 |---|---|---|---|
-| [Query](../../../components/transformers/query/README.md) | `drasi.query/indexed` | Cypher and GQL continuous queries, selected as in [Load trusted code at the host](#load-trusted-code-at-the-host) | Volatile with an in-memory index. With a persistent index, it commits indexes, results and retained output together by default, and replays unconfirmed output after a restart |
-| [Middleware](../../../components/transformers/middleware/README.md) | `drasi.standard/middleware` | `decoder`, `map`, `parseJson`, `promote` and `relabel` steps | Stateless; its current state is its input's, transformed on read |
-| [Stateful middleware](../../../components/transformers/middleware/README.md#stateful-middleware) | `drasi.standard/stateful-middleware` | The same steps, maintaining the transformed current state | The query's recovery: volatile in memory, or with a persistent index it commits state and retained output together and replays unconfirmed output after a restart |
-| [View](../../../components/transformers/view/README.md) | `drasi.standard/view` | A maintained projection that retracts outputs that stop matching | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, output associations and retained output together and replays unconfirmed output after a restart |
-| [Policy](../../../components/transformers/policy/README.md) | `drasi.standard/policy` | One Rego decision record per input element | Volatile, with memory-backed snapshots |
-| [Optimization](../../../components/transformers/optimization/README.md) | `drasi.standard/optimization` | A mixed-integer or linear model, re-solved in the background as inputs change | Volatile |
-| [Geometry](../../../components/transformers/geometry/README.md) | `drasi.standard/geometry` | Planar spatial relations between record sets | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
-| [Arithmetic](../../../components/transformers/arithmetic/README.md) | `drasi.standard/arithmetic` | An example numeric transformation | Volatile; can join the host's transaction |
+| [Query](../../../components/continuous-models/query/README.md) | `drasi.query/indexed` | Cypher and GQL continuous queries, selected as in [Load trusted code at the host](#load-trusted-code-at-the-host) | Volatile with an in-memory index. With a persistent index, it commits indexes, results and retained output together by default, and replays unconfirmed output after a restart |
+| [Middleware](../../../components/continuous-models/middleware/README.md) | `drasi.standard/middleware` | `decoder`, `map`, `parseJson`, `promote` and `relabel` steps | Stateless; its current state is its input's, transformed on read |
+| [Stateful middleware](../../../components/continuous-models/middleware/README.md#stateful-middleware) | `drasi.standard/stateful-middleware` | The same steps, maintaining the transformed current state | The query's recovery: volatile in memory, or with a persistent index it commits state and retained output together and replays unconfirmed output after a restart |
+| [View](../../../components/continuous-models/view/README.md) | `drasi.standard/view` | A maintained projection that retracts outputs that stop matching | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, output associations and retained output together and replays unconfirmed output after a restart |
+| [Policy](../../../components/continuous-models/policy/README.md) | `drasi.standard/policy` | One Rego decision record per input element | Volatile, with memory-backed snapshots |
+| [Optimization](../../../components/continuous-models/optimizer/README.md) | `drasi.standard/optimization` | A mixed-integer or linear model, re-solved in the background as inputs change | Volatile |
+| [Geometry](../../../components/continuous-models/geometry/README.md) | `drasi.standard/geometry` | Planar spatial relations between record sets | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
+| [Arithmetic](../../../components/continuous-models/arithmetic/README.md) | `drasi.standard/arithmetic` | An example numeric transformation | Volatile; can join the host's transaction |
 
 **Reactions**
 
@@ -8129,7 +8129,7 @@ The instance host's process tests run the definition above. From the
 `drasi-core` root on Linux or macOS:
 
 ```sh
-cargo build --locked --lib -p drasi-source-counter -p drasi-transformer-arithmetic -p drasi-reaction-capture --features dynamic-plugin
+cargo build --locked --lib -p drasi-source-counter -p drasi-continuous-arithmetic -p drasi-reaction-capture --features dynamic-plugin
 DRASI_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes -- --exact --test-threads=1
 ```
 

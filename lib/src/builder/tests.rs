@@ -111,7 +111,7 @@ async fn test_drasi_lib_builder_with_query_no_source() {
         .build()
         .await
         .unwrap();
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("query1").expect("fixture component name"),
         )
@@ -123,7 +123,7 @@ async fn test_drasi_lib_builder_with_query_no_source() {
     .await
     .unwrap();
 
-    let queries = core.list_queries().await.unwrap();
+    let queries = core.list_continuous_models().await.unwrap();
     assert_eq!(queries.len(), 1);
 }
 
@@ -162,7 +162,7 @@ async fn test_builder_then_add_query() {
     assert!(core.is_ok(), "Builder with a query factory should succeed");
     let core = core.unwrap();
     assert!(core.state_guard.is_initialized());
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("query1").expect("fixture component name"),
         )
@@ -174,7 +174,7 @@ async fn test_builder_then_add_query() {
     )
     .await
     .unwrap();
-    assert_eq!(core.list_queries().await.unwrap().len(), 1);
+    assert_eq!(core.list_continuous_models().await.unwrap().len(), 1);
 }
 
 // ==========================================================================
@@ -252,7 +252,7 @@ async fn test_builder_query_named_unknown_provider_errors() {
         .build()
         .await
         .unwrap();
-    core.add_query(query.clone())
+    core.add_continuous_model(query.clone())
         .await
         .expect("the instance should admit the query node");
     {
@@ -288,11 +288,13 @@ async fn test_builder_query_named_unknown_provider_errors() {
             RealizationState::CreationFailed
         );
         let assigned = core
-            .get_query_config_by_name(
+            .get_continuous_model_config_by_name(
                 &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
             )
             .await
-            .unwrap();
+            .unwrap()
+            .into_query()
+            .expect("query form");
         let expected = query.with_assigned_id(handle.id().clone());
         assert_eq!(assigned, expected);
         assert!(core
@@ -322,7 +324,7 @@ async fn test_builder_query_named_provider_creates_query() {
         .build()
         .await
         .unwrap();
-    core.add_query(query)
+    core.add_continuous_model(query)
         .await
         .expect("named index provider should resolve");
     let handle = core
@@ -347,7 +349,7 @@ async fn test_with_default_index_provider_sets_default_backend() {
         .build()
         .await
         .expect("build with default index provider should succeed");
-    core.add_query(
+    core.add_continuous_model(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )

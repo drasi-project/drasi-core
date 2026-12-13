@@ -7,7 +7,7 @@ storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   ticks: {kind: drasi.standard/counter, config: {count: 4}}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     storage: main

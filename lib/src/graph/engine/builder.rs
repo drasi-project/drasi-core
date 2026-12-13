@@ -22,7 +22,7 @@ use super::*;
 /// component, edges and output stream IDs within the graph. Unused ports do
 /// not prevent startup. Required connections to undeclared components wait for
 /// their bindings. Outputs require a stream before connection. Sources have
-/// only outputs, reactions only inputs, transformers both. Graph IDs
+/// only outputs, reactions only inputs, continuous models both. Graph IDs
 /// are local descriptive IDs (there is no process-wide graph registry).
 /// One producer output cannot route to multiple input ports of the same component:
 /// independent queues would not preserve component-wide FIFO for that stream.
@@ -192,9 +192,13 @@ impl GraphBuilder {
         self
     }
 
-    pub fn transformer(mut self, name: ComponentName, transformer: Box<dyn Transformer>) -> Self {
+    pub fn continuous_model(
+        mut self,
+        name: ComponentName,
+        model: Box<dyn ContinuousModel>,
+    ) -> Self {
         self.components
-            .push((name, NodeObject::Transformer(transformer)));
+            .push((name, NodeObject::ContinuousModel(model)));
         self
     }
 

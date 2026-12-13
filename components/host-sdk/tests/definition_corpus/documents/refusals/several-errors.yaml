@@ -1,8 +1,8 @@
 # A document with a problem in each of several components and sections:
 # every one is reported.
 # expect: sources.orders.kind :: is not registered
-# expect: transformers.relay.inputs[0] :: missing
-# expect: transformers.totals.config.stream :: derived
+# expect: continuousModels.relay.inputs[0] :: missing
+# expect: continuousModels.totals.config.stream :: derived
 # expect: reactions.archive.storage :: nowhere
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
@@ -10,7 +10,7 @@ sources:
   orders: {kind: drasi.test/nothing}
   shipments: {kind: application}
   returns: {kind: application}
-transformers:
+continuousModels:
   relay: {kind: application, inputs: [missing]}
   totals:
     kind: drasi.query/indexed

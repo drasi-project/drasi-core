@@ -101,12 +101,12 @@ async fn logs(State(state): State<DashboardState>) -> Json<Vec<Value>> {
     let source = state.lab.config.source();
     let mut components = vec![
         (ComponentSemanticKind::Source, source.to_owned()),
-        (ComponentSemanticKind::Query, format!("{source}-query")),
+        (ComponentSemanticKind::ContinuousQuery, format!("{source}-query")),
     ];
-    if state.lab.config.uses_transformer() {
+    if state.lab.config.uses_continuous_model() {
         components.push((
-            ComponentSemanticKind::Transformer,
-            super::TRANSFORMER.into(),
+            ComponentSemanticKind::ContinuousModel,
+            super::CONTINUOUS_MODEL.into(),
         ));
     }
     if state.lab.config.scenario == "latency" {

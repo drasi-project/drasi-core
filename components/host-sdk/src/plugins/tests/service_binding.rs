@@ -26,7 +26,7 @@ struct Received {
     output_snapshots: AtomicUsize,
 }
 
-/// An indexed transformer that may also read output snapshots: a required
+/// An indexed continuous model that may also read output snapshots: a required
 /// and an optional service declared together.
 struct Factory(Arc<Received>);
 
@@ -35,7 +35,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/combined-services", "1")
                 .unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::default(),
             ports: vec![port(PortDirection::Input), port(PortDirection::Output)],
@@ -75,7 +75,7 @@ impl sdk::Factory for Factory {
         if services.output_snapshots.is_some() {
             self.0.output_snapshots.fetch_add(1, Ordering::SeqCst);
         }
-        Ok(sdk::Component::Transformer(Box::new(Transformer {
+        Ok(sdk::Component::ContinuousModel(Box::new(ContinuousModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             _processing: processing,
         }))
@@ -83,13 +83,13 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Transformer {
+struct ContinuousModel {
     descriptor: ComponentDescriptor,
     _processing: sdk::HostProcessing,
 }
 
 #[async_trait]
-impl sdk::PluginComponent for Transformer {
+impl sdk::PluginComponent for ContinuousModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -100,7 +100,7 @@ impl sdk::PluginComponent for Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for Transformer {
+impl sdk::PluginContinuousModel for ContinuousModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }

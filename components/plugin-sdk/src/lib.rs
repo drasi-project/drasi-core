@@ -8,7 +8,7 @@
 //! # What a plugin is
 //!
 //! A plugin is a crate that publishes one [`PluginDefinition`]: a set of
-//! factories. A component [`Factory`] constructs sources, transformers
+//! factories. A component [`Factory`] constructs sources, continuous models
 //! (including queries), reactions or services; a [`BootstrapFactory`]
 //! constructs bootstrap providers; a [`ProviderFactory`] constructs secret
 //! stores, identity providers or index providers. A plugin depends on this SDK
@@ -28,7 +28,7 @@
 //!   [`CreatedComponent`].
 //! - A component implements [`PluginComponent`] (the lifecycle hooks and its
 //!   configuration) and one role trait: [`PluginSource`],
-//!   [`PluginTransformer`], [`PluginReaction`] or [`PluginService`]. Bootstrap
+//!   [`PluginContinuousModel`], [`PluginReaction`] or [`PluginService`]. Bootstrap
 //!   providers implement [`QuiescentBootstrapProvider`] or
 //!   [`DurableBootstrapProvider`]. Capability hooks live in handlers that exist
 //!   exactly when the capability is declared ([`PluginDurableOutput`],
@@ -151,10 +151,10 @@ mod services;
 /// Shared scoped telemetry APIs for static and components.
 pub mod telemetry;
 // Test support: a failed expectation is an assertion that fails the test.
+pub mod continuous_model;
 #[cfg(feature = "test-support")]
 #[allow(clippy::expect_used, clippy::panic, clippy::unreachable)]
 pub mod testing;
-pub mod transformer;
 mod transport;
 pub mod update_planning;
 pub mod wire;
@@ -251,9 +251,9 @@ pub use component::delivery_reaction::{
     DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
 };
 pub use component::{
-    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginDurableBootstrapInput,
-    PluginDurableOutput, PluginInputBindings, PluginManagement, PluginReaction, PluginService,
-    PluginSource, PluginTransformer, SourceRereadCheck,
+    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginContinuousModel,
+    PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings, PluginManagement,
+    PluginReaction, PluginService, PluginSource, SourceRereadCheck,
 };
 pub use definition::{
     checked_declaration, ActivationCredentialEndpoint, Component, CreatedComponent, Factory,

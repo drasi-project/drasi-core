@@ -135,7 +135,7 @@ async fn myisam_rows() -> Result<()> {
         let (sender, receiver) = mpsc::channel(32);
         outputs.push(receiver);
         builder = builder
-            .transformer(
+            .continuous_model(
                 drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(query.into_component()),
             )

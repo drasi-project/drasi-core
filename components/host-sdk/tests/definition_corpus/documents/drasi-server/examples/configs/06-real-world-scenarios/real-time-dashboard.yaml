@@ -23,7 +23,7 @@ sources:
       dataType:
         type: sensorReading
       intervalMs: 2000
-transformers:
+continuousModels:
   kpi-total-sales:
     kind: drasi.query/indexed
     inputs: [sales-data]

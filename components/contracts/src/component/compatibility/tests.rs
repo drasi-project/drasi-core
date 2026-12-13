@@ -276,15 +276,15 @@ fn the_activation_wait_graph_refuses_a_cycle_at_the_setting_that_closes_it() {
     // starts only after its readers: neither ever starts (finding 6).
     let edges = vec![
         wait("reader", "source", Wait::RequiresRunning, true),
-        wait("source", "reader", Wait::StartsAfterReaders, false),
+        wait("source", "reader", Wait::StartsAfterSubscribers, false),
     ];
     let cycle = wait_cycle(&edges).expect("a cycle");
     assert_eq!(cycle.len(), 2);
     assert_eq!(cycle_culprit(&edges, &cycle), Some(0));
-    // Without the explicit setting, `waitForReaders` is blamed.
+    // Without the explicit setting, `waitForSubscribers` is blamed.
     let edges = vec![
         wait("reader", "source", Wait::RequiresRunning, false),
-        wait("source", "reader", Wait::WaitForReaders, false),
+        wait("source", "reader", Wait::WaitForSubscribers, false),
     ];
     let cycle = wait_cycle(&edges).expect("a cycle");
     assert_eq!(cycle_culprit(&edges, &cycle), Some(1));
@@ -292,7 +292,7 @@ fn the_activation_wait_graph_refuses_a_cycle_at_the_setting_that_closes_it() {
     let edges = vec![
         wait("reaction", "query", Wait::RequiresRunning, false),
         wait("query", "source", Wait::RequiresRunning, false),
-        wait("source", "other", Wait::StartsAfterReaders, false),
+        wait("source", "other", Wait::StartsAfterSubscribers, false),
     ];
     assert_eq!(wait_cycle(&edges), None);
     // A longer cycle is found whole.
@@ -300,7 +300,7 @@ fn the_activation_wait_graph_refuses_a_cycle_at_the_setting_that_closes_it() {
         wait("a", "b", Wait::RequiresRunning, false),
         wait("b", "c", Wait::RequiresRunning, false),
         wait("x", "a", Wait::RequiresRunning, false),
-        wait("c", "a", Wait::WaitForReaders, true),
+        wait("c", "a", Wait::WaitForSubscribers, true),
     ];
     let cycle = wait_cycle(&edges).expect("a cycle");
     let mut members: Vec<usize> = cycle.clone();

@@ -2,13 +2,13 @@
 # component IDs; with a memory configuration store, predictable IDs off and
 # no `id`, nothing provides them (5.5).
 # host: memory-configuration-store
-# expect: transformers.totals.storage :: [M1.i]
+# expect: continuousModels.totals.storage :: [M1.i]
 version: 1
 storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   orders: {kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     storage: main

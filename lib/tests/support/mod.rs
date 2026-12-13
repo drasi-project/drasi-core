@@ -20,8 +20,8 @@ pub mod runtime;
 use drasi_lib::{
     config::{ComponentId, ComponentName},
     graph::{
-        ComponentBatchBuilder, ComponentFactory, ComponentSpecification, EnvelopeReaction,
-        EnvelopeSource, GraphBuilder, Service, Transformer,
+        ComponentBatchBuilder, ComponentFactory, ComponentSpecification, ContinuousModel,
+        EnvelopeReaction, EnvelopeSource, GraphBuilder, Service,
     },
     DrasiLib,
 };
@@ -62,7 +62,7 @@ pub trait FixtureGraphBuilderExt: Sized {
         factory: std::sync::Arc<dyn ComponentFactory>,
     ) -> Self;
     fn fixture_source(self, source: Box<dyn EnvelopeSource>) -> Self;
-    fn fixture_transformer(self, transformer: Box<dyn Transformer>) -> Self;
+    fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self;
     fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self;
     fn fixture_service(self, service: Box<dyn Service>) -> Self;
 }
@@ -82,9 +82,9 @@ impl FixtureGraphBuilderExt for GraphBuilder {
         self.source(name, source)
     }
 
-    fn fixture_transformer(self, transformer: Box<dyn Transformer>) -> Self {
+    fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self {
         let name = component_name();
-        self.transformer(name, transformer)
+        self.continuous_model(name, model)
     }
 
     fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self {
@@ -113,9 +113,9 @@ impl FixtureGraphBuilderExt for ComponentBatchBuilder {
         self.source(name, source)
     }
 
-    fn fixture_transformer(self, transformer: Box<dyn Transformer>) -> Self {
+    fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self {
         let name = component_name();
-        self.transformer(name, transformer)
+        self.continuous_model(name, model)
     }
 
     fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self {

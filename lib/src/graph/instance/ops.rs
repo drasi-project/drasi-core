@@ -189,7 +189,12 @@ impl DrasiLib {
                 .sources
                 .iter()
                 .map(|source| source.id.as_str())
-                .chain(instance.queries.iter().map(|query| query.id.as_str()))
+                .chain(
+                    instance
+                        .continuous_models
+                        .iter()
+                        .map(|model| model.id.as_str()),
+                )
                 .chain(
                     instance
                         .reactions
@@ -289,7 +294,7 @@ impl DrasiLib {
     }
 
     /// Returns the catalogue of the snapshot and replay readers that source,
-    /// query and transformer outputs registered. Only tests read outputs
+    /// query and continuous model outputs registered. Only tests read outputs
     /// directly (feature `test-support`): results leave a graph only through
     /// a reaction.
     ///
@@ -382,7 +387,7 @@ impl DrasiLib {
         &self,
         name: &ComponentName,
     ) -> Result<crate::graph::GraphInspector> {
-        let id = self.resolve_component_name(name, "query")?;
+        let id = self.resolve_component_name(name, "continuousModel")?;
         self.inspect_query_graph_by_id(&id).await
     }
 
@@ -419,34 +424,36 @@ impl DrasiLib {
         self.component_by_id(&id)
     }
 
-    /// Adds an in-process transformer with this name and returns its handle.
+    /// Adds an in-process continuous model object with this name and returns
+    /// its handle.
     ///
     /// # Errors
     ///
     /// The errors of [`add_component`](Self::add_component).
-    pub async fn add_transformer_with_handle(
+    pub async fn add_continuous_model_object_with_handle(
         &self,
         name: crate::graph::ComponentName,
-        transformer: impl crate::graph::Transformer + 'static,
+        model: impl crate::graph::ContinuousModel + 'static,
     ) -> Result<crate::graph::ComponentHandle> {
         self.add_component(crate::graph::ComponentAddition::new(
             name,
-            crate::graph::ConstructedComponent::transformer(Box::new(transformer)),
+            crate::graph::ConstructedComponent::continuous_model(Box::new(model)),
         ))
         .await
     }
 
-    /// Adds an in-process transformer with this name.
+    /// Adds an in-process continuous model object with this name.
     ///
     /// # Errors
     ///
     /// The errors of [`add_component`](Self::add_component).
-    pub async fn add_transformer(
+    pub async fn add_continuous_model_object(
         &self,
         name: crate::graph::ComponentName,
-        transformer: impl crate::graph::Transformer + 'static,
+        model: impl crate::graph::ContinuousModel + 'static,
     ) -> Result<()> {
-        self.add_transformer_with_handle(name, transformer).await?;
+        self.add_continuous_model_object_with_handle(name, model)
+            .await?;
         Ok(())
     }
 
@@ -497,7 +504,7 @@ impl DrasiLib {
             std::sync::Arc::from(self.config.id.as_str()),
             self.middleware_registry.clone(),
             self.config.index_providers.clone(),
-            self.config.default_recovery_policy.unwrap_or_default(),
+            crate::RecoveryPolicy::default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
         )
         .map(|builder| match self.graph_runtime.query_factory() {

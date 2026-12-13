@@ -833,7 +833,10 @@ async fn independent(dynamic: bool) -> Result<()> {
         anyhow::ensure!(graph.source_activation()? == source, "the source restarted");
 
         // A stopped subscriber holds back nothing.
-        graph.core.stop_query_by_name(&name("left")).await?;
+        graph
+            .core
+            .stop_continuous_model_by_name(&name("left"))
+            .await?;
         let left_stopped = work.count();
         for round in 0..3 {
             work.commit(&layout, &format!("c{round}")).await?;
@@ -849,7 +852,10 @@ async fn independent(dynamic: bool) -> Result<()> {
             std::slice::from_ref(&(0..left_stopped)),
         )
         .await?;
-        graph.core.start_query_by_name(&name("left")).await?;
+        graph
+            .core
+            .start_continuous_model_by_name(&name("left"))
+            .await?;
         graph.started("left").await?;
         graph.converge(&["left"], &work).await?;
         work.commit(&layout, "d0").await?;
@@ -863,7 +869,10 @@ async fn independent(dynamic: bool) -> Result<()> {
             .core
             .remove_reaction_by_name(&name("late-capture"))
             .await?;
-        graph.core.remove_query_by_name(&name("late")).await?;
+        graph
+            .core
+            .remove_continuous_model_by_name(&name("late"))
+            .await?;
         let late_ended = work.count();
         work.commit(&layout, "e0").await?;
         graph
@@ -871,10 +880,16 @@ async fn independent(dynamic: bool) -> Result<()> {
             .await?;
 
         // A restarted memory subscriber takes a new snapshot.
-        graph.core.stop_query_by_name(&name("right")).await?;
+        graph
+            .core
+            .stop_continuous_model_by_name(&name("right"))
+            .await?;
         let right_stopped = work.count();
         work.commit(&layout, "f0").await?;
-        graph.core.start_query_by_name(&name("right")).await?;
+        graph
+            .core
+            .start_continuous_model_by_name(&name("right"))
+            .await?;
         graph.started("right").await?;
         graph.converge(&["right"], &work).await?;
         work.commit(&layout, "f1").await?;
@@ -920,8 +935,14 @@ async fn catch_up(dynamic: bool) -> Result<()> {
         let source = graph.source_activation()?;
         work.commit(&layout, "g0").await?;
         graph.converge(&["left", "right"], &work).await?;
-        graph.core.stop_query_by_name(&name("right")).await?;
-        graph.core.stop_query_by_name(&name("left")).await?;
+        graph
+            .core
+            .stop_continuous_model_by_name(&name("right"))
+            .await?;
+        graph
+            .core
+            .stop_continuous_model_by_name(&name("left"))
+            .await?;
         let stopped = work.count();
         for round in 1..5 {
             work.commit(&layout, &format!("g{round}")).await?;
@@ -995,15 +1016,24 @@ async fn history_gone(dynamic: bool) -> Result<()> {
         graph
             .converge(&["control", "auto", "strict", "memory"], &work)
             .await?;
-        graph.core.stop_query_by_name(&name("auto")).await?;
-        graph.core.stop_query_by_name(&name("strict")).await?;
+        graph
+            .core
+            .stop_continuous_model_by_name(&name("auto"))
+            .await?;
+        graph
+            .core
+            .stop_continuous_model_by_name(&name("strict"))
+            .await?;
         // More transactions than the journal holds: the source accepts them
         // only because the stopped subscribers hold nothing.
         for round in 1..=JOURNAL + 2 {
             work.commit(&layout, &format!("k{round}")).await?;
             graph.converge(&["control"], &work).await?;
         }
-        graph.core.start_query_by_name(&name("auto")).await?;
+        graph
+            .core
+            .start_continuous_model_by_name(&name("auto"))
+            .await?;
         graph.started("auto").await?;
         graph.converge(&["auto"], &work).await?;
         anyhow::ensure!(
@@ -1011,10 +1041,16 @@ async fn history_gone(dynamic: bool) -> Result<()> {
             "auto did not reset once"
         );
 
-        let _ = graph.core.start_query_by_name(&name("strict")).await;
+        let _ = graph
+            .core
+            .start_continuous_model_by_name(&name("strict"))
+            .await;
         let failed = tokio::time::timeout(SUBSCRIBERS_DEADLINE, async {
             loop {
-                if graph.core.get_query_status_by_name(&name("strict")).await?
+                if graph
+                    .core
+                    .get_continuous_model_status_by_name(&name("strict"))
+                    .await?
                     == drasi_lib::ComponentStatus::Error
                 {
                     return Result::<()>::Ok(());
@@ -1064,12 +1100,18 @@ async fn crash_child(layout: Layout) -> Result<()> {
     let mut work = Workload::new();
     work.commit(&layout, "m0").await?;
     graph.converge(&["control", "left", "right"], &work).await?;
-    graph.core.stop_query_by_name(&name("right")).await?;
+    graph
+        .core
+        .stop_continuous_model_by_name(&name("right"))
+        .await?;
     for round in 1..3 {
         work.commit(&layout, &format!("m{round}")).await?;
     }
     graph.converge(&["control", "left"], &work).await?;
-    graph.core.stop_query_by_name(&name("left")).await?;
+    graph
+        .core
+        .stop_continuous_model_by_name(&name("left"))
+        .await?;
     for round in 3..5 {
         work.commit(&layout, &format!("m{round}")).await?;
     }

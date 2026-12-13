@@ -107,7 +107,7 @@ impl Graph {
                     if self.ids.get(target).is_some_and(|index| {
                         crate::graph::ProducerBoundary::of(&self.nodes[*index])
                             == crate::graph::ProducerBoundary::Relay
-                            && self.nodes[*index].role == ComponentRole::Transformer
+                            && self.nodes[*index].role == ComponentRole::ContinuousModel
                     }) {
                         pending.push((target.clone(), None));
                     }
@@ -333,12 +333,12 @@ pub(super) async fn bind_output_destinations(
     }
     let bindings = bound_output_destinations(node, outputs, snapshot, resources)?;
     match component {
-        NodeObject::Transformer(transformer) => transformer
+        NodeObject::ContinuousModel(model) => model
             .bind_output_destinations(&bindings)
             .await
             .map_err(|error| component_error(node, "bind output destinations", error)),
         _ => Err(topology(
-            "output destination tracking requires a transformer",
+            "output destination tracking requires a continuous model",
         )),
     }
 }

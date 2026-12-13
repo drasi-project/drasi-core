@@ -207,8 +207,8 @@ impl SharedFixture {
                     },
                 }),
             )
-            .transformer(
-                drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
+            .continuous_model(
+                drasi_lib::graph::ComponentName::try_new("fixture-model-1")
                     .expect("fixture component name"),
                 Box::new(query),
             )

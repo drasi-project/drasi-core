@@ -600,7 +600,7 @@ async fn query_contract() -> Result<()> {
             Box::new(source),
         )
         .component(
-            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-model-1")
                 .expect("fixture component name"),
             query,
             query_factory,

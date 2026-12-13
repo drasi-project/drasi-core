@@ -306,10 +306,10 @@ pub(crate) fn factories() -> FactoryRegistry {
     source.late_port = true;
     let mut token = field(T::String, None);
     token.secret = true;
-    let transformer = Fixture::new(
-        "test/transformer",
+    let model = Fixture::new(
+        "test/model",
         "1",
-        Transformer,
+        ContinuousModel,
         vec![data("in", Input), state("bootstrap", Input), data("out", Output)],
     )
     .primaries(Some("in"), Some("out"))
@@ -405,7 +405,12 @@ pub(crate) fn factories() -> FactoryRegistry {
     .field("stream", derived("stream"));
     let feed = Fixture::new("test/feed", "1", Source, vec![data("out", Output)])
         .field("stream", derived("stream"));
-    let mut slotted = Fixture::new("test/slotted", "1", Transformer, vec![data("in", Input)]);
+    let mut slotted = Fixture::new(
+        "test/slotted",
+        "1",
+        ContinuousModel,
+        vec![data("in", Input)],
+    );
     slotted.descriptor.dependencies.insert(
         Arc::from("processing"),
         ResourceRequirement {
@@ -420,7 +425,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     let stateful = Fixture::new(
         "test/stateful",
         "1",
-        Transformer,
+        ContinuousModel,
         vec![data("in", Input), data("out", Output)],
     )
     .primaries(Some("in"), Some("out"))
@@ -442,7 +447,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     )
     .primaries(None, Some("out"))
     .slot("admission", R::StateStore, 0);
-    // Starts only after its readers when its progress is on no store: a new
+    // Starts only after its subscribers when its progress is on no store: a new
     // process has no saved starting point until each reader recovers its
     // progress.
     let progressing = Fixture::new(
@@ -458,7 +463,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         InstanceDeclaration::new(if request.bound.contains_key("source_progress") {
             relations
         } else {
-            relations.with_starts_after_readers()
+            relations.with_starts_after_subscribers()
         })
     });
     let delivering = Fixture::new("test/delivering", "1", Reaction, vec![data("in", Input)])
@@ -467,12 +472,12 @@ pub(crate) fn factories() -> FactoryRegistry {
     let scheduled = Fixture::new(
         "test/scheduled",
         "1",
-        Transformer,
+        ContinuousModel,
         vec![data("in", Input), data("out", Output)],
     )
     .primaries(Some("in"), Some("out"))
     .slot("scheduling", R::FutureQueue, 0);
-    let odd = Fixture::new("test/odd", "1", Transformer, vec![data("in", Input)]).slot(
+    let odd = Fixture::new("test/odd", "1", ContinuousModel, vec![data("in", Input)]).slot(
         "gizmo",
         R::Component,
         0,
@@ -480,7 +485,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     let mut passthrough = Fixture::new(
         "test/passthrough",
         "1",
-        Transformer,
+        ContinuousModel,
         vec![data("in", Input), data("out", Output)],
     )
     .primaries(Some("in"), Some("out"))
@@ -508,7 +513,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     let mut registry = FactoryRegistry::default();
     for fixture in [
         source,
-        transformer,
+        model,
         reaction,
         plain,
         provider,
@@ -550,12 +555,12 @@ pub(crate) fn factories() -> FactoryRegistry {
                 KindCapabilities::new()
                     .with_provides(Claim::any_output(Capability::RestartableOutput)),
             ),
-        // A transformer with persistent state on a store that provides
+        // A continuous model with persistent state on a store that provides
         // `persistence`, which resumes from the input position it committed.
         Fixture::new(
             "test/durable-reader",
             "1",
-            Transformer,
+            ContinuousModel,
             vec![data("in", Input), data("out", Output)],
         )
         .primaries(Some("in"), Some("out"))
@@ -601,7 +606,7 @@ pub(crate) fn factories() -> FactoryRegistry {
             InstanceClaims::new().requiring(Claim::component(Capability::Identity)),
             KindCapabilities::new().with_requires(Claim::component(Capability::Identity)),
         ),
-        // A source that starts only after its readers have started.
+        // A source that starts only after its subscribers have started.
         Fixture::new(
             "test/after-readers",
             "1",
@@ -611,19 +616,21 @@ pub(crate) fn factories() -> FactoryRegistry {
         .primaries(None, Some("out"))
         .field("stream", derived("stream"))
         .declaring(KindCapabilities::new(), |_| {
-            InstanceDeclaration::new(ComponentDescription::undeclared().with_starts_after_readers())
+            InstanceDeclaration::new(
+                ComponentDescription::undeclared().with_starts_after_subscribers(),
+            )
         }),
         relay("test/relay", vec![data("in", Input), data("out", Output)]),
         relay(
             "test/lane-relay",
             vec![data("in", Input), data("out", Output), state("snapshot", Output)],
         ),
-        // A transformer whose output, which has no state lane, gives
+        // A continuous model whose output, which has no state lane, gives
         // starting state when its `starting` setting is true.
         Fixture::new(
             "test/starting",
             "1",
-            Transformer,
+            ContinuousModel,
             vec![data("in", Input), data("out", Output)],
         )
         .primaries(Some("in"), Some("out"))
@@ -642,13 +649,13 @@ pub(crate) fn factories() -> FactoryRegistry {
                 }
             },
         ),
-        // A transformer whose fingerprints see its `state` setting as state
+        // A continuous model whose fingerprints see its `state` setting as state
         // and its `runtime` setting as runtime; its `live` setting is in
         // neither (7.3).
         Fixture::new(
             "test/fingerprinted",
             "1",
-            Transformer,
+            ContinuousModel,
             vec![data("in", Input), data("out", Output)],
         )
         .primaries(Some("in"), Some("out"))
@@ -686,10 +693,10 @@ pub(crate) fn factories() -> FactoryRegistry {
     registry
 }
 
-/// A stateless transformer whose output gives its input's starting state,
+/// A stateless continuous model whose output gives its input's starting state,
 /// read through it; with a state lane on `out` when `ports` has one.
 fn relay(kind: &str, ports: Vec<PortDescriptor>) -> Fixture {
-    Fixture::new(kind, "1", ComponentRole::Transformer, ports)
+    Fixture::new(kind, "1", ComponentRole::ContinuousModel, ports)
         .primaries(Some("in"), Some("out"))
         .declaring(
             KindCapabilities::new().with_may_provide(Claim::any_output(Capability::StartingState)),

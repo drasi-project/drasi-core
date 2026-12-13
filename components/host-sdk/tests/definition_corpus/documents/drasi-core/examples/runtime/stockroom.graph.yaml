@@ -3,7 +3,7 @@
 #   3, then 2, then removed) through the source's channel; prints each result the reaction forwards and
 #   compares the query's current rows.
 # Note: `inventory`, `audit` and `alerts` are in-process objects (kind: application): a channel-fed
-#   source (capacity 8), a transformer that re-emits each graph change with the annotation
+#   source (capacity 8), a continuous model that re-emits each graph change with the annotation
 #   checked-by=stockroom, and a reaction that forwards results to the program (completion accepted).
 # Note: the query is built by the query plugin's authoring factory (in-memory index provider,
 #   outbox_capacity 128) and connected by data edges only, so it starts empty: bootstrap: none. Every
@@ -20,7 +20,7 @@ sources:
   inventory:
     kind: application
     description: Emits the graph changes the program sends on its channel.
-transformers:
+continuousModels:
   audit:
     kind: application
     description: Re-emits each change with the annotation checked-by=stockroom.

@@ -202,7 +202,7 @@ fn query_factory(calls: Option<Arc<AtomicUsize>>) -> Arc<dyn ComponentFactory> {
         registry.register(Arc::new(PrefixFactory(calls)));
     }
     drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin_with_middleware_registry(Arc::new(registry))
+        drasi_continuous_query::plugin_with_middleware_registry(Arc::new(registry))
             .expect("query plugin definition"),
     )
     .expect("query plugin ABI")

@@ -541,14 +541,14 @@ fn a_constructed_instance_matches_its_declaration_by_claims_and_relations() {
     assert!(!InstanceDeclaration::undeclared().same_claims_and_relations(&declared));
     let relayed = declared
         .clone()
-        .with_relations(ComponentDescription::undeclared().with_starts_after_readers());
+        .with_relations(ComponentDescription::undeclared().with_starts_after_subscribers());
     assert!(!relayed.same_claims_and_relations(&declared));
     let decoded: ComponentDescription = serde_json::from_value(
-        serde_json::to_value(ComponentDescription::undeclared().with_starts_after_readers())
+        serde_json::to_value(ComponentDescription::undeclared().with_starts_after_subscribers())
             .unwrap(),
     )
     .unwrap();
-    assert!(decoded.starts_after_readers);
+    assert!(decoded.starts_after_subscribers);
 }
 
 #[test]

@@ -251,7 +251,7 @@ sources:
   inventory:
     kind: stockroom/file
     config: {{path: {path}}}
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     storage: query-state
@@ -307,7 +307,7 @@ async fn open(
                     .components
                     .iter()
                     .find(|component| {
-                        component.descriptor.semantic_kind() == Some(ComponentSemanticKind::Query)
+                        component.descriptor.semantic_kind() == Some(ComponentSemanticKind::ContinuousQuery)
                     })
                     .context("saved Stockroom definition has no query")?;
                 let ComponentConstruction::Factory(spec) = &saved.construction else {
@@ -494,7 +494,7 @@ mod tests {
             ensure!(error.to_string().contains("managed configuration must be changed"));
             // The query plugin plans its own configuration updates.
             let mut next = core.export_definition(ExportOptions::default()).await?;
-            next.transformers
+            next.models
                 .get_mut("low-stock")
                 .context("exported definition omitted the query")?
                 .config
@@ -543,7 +543,7 @@ sources:
   inventory:
     kind: stockroom/file
     config: {path: "/home/you/stockroom/inventory.json"}
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     storage: query-state
@@ -566,7 +566,7 @@ sources:
   input:
     kind: drasi.standard/counter
     config: {count: 100000, intervalMs: 20}
-transformers:
+continuousModels:
   arithmetic:
     kind: drasi.standard/arithmetic
     isolation: gpu

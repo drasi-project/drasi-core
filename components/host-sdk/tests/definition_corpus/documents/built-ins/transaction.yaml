@@ -1,0 +1,27 @@
+# `drasi.lib/transaction` (4.5): two named steps that commit
+# together, on a durable store.
+
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+continuousModels:
+  normalize:
+    kind: drasi.lib/transaction
+    inputs: [orders]
+    storage: main
+    config:
+      outboxCapacity: 16
+      steps:
+      - name: clean
+        kind: drasi.lib/middleware
+        config: {middleware: [], pipeline: []}
+      - name: again
+        kind: drasi.lib/middleware
+        config: {middleware: [], pipeline: []}
+reactions:
+  audit:
+    kind: application
+    completion: handled
+    inputs: [{from: normalize, pipe: {kind: qos, storage: main, capacity: 16}}]

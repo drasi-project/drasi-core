@@ -468,7 +468,7 @@ Do not treat a factory's plan, the presence of a factory, or
 `reset_configuration: true` as these guarantees, and do not report a semantic
 change as `Preserve`.
 
-**Evidence:** `drasi-core/components/transformers/query/src/update.rs:39-118`
+**Evidence:** `drasi-core/components/continuous-models/query/src/update.rs:39-118`
 (query plan), `drasi-core/lib/src/management/runtime/update_planning.rs:9-14`
 (data reset requires `Recreate`) and `:523-531` (query reset cannot change
 live inputs), `drasi-core/components/plugin-sdk/src/export.rs:979-989`
@@ -651,10 +651,10 @@ judge state compatibility or whether some need their own state version.
 `drasi-core/lib/src/graph/engine/topology.rs`,
 `drasi-core/components/plugin-sdk/src/metadata.rs:289-292,556-560`,
 `drasi-core/lib/src/graph/engine/resources.rs`,
-`drasi-core/components/transformers/query/src/update.rs:44-58`,
+`drasi-core/components/continuous-models/query/src/update.rs:44-58`,
 `drasi-core/components/host-sdk/src/management/time_merge.rs`,
 `drasi-core/components/host-sdk/src/plugins/bootstrap/coordination.rs`,
-`drasi-core/lib/src/graph/transformers/transaction.rs`,
+`drasi-core/lib/src/graph/continuous-models/transaction.rs`,
 `drasi-server/src/computation.rs:688-705`. **Unverified:** the cleanup pass
 moved this code; the paths without line numbers were not re-derived, and two
 earlier references (a component runtime and a Host bootstrap module) could not
@@ -783,7 +783,7 @@ is one of its own settings cannot declare it, so a position marked
 `x-drasi-ref: namespace` that names such a producer is refused. The
 optimization transformer (`drasi.standard/optimization`) is one: its output
 namespace is its `namespace` setting, else its component ID
-(`components/transformers/optimization/src/component.rs`, `namespace`), and it
+(`components/continuous-models/optimizer/src/component.rs`, `namespace`), and it
 declares none (decided 6 December 2026).
 
 **What remains:** a fourth declaration, "the namespace is my setting X"
@@ -1282,7 +1282,7 @@ work, or an old record can look like corruption.
   (`drasi-core/components/contracts/src/wire/codec.rs:153-162`,
   `.../wire/binary_codec.rs:78-82`). Records with their own embedded versions, such
   as the time-merge snapshot (`Saved { version: 2, .. }` in
-  `drasi-core/lib/src/graph/transformers/time_merge/recovery.rs:52-58`), need the
+  `drasi-core/lib/src/graph/continuous-models/time_merge/recovery.rs:52-58`), need the
   same check.
 - State, per format, whether an unsupported version is upgraded, refused or
   reset. Golden bytes, identity and malformed-record tests are in
@@ -1604,7 +1604,7 @@ can leave obsolete records behind.
 - Measure full-state rewrites, repeated reads, small writes and obsolete stored
   records, specifically:
   - time-merge persistence, which re-encodes every buffered envelope on each
-    save (`drasi-core/lib/src/graph/transformers/time_merge/recovery.rs:52-67`);
+    save (`drasi-core/lib/src/graph/continuous-models/time_merge/recovery.rs:52-67`);
   - whole-metadata rewrites of QoS and delivery ledgers;
   - receipt, cursor and head updates;
   - per-item acknowledgement and decode work.
@@ -2132,7 +2132,7 @@ Server and query plugin, register the query factory, and rebootstrap,
 without reading source code.
 
 **Evidence:** `drasi-core/docs/README.md:9`;
-`drasi-core/components/transformers/query/README.md:60-100`
+`drasi-core/components/continuous-models/query/README.md:60-100`
 (current registration instructions); `drasi-core/lib/Cargo.toml:18`
 (`version = "0.9.3"`).
 
@@ -2353,7 +2353,7 @@ unsupported, declare that in the component descriptions, and document the
 refusals in the transformer guide. Do not infer support from configuration.
 
 **Evidence:** **Unverified** after the cleanup pass:
-`drasi-core/components/transformers/middleware/src/` (quiescent, optional
+`drasi-core/components/continuous-models/middleware/src/` (quiescent, optional
 bootstrap input);
 `drasi-core/components/host-sdk/src/plugins/factory/requests.rs:409-449`
 (Host-added bootstrap ports for plugins).
@@ -2898,7 +2898,7 @@ documentation gaps are unknown and untracked.
   PostgreSQL provider was only changed to share its source's flat
   configuration and managed slot identity.
 - Transformers: `arithmetic`, `middleware`, `query` and `view`
-  (`drasi-core/components/transformers/*`). `query`
+  (`drasi-core/components/continuous-models/*`). `query`
   implements update planning; none of the four has `DESIGN.md` or
   `CONFIGURATION.md`.
 
@@ -2916,7 +2916,7 @@ by them; `PluginBootstrapProvider` is split into required
 `QuiescentBootstrapProvider` and `DurableBootstrapProvider` hooks.
 
 The transformers now have a standard
-(`transformers/TRANSFORMER-GUIDE.md`: ports, declared
+(`continuous-models/CONTINUOUS-MODEL-GUIDE.md`: ports, declared
 descriptions and keyed inputs, lifecycle, durable output with
 `delivery_completed`/`resume_delivery`, bootstrap relay and status,
 transactions, management). The middleware and view transformers share one
@@ -6524,7 +6524,7 @@ other transport/deployment profile still relies on snapshot-only checks.
    `drasi-source-grpc` and `drasi-reaction-grpc`
    (`e2e-building-comfort-completion.yml:60-72`) and the script copies only those
    two libraries (`qualify_building_comfort.py:313-321`). Build and ship
-   `drasi-transformer-query` with `dynamic-plugin`, then record a
+   `drasi-continuous-query` with `dynamic-plugin`, then record a
    passing Linux run.
 2. Apply the same completion check to the other required profiles: HTTP
    standard/adaptive, gRPC adaptive, the HTTP/gRPC source plugins, and additional
@@ -6803,7 +6803,7 @@ classified correctly. Each needs a reproduction or an evidence-backed closure.
    time-based merge.
 2. **Clock changes during time-based merging.** The merge's grace deadlines use
    the monotonic `tokio::time::Instant` and restart from activation
-   (`drasi-core/lib/src/graph/transformers/time_merge.rs`), so wall-clock
+   (`drasi-core/lib/src/graph/continuous-models/time_merge.rs`), so wall-clock
    jumps should not affect them. Confirm with a test or close with that rationale.
 4. **Uncertainty for writes never attempted.** Check whether a storage commit that
    was rejected before submission (for example cancelled while waiting for the
@@ -7424,7 +7424,7 @@ Resolved entries keep their anchors so that links keep working.
 | Entry | Resolution |
 |---|---|
 | <a id="cw-63"></a>CW-63: remove the remaining old plugin support | The legacy ABI, loader, proxies, callbacks, graph adapters (`legacy_source`, `legacy_reaction`, `legacy_index`, `legacy_resources`), static registrations and SDK are removed; the host loads one plugin family and refuses any other library as an "unsupported plugin ABI". The capabilities the old model had are in the plugin model: nested configuration schemas and references at any depth ([Source X-03](#source-x-03)), presentation and build provenance (`info_v1`), bootstrap factories in kind listings, log-level changes after load (logging extension, `set_max_log_level`), configurable I/O workers (`PluginDefinition::with_io_workers`, `DRASI_PLUGIN_WORKERS`), component state, durable admission and consumer progress. Components name their inputs through `InputBinding`s and output aliases, so no component directory service is needed. The SDK's lenient bare-row snapshot decoding went with the legacy SDK. |
-| <a id="cw-80"></a>CW-80: retire the linked query runtime entry points | `ContinuousQueryFactory::default()`, `drasi/continuous-query`, DrasiLib's `middleware-*` features and `default_middleware_registry()` are removed; queries run only through the query plugin (`PluginLibrary::query_factory`, `drasi.query/continuous`), and middleware comes from `drasi_transformer_query::default_middleware_registry()`. `ContinuousQueryTransformer` survives only as a `#[cfg(test)]` fixture for drasi-lib's unit tests (`graph::query::fixture::test_query_factory()`). The query plugin gaps found during the port were closed and their tests re-enabled. Drasi Server's use moves in [Phase 2](#phase-2). |
+| <a id="cw-80"></a>CW-80: retire the linked query runtime entry points | `ContinuousQueryFactory::default()`, `drasi/continuous-query`, DrasiLib's `middleware-*` features and `default_middleware_registry()` are removed; queries run only through the query plugin (`PluginLibrary::query_factory`, `drasi.query/continuous`), and middleware comes from `drasi_continuous_query::default_middleware_registry()`. `ContinuousQueryTransformer` survives only as a `#[cfg(test)]` fixture for drasi-lib's unit tests (`graph::query::fixture::test_query_factory()`). The query plugin gaps found during the port were closed and their tests re-enabled. Drasi Server's use moves in [Phase 2](#phase-2). |
 | <a id="cw-104"></a>CW-104: the fixed startup hold for late progress bindings | A producer's progress is its own port view, which needs no binding from its subscribers, and a producer never waits for a subscriber at start. Subscribing a query to a running producer binds only the new edge ([`qos_late_subscribers.rs`](../tests/pipes/qos_late_subscribers.rs), [`port_progress/tests.rs`](../src/graph/engine/port_progress/tests.rs)). |
 | <a id="cw-112"></a>CW-112: the legacy PostgreSQL source's replaced-database detection, outage handling and bootstrap warnings | The legacy source is removed. The PostgreSQL source plugin binds its cursors to the database's system identifier and name and reconnects with bounded backoff; its bootstrap provider is a graph node serving only its own source's edge. Moving the tutorials to it is [Phase 2](#phase-2). |
 | <a id="cw-113"></a>CW-113: query names in legacy reaction results | The legacy reaction host is removed. Reactions name their inputs by operator-chosen output aliases (`outputs`), which do not change when a query is renamed. |

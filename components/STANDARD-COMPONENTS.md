@@ -87,7 +87,7 @@ The selected middleware implementations are stateless. The surrounding transform
 owns volatile sequencing/element bookkeeping and marks its producer identity as
 nonpersistent. No jq feature or bundled jq build is required.
 
-Choose the separate [view transformer](transformers/view/README.md) when the
+Choose the separate [view transformer](continuous-models/view/README.md) when the
 output must remain a projection of the current input dataset. It reconstructs
 patches, retracts filtered/removed children and replaces changed output keys.
 It runs on the same stateful transformer runtime as the query: with a persistent
@@ -127,7 +127,7 @@ When that host container uses `SharedStorageGroup` and participating QoS pipes,
 both steps' state and the outgoing journal entries share its actual commit.
 Journal acknowledgements still follow consumer handling separately. Existing
 participants need no additional shared-storage capability for this host-owned
-arrangement, but must be built for the host's plugin ABI 0.2. It does not make
+arrangement, but must be built for the host's plugin ABI 0.3. It does not make
 standalone arithmetic persistent.
 
 The component supports serialized state `get/put/remove`, element

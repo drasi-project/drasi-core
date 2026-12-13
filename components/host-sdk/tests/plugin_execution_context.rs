@@ -158,7 +158,7 @@ impl EnvelopeReaction for Collector {
 
 async fn pipeline(plugin: &PluginLibrary, instance: &str, seed: u8, sampled: bool) -> Result<()> {
     let source = factory(plugin, "source");
-    let middle = factory(plugin, "transformer");
+    let middle = factory(plugin, "model");
     let contexts = Arc::new(Mutex::new(Vec::new()));
     let endpoint = |component: &str, port: &str| {
         Endpoint::new(
@@ -245,7 +245,7 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
     reaction.dispose(&hooks::dispose()).await?;
 
     let mut middle = scope.in_scope(|| {
-        factory(plugin, "transformer").create_component(
+        factory(plugin, "model").create_component(
             ComponentId::try_new("e4cd95ba-c4fd-4a83-8a11-ea66904c2be0")?,
             json!({"trace": true, "block": true}),
         )

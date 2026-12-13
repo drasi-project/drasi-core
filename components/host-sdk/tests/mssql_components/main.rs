@@ -293,7 +293,7 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -310,8 +310,7 @@ fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .cloned()
         .context("indexed query factory")
@@ -615,7 +614,7 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
         )?
         .component(subscribers::component_name("items"), source, source_factory)
         .bind_stream(endpoint("items", "out"), stream("items"))
-        .transformer(subscribers::component_name("direct"), Box::new(direct))
+        .continuous_model(subscribers::component_name("direct"), Box::new(direct))
         .bind_stream(endpoint("direct", "out"), stream("direct"))
         .connect(
             EdgeDefinition::new(endpoint("items", "out"), endpoint("direct", "in")),

@@ -23,8 +23,8 @@ use async_trait::async_trait;
 use super::{ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult, NodeObject};
 use crate::graph::{
     validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, ComponentName,
-    EnvelopeReaction, EnvelopeSource, FailureDisposition, OutputEndpoint, ReactionCompletion,
-    ResourceId, StreamId, Transformer,
+    ContinuousModel, EnvelopeReaction, EnvelopeSource, FailureDisposition, OutputEndpoint,
+    ReactionCompletion, ResourceId, StreamId,
 };
 
 pub use drasi_contracts::{
@@ -887,8 +887,8 @@ impl ConstructedComponent {
     pub fn source(source: Box<dyn EnvelopeSource>) -> Self {
         Self(NodeObject::Source(source))
     }
-    pub fn transformer(transformer: Box<dyn Transformer>) -> Self {
-        Self(NodeObject::Transformer(transformer))
+    pub fn continuous_model(model: Box<dyn ContinuousModel>) -> Self {
+        Self(NodeObject::ContinuousModel(model))
     }
     pub fn reaction(reaction: Box<dyn EnvelopeReaction>) -> Self {
         Self(NodeObject::Reaction(reaction))
@@ -957,7 +957,7 @@ pub trait ComponentFactory: Send + Sync {
         Vec::new()
     }
     /// Whether this factory's kind can be a step of a
-    /// `drasi.lib/transaction-transformer`: the host's transactional
+    /// `drasi.lib/transaction`: the host's transactional
     /// registry builds it inside the transaction's commit. The default is no.
     /// The kind's inventory of external state it owns, for orphan pruning;
     /// present only for a kind that erases external state on deletion.

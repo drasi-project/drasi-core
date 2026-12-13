@@ -205,7 +205,7 @@ fn deleted(record: &ChangeRecord, erased: &[ComponentId], intents: &mut Vec<Muta
 pub fn edge(record: &ConnectionRecord) -> EdgeDefinition {
     EdgeDefinition::new(
         Endpoint::new(record.producer.clone(), record.output_port.clone()),
-        Endpoint::new(record.consumer.clone(), record.input_port.clone()),
+        Endpoint::new(record.subscriber.clone(), record.input_port.clone()),
     )
 }
 
@@ -229,7 +229,7 @@ fn graph_metadata(before: &ComponentRecord, after: &ComponentRecord) -> bool {
     before.auto_start != after.auto_start
         || before.input_merge != after.input_merge
         || before.recovery != after.recovery
-        || before.wait_for_readers != after.wait_for_readers
+        || before.wait_for_subscribers != after.wait_for_subscribers
         || before.control_inputs != after.control_inputs
         || before.subscriptions != after.subscriptions
         || before.resources != after.resources

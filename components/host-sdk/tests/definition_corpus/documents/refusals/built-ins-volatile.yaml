@@ -1,19 +1,19 @@
-# A transaction on a volatile store, and a middleware transformer with an
+# A transaction on a volatile store, and a middleware model with an
 # outbox on a volatile store.
-# expect: transformers.normalize :: [M1.h]
-# expect: transformers.cleaned.config.outboxCapacity :: durable store
+# expect: continuousModels.normalize :: [M1.h]
+# expect: continuousModels.cleaned.config.outboxCapacity :: durable store
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   normalize:
-    kind: drasi.lib/transaction-transformer
+    kind: drasi.lib/transaction
     inputs: [orders]
     config:
       outboxCapacity: 16
       steps:
-      - {name: clean, kind: drasi.lib/middleware-transformer, config: {middleware: [], pipeline: []}}
+      - {name: clean, kind: drasi.lib/middleware, config: {middleware: [], pipeline: []}}
   cleaned:
-    kind: drasi.lib/middleware-transformer
+    kind: drasi.lib/middleware
     inputs: [orders]
     config: {middleware: [], pipeline: [], outboxCapacity: 16}

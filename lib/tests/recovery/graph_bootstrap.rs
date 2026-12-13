@@ -166,7 +166,7 @@ fn named_relay_source(name: &str) -> (RelaySource, SourceHandle) {
             handovers
                 .lock()
                 .unwrap()
-                .push((request.consumer.clone(), request.session, sequence));
+                .push((request.subscriber.clone(), request.session, sequence));
             Ok(vec![BootstrapWatermark {
                 stream: stream(&out),
                 source_id: None,
@@ -682,13 +682,13 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
         let requests = handle.requests();
         assert_eq!(requests.len(), 2);
         assert_ne!(requests[0].session, requests[1].session);
-        let mut consumers: Vec<_> = requests.iter().map(|r| r.consumer.clone()).collect();
+        let mut consumers: Vec<_> = requests.iter().map(|r| r.subscriber.clone()).collect();
         consumers.sort();
         assert_eq!(consumers, vec![id("left"), id("right")]);
         // Each downstream session maps to its own upstream provider session.
         let upstream = seeded.sessions.lock().unwrap().clone();
         assert_eq!(upstream.len(), 2);
-        assert!(upstream.iter().all(|r| r.consumer == id("source")));
+        assert!(upstream.iter().all(|r| r.subscriber == id("source")));
         assert_ne!(upstream[0].session, upstream[1].session);
         // The provider sees the consumer each relayed session serves.
         let mut origins: Vec<_> = upstream.iter().map(|r| r.origin().clone()).collect();
@@ -706,7 +706,7 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
         for request in &requests {
             assert!(handovers
                 .iter()
-                .any(|(consumer, session, _)| consumer == &request.consumer
+                .any(|(consumer, session, _)| consumer == &request.subscriber
                     && session == &request.session));
         }
 
@@ -809,7 +809,7 @@ async fn a_local_provider_is_exclusive_and_inputs_are_never_asked() {
         assert!(handle.requests().is_empty());
         let sessions = seeded.sessions.lock().unwrap().clone();
         assert_eq!(sessions.len(), 1);
-        assert_eq!(sessions[0].consumer, id("left"));
+        assert_eq!(sessions[0].subscriber, id("left"));
         handle.live.send(person("d", "Dan", 2)).unwrap();
         eventually!("live change", {
             rows(&control, &left_results).await == names(&["Carol", "Dan"])
@@ -896,7 +896,11 @@ async fn source_relay_and_upstream_query_snapshot_merge() {
             rows(&control, &left_results).await,
             [serde_json::json!({ "total": 2 })]
         );
-        let consumers: Vec<_> = handle.requests().into_iter().map(|r| r.consumer).collect();
+        let consumers: Vec<_> = handle
+            .requests()
+            .into_iter()
+            .map(|r| r.subscriber)
+            .collect();
         assert!(consumers.contains(&id("upstream")) && consumers.contains(&id("left")));
         control.cancel();
     });

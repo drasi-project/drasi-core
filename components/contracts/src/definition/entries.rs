@@ -245,9 +245,9 @@ pub struct RoleStorage {
     /// The store of bootstrap providers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_providers: Option<String>,
-    /// The store of transformers.
+    /// The store of continuous models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transformers: Option<String>,
+    pub continuous_models: Option<String>,
     /// The store of reactions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reactions: Option<String>,
@@ -327,7 +327,7 @@ pub struct PipeEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_entry_bytes: Option<Setting<u64>>,
     /// `qos`: the name the channel keeps a position for. Default the
-    /// consumer's component ID.
+    /// subscriber's component ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscriber: Option<Setting<String>>,
     /// `qos`: where a new subscriber begins. Default `earliest`.
@@ -449,26 +449,26 @@ pub struct PolicyEntry {
     /// envelopes and 16 MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_window: Option<BootstrapWindow>,
-    /// The consumer cannot be created without the producer. Default `false`.
+    /// The subscriber cannot be created without the producer. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_for_creation: Option<Setting<bool>>,
-    /// The connection must bind for the consumer to run. Default `true`.
+    /// The connection must bind for the subscriber to run. Default `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_for_binding: Option<Setting<bool>>,
     /// The connection may be rebound while running. Default `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamically_replaceable: Option<Setting<bool>>,
-    /// Rebind when the consumer is recreated. Default `false`.
+    /// Rebind when the subscriber is recreated. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rebind_on_consumer_replace: Option<Setting<bool>>,
+    pub rebind_on_subscriber_replace: Option<Setting<bool>>,
     /// Whether the producer must be running first. Default `requiresRunning`
     /// when the input supplies starting state, else `independent`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<Setting<Activation>>,
-    /// The producer's failure fails the consumer. Default `false`.
+    /// The producer's failure fails the subscriber. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub propagate_failure: Option<Setting<bool>>,
-    /// The consumer's failure stops the producer. Default `false`.
+    /// The subscriber's failure stops the producer. Default `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fence_producer_on_failure: Option<Setting<bool>>,
     /// The connection may stay unbound. Default `false`.
@@ -547,7 +547,7 @@ pub struct BootstrapWindow {
     pub max_bytes: Option<Setting<u64>>,
 }
 
-/// Whether the producer must be running before the consumer.
+/// Whether the producer must be running before the subscriber.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

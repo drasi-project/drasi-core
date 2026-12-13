@@ -53,6 +53,6 @@ mod tests {
         Header::new::<ComponentState>()
             .validate::<ComponentState>()
             .unwrap();
-        assert_eq!(crate::ABI_VERSION, "0.2.0");
+        assert_eq!(crate::ABI_VERSION, "0.3.0");
     }
 }

@@ -14,7 +14,7 @@ storage:
 ";
 
 /// The fixture factories, DrasiLib's built-in kinds and more fixtures: a
-/// transformer whose output has query reads, and transaction steps, one of
+/// continuous model whose output has query reads, and transaction steps, one of
 /// which gives records of another schema.
 fn registry() -> FactoryRegistry {
     use PortDirection::{Input, Output};
@@ -25,7 +25,7 @@ fn registry() -> FactoryRegistry {
     let mut step = Fixture::new(
         "test/step",
         "1",
-        ComponentRole::Transformer,
+        ComponentRole::ContinuousModel,
         vec![data("in", Input), data("out", Output)],
     )
     .field("stream", derived("stream"))
@@ -36,7 +36,7 @@ fn registry() -> FactoryRegistry {
     let mut rows = Fixture::new(
         "test/rows-step",
         "1",
-        ComponentRole::Transformer,
+        ComponentRole::ContinuousModel,
         vec![
             data("in", Input),
             PortDescriptor::new(
@@ -116,8 +116,8 @@ fn every_built_in_kind_publishes_a_described_schema() {
         "drasi.lib/configuration-changes",
         "drasi.lib/topology",
         "drasi.lib/source-time-merge",
-        "drasi.lib/middleware-transformer",
-        "drasi.lib/transaction-transformer",
+        "drasi.lib/middleware",
+        "drasi.lib/transaction",
     ] {
         let (_, factory) = standard
             .implementations()
@@ -157,7 +157,7 @@ fn every_built_in_kind_publishes_a_described_schema() {
         json!("inputStreams")
     );
     assert_eq!(
-        derived("drasi.lib/transaction-transformer", "componentId"),
+        derived("drasi.lib/transaction", "componentId"),
         json!("componentId")
     );
 }
@@ -218,7 +218,7 @@ const TIME_MERGE: &str = "
 sources:
   orders: {kind: test/feed}
   shipments: {kind: test/feed}
-transformers:
+continuousModels:
   ordered:
     kind: drasi.lib/source-time-merge
     inputs: [orders, shipments]
@@ -290,7 +290,7 @@ fn time_merge_refusals_are_located() {
         "version: 1\n{STORE}{}",
         TIME_MERGE.replace("latePolicy: route", "latePolicy: ${env:LATE_POLICY:-route}")
     );
-    let message = refused(&text, "transformers.ordered.config.latePolicy");
+    let message = refused(&text, "continuousModels.ordered.config.latePolicy");
     assert!(message.contains("cannot take a reference"), "{message}");
     // A durable merger's readers use qos pipes.
     let text = format!(
@@ -311,16 +311,16 @@ fn time_merge_refusals_are_located() {
             "latePolicy: route\n      componentId: x"
         )
     );
-    let message = refused(&text, "transformers.ordered.config.componentId");
+    let message = refused(&text, "continuousModels.ordered.config.componentId");
     assert!(message.contains("derived setting"), "{message}");
 }
 
 const MIDDLEWARE: &str = "
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   cleaned:
-    kind: drasi.lib/middleware-transformer
+    kind: drasi.lib/middleware
     inputs: [orders]
     storage: main
     config:
@@ -333,7 +333,7 @@ reactions:
 ";
 
 #[test]
-fn a_middleware_transformer_is_durable_exactly_with_a_durable_store() {
+fn a_middleware_model_is_durable_exactly_with_a_durable_store() {
     let desired = compile_built_ins(&format!("version: 1\n{STORE}{MIDDLEWARE}"), None).unwrap();
     let cleaned = id(&desired, "cleaned");
     assert_eq!(setting(&desired, "cleaned", "volatile"), json!(false));
@@ -369,7 +369,7 @@ fn a_middleware_transformer_is_durable_exactly_with_a_durable_store() {
     let without = MIDDLEWARE.replace("      outboxCapacity: 1024\n", "");
     let message = refused(
         &format!("version: 1\n{STORE}{without}"),
-        "transformers.cleaned.config.outboxCapacity",
+        "continuousModels.cleaned.config.outboxCapacity",
     );
     assert!(message.contains("durable store"), "{message}");
     let on_volatile = MIDDLEWARE
@@ -377,7 +377,7 @@ fn a_middleware_transformer_is_durable_exactly_with_a_durable_store() {
         .replace(", pipe: {kind: qos, storage: main, capacity: 64}", "");
     let message = refused(
         &format!("version: 1\n{STORE}{on_volatile}"),
-        "transformers.cleaned.config.outboxCapacity",
+        "continuousModels.cleaned.config.outboxCapacity",
     );
     assert!(message.contains("durable store"), "{message}");
 }
@@ -385,16 +385,16 @@ fn a_middleware_transformer_is_durable_exactly_with_a_durable_store() {
 const TRANSACTION: &str = "
 sources:
   orders: {kind: test/feed}
-transformers:
+continuousModels:
   normalize:
-    kind: drasi.lib/transaction-transformer
+    kind: drasi.lib/transaction
     inputs: [orders]
     storage: main
     config:
       outboxCapacity: 1024
       steps:
         - name: clean
-          kind: drasi.lib/middleware-transformer
+          kind: drasi.lib/middleware
           config: {middleware: [], pipeline: []}
         - name: totals
           kind: test/step
@@ -419,7 +419,7 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     assert_eq!(clean["name"], json!("clean"));
     assert_eq!(
         clean["implementation"]["name"],
-        json!("drasi.lib/middleware-transformer")
+        json!("drasi.lib/middleware")
     );
     assert_eq!(totals["name"], json!("totals"));
     // A step's derived settings: its own ID and stream, nothing of a store.
@@ -437,8 +437,8 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
         json!(normalize.to_string())
     );
     assert_eq!(
-        bound(&desired, "normalize", "transformers"),
-        &ResourceEntry::TransactionalTransformers {}
+        bound(&desired, "normalize", "continuous_models"),
+        &ResourceEntry::TransactionalContinuousModels {}
     );
     assert_eq!(
         bound(&desired, "normalize", "indexes").kind_name(),
@@ -448,7 +448,7 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     // A step keeps its ID while its name stays in the list, wherever it is.
     let reordered = TRANSACTION.replace(
         "        - name: clean
-          kind: drasi.lib/middleware-transformer
+          kind: drasi.lib/middleware
           config: {middleware: [], pipeline: []}
         - name: totals
           kind: test/step
@@ -457,7 +457,7 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
           kind: test/step
           config: {add: 3}
         - name: renamed
-          kind: drasi.lib/middleware-transformer
+          kind: drasi.lib/middleware
           config: {middleware: [], pipeline: []}",
     );
     let next =
@@ -500,13 +500,13 @@ fn transaction_refusals_are_located() {
     // Two steps with one name.
     let message = refused(
         &text(TRANSACTION.replace("name: totals", "name: clean")),
-        "transformers.normalize.config.steps[1].name",
+        "continuousModels.normalize.config.steps[1].name",
     );
     assert!(message.contains("unique"), "{message}");
     // A step whose kind cannot take part in a transaction.
     let message = refused(
-        &text(TRANSACTION.replace("kind: test/step", "kind: test/transformer")),
-        "transformers.normalize.config.steps[1].kind",
+        &text(TRANSACTION.replace("kind: test/step", "kind: test/model")),
+        "continuousModels.normalize.config.steps[1].kind",
     );
     assert!(
         message.contains("cannot take part in a transaction"),
@@ -515,14 +515,17 @@ fn transaction_refusals_are_located() {
     // A step that does not take what the step before gives.
     let mismatched = TRANSACTION.replace(
         "        - name: clean
-          kind: drasi.lib/middleware-transformer",
+          kind: drasi.lib/middleware",
         "        - name: rows
           kind: test/rows-step
           config: {}
         - name: clean
-          kind: drasi.lib/middleware-transformer",
+          kind: drasi.lib/middleware",
     );
-    let message = refused(&text(mismatched), "transformers.normalize.config.steps[1]");
+    let message = refused(
+        &text(mismatched),
+        "continuousModels.normalize.config.steps[1]",
+    );
     assert!(
         message.contains("does not take what step `rows` gives"),
         "{message}"
@@ -533,13 +536,13 @@ fn transaction_refusals_are_located() {
             "config: {middleware: [], pipeline: []}",
             "config: {middleware: []}",
         )),
-        "transformers.normalize.config.steps[0].config.pipeline",
+        "continuousModels.normalize.config.steps[0].config.pipeline",
     );
     assert!(message.contains("pipeline"), "{message}");
     // A step's derived settings are DrasiLib's.
     let message = refused(
         &text(TRANSACTION.replace("config: {add: 2}", "config: {add: 2, stream: x}")),
-        "transformers.normalize.config.steps[1].config.stream",
+        "continuousModels.normalize.config.steps[1].config.stream",
     );
     assert!(message.contains("derived setting"), "{message}");
     // A transaction needs a durable store.
@@ -549,7 +552,7 @@ fn transaction_refusals_are_located() {
                 .replace("storage: main\n", "storage: scratch\n")
                 .replace(", pipe: {kind: qos, storage: main, capacity: 64}", ""),
         ),
-        "transformers.normalize.storage",
+        "continuousModels.normalize.storage",
     );
     assert!(message.contains("[M1.h]"), "{message}");
 }
@@ -579,7 +582,7 @@ fn a_transaction_records_and_exports_only_the_step_ids_the_author_wrote() {
         .with_host_facts(&host);
     let written_ids = |options| {
         let exported = crate::definition::export(&desired, &context, options).unwrap();
-        let normalize = &exported.transformers["normalize"];
+        let normalize = &exported.continuous_models["normalize"];
         let steps = normalize.config.as_ref().unwrap()["steps"].clone();
         (
             normalize.id.clone(),

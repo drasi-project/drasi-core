@@ -175,7 +175,7 @@ mod tests {
     fn metadata(alternatives: Vec<PortFormatAlternative>) -> FactoryMetadata {
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/ports", "1").unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: crate::config::Schema::new([Field::port_formats()]).published(),
             ports: vec![

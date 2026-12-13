@@ -1190,7 +1190,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             || replace.contains(&edge.from.component)
             || resource_changed
             || (missing_binding && replace.contains(&edge.to.component))
-            || (description.policy.rebind_on_consumer_replace
+            || (description.policy.rebind_on_subscriber_replace
                 && replace.contains(&edge.to.component))
             || ([&edge.from.component, &edge.to.component].iter().any(|id| {
                 restart.contains(*id)

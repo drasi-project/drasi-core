@@ -2,7 +2,7 @@
 
 `drasi-reaction-storedproc-postgres` exports one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
-configuration version `1`, plugin ABI 0.2, delivery-reaction extension). Its `in` port
+configuration version `1`, plugin ABI 0.3, delivery-reaction extension). Its `in` port
 accepts standard graph-change envelopes from any source, transformer or query
 ([reaction input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
 statically or as a separately loaded library, and does not depend on

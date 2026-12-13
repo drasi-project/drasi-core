@@ -45,14 +45,15 @@ impl Runtime {
             let id = node.descriptor.id();
             let kind = Self::public_semantic_kind(&publication.desired, node)
                 .context("filtered component kind")?;
-            let state = self.component_observation_at(&publication, id, kind.as_str())?;
+            let state =
+                self.component_observation_at(&publication, id, Self::public_collection(kind))?;
             let mut metadata = HashMap::from([(
                 "autoStart".into(),
                 publication.desired.lifecycle_policies[id]
                     .auto_start
                     .to_string(),
             )]);
-            if kind == ComponentSemanticKind::Query {
+            if kind == ComponentSemanticKind::ContinuousQuery {
                 metadata.insert(
                     "query".into(),
                     self.graph_query_configuration_at(&publication, id)?.query,

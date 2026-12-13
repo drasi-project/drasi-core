@@ -7,7 +7,7 @@
 //! [`ComponentRole::BootstrapProvider`] component factory. The node has one
 //! bootstrap output, [`BOOTSTRAP_PROVIDER_OUTPUT_PORT`], connected to a
 //! source's bootstrap input (the source relays its consumers' sessions) or
-//! directly to a transformer or query as its exclusive local provider.
+//! directly to a continuous model or query as its exclusive local provider.
 //!
 //! The node's description is the plugin's pure declaration of the provider's
 //! bootstrap output (completion, pairing protocol, element namespace and
@@ -245,20 +245,20 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 let source = PluginSourceBootstrapResource::registered(
                     &scope.instance_id,
                     &scope.graph_id,
-                    &request.consumer,
+                    &request.subscriber,
                     Some(&running),
                 )
                 .ok_or_else(|| {
                     anyhow::anyhow!(
                         "paired bootstrap provider must be connected to the bootstrap input of a \
                          coordination-capable source; '{}' is not one",
-                        request.consumer
+                        request.subscriber
                     )
                 })?;
                 let owner = source.owner_for(&origin).ok_or_else(|| {
                     anyhow::anyhow!(
                         "source '{}' has no progress for bootstrap subscriber '{origin}'",
-                        request.consumer
+                        request.subscriber
                     )
                 })?;
                 // Only a coordinator that answers catch-up requests gets one;
@@ -291,7 +291,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
             // The source the consumer relays for, or the single source it
             // reads: the rule the graph applied when it bound this edge.
             let served = if serves_source {
-                Some(served(&running, &request.consumer)?)
+                Some(served(&running, &request.subscriber)?)
             } else {
                 None
             };

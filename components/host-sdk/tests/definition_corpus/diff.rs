@@ -134,7 +134,7 @@ fn owner(record: &ChangeRecord) -> Option<&ComponentId> {
             ResourceOrigin::Slot { component, .. } | ResourceOrigin::Channel { component, .. } => {
                 Some(component)
             }
-            ResourceOrigin::Pipe { connection, .. } => Some(&connection.consumer),
+            ResourceOrigin::Pipe { connection, .. } => Some(&connection.subscriber),
             ResourceOrigin::Provider { .. } | ResourceOrigin::Graph => None,
         },
         ChangeRecord::Component(record) => record.origin.as_ref().map(|origin| &origin.component),
@@ -188,7 +188,7 @@ fn component_key(operation: &ConfigurationOperation) -> Option<ComponentId> {
 
 fn connection(operation: &ConfigurationOperation) -> Option<(ComponentId, ComponentId)> {
     match operation.key() {
-        RecordKey::Connection(key) => Some((key.producer, key.consumer)),
+        RecordKey::Connection(key) => Some((key.producer, key.subscriber)),
         _ => None,
     }
 }
@@ -693,21 +693,28 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             });
         }
 
-        // Change a binding: `waitForReaders` on a component with outputs.
-        if matches!(section, RoleSection::Sources | RoleSection::Transformers) {
+        // Change a binding: `waitForSubscribers` on a component with outputs.
+        if matches!(
+            section,
+            RoleSection::Sources | RoleSection::ContinuousModels
+        ) {
             let waits = stored
                 .topology
                 .readiness_required
                 .contains(stored_component.descriptor.id());
             let mut edited = definition.clone();
-            entry_mut(&mut edited, section, &name).wait_for_readers = Some(!waits);
+            entry_mut(&mut edited, section, &name).wait_for_subscribers = Some(!waits);
             let key = key.clone();
             variants.push(Variant {
                 operator: "change a binding",
-                target: format!("{name}.waitForReaders"),
+                target: format!("{name}.waitForSubscribers"),
                 definition: edited,
                 check: Box::new(move |_, _, operations| {
-                    only_update(operations, &key, &["/waitForReaders", "/authoredFields"])
+                    only_update(
+                        operations,
+                        &key,
+                        &["/waitForSubscribers", "/authoredFields"],
+                    )
                 }),
             });
         }
@@ -718,8 +725,10 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
         .iter()
         .filter(|(section, name)| {
             let entry = &definition.section(*section)[name];
-            matches!(section, RoleSection::Transformers | RoleSection::Reactions)
-                && !entry.inputs.is_empty()
+            matches!(
+                section,
+                RoleSection::ContinuousModels | RoleSection::Reactions
+            ) && !entry.inputs.is_empty()
                 && ["drasi.query/indexed", "drasi.standard/log"].contains(&entry.kind.as_str())
         })
         .cloned()

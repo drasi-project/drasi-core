@@ -1,12 +1,12 @@
 # An input that supplies starting state on a component whose starting state
 # comes from a bootstrap provider.
-# expect: transformers.totals.inputs[0].initialState :: provider
+# expect: continuousModels.totals.inputs[0].initialState :: provider
 version: 1
 sources:
   orders: {kind: application}
 bootstrapProviders:
   snapshot: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     bootstrap: {provider: snapshot}

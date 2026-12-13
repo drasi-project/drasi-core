@@ -108,7 +108,7 @@ impl Component for Derive {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl Transformer for Derive {
+impl ContinuousModel for Derive {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let cause = input.envelope;
         let mut output = Vec::new();
@@ -195,7 +195,7 @@ async fn raw_and_derived_diamond_inputs_keep_distinct_progress_without_losing_pr
             }),
         )
         .bind_stream(endpoint(&source, "out"), StreamId::try_new("postgres/out")?)
-        .transformer(
+        .continuous_model(
             ComponentName::try_new("derive")?,
             Box::new(Derive {
                 descriptor: ports(

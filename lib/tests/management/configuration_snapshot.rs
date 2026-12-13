@@ -219,7 +219,14 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
             .expect("configuration");
     assert_eq!(snapshot.version, 2);
     assert_eq!(snapshot.instance.instance_id, "configuration-owner");
-    assert_eq!(snapshot.instance.queries[0].config.query, "RETURN 1");
+    assert_eq!(
+        snapshot.instance.continuous_models[0]
+            .query
+            .as_ref()
+            .unwrap()
+            .query,
+        "RETURN 1"
+    );
     let root = snapshot.graph_components.as_ref().expect("root");
     assert_eq!(
         root.topology.components.len(),
@@ -500,13 +507,13 @@ async fn in_place_configuration_changes_publish_with_the_new_revision_not_old_sn
 
 #[tokio::test]
 async fn builtin_config_getters_preserve_definitions_and_do_not_include_processing_state() {
-    let definition = MiddlewareTransformerDefinition {
+    let definition = MiddlewareModelDefinition {
         id: id(731),
         output_stream: StreamId::try_new("middleware/out").unwrap(),
         middleware: vec![],
         pipeline: vec![],
     };
-    let mut middleware = MiddlewareTransformer::new(
+    let mut middleware = MiddlewareModel::new(
         definition,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )

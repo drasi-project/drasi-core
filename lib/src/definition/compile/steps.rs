@@ -106,12 +106,12 @@ impl Compiler<'_, '_> {
                 }
             };
             if !factory.transactional_step()
-                || factory.descriptor().role != g::ComponentRole::Transformer
+                || factory.descriptor().role != g::ComponentRole::ContinuousModel
             {
                 issues.push(DefinitionIssue::new(
                     at.key("kind").as_str(),
                     format!(
-                        "step `{}`: kind `{}` cannot take part in a transaction; a step is the built-in `drasi.lib/middleware-transformer` or a plugin transformer whose factory declares it transactional",
+                        "step `{}`: kind `{}` cannot take part in a transaction; a step is the built-in `drasi.lib/middleware` or a plugin continuous model whose factory declares it transactional",
                         entry.name, entry.kind
                     ),
                 ));

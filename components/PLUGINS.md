@@ -36,13 +36,13 @@ checks every plugin library independently, including its build dependencies.
 | Source | [drasi-source-postgres](sources/postgres) | `drasi.postgres/transactions`, `drasi.postgres/changes` | Dynamic or Rust SDK |
 | Source | [drasi-source-sqlite](sources/sqlite) | `drasi.sqlite/changes`, `drasi.sqlite/transactions`, `drasi.sqlite/replay-transactions` | Dynamic or Rust SDK |
 | Source | [drasi-source-bridge](sources/bridge) | `drasi.bridge/source` | Static Rust factory |
-| Transformer | [drasi-transformer-middleware](transformers/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |
-| Transformer | [drasi-transformer-view](transformers/view) | `drasi.standard/view` | Dynamic or Rust SDK; maintained view on the shared stateful transformer runtime |
-| Transformer | [drasi-transformer-arithmetic](transformers/arithmetic) | `drasi.standard/arithmetic` | Dynamic or Rust SDK |
-| Transformer | [drasi-transformer-query](transformers/query) | `drasi.query/indexed` | Dynamic or Rust SDK; explicit query factory adapter through Host |
-| Transformer | [drasi-transformer-policy](transformers/policy) | `drasi.standard/policy` | Dynamic or Rust SDK; configured Rego decisions per input record, managed policy/data updates |
-| Transformer | [drasi-transformer-optimization](transformers/optimization) | `drasi.standard/optimization` | Dynamic or Rust SDK; configured mixed-integer/linear model and what-if scenarios, solved in the background |
-| Transformer | [drasi-transformer-geometry](transformers/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
+| Transformer | [drasi-continuous-middleware](continuous-models/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |
+| Transformer | [drasi-continuous-view](continuous-models/view) | `drasi.standard/view` | Dynamic or Rust SDK; maintained view on the shared stateful transformer runtime |
+| Transformer | [drasi-continuous-arithmetic](continuous-models/arithmetic) | `drasi.standard/arithmetic` | Dynamic or Rust SDK |
+| Transformer | [drasi-continuous-query](continuous-models/query) | `drasi.query/indexed` | Dynamic or Rust SDK; explicit query factory adapter through Host |
+| Transformer | [drasi-continuous-policy](continuous-models/policy) | `drasi.standard/policy` | Dynamic or Rust SDK; configured Rego decisions per input record, managed policy/data updates |
+| Transformer | [drasi-continuous-optimizer](continuous-models/optimizer) | `drasi.standard/optimization` | Dynamic or Rust SDK; configured mixed-integer/linear model and what-if scenarios, solved in the background |
+| Transformer | [drasi-continuous-geometry](continuous-models/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
 | Reaction | [drasi-reaction-capture](reactions/capture) | `drasi.standard/capture` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-http](reactions/http) | `drasi.network/http-reaction`, `drasi.network/http-delivery` | Dynamic or Rust SDK |
 | Reaction | [drasi-reaction-grpc](reactions/grpc) | `drasi.network/grpc-reaction`, `drasi.network/grpc-delivery` | Dynamic or Rust SDK |
@@ -62,7 +62,7 @@ Production components follow the
 [source standard](sources/SOURCE-GUIDE.md), the
 [reaction standard](reactions/REACTION-GUIDE.md), the
 [bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md)
-and the [transformer standard](transformers/TRANSFORMER-GUIDE.md).
+and the [transformer standard](continuous-models/CONTINUOUS-MODEL-GUIDE.md).
 
 Registration is not qualification. The selected MySQL and SQLite scopes have
 real-library and Server qualification; SQL Server remains explicitly incomplete
@@ -120,7 +120,7 @@ metadata.
 For example, gRPC reaction `maxBatchSize` is bounded to `1..=65536`, and the network
 sources mark `authToken` and `tlsPrivateKeyPem` as secret fields. These
 descriptions do not enable missing features. Rebuild the component library to
-publish the new details; host and plugins must use plugin ABI 0.2.0 and the
+publish the new details; host and plugins must use plugin ABI 0.3.0 and the
 UUID wire-version-1 contract. Libraries built for another plugin ABI major or
 minor are rejected.
 
@@ -143,7 +143,7 @@ minor are rejected.
 Existing implementation names, implementation version `"1"` and configuration
 version `1` remain stable. New factory modes have distinct identities; consult
 each family guide for its schemas, resource requirements and recovery boundaries.
-The plugin ABI is **0.2.0**, including the six lifecycle operations and
+The plugin ABI is **0.3.0**, including the six lifecycle operations and
 separate management (assess/apply). Batching, query-snapshot, position-policy,
 source-schema, source/bootstrap coordination and activation credentials remain
 separately negotiated extensions.

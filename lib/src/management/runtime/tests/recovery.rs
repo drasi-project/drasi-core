@@ -71,7 +71,7 @@ fn connected_definition(ids: &[(u128, &str)]) -> DesiredTopology {
                 .collect(),
         )
         .unwrap();
-        node.role = ComponentRole::Transformer;
+        node.role = ComponentRole::ContinuousModel;
         node.streams.insert(
             PortId::try_new("out").unwrap(),
             StreamId::try_new(format!("{}/out", node.descriptor.id())).unwrap(),

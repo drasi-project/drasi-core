@@ -4,7 +4,7 @@
 # Note: the program builds a standalone Graph named `chain` (Graph::builder), not a DrasiLib instance;
 #   the graph name is used as the instance id.
 # Note: all four components are in-process objects (kind: application) over the program's own record
-#   schema `example.reading` v1 (reading-u16be). `double` and `add-one` are the program's transformer
+#   schema `example.reading` v1 (reading-u16be). `double` and `add-one` are the program's continuous model
 #   (value * multiply + add, overflow-checked; appends a `stage` context entry), not
 #   drasi.standard/arithmetic, which computes (value + add) * multiply over graph changes.
 # Note: explicit connections become inputs; every bounded pipe has capacity 1 (defaults.pipeCapacity).
@@ -21,7 +21,7 @@ sources:
   source:
     kind: application
     description: Finite readings; emits one reading per value, then is exhausted.
-transformers:
+continuousModels:
   # The program builds double with {"multiply": 2, "add": 0}.
   double:
     kind: application

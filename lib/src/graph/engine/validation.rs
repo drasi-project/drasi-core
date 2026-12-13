@@ -45,7 +45,7 @@ pub(super) fn validate_role(
     let valid = (bootstrap_inputs <= 1 || distinct_input_lanes() == bootstrap_inputs)
         && match role {
             ComponentRole::Source => inputs == 0 && outputs > 0,
-            ComponentRole::Transformer => inputs > 0 && outputs > 0,
+            ComponentRole::ContinuousModel => inputs > 0 && outputs > 0,
             ComponentRole::Reaction => inputs > 0 && outputs == 0 && bootstrap_outputs == 0,
             ComponentRole::Service => descriptor.ports().is_empty(),
             ComponentRole::BootstrapProvider => {

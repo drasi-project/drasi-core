@@ -43,7 +43,7 @@ bootstrapProviders:
   orders-snapshot:
     kind: drasi.postgres/coordinated-changes-bootstrap
 
-transformers:
+continuousModels:
   late-orders:
     kind: drasi.query/indexed
     inputs: [orders]
@@ -102,7 +102,7 @@ fn the_complete_example_reads_every_section() {
         orders.config.as_ref().unwrap()["password"],
         json!("${secret:PG_PASSWORD}")
     );
-    let late = &definition.transformers["late-by-customer"];
+    let late = &definition.continuous_models["late-by-customer"];
     assert_eq!(
         late.inputs,
         vec![InputEntry::Map(InputSettings {
@@ -133,8 +133,8 @@ fn the_complete_example_reads_every_section() {
         [
             ("sources", "orders"),
             ("bootstrapProviders", "orders-snapshot"),
-            ("transformers", "late-by-customer"),
-            ("transformers", "late-orders"),
+            ("continuousModels", "late-by-customer"),
+            ("continuousModels", "late-orders"),
             ("reactions", "audit"),
             ("reactions", "notify"),
         ]
@@ -160,7 +160,7 @@ fn a_definition_writes_its_sections_in_normal_form_order_and_reads_back() {
             "secretStores",
             "sources",
             "bootstrapProviders",
-            "transformers",
+            "continuousModels",
             "reactions",
         ]
     );
@@ -213,15 +213,15 @@ fn an_unknown_key_is_refused_at_every_level_except_inside_config() {
 fn shorthand_and_map_forms_read_the_same_settings() {
     let definition = parse(
         "version: 1\n\
-         defaults:\n  storage: {transformers: main}\n\
+         defaults:\n  storage: {continuousModels: main}\n\
          instance:\n  telemetry: {sampling: 0.25}\n\
-         transformers:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, pipe: {kind: qos, storage: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
+         continuousModels:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, pipe: {kind: qos, storage: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
     )
     .unwrap();
     assert_eq!(
         definition.defaults.clone().unwrap().storage,
         Some(StorageDefault::ByRole(RoleStorage {
-            transformers: Some("main".into()),
+            continuous_models: Some("main".into()),
             ..RoleStorage::default()
         }))
     );
@@ -235,7 +235,7 @@ fn shorthand_and_map_forms_read_the_same_settings() {
             .sampling,
         Some(Sampling::Fraction(0.25).into())
     );
-    let entry = &definition.transformers["t"];
+    let entry = &definition.continuous_models["t"];
     assert_eq!(
         entry.bootstrap,
         Some(BootstrapEntry::Mode(BootstrapMode::None))
@@ -263,7 +263,7 @@ fn shorthand_and_map_forms_read_the_same_settings() {
     );
     for (text, expected) in [
         (
-            "version: 1\ntransformers: {t: {kind: k, bootstrap: maybe}}\n",
+            "version: 1\ncontinuousModels: {t: {kind: k, bootstrap: maybe}}\n",
             "maybe",
         ),
         (

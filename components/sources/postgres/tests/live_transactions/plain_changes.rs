@@ -176,7 +176,7 @@ async fn changes_graph(
             specification,
             factory,
         )
-        .transformer(
+        .continuous_model(
             drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
             Box::new(query.into_component()),
         )
@@ -720,7 +720,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
                     .expect("external component name"),
                 Box::new(ingress),
             )
-            .transformer(
+            .continuous_model(
                 drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),
             )
@@ -1047,7 +1047,7 @@ async fn a_definition_starts_plain_changes_and_its_reader() -> Result<()> {
                 "sslMode": "prefer",
             },
         }},
-        "transformers": {"names": {
+        "continuousModels": {"names": {
             "kind": "drasi.query/indexed",
             "inputs": ["people"],
             "config": {"query": "MATCH (n:person) RETURN n.id AS id, n.name AS name"},
@@ -1056,7 +1056,7 @@ async fn a_definition_starts_plain_changes_and_its_reader() -> Result<()> {
     let mut factories = FactoryRegistry::standard();
     PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?
         .register_factories(&mut factories)?;
-    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .register_factories(&mut factories)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &drasi_host_sdk::PluginRegistry::new(),

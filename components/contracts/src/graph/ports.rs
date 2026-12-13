@@ -379,7 +379,7 @@ impl ComponentDescriptor {
     }
 
     /// Returns the explicit output progress behavior. Sources default to an origin and
-    /// transformers default to a relay when this is not declared.
+    /// continuous models default to a relay when this is not declared.
     pub const fn output_progress(&self) -> Option<OutputProgress> {
         self.output_progress
     }

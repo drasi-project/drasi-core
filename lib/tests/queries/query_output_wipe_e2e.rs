@@ -265,14 +265,14 @@ async fn unassessed_query_change_preserves_output_in_process() -> Result<()> {
     let hash_v1 = results::snapshot(&core, "q1").await?.config_hash;
 
     let error = core
-        .update_query_by_name(
+        .update_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             persistent_query(QUERY_REJECTED),
         )
         .await
         .expect_err("the query factory rejects an unparsable update");
     assert!(
-        format!("{error:#}").contains("Failed to update query"),
+        format!("{error:#}").contains("Failed to update continuous model"),
         "{error:#}"
     );
     wait_for_status(
@@ -315,11 +315,12 @@ async fn delete_and_recreate_same_query_id_starts_at_sequence_zero() -> Result<(
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
-    core.add_query(persistent_query(QUERY_V1)).await?;
+    core.add_continuous_model(persistent_query(QUERY_V1))
+        .await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -348,11 +349,12 @@ async fn delete_and_recreate_advances_output_generation() -> Result<()> {
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
     let gen_before = results::snapshot(&core, "q1").await?.output_generation;
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
-    core.add_query(persistent_query(QUERY_V1)).await?;
+    core.add_continuous_model(persistent_query(QUERY_V1))
+        .await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -379,7 +381,7 @@ async fn stop_query_same_config_preserves_output() -> Result<()> {
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
@@ -389,7 +391,7 @@ async fn stop_query_same_config_preserves_output() -> Result<()> {
         ComponentStatus::Stopped,
     )
     .await?;
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
@@ -428,14 +430,14 @@ async fn rejected_change_followed_by_unchanged_query_does_not_lock() -> Result<(
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
 
     let error = core
-        .update_query_by_name(
+        .update_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             persistent_query(QUERY_REJECTED),
         )
         .await
         .expect_err("the query factory rejects an unparsable update");
     assert!(
-        format!("{error:#}").contains("Failed to update query"),
+        format!("{error:#}").contains("Failed to update continuous model"),
         "{error:#}"
     );
     wait_for_status(
@@ -445,10 +447,12 @@ async fn rejected_change_followed_by_unchanged_query_does_not_lock() -> Result<(
     )
     .await?;
     let unchanged = core
-        .get_query_config_by_name(&drasi_lib::ComponentName::try_new("q1")?)
+        .get_continuous_model_config_by_name(&drasi_lib::ComponentName::try_new("q1")?)
         .await?
+        .into_query()
+        .expect("query form")
         .into_authoring();
-    core.update_query_by_name(
+    core.update_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         unchanged,
     )
@@ -502,11 +506,11 @@ async fn volatile_recreation_and_removal_succeed() -> Result<()> {
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
-    core.add_query(volatile_query(QUERY_V2)).await?;
+    core.add_continuous_model(volatile_query(QUERY_V2)).await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -517,11 +521,11 @@ async fn volatile_recreation_and_removal_succeed() -> Result<()> {
     assert_eq!(snapshot.as_of_sequence, 0);
     assert!(snapshot.is_empty());
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
-    core.add_query(volatile_query(QUERY_V1)).await?;
+    core.add_continuous_model(volatile_query(QUERY_V1)).await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),

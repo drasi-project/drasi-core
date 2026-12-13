@@ -13,7 +13,7 @@ use drasi_plugin_sdk::contracts::{
     InstanceClaims, InstanceDeclaration, KindCapabilities, PortId,
 };
 use drasi_plugin_sdk::wire::{kind_lists, CreateRequest, DeclareRequest, DeclareResponse};
-use drasi_plugin_sdk::{checked_declaration, transformer, Factory};
+use drasi_plugin_sdk::{checked_declaration, continuous_model, Factory};
 use serde_json::{json, Value};
 
 use super::*;
@@ -25,8 +25,8 @@ const DURABLE: Capability = Capability::OutputIdentity(IdentityGrade::Durable);
 fn factories() -> Vec<Arc<dyn Factory>> {
     vec![
         Arc::new(SequenceSourceFactory),
-        Arc::new(KeyedTotalTransformerFactory),
-        Arc::new(MapFilterTransformerFactory),
+        Arc::new(KeyedTotalModelFactory),
+        Arc::new(MapFilterModelFactory),
         Arc::new(RecorderReactionFactory),
         Arc::new(DeliveryRecorderReactionFactory),
         Arc::new(ResultsViewReactionFactory),
@@ -134,8 +134,8 @@ fn every_kind_publishes_valid_and_exact_lists() {
         KindCapabilities::new().with_requires(Claim::any_input(Capability::ExactlyOnceDelivery));
     let expected = [
         (TEST_SEQUENCE, kind_lists::volatile_source()),
-        (TEST_KEYED_TOTAL, transformer::kind_capabilities()),
-        (TEST_MAP_FILTER, kind_lists::volatile_transformer()),
+        (TEST_KEYED_TOTAL, continuous_model::kind_capabilities()),
+        (TEST_MAP_FILTER, kind_lists::volatile_continuous_model()),
         (TEST_RECORDER, KindCapabilities::new()),
         (TEST_DELIVERY_RECORDER, delivery),
         (TEST_RESULTS_VIEW, KindCapabilities::new()),
@@ -211,7 +211,7 @@ fn each_configuration_declares_exactly_its_claims() {
     }
 }
 
-/// The keyed total is the SDK's stateful transformer: it declares exactly
+/// The keyed total is the SDK's stateful continuous model: it declares exactly
 /// what the runtime declares for its bound processing resource.
 #[test]
 fn the_keyed_total_declares_as_the_stateful_runtime() {
@@ -225,7 +225,7 @@ fn the_keyed_total_declares_as_the_stateful_runtime() {
         declaration.fingerprints = None;
         assert_eq!(
             declaration,
-            transformer::declare(&request).unwrap(),
+            continuous_model::declare(&request).unwrap(),
             "{bound:?}"
         );
     }

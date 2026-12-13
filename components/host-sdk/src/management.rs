@@ -262,7 +262,7 @@ fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> Rete
 /// namespace; entries name them as `"provider": "<name>"`.
 pub struct HostManagementResources {
     middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
-    transactional: Arc<TransactionalTransformerRegistry>,
+    transactional: Arc<TransactionalContinuousModelRegistry>,
     factories: FactoryRegistry,
     providers: crate::plugins::ProviderRegistry,
     instances: BTreeMap<String, ProviderInstance>,
@@ -275,7 +275,7 @@ impl HostManagementResources {
         middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
     ) -> Result<Self> {
         Ok(Self {
-            transactional: registry.transactional_transformer_registry(middleware.clone())?,
+            transactional: registry.transactional_continuous_model_registry(middleware.clone())?,
             middleware,
             factories: registry.factory_registry()?,
             providers: registry.provider_registry()?,
@@ -1183,11 +1183,11 @@ impl ManagementResourceResolver for HostManagementResources {
                     Arc::new(QueryMiddlewareResource(self.middleware.clone())),
                 )
             }
-            ResourceEntry::TransactionalTransformers {} => {
+            ResourceEntry::TransactionalContinuousModels {} => {
                 no_dependencies()?;
                 ResourceHandle::new(
                     ResourceRole::Component,
-                    Arc::new(TransactionalTransformerRegistryResource(
+                    Arc::new(TransactionalContinuousModelRegistryResource(
                         self.transactional.clone(),
                     )),
                 )

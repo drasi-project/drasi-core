@@ -6,7 +6,7 @@
 //! and requires at its sites ([`crate::Claim`]), the relational facts that
 //! relate it to specific other components ([`ComponentDescription`]:
 //! bootstrap pairing, served namespace, element identity, relay relations,
-//! the shared input cut, `startsAfterReaders`), and the fingerprints of its
+//! the shared input cut, `startsAfterSubscribers`), and the fingerprints of its
 //! configuration ([`crate::Fingerprints`]). Pipe providers state
 //! [`PipeCapabilities`]. The graph compares declarations when it binds an
 //! edge or a resource and never infers a missing fact: a capability that is
@@ -171,7 +171,7 @@ impl BootstrapOutputDescription {
         namespace: ElementNamespace::Own,
         identity: None,
     };
-    /// A committed-output snapshot (a query or transformer serving its own
+    /// A committed-output snapshot (a Continuous Query or another continuous model serving its own
     /// results): output-cursor watermarks under its own identities.
     pub const OUTPUT_SNAPSHOT: Self = Self {
         completion: BootstrapCompletionKind::OutputCut,
@@ -226,17 +226,17 @@ impl BootstrapInputDescription {
         accepts: BootstrapAcceptance::Durable,
         source_relay: true,
     };
-    /// A query's or durable transformer's bootstrap input.
+    /// A Continuous Query's or durable continuous model's bootstrap input.
     pub const DURABLE: Self = Self {
         accepts: BootstrapAcceptance::Durable,
         source_relay: false,
     };
-    /// A quiescent transformer's bootstrap input.
+    /// A quiescent continuous model's bootstrap input.
     pub const QUIESCENT: Self = Self {
         accepts: BootstrapAcceptance::Quiescent,
         source_relay: false,
     };
-    /// A volatile transformer that rebuilds from records and suppresses
+    /// A volatile continuous model that rebuilds from records and suppresses
     /// buffered live input covered by those records' output cuts.
     pub const BOUNDED: Self = Self {
         accepts: BootstrapAcceptance::Bounded,
@@ -294,7 +294,7 @@ pub struct ComponentDescription {
     /// provider that hands its source the coordinated starting state), so a
     /// reader of it does not wait for it to run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub starts_after_readers: bool,
+    pub starts_after_subscribers: bool,
     /// The declared facts of each port; an absent port is undeclared.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ports: BTreeMap<PortId, PortDescription>,
@@ -333,7 +333,7 @@ impl ComponentDescription {
             upstream_initial_state: None,
             requires_shared_input_cut: false,
             local_seed: false,
-            starts_after_readers: false,
+            starts_after_subscribers: false,
             ports: BTreeMap::new(),
             coordination: None,
             element_identity: None,
@@ -356,8 +356,8 @@ impl ComponentDescription {
     }
 
     /// Declares that the producer starts only after its readers have started.
-    pub fn with_starts_after_readers(mut self) -> Self {
-        self.starts_after_readers = true;
+    pub fn with_starts_after_subscribers(mut self) -> Self {
+        self.starts_after_subscribers = true;
         self
     }
 

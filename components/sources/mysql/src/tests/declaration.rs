@@ -122,7 +122,7 @@ fn claims_and_relations_follow_the_kind_and_reach_the_lists() {
             assert!(claims.provides.contains(&claim), "{mode:?}: {claim}");
         }
         assert_eq!(claims.requires, lists.requires, "{mode:?}");
-        assert!(!declaration.relations.starts_after_readers, "{mode:?}");
+        assert!(!declaration.relations.starts_after_subscribers, "{mode:?}");
         assert_eq!(
             declaration.relations.coordination.is_some(),
             mode.tracked(),
@@ -139,7 +139,7 @@ fn claims_and_relations_follow_the_kind_and_reach_the_lists() {
     )
     .unwrap();
     assert_eq!(snapshot.claims().with_laws(), restartable.with_laws());
-    assert!(snapshot.relations.starts_after_readers);
+    assert!(snapshot.relations.starts_after_subscribers);
     assert!(snapshot.relations.coordination.expect("an offer").required);
 }
 

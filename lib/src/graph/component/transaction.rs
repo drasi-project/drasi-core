@@ -68,7 +68,7 @@ async fn read_scoped_value(
 /// Storage borrowed for one step of one active transaction. It cannot be cloned,
 /// moved to a background task, used to access another step, or used to commit.
 ///
-/// Store commit-sensitive state here, not in mutable fields on the transformer.
+/// Store commit-sensitive state here, not in mutable fields on the continuous model.
 /// Each operation joins the container's transaction, including read-your-writes.
 pub struct TransactionContext<'a> {
     step: &'a ComponentId,

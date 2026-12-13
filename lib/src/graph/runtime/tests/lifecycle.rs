@@ -23,7 +23,10 @@ async fn instance_start_does_not_activate_a_failed_manual_query() {
     let core = builder().build().await.unwrap();
     let mut definition = config(ComponentName::try_new("manual").unwrap(), None);
     definition.query = "not a valid query".into();
-    let handle = core.add_query_with_handle(definition).await.unwrap();
+    let handle = core
+        .add_continuous_model_with_handle(definition)
+        .await
+        .unwrap();
     assert!(handle.wait_created().await.is_err());
     core.start().await.unwrap();
     assert!(core.is_running().await);
@@ -31,7 +34,9 @@ async fn instance_start_does_not_activate_a_failed_manual_query() {
     assert!(!handle.observed().unwrap().started);
     assert!(handle.observed().unwrap().failure.is_some());
     assert_eq!(
-        core.get_query_status_by_id(handle.id()).await.unwrap(),
+        core.get_continuous_model_status_by_id(handle.id())
+            .await
+            .unwrap(),
         ComponentStatus::Error
     );
     core.shutdown().await.unwrap();
@@ -431,7 +436,7 @@ async fn partial_start_reports_source_and_query_failures_and_remains_stoppable()
             .build()
             .await
             .unwrap();
-        core.add_query(query).await.unwrap();
+        core.add_continuous_model(query).await.unwrap();
         let query = core
             .component_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -454,12 +459,14 @@ async fn partial_start_reports_source_and_query_failures_and_remains_stoppable()
                     )
                     .unwrap();
                 let config = core
-                    .get_query_config_by_name(
+                    .get_continuous_model_config_by_name(
                         &drasi_core_types::ComponentName::try_new("query")
                             .expect("fixture component name"),
                     )
                     .await
-                    .unwrap();
+                    .unwrap()
+                    .into_query()
+                    .expect("query form");
                 panic!(
                     "startup did not settle for failing={failing}; source_id={}; query_id={}; query_observed={:?}; inputs={:?}",
                     source.id(),
@@ -546,10 +553,10 @@ async fn adding_an_auto_start_query_during_instance_start_waits_for_the_lifecycl
         Some(drasi_core_types::ComponentName::try_new("input").expect("fixture component name")),
     );
     query.auto_start = true;
-    let adding = core.add_query_with_handle(query);
+    let adding = core.add_continuous_model_with_handle(query);
     tokio::pin!(adding);
     assert!(futures::poll!(&mut adding).is_pending());
-    assert!(core.list_queries().await.unwrap().is_empty());
+    assert!(core.list_continuous_models().await.unwrap().is_empty());
     control.release.notify_one();
     starting.await.unwrap();
     let handle = adding.await.unwrap();
@@ -558,7 +565,7 @@ async fn adding_an_auto_start_query_during_instance_start_waits_for_the_lifecycl
         .unwrap()
         .unwrap();
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
         )
         .await
@@ -646,7 +653,7 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
         .await
         .unwrap();
     core.start().await.unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -682,7 +689,7 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
         .await
         .unwrap();
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
         )
         .await
@@ -756,7 +763,7 @@ async fn default_builder_supports_empty_add_remove_readd_without_placeholder() {
     let desired = control.desired_snapshot();
     assert!(desired.nodes.is_empty());
     assert!(core.list_sources().await.unwrap().is_empty());
-    assert!(core.list_queries().await.unwrap().is_empty());
+    assert!(core.list_continuous_models().await.unwrap().is_empty());
     assert!(core.list_reactions().await.unwrap().is_empty());
     core.start().await.unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
@@ -999,7 +1006,7 @@ async fn query_component_ownership() {
         assert_eq!(scope.topology.graph_id, root_id);
         assert_eq!(
             root.desired_snapshot().specifications[&node].role,
-            ComponentRole::Transformer
+            ComponentRole::ContinuousModel
         );
     }
 
@@ -1024,7 +1031,7 @@ async fn query_component_ownership() {
     )
     .await
     .unwrap();
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
     )
     .await
@@ -1075,7 +1082,7 @@ async fn query_component_ownership() {
         );
     }
 
-    core.add_query(query(
+    core.add_continuous_model(query(
         drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
     ))
     .await
@@ -1168,7 +1175,7 @@ async fn many_queries_share_one_graph() {
                     ),
                 );
                 query.auto_start = true;
-                core.add_query(query).await.unwrap();
+                core.add_continuous_model(query).await.unwrap();
             }
             let source_id = core
                 .component_by_name(
@@ -1218,7 +1225,7 @@ async fn many_queries_share_one_graph() {
             let processing = processing.elapsed();
             let inventory = core.inspect_inventory().await.unwrap();
             assert_eq!(inventory.scopes.len(), 1);
-            assert_eq!(core.list_queries().await.unwrap().len(), count);
+            assert_eq!(core.list_continuous_models().await.unwrap().len(), count);
             tracing::info!(
                 queries = count,
                 events_per_query = 32,
@@ -1333,7 +1340,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
         }
         assert_eq!(starts.load(Ordering::Acquire), 2);
         let duplicate = core
-            .add_query(config(
+            .add_continuous_model(config(
                 drasi_core_types::ComponentName::try_new("before-start")
                     .expect("fixture component name"),
                 None,
@@ -1545,7 +1552,7 @@ async fn load_configuration_creates_queries_from_config() {
         )])
         .await
         .unwrap();
-    let queries = core.list_queries().await.unwrap();
+    let queries = core.list_continuous_models().await.unwrap();
     assert_eq!(queries.len(), 1);
     assert_eq!(
         queries[0].id,

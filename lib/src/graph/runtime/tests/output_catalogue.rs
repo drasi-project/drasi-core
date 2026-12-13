@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Generic output catalogue tests. Query outputs and independently written
-//! source/transformer fixtures are read through the same `OutputHandle` path.
+//! source and continuous model fixtures are read through the same `OutputHandle` path.
 
 mod state_transfer;
 
@@ -17,9 +17,9 @@ type ReadResult<T> = std::result::Result<T, OutputReadError>;
 fn fixture_id(name: &str) -> ComponentId {
     let value = match name {
         "inventory-source" => 1,
-        "inventory-transformer" => 2,
+        "inventory-model" => 2,
         "source" => 3,
-        "transformer" => 4,
+        "model" => 4,
         "snapshot-only" => 5,
         "replay-only" => 6,
         "plain" => 7,
@@ -35,8 +35,8 @@ fn fixture_id(name: &str) -> ComponentId {
         "derived" => 17,
         "missing" => 18,
         "kept" => 19,
-        "feed-inventory-transformer" => 1_002,
-        "feed-transformer" => 1_004,
+        "feed-inventory-model" => 1_002,
+        "feed-model" => 1_004,
         other => panic!("missing explicit fixture component ID for {other}"),
     };
     crate::test_fixtures::component_id(value)
@@ -466,13 +466,13 @@ impl EnvelopeSource for FixtureSource {
     }
 }
 
-struct FixtureTransformer {
+struct FixtureModel {
     descriptor: ComponentDescriptor,
     readers: OutputReaders,
 }
 
 #[async_trait]
-impl Component for FixtureTransformer {
+impl Component for FixtureModel {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -486,7 +486,7 @@ impl Component for FixtureTransformer {
 }
 
 #[async_trait]
-impl Transformer for FixtureTransformer {
+impl ContinuousModel for FixtureModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -572,7 +572,7 @@ async fn add_source(core: &DrasiLib, source: FixtureSource) -> ComponentHandle {
     handle
 }
 
-async fn add_transformer(
+async fn add_continuous_model(
     core: &DrasiLib,
     id: &str,
     shared: &Arc<Shared>,
@@ -582,7 +582,7 @@ async fn add_transformer(
         .add_component(
             ComponentAddition::new(
                 ComponentName::try_new(id).unwrap(),
-                ConstructedComponent::transformer(Box::new(FixtureTransformer {
+                ConstructedComponent::continuous_model(Box::new(FixtureModel {
                     descriptor: ComponentDescriptor::try_new(
                         fixture_id(id),
                         vec![port("in", PortDirection::Input), port("out", PortDirection::Output)],
@@ -620,7 +620,7 @@ async fn add_transformer(
 }
 
 /// The one consumer used for every kind of output. It knows nothing about
-/// queries, sources or transformers: only the common read interfaces.
+/// queries, sources or continuous models: only the common read interfaces.
 async fn consume(handle: &OutputHandle) -> ReadResult<(usize, u64, usize)> {
     let caught_up = handle.catch_up().await?;
     assert_eq!(caught_up.replay.after(), caught_up.snapshot.cursor());
@@ -638,37 +638,35 @@ async fn consume(handle: &OutputHandle) -> ReadResult<(usize, u64, usize)> {
 }
 
 #[tokio::test]
-async fn source_and_transformer_outputs_use_the_same_catalogue_and_consumer_path() {
+async fn source_and_continuous_model_outputs_use_the_same_catalogue_and_subscriber_path() {
     let core = builder()
         .with_allow_external_component_ids(true)
         .build()
         .await
         .unwrap();
     let source_state = Shared::new("inventory-source", 1, 16);
-    let transformer_state = Shared::new("inventory-transformer", 2, 16);
+    let model_state = Shared::new("inventory-model", 2, 16);
     add_source(
         &core,
         fixture_source("inventory-source", &source_state, BOTH, "out"),
     )
     .await;
-    add_transformer(&core, "inventory-transformer", &transformer_state, BOTH).await;
+    add_continuous_model(&core, "inventory-model", &model_state, BOTH).await;
     source_state.apply("a", 1);
     source_state.apply("b", 2);
     source_state.apply("a", 3);
-    transformer_state.apply("x", 10);
-    transformer_state.apply("y", 20);
+    model_state.apply("x", 10);
+    model_state.apply("y", 20);
 
     let catalogue = core.output_catalogue().unwrap();
-    for (component, expected) in
-        [("inventory-source", (2, 3, 3)), ("inventory-transformer", (2, 2, 2))]
-    {
+    for (component, expected) in [("inventory-source", (2, 3, 3)), ("inventory-model", (2, 2, 2))] {
         let handle = catalogue.resolve(&endpoint(component, "out")).unwrap();
         assert!(handle.provides_snapshot() && handle.provides_replay());
         assert_eq!(bounded(consume(&handle)).await.unwrap(), expected);
     }
-    // The transformer's input port is not an output.
+    // The continuous model's input port is not an output.
     assert!(matches!(
-        catalogue.resolve(&endpoint("inventory-transformer", "in")),
+        catalogue.resolve(&endpoint("inventory-model", "in")),
         Err(OutputReadError::UnknownOutput(_))
     ));
     assert!(matches!(
@@ -679,19 +677,19 @@ async fn source_and_transformer_outputs_use_the_same_catalogue_and_consumer_path
 }
 
 #[tokio::test]
-async fn source_and_transformer_snapshots_use_the_same_bounded_live_handover() {
+async fn source_and_continuous_model_snapshots_use_the_same_bounded_live_handover() {
     let core = builder()
         .with_allow_external_component_ids(true)
         .build()
         .await
         .unwrap();
     let source = Shared::new("source", 1, 16);
-    let transformed = Shared::new("transformer", 2, 16);
+    let transformed = Shared::new("model", 2, 16);
     add_source(&core, fixture_source("source", &source, BOTH, "out")).await;
-    add_transformer(&core, "transformer", &transformed, BOTH).await;
+    add_continuous_model(&core, "model", &transformed, BOTH).await;
     let catalogue = core.output_catalogue().unwrap();
     let mut tails = Vec::new();
-    for (id, state) in [("source", &source), ("transformer", &transformed)] {
+    for (id, state) in [("source", &source), ("model", &transformed)] {
         state.apply("a", 1);
         let handle = catalogue.resolve(&endpoint(id, "out")).unwrap();
         let (snapshot, follow) = handle
@@ -1571,7 +1569,9 @@ async fn running_query(capacity: usize) -> Arc<DrasiLib> {
             .unwrap(),
     );
     core.add_graph_source("source").await.unwrap();
-    core.add_query(query_config(capacity)).await.unwrap();
+    core.add_continuous_model(query_config(capacity))
+        .await
+        .unwrap();
     core
 }
 
@@ -1603,7 +1603,7 @@ async fn query_outputs_use_the_common_providers_over_existing_query_state() {
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1668,7 +1668,7 @@ async fn query_outputs_use_the_common_providers_over_existing_query_state() {
         Err(OutputReadError::EpochChanged { .. })
     ));
 
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1685,7 +1685,7 @@ async fn query_replay_reports_an_explicit_gap_when_retention_is_exceeded() {
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1737,7 +1737,6 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
             ..Default::default()
         },
         Default::default(),
-        None,
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
     core.register_query_factory(crate::graph::test_query_factory())
@@ -1752,13 +1751,13 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
         "mark",
         Default::default(),
     )];
-    core.add_query(upstream).await.unwrap();
+    core.add_continuous_model(upstream).await.unwrap();
     core.start_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1783,7 +1782,7 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
     .await;
     let initial = wait_for_records(&first, 1).await;
     assert!(initial.dataset().starts_with("drasi.output/"));
-    core.add_query(
+    core.add_continuous_model(
         crate::Query::cypher(
             drasi_core_types::ComponentName::try_new("normalized").expect("fixture component name"),
         )
@@ -1802,7 +1801,7 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("normalized").expect("fixture component name"),
     )
     .await
@@ -1844,7 +1843,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -1869,7 +1868,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
     .await;
     wait_for_records(&first, 1).await;
 
-    core.add_query(
+    core.add_continuous_model(
         crate::Query::cypher(
             drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
         )
@@ -1882,7 +1881,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -1905,7 +1904,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
 
     insert_person(&core, &component_id_by_name(&core, "source"), "two", "Bob").await;
     wait_for_records(&derived, 2).await;
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -1921,7 +1920,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
         .resolve(&endpoint_by_name(&core, "query", "out"))
         .unwrap();
     wait_for_records(&first, 3).await;
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -1942,9 +1941,11 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
         Err(OutputReadError::Retired)
     ));
     let retired_id = component_id_by_name(&core, "derived");
-    core.remove_query_by_id(&retired_id).await.unwrap();
+    core.remove_continuous_model_by_id(&retired_id)
+        .await
+        .unwrap();
     let replacement = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             crate::Query::cypher(
                 drasi_core_types::ComponentName::try_new("derived")
                     .expect("fixture component name"),
@@ -1986,7 +1987,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
         .unwrap();
     core.add_graph_source("source").await.unwrap();
     let waiting = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             crate::Query::cypher(
                 drasi_core_types::ComponentName::try_new("derived")
                     .expect("fixture component name"),
@@ -2006,21 +2007,24 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await;
-    tokio::time::timeout(Duration::from_secs(5), core.add_query(query_config(8)))
-        .await
-        .unwrap_or_else(|_| {
-            panic!(
-                "upstream addition stalled: {:?}",
-                core.graph_control().unwrap().observed().components
-            )
-        })
-        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        core.add_continuous_model(query_config(8)),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "upstream addition stalled: {:?}",
+            core.graph_control().unwrap().observed().components
+        )
+    })
+    .unwrap();
     bounded(core.start_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     ))
     .await
     .unwrap();
-    bounded(core.start_query_by_name(
+    bounded(core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     ))
     .await
@@ -2044,7 +2048,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
     )
     .await;
     wait_for_records(&first, 1).await;
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -2094,7 +2098,6 @@ async fn persistent_query_incarnation(store: &std::path::Path) -> u64 {
             )),
         )
         .unwrap(),
-        None,
     );
     let mut core = DrasiLib::new_with_middleware(
         Arc::new(config),
@@ -2117,8 +2120,8 @@ async fn persistent_query_incarnation(store: &std::path::Path) -> u64 {
         .auto_start(false)
         .build();
     config.id = Some(fixture_id("kept"));
-    core.add_query(config).await.unwrap();
-    core.start_query_by_name(&name).await.unwrap();
+    core.add_continuous_model(config).await.unwrap();
+    core.start_continuous_model_by_name(&name).await.unwrap();
     core.component_by_name(&name)
         .unwrap()
         .wait_started()
@@ -2153,33 +2156,17 @@ async fn a_persistent_query_keeps_its_incarnation_with_its_state() {
     );
 }
 
-/// The effective policy is the query's own, else the instance default, else Strict.
+/// The effective policy is the query's own, else Strict.
 #[rstest::rstest]
-#[case::strict(
-    Some(crate::RecoveryPolicy::Strict),
-    None,
-    crate::RecoveryPolicy::Strict
-)]
+#[case::strict(Some(crate::RecoveryPolicy::Strict), crate::RecoveryPolicy::Strict)]
 #[case::auto_reset(
     Some(crate::RecoveryPolicy::AutoReset),
-    None,
     crate::RecoveryPolicy::AutoReset
 )]
-#[case::default_is_strict(None, None, crate::RecoveryPolicy::Strict)]
-#[case::instance_default(
-    None,
-    Some(crate::RecoveryPolicy::AutoReset),
-    crate::RecoveryPolicy::AutoReset
-)]
-#[case::query_overrides_instance(
-    Some(crate::RecoveryPolicy::Strict),
-    Some(crate::RecoveryPolicy::AutoReset),
-    crate::RecoveryPolicy::Strict
-)]
+#[case::default_is_strict(None, crate::RecoveryPolicy::Strict)]
 #[tokio::test]
 async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps(
     #[case] query_policy: Option<crate::RecoveryPolicy>,
-    #[case] instance_policy: Option<crate::RecoveryPolicy>,
     #[case] policy: crate::RecoveryPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -2208,7 +2195,6 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
             )),
         )
         .unwrap(),
-        instance_policy,
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
     core.register_query_factory(crate::graph::test_query_factory())
@@ -2238,8 +2224,8 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         recovery_policy: query_policy,
         ..config
     };
-    core.add_query(config.clone()).await.unwrap();
-    core.start_query_by_name(
+    core.add_continuous_model(config.clone()).await.unwrap();
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -2257,7 +2243,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         .unwrap();
     let original = wait_for_records(&handle, 1).await;
 
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -2266,7 +2252,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     // query is stopped, so these changes must come through ReplayProvider.
     inventory.apply("b", 2);
     inventory.apply("a", 3);
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -2305,7 +2291,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         [serde_json::json!({"count":2}), serde_json::json!({"count":3})]
     );
 
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .await
@@ -2314,7 +2300,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         inventory.apply("a", value);
     }
     let restart = core
-        .start_query_by_name(
+        .start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
         )
         .await;
@@ -2357,7 +2343,7 @@ async fn query_snapshot_follow_retains_changes_and_retires_with_the_generation()
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -2412,7 +2398,7 @@ async fn query_snapshot_follow_retains_changes_and_retires_with_the_generation()
         assert_eq!(progress.identity(), position.producer());
         assert_eq!(progress.sequence(), sequence);
     }
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await
@@ -2432,7 +2418,7 @@ async fn query_snapshot_follow_overflow_is_explicit_and_does_not_stall_queries()
     )
     .await
     .unwrap();
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .await

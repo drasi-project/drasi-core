@@ -476,7 +476,7 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
     within("export through the API", async {
         for document in [
             "drasi-core/examples/lib/builder.yaml",
-            "built-ins/transaction-transformer.yaml",
+            "built-ins/transaction.yaml",
         ] {
             let run = Run::new(document);
             let core = run.build().await?;
@@ -684,9 +684,9 @@ async fn a_durable_time_merge_keeps_its_buffer_on_its_store() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn a_durable_middleware_transformer_runs_on_its_store() -> anyhow::Result<()> {
-    within("the durable middleware transformer", async {
-        let run = Run::new("built-ins/middleware-transformer.yaml");
+async fn a_durable_middleware_model_runs_on_its_store() -> anyhow::Result<()> {
+    within("the durable middleware model", async {
+        let run = Run::new("built-ins/middleware.yaml");
         let core = run.build().await?;
         started(&core, &run.definition).await?;
         let received = carries(&run.program, &["orders"], "audit").await?;
@@ -701,9 +701,9 @@ async fn a_durable_middleware_transformer_runs_on_its_store() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn a_volatile_middleware_transformer_runs_in_memory() -> anyhow::Result<()> {
-    within("the volatile middleware transformer", async {
-        let run = Run::new("built-ins/middleware-transformer.volatile.yaml");
+async fn a_volatile_middleware_model_runs_in_memory() -> anyhow::Result<()> {
+    within("the volatile middleware model", async {
+        let run = Run::new("built-ins/middleware.volatile.yaml");
         let core = run.build().await?;
         started(&core, &run.definition).await?;
         carries(&run.program, &["orders"], "audit").await?;
@@ -716,7 +716,7 @@ async fn a_volatile_middleware_transformer_runs_in_memory() -> anyhow::Result<()
 #[tokio::test]
 async fn a_transaction_runs_its_steps_in_one_commit() -> anyhow::Result<()> {
     within("the transaction", async {
-        let run = Run::new("built-ins/transaction-transformer.yaml");
+        let run = Run::new("built-ins/transaction.yaml");
         let core = run.build().await?;
         started(&core, &run.definition).await?;
         let received = carries(&run.program, &["orders"], "audit").await?;
@@ -731,7 +731,7 @@ async fn a_transaction_runs_its_steps_in_one_commit() -> anyhow::Result<()> {
 }
 
 /// `drasi-server/examples/gpu-cluster-lab/embedded.yaml`: fixed IDs, control
-/// inputs and a transformer with several inputs.
+/// inputs and a continuous model with several inputs.
 #[tokio::test]
 #[ignore = "its PostgreSQL source and paired provider need a PostgreSQL server"]
 async fn the_gpu_cluster_lab_runs() -> anyhow::Result<()> {

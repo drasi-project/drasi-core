@@ -300,7 +300,7 @@ pub struct SourceBootstrapOpen {
 
 /// The subscriber a bootstrap provider serves: the instance and graph of the
 /// subscriber's scope and the subscriber's ID. The subscriber is any component
-/// that bootstraps from the provider (a query, transformer or reaction). A
+/// that bootstraps from the provider (a query, continuous model or reaction). A
 /// provider refuses every other subscriber with [`SubscriberScope::validate`]
 /// from its `validate_subscriber_scope` hook.
 #[derive(Debug, Clone, PartialEq, Eq)]

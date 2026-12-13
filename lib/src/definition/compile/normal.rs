@@ -171,7 +171,7 @@ impl Compiler<'_, '_> {
             input_merge: written.input_merge,
             streams: written.streams.clone(),
             completion: written.completion,
-            wait_for_readers: written.wait_for_readers,
+            wait_for_subscribers: written.wait_for_subscribers,
             isolation: written.isolation.clone(),
         }
     }

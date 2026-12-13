@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(size_of::<OutputReadVtable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<OperationVtable>(), 16 + 3 * pointer);
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(ABI_VERSION, "0.3.0");
         assert_eq!(WIRE_VERSION, 2);
     }
 }

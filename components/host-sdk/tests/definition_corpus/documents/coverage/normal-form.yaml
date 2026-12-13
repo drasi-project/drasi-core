@@ -27,14 +27,14 @@ sources:
   orders:
     kind: drasi.postgres/changes
     autoStart: true
-    waitForReaders: false
+    waitForSubscribers: false
     config:
       database: shop
       user: drasi
       password: ${secret:vault/PG_PASSWORD}
       publication: orders_pub
       tables: [orders]
-transformers:
+continuousModels:
   late-orders:
     kind: drasi.query/indexed
     storage: memory

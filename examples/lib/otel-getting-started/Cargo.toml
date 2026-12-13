@@ -9,7 +9,7 @@ description = "DrasiLib OpenTelemetry source getting-started example"
 
 [dependencies]
 drasi-host-sdk = { path = "../../../components/host-sdk" }
-drasi-transformer-query = { path = "../../../components/transformers/query" }
+drasi-continuous-query = { path = "../../../components/continuous-models/query" }
 anyhow = "1.0"
 drasi-lib = { path = "../../../lib" }
 drasi-source-otel = { path = "../../../components/sources/otel" }

@@ -139,7 +139,7 @@ impl BootstrapBinding {
                 wire::decode(&component.call(operation::BOOTSTRAP_STATUS, &[]).await?)?;
             anyhow::ensure!(
                 status.configured,
-                "bootstrap provider bound to a transformer without configured initialization"
+                "bootstrap provider bound to a continuous model without configured initialization"
             );
             let mut rebuild = false;
             let preparation = match provider.prepare_with_state(state.as_ref()).await {
@@ -250,7 +250,7 @@ impl BootstrapBinding {
                 status = wire::decode(&component.call(operation::BOOTSTRAP_STATUS, &[]).await?)?;
                 anyhow::ensure!(
                     status.configured && !status.complete,
-                    "transformer did not reset its initialization state"
+                    "continuous model did not reset its initialization state"
                 );
             }
             if status.complete && !rebuild {

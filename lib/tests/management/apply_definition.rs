@@ -30,7 +30,7 @@ const FIRST: &str = r#"
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   late:
     kind: drasi.query/indexed
     bootstrap: none
@@ -407,7 +407,7 @@ async fn a_second_definition_adds_updates_removes_and_renames() -> anyhow::Resul
 version: 1
 sources:
   orders: {{kind: application}}
-transformers:
+continuousModels:
   overdue:
     id: {late}
     kind: drasi.query/indexed
@@ -557,7 +557,7 @@ async fn a_merge_adds_and_updates_and_removes_nothing() -> anyhow::Result<()> {
     let merge = definition(
         r#"
 version: 1
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     bootstrap: none
@@ -595,7 +595,7 @@ transformers:
         id(&core, name);
     }
     let export = exported(&core).await?;
-    assert_eq!(export.transformers["totals"].description, None);
+    assert_eq!(export.continuous_models["totals"].description, None);
     assert_eq!(id(&core, "totals"), {
         let totals = before
             .desired
@@ -808,7 +808,7 @@ async fn refusals_name_their_place_in_the_definition() -> anyhow::Result<()> {
         .await
         .first()
         .cloned(),
-        Some("transformers.late.kind".to_owned())
+        Some("continuousModels.late.kind".to_owned())
     );
     // An application component changed in place.
     assert_eq!(
@@ -857,7 +857,7 @@ async fn a_reference_to_a_value_the_plugin_refuses_is_refused_at_its_setting() -
         .err()
         .context("the apply is refused")?;
     for error in [previewed, applied] {
-        assert_eq!(locations(&error), ["transformers.totals.config.joins"]);
+        assert_eq!(locations(&error), ["continuousModels.totals.config.joins"]);
         assert!(
             format!("{error:#}").contains("${env-json:TOTALS_JOINS}"),
             "the refusal names the reference: {error:#}"
@@ -1060,7 +1060,7 @@ async fn a_merge_into_an_instance_that_cannot_be_exported() -> anyhow::Result<()
         )
         .build()
         .await?;
-    core.add_query(
+    core.add_continuous_model(
         drasi_lib::Query::cypher(drasi_lib::ComponentName::try_new("adapted")?)
             .query("MATCH (o:Order) RETURN o.id AS id")
             .with_input_by_name(drasi_lib::ComponentName::try_new("orders")?)
@@ -1079,7 +1079,7 @@ async fn a_merge_into_an_instance_that_cannot_be_exported() -> anyhow::Result<()
             &definition(
                 r#"
 version: 1
-transformers:
+continuousModels:
   downstream:
     kind: drasi.query/indexed
     bootstrap: none
@@ -1186,7 +1186,7 @@ async fn a_preview_lists_the_unread_changes_a_stopped_reader_loses() -> anyhow::
         stopped
             .erased_unread
             .iter()
-            .map(|connection| (connection.consumer.clone(), connection.producer.clone()))
+            .map(|connection| (connection.subscriber.clone(), connection.producer.clone()))
             .collect::<Vec<_>>(),
         vec![(alerts, id(&core, "late"))]
     );

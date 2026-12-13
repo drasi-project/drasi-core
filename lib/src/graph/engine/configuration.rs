@@ -91,7 +91,7 @@ impl NodeObject {
     pub(super) fn capture_configuration(&self) -> anyhow::Result<CapturedComponentConfiguration> {
         let result = match self {
             Self::Source(component) => component.configuration(),
-            Self::Transformer(component) => component.configuration(),
+            Self::ContinuousModel(component) => component.configuration(),
             Self::Reaction(component) => component.configuration(),
             Self::Service(component) => component.configuration(),
             Self::BootstrapProvider(component) => component.configuration(),

@@ -14,7 +14,7 @@ sources:
   vehicle-location-source:
     kind: application
     description: Supplied by the embedding program; basic_setup.rs references it but does not declare it.
-transformers:
+continuousModels:
   available-drivers-query:
     kind: drasi.query/indexed
     inputs: [vehicle-location-source]

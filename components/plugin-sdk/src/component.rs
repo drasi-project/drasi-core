@@ -29,7 +29,7 @@ use crate::{
 /// The lifecycle and configuration every component implements.
 ///
 /// Each component kind adds its processing on top: [`PluginSource`],
-/// [`PluginTransformer`], [`PluginReaction`] and [`PluginService`].
+/// [`PluginContinuousModel`], [`PluginReaction`] and [`PluginService`].
 #[async_trait]
 pub trait PluginComponent: Send + Sync {
     /// Returns the component's descriptor: its identity and ports.
@@ -106,7 +106,7 @@ pub trait PluginInputBindings: Send + Sync {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()>;
 }
 
-/// Provider-driven initialization of a transformer input. Declared by
+/// Provider-driven initialization of a continuous model input. Declared by
 /// `Capabilities::quiescent_bootstrap` (the handler is
 /// [`BootstrapInput::Quiescent`]), `Capabilities::bounded_bootstrap`
 /// ([`BootstrapInput::Bounded`], with validated [`crate::BoundedBootstrapCuts`]
@@ -151,7 +151,7 @@ pub trait PluginDurableBootstrapInput: PluginBootstrapInput {
     async fn reset_bootstrap(&mut self) -> anyhow::Result<()>;
 }
 
-/// The bootstrap handler a transformer exposes, matching its declaration.
+/// The bootstrap handler a continuous model exposes, matching its declaration.
 pub enum BootstrapInput<'a> {
     /// Initialization while the graph is quiescent.
     Quiescent(&'a mut dyn PluginBootstrapInput),
@@ -204,11 +204,11 @@ impl BootstrapInput<'_> {
     }
 }
 
-/// Delivery tracking for a transformer declaring `Capabilities::durable_output`:
+/// Delivery tracking for a continuous model declaring `Capabilities::durable_output`:
 /// retained output trims only through these hooks, so both are required.
 #[async_trait]
 pub trait PluginDurableOutput: Send + Sync {
-    /// Tells the transformer that the Host delivered `outputs` to every
+    /// Tells the continuous model that the Host delivered `outputs` to every
     /// destination, so it can trim them.
     async fn delivery_completed(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()>;
     /// Resumes delivering retained, unacknowledged output after the Host bound
@@ -282,9 +282,9 @@ pub trait SourceRereadCheck: Send + Sync {
     async fn can_reread(&self, after: &SourceCatchUp) -> anyhow::Result<bool>;
 }
 
-/// A transformer: turns input envelopes into output envelopes.
+/// A continuous model: turns input envelopes into output envelopes.
 #[async_trait]
-pub trait PluginTransformer: PluginComponent {
+pub trait PluginContinuousModel: PluginComponent {
     /// Returns the provider-driven initialization handler. Present exactly when the
     /// factory declares quiescent or durable bootstrap, as the matching variant.
     fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
@@ -295,13 +295,13 @@ pub trait PluginTransformer: PluginComponent {
     fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
         None
     }
-    /// Receives the delivery notification of a transformer without durable output, which
-    /// retains nothing; a durable transformer receives it through
+    /// Receives the delivery notification of a continuous model without durable output, which
+    /// retains nothing; a durable continuous model receives it through
     /// [`PluginDurableOutput::delivery_completed`] instead.
     async fn delivery_completed(&mut self, _outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         Ok(())
     }
-    /// Returns whether the transformer has more output to emit through
+    /// Returns whether the continuous model has more output to emit through
     /// [`Self::continue_transform`]. Only a factory declaring
     /// `Capabilities::continuations` may return `true`.
     fn has_pending_emissions(&self) -> bool {
@@ -313,9 +313,9 @@ pub trait PluginTransformer: PluginComponent {
     ///
     /// Returns an error by default, and when the output cannot be produced.
     async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("this transformer has no continuation")
+        anyhow::bail!("this continuous model has no continuation")
     }
-    /// Returns the source of the transformer's wakeups. Present exactly when the
+    /// Returns the source of the continuous model's wakeups. Present exactly when the
     /// factory declares `Capabilities::wakeups`.
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         None
@@ -326,7 +326,7 @@ pub trait PluginTransformer: PluginComponent {
     ///
     /// Returns an error by default, and when processing fails.
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("this transformer does not implement scheduled processing")
+        anyhow::bail!("this continuous model does not implement scheduled processing")
     }
     /// Transforms one input into its outputs.
     ///

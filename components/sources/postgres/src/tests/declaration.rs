@@ -92,7 +92,7 @@ fn managed(claims: InstanceClaims) -> InstanceClaims {
 fn claims_and_relations_follow_the_configuration() {
     let external = json!({"slotOwnership": "external", "slotName": "ops"});
     let coordinated = json!({"coordinatedSnapshot": true, "persistent": true});
-    for (mode, configuration, progress, claims, starts_after_readers, required) in [
+    for (mode, configuration, progress, claims, starts_after_subscribers, required) in [
         (
             Mode::Transactions,
             json!({}),
@@ -174,7 +174,7 @@ fn claims_and_relations_follow_the_configuration() {
             "{case}"
         );
         assert_eq!(
-            declaration.relations.starts_after_readers, starts_after_readers,
+            declaration.relations.starts_after_subscribers, starts_after_subscribers,
             "{case}"
         );
         let offer = declaration.relations.coordination.expect("an offer");

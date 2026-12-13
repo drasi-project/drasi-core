@@ -20,13 +20,13 @@ instance: {id: log-catch-up}
 storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: main}}
 defaults:
-  storage: {transformers: main}
+  storage: {continuousModels: main}
 sources:
   rows:
     kind: drasi.test/sequence
     admission: {storage: main, capacity: 1000}
     config: {seed: 7, keys: 4, groups: 2, label: Row}
-transformers:
+continuousModels:
   current:
     kind: drasi.query/indexed
     inputs: [rows]
@@ -43,7 +43,7 @@ fn builder(directory: &std::path::Path) -> anyhow::Result<drasi_lib::DrasiLibBui
     for definition in [
         drasi_test_components::plugin(),
         drasi_index_rocksdb::provider::plugin(),
-        drasi_transformer_query::plugin(),
+        drasi_continuous_query::plugin(),
         drasi_reaction_log::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;

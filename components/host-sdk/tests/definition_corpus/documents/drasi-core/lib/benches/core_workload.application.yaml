@@ -27,7 +27,7 @@ sources:
   # The program builds input with {"capacity": 32}.
   input:
     kind: application
-transformers:
+continuousModels:
   query-0:
     kind: drasi.query/indexed
     id: 00000000-0000-0000-0000-0000000003e8

@@ -264,7 +264,7 @@ async fn test_query_full_lifecycle_events() {
     .build();
 
     let query_id = core
-        .add_query_with_handle(query_config)
+        .add_continuous_model_with_handle(query_config)
         .await
         .unwrap()
         .id()
@@ -281,14 +281,14 @@ async fn test_query_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         query_id.clone(),
-        ComponentSemanticKind::Query,
+        ComponentSemanticKind::ContinuousQuery,
         &[(ComponentStatus::Added, "added")],
     );
 
     // The query start activates its graph source.
 
     // Start query
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .await
@@ -310,7 +310,7 @@ async fn test_query_full_lifecycle_events() {
     );
 
     // Stop query
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .await
@@ -332,7 +332,7 @@ async fn test_query_full_lifecycle_events() {
     );
 
     // Remove query
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .await
@@ -350,7 +350,7 @@ async fn test_query_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         query_id,
-        ComponentSemanticKind::Query,
+        ComponentSemanticKind::ContinuousQuery,
         &[(ComponentStatus::Removed, "removed")],
     );
     core.shutdown().await.unwrap();
@@ -403,7 +403,7 @@ async fn test_reaction_full_lifecycle_events() {
         ComponentSemanticKind::Reaction,
         &[(ComponentStatus::Added, "added")],
     );
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("r-query").expect("fixture component name"),
     )
     .await
@@ -519,7 +519,7 @@ async fn test_multi_component_full_lifecycle_events() {
     .auto_start(false)
     .build();
     let query_id = core
-        .add_query_with_handle(query_config)
+        .add_continuous_model_with_handle(query_config)
         .await
         .unwrap()
         .id()
@@ -531,7 +531,10 @@ async fn test_multi_component_full_lifecycle_events() {
         EVENT_TIMEOUT,
     )
     .await;
-    assert_eq!(qry_added[0].semantic_kind, ComponentSemanticKind::Query);
+    assert_eq!(
+        qry_added[0].semantic_kind,
+        ComponentSemanticKind::ContinuousQuery
+    );
     assert_eq!(qry_added[0].status, ComponentStatus::Added);
 
     // Add reaction (depends on query)
@@ -565,7 +568,7 @@ async fn test_multi_component_full_lifecycle_events() {
     )
     .await;
 
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
     )
     .await
@@ -614,7 +617,7 @@ async fn test_multi_component_full_lifecycle_events() {
         .iter()
         .any(|e| e.status == ComponentStatus::Stopping));
 
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
     )
     .await
@@ -677,7 +680,7 @@ async fn test_multi_component_full_lifecycle_events() {
         .unwrap()
         .contains("removed"));
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
     )
     .await
@@ -757,7 +760,7 @@ async fn test_add_duplicate_query_fails() {
     )
     .auto_start(false)
     .build();
-    core.add_query(config.clone()).await.unwrap();
+    core.add_continuous_model(config.clone()).await.unwrap();
 
     let config2 = Query::cypher(
         drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
@@ -768,7 +771,7 @@ async fn test_add_duplicate_query_fails() {
     )
     .auto_start(false)
     .build();
-    let result = core.add_query(config2).await;
+    let result = core.add_continuous_model(config2).await;
     assert!(result.is_err(), "Adding duplicate query should fail");
 }
 
@@ -850,7 +853,7 @@ async fn test_remove_source_with_dependent_query_fails() {
     )
     .auto_start(false)
     .build();
-    core.add_query(config).await.unwrap();
+    core.add_continuous_model(config).await.unwrap();
 
     // Source has a dependent query — removal should fail
     let result = core
@@ -889,7 +892,7 @@ async fn test_remove_query_with_dependent_reaction_fails() {
 
     // Query has a dependent reaction — removal should fail
     let result = core
-        .remove_query_by_name(
+        .remove_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("dep2-query")
                 .expect("fixture component name"),
         )

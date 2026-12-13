@@ -104,7 +104,7 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
             Duration::from_secs(2)
         });
         for (index, owner) in owners.iter().enumerate() {
-            let query = ContinuousQueryTransformer::new(
+            let query = ContinuousQueryModel::new(
                 ContinuousQueryDefinition {
                     graph_id: graph_id.into(),
                     id: owner.component_id().clone(),
@@ -118,7 +118,7 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
             .await?
             .with_source_progress(owner.clone())?;
             builder = builder
-                .transformer(
+                .continuous_model(
                     ComponentName::try_new(format!("query-{index}"))?,
                     Box::new(query),
                 )

@@ -23,6 +23,9 @@ use crate::lib_core::component_ops::component_error;
 use crate::lib_core::state_guard::StateGuard;
 use crate::ComponentId;
 
+/// The collection every continuous model belongs to.
+const CONTINUOUS_MODEL: &str = "continuousModel";
+
 /// Inspection API for querying server state and component information
 ///
 /// This module provides all inspection/listing methods for sources, queries, and reactions,
@@ -138,95 +141,54 @@ impl InspectionApi {
     // Query Inspection Methods
     // ============================================================================
 
-    /// List all queries with their current status
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let queries = core.list_queries().await?;
-    /// for component in queries {
-    ///     println!("Query {}: {:?}", component.id, component.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn list_queries(
+    /// List every continuous model, Continuous Queries included, with its
+    /// current status.
+    pub(crate) async fn list_continuous_models(
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
-        Ok(self.runtime.list_components("query").await?)
+        Ok(self.runtime.list_components(CONTINUOUS_MODEL).await?)
     }
 
-    /// Get detailed information about a specific query
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let query_info = core.get_query_info_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Query: {}", query_info.query);
-    /// println!("Status: {:?}", query_info.status);
-    /// println!("Inputs: {:?}", query_info.inputs);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_query_info_by_id(
+    /// Get detailed information about a specific continuous model.
+    pub(crate) async fn get_continuous_model_info_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<crate::config::QueryRuntime> {
+    ) -> crate::error::Result<crate::config::ContinuousModelRuntime> {
         self.state_guard.require_initialized()?;
         self.runtime
-            .query_info(id)
+            .continuous_model_info(id)
             .await
-            .map_err(|e| component_error(e, "query", id, "get_info"))
+            .map_err(|e| component_error(e, CONTINUOUS_MODEL, id, "get_info"))
     }
 
-    /// Get the current status of a specific query
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let status = core.get_query_status_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Query status: {:?}", status);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_query_status_by_id(
+    /// Get the current status of a specific continuous model.
+    pub(crate) async fn get_continuous_model_status_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         self.runtime
-            .component_status(id, "query")
+            .component_status(id, CONTINUOUS_MODEL)
             .await
-            .map_err(|e| component_error(e, "query", id, "get_status"))
+            .map_err(|e| component_error(e, CONTINUOUS_MODEL, id, "get_status"))
     }
 
-    /// Get the full configuration for a specific query
-    ///
-    /// This returns the complete query configuration including all fields like auto_start and joins,
-    /// unlike `get_query_info_by_id()` which only returns runtime information.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let config = core.get_query_config_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Auto-start: {}", config.auto_start);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_query_config_by_id(
+    /// The query-form configuration of a Continuous Query; `None` for any
+    /// other continuous model.
+    pub(crate) async fn query_config_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<crate::config::AssignedQueryConfig> {
-        self.state_guard.require_initialized()?;
+    ) -> crate::error::Result<Option<crate::config::AssignedQueryConfig>> {
+        self.get_continuous_model_status_by_id(id).await?;
+        if !self.runtime.is_query(id)? {
+            return Ok(None);
+        }
         self.runtime
             .query_configuration(id)
             .await
-            .map_err(|error| component_error(error, "query", id, "config"))
+            .map(Some)
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "config"))
     }
 
     // ============================================================================
@@ -303,21 +265,9 @@ impl InspectionApi {
     // Full Configuration Snapshot
     // ============================================================================
 
-    /// Get a complete configuration snapshot of all components
-    ///
-    /// Returns the full server configuration including all queries with their complete configurations.
-    /// Note: Sources and reactions are now instance-only and don't have stored configs.
-    /// Use `list_sources()` and `list_reactions()` to get runtime information about these components.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let config = core.current_config().await?;
-    /// println!("Server has {} queries", config.queries.len());
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// The instance settings with every query-form Continuous Query's
+    /// configuration; [`crate::DrasiLib::current_config`] adds the other
+    /// continuous models' definition entries.
     pub(crate) async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
         self.state_guard.require_initialized()?;
 
@@ -332,12 +282,12 @@ impl InspectionApi {
             resource_construction_timeout_ms: self.config.resource_construction_timeout_ms,
             cleanup_timeout_ms: self.config.cleanup_timeout_ms,
             feedback_shutdown: self.config.feedback_shutdown,
-            queries: self
+            continuous_models: self
                 .runtime
                 .query_configurations()
                 .await?
                 .into_iter()
-                .map(crate::config::AssignedQueryConfig::into_authoring)
+                .map(|query| query.into_authoring().into())
                 .collect(),
         })
     }
@@ -370,23 +320,8 @@ impl InspectionApi {
         Ok(stream::iter(self.runtime.component_events(id).await))
     }
 
-    /// Get events for a specific query as an async stream.
-    ///
-    /// Returns events in chronological order (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_query_events_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("Event: {:?} - {:?}", event.status, event.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_query_events_by_id(
+    /// Get the retained events of a specific continuous model.
+    pub(crate) async fn get_continuous_model_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
@@ -445,29 +380,14 @@ impl InspectionApi {
         ))
     }
 
-    /// Get all events across all queries as an async stream.
-    ///
-    /// Returns events sorted by timestamp (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.all_query_events().await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("{}: {:?}", event.component_id, event.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn all_query_events(
+    /// Get every continuous model's retained events, sorted by timestamp.
+    pub(crate) async fn all_continuous_model_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
             self.runtime
-                .events(Some(crate::ComponentSemanticKind::Query))
+                .events(Some(crate::ComponentSemanticKind::ContinuousModel))
                 .await,
         ))
     }
@@ -563,11 +483,8 @@ impl InspectionApi {
             .map_err(|error| component_error(error, "source", id, "subscribe_logs"))
     }
 
-    /// Subscribe to live logs for a query.
-    ///
-    /// Returns the log history and a broadcast receiver for new logs.
-    /// The receiver will receive new log messages as they are emitted by the query.
-    pub(crate) async fn subscribe_query_logs_by_id(
+    /// Subscribe to live logs for a continuous model.
+    pub(crate) async fn subscribe_continuous_model_logs_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -576,9 +493,9 @@ impl InspectionApi {
     )> {
         self.state_guard.require_initialized()?;
         self.runtime
-            .subscribe_logs(id, "query")
+            .subscribe_logs(id, CONTINUOUS_MODEL)
             .await
-            .map_err(|error| component_error(error, "query", id, "subscribe_logs"))
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "subscribe_logs"))
     }
 
     /// Subscribe to live logs for a reaction.
@@ -637,11 +554,8 @@ impl InspectionApi {
             .map_err(|error| component_error(error, "source", id, "subscribe_events"))
     }
 
-    /// Subscribe to live events for a query.
-    ///
-    /// Returns the event history and a broadcast receiver for new events.
-    /// The receiver will receive new lifecycle events as they occur (e.g., status changes).
-    pub(crate) async fn subscribe_query_events_by_id(
+    /// Subscribe to live events for a continuous model.
+    pub(crate) async fn subscribe_continuous_model_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -650,9 +564,9 @@ impl InspectionApi {
     )> {
         self.state_guard.require_initialized()?;
         self.runtime
-            .subscribe_events(id, "query")
+            .subscribe_events(id, CONTINUOUS_MODEL)
             .await
-            .map_err(|error| component_error(error, "query", id, "subscribe_events"))
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "subscribe_events"))
     }
 
     /// Subscribe to live events for a reaction.
@@ -699,7 +613,7 @@ impl InspectionApi {
                         anyhow::anyhow!("Query '{query_id}' does not expose output metrics")
                     })
             })
-            .map_err(|error| component_error(error, "query", query_id, "get_metrics"))
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, query_id, "get_metrics"))
     }
 }
 

@@ -199,7 +199,7 @@ impl Factory for ProbeFactory {
     fn metadata(&self) -> FactoryMetadata {
         let directions = match self.options.role {
             ComponentRole::Source => vec![("out", PortDirection::Output)],
-            ComponentRole::Transformer => {
+            ComponentRole::ContinuousModel => {
                 vec![("in", PortDirection::Input), ("out", PortDirection::Output)]
             }
             ComponentRole::Reaction => vec![("in", PortDirection::Input)],
@@ -301,7 +301,7 @@ impl Factory for ProbeFactory {
         } else {
             match self.options.role {
                 ComponentRole::Source => Component::Source(component),
-                ComponentRole::Transformer => Component::Transformer(component),
+                ComponentRole::ContinuousModel => Component::ContinuousModel(component),
                 ComponentRole::Reaction => Component::Reaction(component),
                 ComponentRole::Service | ComponentRole::BootstrapProvider => {
                     Component::Service(component)
@@ -536,7 +536,7 @@ impl EnvelopeSource for Probe {
 }
 
 #[async_trait]
-impl Transformer for Probe {
+impl ContinuousModel for Probe {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         self.options
             .wakeups
@@ -1044,7 +1044,7 @@ unsafe extern "C" fn request_borrowed_rpc(
 
 fn participant_options() -> Options {
     Options {
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         transactional: true,
         ..Options::default()
     }
@@ -1136,7 +1136,7 @@ async fn borrowed_transact_preserves_lifecycle_fences_busy_revocation_and_cancel
     ] {
         let options = if phase == "update" {
             Options {
-                role: ComponentRole::Transformer,
+                role: ComponentRole::ContinuousModel,
                 transactional: true,
                 ..Options::update(ComponentUpdateMode::InPlace)
             }
@@ -1205,7 +1205,7 @@ async fn borrowed_transact_preserves_lifecycle_fences_busy_revocation_and_cancel
     let rpc = BorrowedRpc::new(true);
     let transaction = rpc.table();
     let plain = Harness::new(Options {
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         ..Options::default()
     })?;
     let plain_component = plain.create()?;
@@ -2057,7 +2057,7 @@ async fn disposal_fences_accepted_independent_calls_even_without_initialization(
 async fn wakeups_remain_independent_and_service_run_is_not_a_lifecycle_alias() -> anyhow::Result<()>
 {
     let harness = Harness::new(Options {
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         wakeups: true,
         ..Default::default()
     })?;

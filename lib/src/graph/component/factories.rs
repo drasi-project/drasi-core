@@ -15,8 +15,8 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::graph::{
-    ComponentFactory, FactoryRegistry, MiddlewareTransformerFactory, SourceTimeMergeFactory,
-    TopologySourceFactory, TransactionTransformerFactory,
+    ComponentFactory, FactoryRegistry, MiddlewareModelFactory, SourceTimeMergeFactory,
+    TopologySourceFactory, TransactionModelFactory,
 };
 
 impl FactoryRegistry {
@@ -28,8 +28,8 @@ impl FactoryRegistry {
         STANDARD
             .get_or_init(|| {
                 let factories: Vec<Arc<dyn ComponentFactory>> = vec![
-                    Arc::new(MiddlewareTransformerFactory::default()),
-                    Arc::new(TransactionTransformerFactory::default()),
+                    Arc::new(MiddlewareModelFactory::default()),
+                    Arc::new(TransactionModelFactory::default()),
                     Arc::new(SourceTimeMergeFactory::default()),
                     Arc::new(TopologySourceFactory::default()),
                     Arc::new(crate::management::ConfigurationChangesSourceFactory::default()),

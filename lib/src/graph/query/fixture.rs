@@ -34,10 +34,10 @@ use drasi_query_common::QueryOutputOwner;
 use crate::graph::QueryExecutionSettings;
 use crate::graph::{
     Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ConstructedComponent,
-    EnvelopeCodec, GraphChangeCodec, ImplementationIdentity, InputEnvelope, OutputEnvelope, PortId,
-    QueryChangeCodec, QueryOptions, QueryOutputMetadata, QueryPublicationMode, QueryRecoveryError,
-    QueryRecoveryPolicy, StreamId, SubscriberBootstrapProvider, SystemMetadata, Transformer,
-    WakeupSource,
+    ContinuousModel, EnvelopeCodec, GraphChangeCodec, ImplementationIdentity, InputEnvelope,
+    OutputEnvelope, PortId, QueryChangeCodec, QueryOptions, QueryOutputMetadata,
+    QueryPublicationMode, QueryRecoveryError, QueryRecoveryPolicy, StreamId,
+    SubscriberBootstrapProvider, SystemMetadata, WakeupSource,
 };
 use crate::graph::{QuerySourceProgress, SourceProgressSnapshot};
 
@@ -134,7 +134,7 @@ fn validate_watermarks(
     Ok(())
 }
 
-pub(crate) struct ContinuousQueryTransformer {
+pub(crate) struct ContinuousQueryModel {
     definition: ContinuousQueryDefinition,
     projector: crate::graph::ResultNodeProjector,
     descriptor: ComponentDescriptor,
@@ -194,7 +194,7 @@ pub(crate) struct ContinuousQueryTransformer {
     local_seed: bool,
 }
 
-impl ContinuousQueryTransformer {
+impl ContinuousQueryModel {
     /// What this query declares for its index provider.
     fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
         super::indexed_declaration(
@@ -1323,7 +1323,7 @@ impl ContinuousQueryTransformer {
     }
 }
 
-impl Drop for ContinuousQueryTransformer {
+impl Drop for ContinuousQueryModel {
     fn drop(&mut self) {
         if let Some(scheduling) = &self.scheduling {
             scheduling.stopped();
@@ -1336,7 +1336,7 @@ impl Drop for ContinuousQueryTransformer {
 }
 
 #[async_trait]
-impl Component for ContinuousQueryTransformer {
+impl Component for ContinuousQueryModel {
     fn bind_bootstrap(&mut self, ports: crate::graph::BootstrapPorts) {
         self.snapshot_server.bind(ports.clone());
         self.bootstrap_ports = ports;
@@ -1660,14 +1660,14 @@ impl Component for ContinuousQueryTransformer {
     }
 }
 
-impl ContinuousQueryTransformer {
+impl ContinuousQueryModel {
     async fn erase_owned_state(&mut self) -> anyhow::Result<()> {
         self.delete_owned_state().await
     }
 }
 
 #[async_trait]
-impl Transformer for ContinuousQueryTransformer {
+impl ContinuousModel for ContinuousQueryModel {
     fn processing_context(&self) -> Option<crate::observability::ExecutionContext> {
         Some(self.processing_context.clone())
     }
@@ -1917,7 +1917,7 @@ impl Transformer for ContinuousQueryTransformer {
     }
 }
 
-impl ContinuousQueryTransformer {
+impl ContinuousQueryModel {
     fn scheduled_observation(
         &mut self,
         work_kind: &'static str,
@@ -1985,7 +1985,7 @@ impl ContinuousQueryTransformer {
     }
 }
 
-/// Runs `QueryConfig` queries with [`ContinuousQueryTransformer`] in unit tests.
+/// Runs `QueryConfig` queries with [`ContinuousQueryModel`] in unit tests.
 struct EvaluatorConstructor;
 
 #[async_trait]
@@ -1994,7 +1994,7 @@ impl crate::graph::QueryConstructor for EvaluatorConstructor {
         &self,
         construction: crate::graph::QueryConstruction,
     ) -> Result<ConstructedComponent, ComponentCreationError> {
-        let mut query = ContinuousQueryTransformer::construct(
+        let mut query = ContinuousQueryModel::construct(
             construction.definition,
             construction.provider,
             construction.options,
@@ -2022,7 +2022,7 @@ impl crate::graph::QueryConstructor for EvaluatorConstructor {
                 .with_query_configuration(config)
                 .map_err(ComponentCreationError::terminal)?;
         }
-        Ok(ConstructedComponent::transformer(Box::new(
+        Ok(ConstructedComponent::continuous_model(Box::new(
             query.with_delivery_tracking(),
         )))
     }

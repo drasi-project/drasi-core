@@ -197,7 +197,7 @@ impl Factory for QueryFactory {
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/reflected-query", "1")
                 .unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: self.configuration().published(),
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
@@ -213,7 +213,7 @@ impl Factory for QueryFactory {
                 .collect(),
             completion: None,
             capabilities: crate::Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::Query),
+                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
                 output_queries: vec![PortId::try_new("out").unwrap()],
                 query_observations: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
@@ -231,7 +231,7 @@ impl Factory for QueryFactory {
         _: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Transformer(Box::new(QueryComponent {
+        Ok(Component::ContinuousModel(Box::new(QueryComponent {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             reader: Arc::new(QueryReader::new(request)?),
@@ -322,7 +322,7 @@ impl PluginManagement for QueryComponent {
 }
 
 #[async_trait]
-impl Transformer for QueryComponent {
+impl ContinuousModel for QueryComponent {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(vec![self.reader.append_progress()?])
     }

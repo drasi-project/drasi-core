@@ -29,13 +29,13 @@ use crate::graph::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 
-/// A transformer that keeps no state and relays its inputs' progress.
+/// A continuous model that keeps no state and relays its inputs' progress.
 pub(super) fn is_stateless_relay(graph: &Graph, id: &ComponentId) -> GraphResult<bool> {
     let Some(&index) = graph.ids.get(id) else {
         return Ok(false);
     };
     let node = &graph.nodes[index];
-    if node.role != ComponentRole::Transformer
+    if node.role != ComponentRole::ContinuousModel
         || ProducerBoundary::of(node) != ProducerBoundary::Relay
     {
         return Ok(false);

@@ -1,12 +1,12 @@
 # R6 (finding 15): two inputs that read one `qos` channel under one
 # subscriber name would share its position (5.5).
-# expect: transformers.second.inputs[0].pipe.subscriber :: [R6]
+# expect: continuousModels.second.inputs[0].pipe.subscriber :: [R6]
 version: 1
 storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   orders: {kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     storage: main

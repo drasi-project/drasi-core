@@ -6,7 +6,7 @@
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   renamed:
     kind: drasi.standard/middleware
     inputs: [orders]

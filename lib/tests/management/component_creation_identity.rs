@@ -306,7 +306,7 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
             .build()
             .await?;
         let query = core
-            .add_query_with_handle(
+            .add_continuous_model_with_handle(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("view")
                         .expect("fixture component name"),
@@ -343,7 +343,11 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
         .await?;
         core.component_by_id(query.id())?.wait_created().await?;
         assert_eq!(
-            core.get_query_config_by_id(query.id()).await?.inputs[0]
+            core.get_continuous_model_config_by_id(query.id())
+                .await?
+                .into_query()
+                .expect("query form")
+                .inputs[0]
                 .component
                 .as_id(),
             Some(&id)
@@ -355,7 +359,11 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
         )
         .await?;
         assert_eq!(
-            core.get_query_config_by_id(query.id()).await?.inputs[0]
+            core.get_continuous_model_config_by_id(query.id())
+                .await?
+                .into_query()
+                .expect("query form")
+                .inputs[0]
                 .component
                 .as_id(),
             Some(&id)
@@ -535,7 +543,7 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
         .build()
         .await?;
     let query = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             Query::cypher(
                 drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
             )
@@ -559,7 +567,11 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
     let query_id = query.id().clone();
     let query = core.component_by_id(&query_id)?;
     tokio::time::timeout(Duration::from_secs(10), query.wait_created()).await??;
-    let bound = core.get_query_config_by_id(&query_id).await?;
+    let bound = core
+        .get_continuous_model_config_by_id(&query_id)
+        .await?
+        .into_query()
+        .expect("query form");
     assert_eq!(bound.inputs[0].component.as_id(), Some(upstream.id()));
     let before = core.graph_control()?.desired_snapshot();
     core.rename_component_by_id(
@@ -569,7 +581,11 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
     .await?;
     let (replacement, _replacement_input) = add_application_source(&core, "orders").await?;
     assert_ne!(&replacement, upstream.id());
-    let after = core.get_query_config_by_id(&query_id).await?;
+    let after = core
+        .get_continuous_model_config_by_id(&query_id)
+        .await?
+        .into_query()
+        .expect("query form");
     assert_eq!(after.inputs[0].component.as_id(), Some(upstream.id()));
     assert_eq!(
         before
@@ -590,7 +606,11 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
     )
     .await?;
     assert_eq!(
-        core.get_query_config_by_id(&query_id).await?.name,
+        core.get_continuous_model_config_by_id(&query_id)
+            .await?
+            .into_query()
+            .expect("query form")
+            .name,
         drasi_core_types::ComponentName::try_new("renamed-view").expect("fixture component name")
     );
     assert_eq!(
@@ -617,7 +637,7 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   view:
     kind: drasi.query/indexed
     autoStart: false
@@ -646,7 +666,7 @@ transformers:
             .id()
     );
     let error = first
-        .add_query(
+        .add_continuous_model(
             Query::cypher(
                 drasi_core_types::ComponentName::try_new("external")
                     .expect("fixture component name"),
@@ -674,7 +694,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
         let (upstream, input) = add_application_source(&core, "events").await?;
         let upstream = core.component_by_id(&upstream)?;
         let query = core
-            .add_query_with_handle(
+            .add_continuous_model_with_handle(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("view")
                         .expect("fixture component name"),

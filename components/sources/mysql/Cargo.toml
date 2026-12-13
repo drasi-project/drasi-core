@@ -18,7 +18,7 @@ default = []
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.2.0"
+abi-version = "0.3.0"
 kind = "source-mysql"
 
 [dependencies]
@@ -34,7 +34,7 @@ serde_json = "1"
 # test-only DrasiLib adapters and build graphs from this plugin's factories
 # through the Host SDK.
 drasi-bootstrap-mysql.workspace = true
-drasi-transformer-query = { path = "../../transformers/query" }
+drasi-continuous-query = { path = "../../continuous-models/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true, features = ["test-support"] }

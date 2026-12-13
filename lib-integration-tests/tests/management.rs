@@ -243,7 +243,7 @@ storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   source: {kind: test/durable-query-input}
-transformers:
+continuousModels:
   query:
     kind: drasi.query/indexed
     storage: main
@@ -478,7 +478,7 @@ storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   source: {kind: test/durable-query-input}
-transformers:
+continuousModels:
   items:
     kind: drasi.query/indexed
     storage: main
@@ -616,7 +616,7 @@ storage:
   other: {kind: drasi.rocksdb/indexes, config: {path: other}}
 sources:
   source: {kind: test/durable-query-input}
-transformers:
+continuousModels:
   items:
     kind: drasi.query/indexed
     storage: main
@@ -817,7 +817,7 @@ storage:
 sources:
   source: {kind: test/durable-query-input}
   spare: {kind: application}
-transformers:
+continuousModels:
   query:
     kind: drasi.query/indexed
     storage: main
@@ -979,7 +979,7 @@ storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   source: {kind: test/durable-query-input}
-transformers:
+continuousModels:
   kept:
     kind: drasi.query/indexed
     storage: main
@@ -1165,7 +1165,7 @@ fn added(rows: &[drasi_lib::query_results::ResultDiff], value: i64) -> bool {
 fn without_gone() -> Result<drasi_lib::definition::GraphDefinition> {
     let mut definition: drasi_lib::definition::GraphDefinition =
         drasi_lib::definition::GraphDefinitionExt::from_yaml(TWO_QUERIES)?;
-    definition.transformers.remove("gone");
+    definition.continuous_models.remove("gone");
     Ok(definition)
 }
 
@@ -1275,7 +1275,7 @@ async fn removing_a_journal_reader_releases_its_cursor() -> Result<()> {
     let (_, first) = next_rows(&mut output).await?;
     let mut definition: drasi_lib::definition::GraphDefinition =
         drasi_lib::definition::GraphDefinitionExt::from_yaml(&yaml)?;
-    definition.transformers.remove("gone");
+    definition.continuous_models.remove("gone");
     core.apply_definition(&definition, ApplyOptions::default())
         .await
         .context("the removal")?;
@@ -1969,7 +1969,7 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
     assert_eq!(count.load(Ordering::SeqCst), 1);
     let accepted = core.desired_configuration()?;
     let error = core
-        .add_query(
+        .add_continuous_model(
             drasi_lib::Query::cypher(
                 drasi_core::ComponentName::try_new("opaque-query").expect("fixture component name"),
             )
@@ -3821,7 +3821,7 @@ storage:
   main: {{kind: drasi.rocksdb/indexes, config: {{path: indexes}}}}
 sources:
   source: {{kind: test/durable-query-input}}
-transformers:
+continuousModels:
   kept:
     kind: drasi.query/indexed
     storage: main
@@ -3943,10 +3943,14 @@ reactions:
                 core
             }
             Stop::Query => {
-                tokio::time::timeout(bound, core.stop_query_by_name(&component_name("kept")))
-                    .await
-                    .context("the query's stop waited for the unread reaction")??;
-                core.start_query_by_name(&component_name("kept")).await?;
+                tokio::time::timeout(
+                    bound,
+                    core.stop_continuous_model_by_name(&component_name("kept")),
+                )
+                .await
+                .context("the query's stop waited for the unread reaction")??;
+                core.start_continuous_model_by_name(&component_name("kept"))
+                    .await?;
                 core
             }
         };

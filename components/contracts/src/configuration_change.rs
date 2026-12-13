@@ -201,7 +201,7 @@ pub enum ChangeRecord {
     Resource(ResourceRecord),
     /// One component, declared or generated.
     Component(ComponentRecord),
-    /// One connection from a producer's output port to a consumer's input
+    /// One connection from a producer's output port to a subscriber's input
     /// port.
     Connection(ConnectionRecord),
 }
@@ -246,22 +246,22 @@ impl std::fmt::Display for RecordKey {
             Self::Connection(key) => write!(
                 formatter,
                 "connection {}:{} -> {}:{}",
-                key.producer, key.output_port, key.consumer, key.input_port
+                key.producer, key.output_port, key.subscriber, key.input_port
             ),
         }
     }
 }
 
-/// A connection's key: its consumer and input port, then its producer and
+/// A connection's key: its subscriber and input port, then its producer and
 /// output port.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ConnectionKey {
-    /// The consumer's ID.
+    /// The subscriber's ID.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
-    pub consumer: ComponentId,
-    /// The consumer's input port.
+    pub subscriber: ComponentId,
+    /// The subscriber's input port.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub input_port: PortId,
     /// The producer's ID.
@@ -362,9 +362,9 @@ pub struct ComponentRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recovery: Vec<Value>,
     /// Whether its producers wait for it before they report ready
-    /// (`waitForReaders`).
+    /// (`waitForSubscribers`).
     #[serde(default, skip_serializing_if = "is_false")]
-    pub wait_for_readers: bool,
+    pub wait_for_subscribers: bool,
     /// The components whose control output it reads (`controlInputs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
@@ -454,8 +454,8 @@ pub enum AuthoredField {
     AutoStart,
     /// `inputMerge`.
     InputMerge,
-    /// `waitForReaders`.
-    WaitForReaders,
+    /// `waitForSubscribers`.
+    WaitForSubscribers,
     /// `bootstrap: inputs`.
     Bootstrap,
     /// The stream of one output port under `streams`.
@@ -514,8 +514,8 @@ pub enum ConnectionSetting {
     RequiredForBinding,
     /// `policy.dynamicallyReplaceable`.
     DynamicallyReplaceable,
-    /// `policy.rebindOnConsumerReplace`.
-    RebindOnConsumerReplace,
+    /// `policy.rebindOnSubscriberReplace`.
+    RebindOnSubscriberReplace,
     /// `policy.activation`.
     Activation,
     /// `policy.propagateFailure`.
@@ -627,10 +627,10 @@ pub struct ReferenceSite {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ConnectionRecord {
-    /// The consumer's ID.
+    /// The subscriber's ID.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
-    pub consumer: ComponentId,
-    /// The consumer's input port.
+    pub subscriber: ComponentId,
+    /// The subscriber's input port.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub input_port: PortId,
     /// The producer's ID.
@@ -651,7 +651,7 @@ pub struct ConnectionRecord {
     /// policy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ReferenceSite>,
-    /// The fields of the consumer's input the author wrote whose stored
+    /// The fields of the subscriber's input the author wrote whose stored
     /// value does not say so: an export writes each even when it equals its
     /// effective default (3.13, rule 5).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -662,7 +662,7 @@ impl ConnectionRecord {
     /// The connection's key.
     pub fn key(&self) -> ConnectionKey {
         ConnectionKey {
-            consumer: self.consumer.clone(),
+            subscriber: self.subscriber.clone(),
             input_port: self.input_port.clone(),
             producer: self.producer.clone(),
             output_port: self.output_port.clone(),

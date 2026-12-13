@@ -9,7 +9,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DefinitionIssue {
     /// Where the problem is, as a path of keys and list indices, for example
-    /// `transformers.late-orders.config.query` or
+    /// `continuousModels.late-orders.config.query` or
     /// `reactions.notify.inputs[1].as`. Empty for the document itself.
     pub location: String,
     /// What is wrong.

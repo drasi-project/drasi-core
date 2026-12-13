@@ -162,7 +162,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     })??;
     assert_eq!(completed.output_sequence, 3);
     assert_eq!(results::snapshot(&core, "progress-query").await?.len(), 3);
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("progress-query")
             .expect("fixture component name"),
     )
@@ -171,12 +171,12 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     let mut replacement = query;
     replacement.query = "MATCH (p:Person) RETURN p.name AS full_name".into();
     replacement.auto_start = false;
-    core.remove_query_by_id(&query_id).await?;
-    let replacement = core.add_query_with_handle(replacement).await?;
+    core.remove_continuous_model_by_id(&query_id).await?;
+    let replacement = core.add_continuous_model_with_handle(replacement).await?;
     replacement.wait_created().await?;
     assert_ne!(replacement.id(), &query_id);
     assert!(core.query_progress_metrics()?.is_empty());
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("progress-query")
             .expect("fixture component name"),
     )
@@ -314,7 +314,7 @@ async fn query_output_metrics_error_for_nonexistent() -> Result<()> {
 version: 1
 sources:
   test-source: {kind: application}
-transformers:
+continuousModels:
   q1:
     kind: drasi.query/indexed
     bootstrap: none

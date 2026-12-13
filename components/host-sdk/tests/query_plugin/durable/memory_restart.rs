@@ -181,12 +181,12 @@ async fn restart_continues_output_numbering() -> Result<()> {
                 .identity()
                 .clone();
 
-        core.stop_query_by_id(&query_id).await?;
+        core.stop_continuous_model_by_id(&query_id).await?;
         // The source keeps running. The returning memory query takes a new
         // snapshot, in a new epoch, as when its unread history is gone.
         people.send(person("stopped", "Stopped")).await?;
         snapshot.reset_next_start();
-        core.start_query_by_id(&query_id).await?;
+        core.start_continuous_model_by_id(&query_id).await?;
         started(&query).await?;
         people.send(person("after", "After")).await?;
         output_named(&mut outputs, "After", &mut seen).await?;

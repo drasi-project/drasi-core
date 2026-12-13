@@ -120,8 +120,8 @@ pub enum ResourceEntry {
     OutputSnapshots(OutputSnapshots),
     /// The middleware registry.
     Middleware {},
-    /// The transactional transformer registry.
-    TransactionalTransformers {},
+    /// The transactional continuous model registry.
+    TransactionalContinuousModels {},
     /// A time merge's durable buffer.
     SourceTimeMergeStorage(SourceTimeMergeStorage),
     /// The history a `retained` pipe keeps. A durable history is stored in
@@ -233,7 +233,7 @@ impl ResourceEntry {
             Self::DeliveryReaction(_) => "deliveryReaction",
             Self::OutputSnapshots(_) => "outputSnapshots",
             Self::Middleware {} => "middleware",
-            Self::TransactionalTransformers {} => "transactionalTransformers",
+            Self::TransactionalContinuousModels {} => "transactionalContinuousModels",
             Self::SourceTimeMergeStorage(_) => "sourceTimeMergeStorage",
             Self::RetainedHistory { .. } => "retainedHistory",
             Self::Inspection {} => "inspection",

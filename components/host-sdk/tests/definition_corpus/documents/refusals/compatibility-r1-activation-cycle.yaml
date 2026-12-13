@@ -1,7 +1,7 @@
 # R1 (finding 6): a reader that waits for its source to run, of a source
 # that starts only after its readers (a coordinated snapshot from its paired
 # provider): neither starts (5.5).
-# expect: transformers.orders.inputs[0].policy.activation :: [R1]
+# expect: continuousModels.orders.inputs[0].policy.activation :: [R1]
 version: 1
 storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
@@ -13,7 +13,7 @@ sources:
     config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true}
 bootstrapProviders:
   wal-snapshot: {kind: drasi.postgres/coordinated-bootstrap}
-transformers:
+continuousModels:
   orders:
     kind: drasi.query/indexed
     inputs: [{from: wal, policy: {activation: requiresRunning}}]

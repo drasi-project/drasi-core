@@ -45,7 +45,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/indexed-processing", "1")
                 .expect("fixture identity"),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([(
                 "fail",
@@ -83,7 +83,7 @@ impl sdk::Factory for Factory {
         let processing = services
             .processing
             .ok_or_else(|| anyhow::anyhow!("fixture requires its declared processing binding"))?;
-        Ok(sdk::Component::Transformer(Box::new(Transformer {
+        Ok(sdk::Component::ContinuousModel(Box::new(ContinuousModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             fail: request.configuration["fail"]
@@ -95,7 +95,7 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Transformer {
+struct ContinuousModel {
     descriptor: ComponentDescriptor,
     configuration: serde_json::Value,
     fail: bool,
@@ -103,7 +103,7 @@ struct Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginComponent for Transformer {
+impl sdk::PluginComponent for ContinuousModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -135,7 +135,7 @@ impl sdk::PluginComponent for Transformer {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for Transformer {
+impl sdk::PluginContinuousModel for ContinuousModel {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
         let [SourceChange::Insert { element }] = changes.as_slice() else {

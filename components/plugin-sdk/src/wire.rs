@@ -319,9 +319,9 @@ impl DeclareRequest {
         progress_source_declaration(slot, persistent)
     }
 
-    /// Returns the declaration of a transformer whose outputs carry a new
+    /// Returns the declaration of a continuous model whose outputs carry a new
     /// volatile producer identity on every construction.
-    pub fn volatile_transformer(&self) -> drasi_contracts::InstanceDeclaration {
+    pub fn volatile_continuous_model(&self) -> drasi_contracts::InstanceDeclaration {
         volatile_outputs(&self.descriptor)
     }
 
@@ -436,8 +436,8 @@ pub mod kind_lists {
             .with_may_require(Claim::slot(Capability::Persistence, slot))
     }
 
-    /// A transformer whose outputs carry a volatile identity.
-    pub fn volatile_transformer() -> KindCapabilities {
+    /// A continuous model whose outputs carry a volatile identity.
+    pub fn volatile_continuous_model() -> KindCapabilities {
         KindCapabilities::new().with_provides(Claim::any_output(Capability::OutputIdentity(
             IdentityGrade::Volatile,
         )))

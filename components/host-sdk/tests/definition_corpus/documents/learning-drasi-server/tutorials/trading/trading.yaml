@@ -165,7 +165,7 @@ bootstrapProviders:
       tables: [limit_orders]
       tableKeys:
       - {table: limit_orders, keyColumns: [id]}
-transformers:
+continuousModels:
   watchlist-query:
     kind: drasi.query/indexed
     description: Real-time watchlist with prices from three-way join

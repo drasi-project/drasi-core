@@ -58,7 +58,7 @@ bootstrapProviders:
         table: inventory
       tables: [orders, order_items, payments, inventory]
       user: ${env:DRASI_PG_ORDERS_DB_USER}
-transformers:
+continuousModels:
   high-value-orders:
     kind: drasi.query/indexed
     inputs: [orders-db]

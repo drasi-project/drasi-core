@@ -54,7 +54,7 @@ async fn pipeline(
         .with_id("runtime-parity")
         .with_application_source("source");
     let core = Arc::new(builder.build().await.unwrap());
-    core.add_query(
+    core.add_continuous_model(
         crate::Query::cypher(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
@@ -94,10 +94,10 @@ async fn pipeline(
         let snapshot = graph_query.inspector().snapshot();
         let id = assigned_id(&core, "query");
         let specification = &snapshot.desired.specifications[&id];
-        assert_eq!(specification.role, ComponentRole::Transformer);
+        assert_eq!(specification.role, ComponentRole::ContinuousModel);
         assert_eq!(
             specification.descriptor.semantic_kind(),
-            Some(ComponentSemanticKind::Query)
+            Some(ComponentSemanticKind::ContinuousQuery)
         );
         assert_eq!(
             specification.implementation.name.as_ref(),
@@ -441,7 +441,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         .with_components(bad)
         .with_application_source("good");
     let core = builder.build().await.unwrap();
-    core.add_query(
+    core.add_continuous_model(
         crate::Query::cypher(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
@@ -483,7 +483,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         ComponentStatus::Stopped
     );
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
         )
         .await

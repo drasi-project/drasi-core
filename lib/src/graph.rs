@@ -20,10 +20,10 @@
 //! names are not yet a stable compatibility promise.
 //!
 //! Server configuration and plugin loading remain the embedding host's
-//! responsibility. Plugins use the ABI 0.2.0 contract and envelope wire
+//! responsibility. Plugins use the ABI 0.3.0 contract and envelope wire
 //! version 1; rebuild plugins against the matching SDK when upgrading.
 //!
-//! [`Graph`] runs owned sources, transformers and reactions without
+//! [`Graph`] runs owned sources, continuous models and reactions without
 //! a Continuous Query. [`BoundedPipe`] supplies volatile FIFO/backpressure.
 //! It also powers every [`crate::DrasiLib`] source, query and reaction API.
 //!
@@ -160,7 +160,7 @@
 //! deduplication index. [`emission_id`] is an optional stream/sequence ID convention.
 //!
 //! Every declared data port must connect; sources have data outputs only, reactions
-//! data inputs only, and transformers both. Bootstrap ports
+//! data inputs only, and continuous models both. Bootstrap ports
 //! ([`PortKind::Bootstrap`]) are optional and are described under
 //! [Bootstrap on the graph](#bootstrap-on-the-graph). Complete disconnected
 //! pipelines are allowed. Graph IDs
@@ -192,7 +192,7 @@
 //! orders admitted events, without waiting for quiet sources or promising a
 //! watermark over unseen events.
 //! For explicit bounded waiting and within-source timestamp reordering, use
-//! [`SourceTimeMergeTransformer`]. Its source timestamps are mandatory; late
+//! [`SourceTimeMergeModel`]. Its source timestamps are mandatory; late
 //! inputs follow an explicit policy rather than entering an already-advanced
 //! ordered output. It does not change other pipe/query scheduling.
 //!
@@ -208,18 +208,19 @@
 //! transactions and exactly-once external effects are not inferred from these
 //! profiles. The query plugin's component owns query evaluation/publication and
 //! scheduled work.
-//! [`MiddlewareTransformer::new_durable`] adds restart-safe graph-change
+//! [`MiddlewareModel::new_durable`] adds restart-safe graph-change
 //! middleware using an atomic persistent index bundle and lossless durable
 //! outgoing pipes. [`GraphProducerProgress`] separates logical replay identity
 //! from fresh transport emissions and preserved raw source provenance.
-//! [`TransactionTransformer`] runs a configured linear sequence of opt-in
-//! [`TransactionalTransformer`] implementations in one shared storage transaction,
+//! [`TransactionModel`] runs a configured linear sequence of opt-in
+//! [`TransactionalContinuousModel`] implementations in one shared storage transaction,
 //! with isolated step state and no internal pipes or independently scheduled nodes.
 
 // Modules by topic. Their names are re-exported below; the modules stay private
 // to the crate.
 mod bootstrap;
 mod component;
+mod continuous_models;
 mod control;
 mod delivery;
 mod engine;
@@ -231,7 +232,6 @@ mod pipe;
 mod query;
 mod recovery;
 pub(crate) mod runtime;
-mod transformers;
 
 pub use instance::components::{ComponentBatch, ComponentBatchBuilder};
 pub use instance::creation::ComponentIds;
@@ -248,6 +248,22 @@ pub use bootstrap::{
     SourceCatchUp, BOOTSTRAP_COMPLETE, BOOTSTRAP_PROVIDER_OUTPUT_PORT, QUERY_SCHEDULED_HELPER,
 };
 pub use component::transaction::TransactionContext;
+pub use continuous_models::middleware::{
+    MiddlewareModel, MiddlewareModelDefinition, MiddlewareModelFactory, LIB_MIDDLEWARE,
+};
+pub use continuous_models::middleware_recovery::{
+    DurableMiddlewareOptions, MiddlewareRecoveryError,
+};
+pub(crate) use continuous_models::time_merge::SourceTimeMergeFactory;
+pub use continuous_models::time_merge::{
+    LateEventPolicy, SourceTimeMergeDefinition, SourceTimeMergeError, SourceTimeMergeModel,
+    SourceTimeMergeSnapshot, SourceTimeMergeStorage,
+};
+pub use continuous_models::transaction::{
+    TransactionModel, TransactionModelDefinition, TransactionModelFactory,
+    TransactionStepDefinition, TransactionalContinuousModel, TransactionalContinuousModelFactory,
+    TransactionalContinuousModelRegistry, TransactionalContinuousModelRegistryResource,
+};
 pub(crate) use control::ControlPlane;
 pub use control::{
     ComponentControl, ControlDirection, ControlError, ControlHandler, ControlNotification,
@@ -316,7 +332,7 @@ pub use query::construction::{
     QUERY_DECLARATION_FIELD,
 };
 #[cfg(test)]
-pub(crate) use query::fixture::{test_query_factory, ContinuousQueryTransformer, TEST_QUERY};
+pub(crate) use query::fixture::{test_query_factory, ContinuousQueryModel, TEST_QUERY};
 pub use query::pipeline::PipelineBuilder;
 pub(crate) use query::scheduling::LIB_QUERY_SCHEDULED_SOURCE;
 pub use query::scheduling::{
@@ -338,21 +354,6 @@ pub use recovery::{
     RecoveryParticipant, RecoveryPathReport, RecoveryRequirement, RecoveryScope,
     RecoveryValidationError,
 };
-pub use transformers::middleware::{
-    MiddlewareTransformer, MiddlewareTransformerDefinition, MiddlewareTransformerFactory,
-    LIB_MIDDLEWARE_TRANSFORMER,
-};
-pub use transformers::middleware_recovery::{DurableMiddlewareOptions, MiddlewareRecoveryError};
-pub(crate) use transformers::time_merge::SourceTimeMergeFactory;
-pub use transformers::time_merge::{
-    LateEventPolicy, SourceTimeMergeDefinition, SourceTimeMergeError, SourceTimeMergeSnapshot,
-    SourceTimeMergeStorage, SourceTimeMergeTransformer,
-};
-pub use transformers::transaction::{
-    TransactionStepDefinition, TransactionTransformer, TransactionTransformerDefinition,
-    TransactionTransformerFactory, TransactionalTransformer, TransactionalTransformerFactory,
-    TransactionalTransformerRegistry, TransactionalTransformerRegistryResource,
-};
 #[cfg(test)]
 pub(crate) use {delivery::stage_delivery_progress, pipe::qos::stage_admission_journal};
 
@@ -362,10 +363,10 @@ pub use bootstrap::composite::{
 };
 pub use component::contract::{
     BootstrapProvider, Component, ComponentManagement, ComponentUpdateData,
-    ComponentUpdateDirective, ComponentUpdateMode, ComponentUpdatePlan, EnvelopeMessage,
-    EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, LiveAnswer, LiveAssessor,
-    ObserverDelivery, OutputEnvelope, ReactionBatching, ReactionCompletion, Service,
-    SnapshotConsumer, SourceSchemaReader, Transformer, WakeupSource, WorkerFailures,
+    ComponentUpdateDirective, ComponentUpdateMode, ComponentUpdatePlan, ContinuousModel,
+    EnvelopeMessage, EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, LiveAnswer,
+    LiveAssessor, ObserverDelivery, OutputEnvelope, ReactionBatching, ReactionCompletion, Service,
+    SnapshotConsumer, SourceSchemaReader, WakeupSource, WorkerFailures,
 };
 pub use component::hooks::{
     failure_kind, unsupported, ApplyContext, ApplyError, Assessment, CancellationToken,

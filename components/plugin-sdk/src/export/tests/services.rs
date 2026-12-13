@@ -96,7 +96,7 @@ impl crate::SourceBootstrapCoordination for ShapedFactory {
 
 impl Factory for ShapedFactory {
     fn metadata(&self) -> FactoryMetadata {
-        let role = self.shape.role.unwrap_or(ComponentRole::Transformer);
+        let role = self.shape.role.unwrap_or(ComponentRole::ContinuousModel);
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/services", "1").unwrap(),
             role,
@@ -170,7 +170,7 @@ impl Factory for ShapedFactory {
         if services.output_snapshots.is_some() {
             self.seen.snapshots.fetch_add(1, Ordering::SeqCst);
         }
-        Ok(Component::Transformer(Box::new(ShapedTransformer {
+        Ok(Component::ContinuousModel(Box::new(ShapedModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             durable_handler: self.shape.durable_handler,
             seen: self.seen.clone(),
@@ -179,14 +179,14 @@ impl Factory for ShapedFactory {
     }
 }
 
-struct ShapedTransformer {
+struct ShapedModel {
     descriptor: ComponentDescriptor,
     durable_handler: bool,
     seen: Arc<Seen>,
 }
 
 #[async_trait]
-impl PluginComponent for ShapedTransformer {
+impl PluginComponent for ShapedModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -197,7 +197,7 @@ impl PluginComponent for ShapedTransformer {
 }
 
 #[async_trait]
-impl crate::PluginDurableOutput for ShapedTransformer {
+impl crate::PluginDurableOutput for ShapedModel {
     async fn delivery_completed(&mut self, _: &[OutputEnvelope]) -> anyhow::Result<()> {
         self.seen.durable_deliveries.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -208,7 +208,7 @@ impl crate::PluginDurableOutput for ShapedTransformer {
 }
 
 #[async_trait]
-impl Transformer for ShapedTransformer {
+impl ContinuousModel for ShapedModel {
     fn durable_output(&mut self) -> Option<&mut dyn crate::PluginDurableOutput> {
         self.durable_handler
             .then_some(self as &mut dyn crate::PluginDurableOutput)
@@ -421,7 +421,7 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
     );
 }
 
-/// An indexed transformer with durable output, plus `services`.
+/// An indexed continuous model with durable output, plus `services`.
 fn durable(services: crate::HostServices) -> Shape {
     Shape {
         services,
@@ -615,7 +615,7 @@ fn undeclared_and_missing_required_services_are_refused() -> anyhow::Result<()> 
 }
 
 #[test]
-fn a_durable_output_transformer_must_provide_its_delivery_handler() -> anyhow::Result<()> {
+fn a_durable_output_continuous_model_must_provide_its_delivery_handler() -> anyhow::Result<()> {
     let processing = processing_table();
     let error = create(
         define(Shape {
@@ -628,7 +628,7 @@ fn a_durable_output_transformer_must_provide_its_delivery_handler() -> anyhow::R
         },
     )
     .err()
-    .expect("a durable transformer without its handler is refused");
+    .expect("a durable continuous model without its handler is refused");
     assert!(
         format!("{error:#}").contains("durable output handler"),
         "{error:#}"

@@ -738,7 +738,7 @@ async fn a_store_change_on_a_stopped_durable_graph() -> anyhow::Result<()> {
     let mut json = run.model.spec.to_json();
     json["storage"]["scratch"] =
         serde_json::json!({"kind": "drasi.rocksdb/indexes", "config": {"path": "scratch"}});
-    json["transformers"]["totals"]["storage"] = serde_json::json!("scratch");
+    json["continuousModels"]["totals"]["storage"] = serde_json::json!("scratch");
     let definition: drasi_lib::definition::GraphDefinition = serde_json::from_value(json)?;
     run.lab
         .apply(&definition, ApplyMode::Replace, Vec::new())
@@ -801,7 +801,7 @@ async fn running_store_changes() -> anyhow::Result<()> {
     for store in ["scratch", "main"] {
         let mut json = run.model.spec.to_json();
         json["storage"]["scratch"] = serde_json::json!({"kind": "memory"});
-        json["transformers"]["totals"]["storage"] = serde_json::json!(store);
+        json["continuousModels"]["totals"]["storage"] = serde_json::json!(store);
         let definition: drasi_lib::definition::GraphDefinition = serde_json::from_value(json)?;
         let change = run
             .lab

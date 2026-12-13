@@ -33,7 +33,7 @@ pub const TARGET: &str = env!("DRASI_PLUGIN_TARGET");
 /// actual per-port handlers exactly; an empty list means no input supports it.
 /// Each such port gets a bootstrap input ([`FactoryMetadata::bootstrap_ports`]),
 /// so the graph connects it to its producers' current contents like a
-/// transformer's bootstrap: at each start the Host hands the handler each
+/// continuous model's bootstrap: at each start the Host hands the handler each
 /// producer's current contents, then the changes after them.
 ///
 /// `output_snapshots` and `output_replays` list the output ports for which the
@@ -54,7 +54,7 @@ pub const TARGET: &str = env!("DRASI_PLUGIN_TARGET");
 /// (`FactoryMetadata::for_configuration`).
 ///
 /// `binds_inputs` and `input_binding_updates` are only valid for a reaction or
-/// transformer, which have inputs. The former supplies construction-time
+/// continuous model, which have inputs. The former supplies construction-time
 /// bindings and triggers reconstruction when they change; the latter delivers
 /// current bindings to the existing component at operation boundaries.
 ///
@@ -73,9 +73,9 @@ pub struct Capabilities {
     /// The component is a linear transaction participant
     /// ([`crate::TransactionalComponent`]).
     pub transactional: bool,
-    /// The transformer may return part of its outputs and continue later.
+    /// The continuous model may return part of its outputs and continue later.
     pub continuations: bool,
-    /// Poll the transformer's continuation once after successful startup,
+    /// Poll the continuous model's continuation once after successful startup,
     /// before admitting input, so it can replay recovered output.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub startup_continuation: bool,
@@ -163,7 +163,7 @@ pub struct Capabilities {
     /// storage/data proofs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub update_modes: Vec<ComponentUpdateMode>,
-    /// The transformer requires the host-owned indexed processing service.
+    /// The continuous model requires the host-owned indexed processing service.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub indexed_processing: bool,
     /// Transaction-owned requests and committed deadline observations through
@@ -201,7 +201,7 @@ pub struct Capabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub durable_bootstrap: Option<PortId>,
     /// Optional semantic identity, independent of execution role. A
-    /// `Transformer` may declare `Query`; the annotation never selects a
+    /// `ContinuousModel` may declare `Query`; the annotation never selects a
     /// different scheduler, storage path or evaluator owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub semantic_kind: Option<ComponentSemanticKind>,
@@ -234,7 +234,7 @@ pub struct HostServices {
     /// A single-output source admits events through a Host-owned channel.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source_admission: bool,
-    /// A reaction or transformer reads committed snapshots of graph outputs.
+    /// A reaction or continuous model reads committed snapshots of graph outputs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub output_snapshot_reads: bool,
     /// A handled reaction whose deliveries the Host owns.
@@ -279,8 +279,11 @@ impl HostServices {
         );
         anyhow::ensure!(
             !self.output_snapshot_reads
-                || matches!(role, ComponentRole::Reaction | ComponentRole::Transformer),
-            "output snapshot reads require a reaction or transformer"
+                || matches!(
+                    role,
+                    ComponentRole::Reaction | ComponentRole::ContinuousModel
+                ),
+            "output snapshot reads require a reaction or continuous model"
         );
         if let Some(mode) = self.delivery_reaction {
             mode.validate_factory(metadata)?;
@@ -648,14 +651,14 @@ impl FactoryMetadata {
         )
     }
 
-    /// Returns a transformer with one input port, `in`, and one output port, `out`.
-    pub fn transformer(
+    /// Returns a continuous model with one input port, `in`, and one output port, `out`.
+    pub fn continuous_model(
         implementation: impl Into<std::sync::Arc<str>>,
         configuration: &crate::config::Schema,
     ) -> Self {
         Self::declare(
             implementation,
-            ComponentRole::Transformer,
+            ComponentRole::ContinuousModel,
             configuration,
             vec![
                 graph_change_port(PortId::input(), PortDirection::Input),
@@ -770,9 +773,9 @@ impl FactoryMetadata {
     /// Returns the graph bootstrap ports the host adds to every instance. A source
     /// relays its consumers' sessions from an optional provider on
     /// [`BOOTSTRAP_INPUT_PORT`] and serves them on [`BOOTSTRAP_OUTPUT_PORT`]. A
-    /// transformer declaring provider bootstrap reads its snapshot from its
+    /// continuous model declaring provider bootstrap reads its snapshot from its
     /// inputs' bootstrap outputs, or from a local provider, on
-    /// [`BOOTSTRAP_INPUT_PORT`]. A transformer serving output snapshots serves
+    /// [`BOOTSTRAP_INPUT_PORT`]. A continuous model serving output snapshots serves
     /// its committed output to downstream consumers' sessions on
     /// [`BOOTSTRAP_OUTPUT_PORT`]. A reaction reads the starting state of each
     /// of its `snapshot_inputs` on a bootstrap input for that port
@@ -794,7 +797,7 @@ impl FactoryMetadata {
                 port(BOOTSTRAP_INPUT_PORT, PortDirection::Input)?,
                 port(BOOTSTRAP_OUTPUT_PORT, PortDirection::Output)?,
             ],
-            ComponentRole::Transformer => {
+            ComponentRole::ContinuousModel => {
                 let mut ports = Vec::new();
                 if let Some(input) = self.capabilities.provider_bootstrap() {
                     let data = self
@@ -871,7 +874,7 @@ impl FactoryMetadata {
                 "input_progress",
                 services.delivery_reaction.is_none()
                     && c.committed_input_progress.is_none()
-                    && (self.role == ComponentRole::Transformer
+                    && (self.role == ComponentRole::ContinuousModel
                         || (self.role == ComponentRole::Reaction
                             && self.completion == Some(ReactionCompletion::Handled))),
             ),
@@ -970,7 +973,7 @@ impl FactoryMetadata {
         anyhow::ensure!(
             match self.role {
                 ComponentRole::Source => inputs == 0 && outputs > 0,
-                ComponentRole::Transformer => inputs > 0 && outputs > 0,
+                ComponentRole::ContinuousModel => inputs > 0 && outputs > 0,
                 ComponentRole::Reaction => inputs > 0 && outputs == 0,
                 ComponentRole::Service => inputs == 0 && outputs == 0,
                 // Plugins publish bootstrap providers as bootstrap factories.
@@ -983,8 +986,8 @@ impl FactoryMetadata {
                 matches!(
                     (self.role, kind),
                     (
-                        ComponentRole::Transformer,
-                        ComponentSemanticKind::Query
+                        ComponentRole::ContinuousModel,
+                        ComponentSemanticKind::ContinuousQuery
                             | ComponentSemanticKind::Source
                             | ComponentSemanticKind::Reaction
                     )
@@ -1024,17 +1027,17 @@ impl FactoryMetadata {
             !c.binds_inputs
                 || matches!(
                     self.role,
-                    ComponentRole::Reaction | ComponentRole::Transformer
+                    ComponentRole::Reaction | ComponentRole::ContinuousModel
                 ),
-            "binding inputs requires a reaction or transformer"
+            "binding inputs requires a reaction or continuous model"
         );
         anyhow::ensure!(
             !c.input_binding_updates
                 || matches!(
                     self.role,
-                    ComponentRole::Reaction | ComponentRole::Transformer
+                    ComponentRole::Reaction | ComponentRole::ContinuousModel
                 ),
-            "input-binding updates require a reaction or transformer"
+            "input-binding updates require a reaction or continuous model"
         );
         anyhow::ensure!(
             !c.reread_check || self.role == ComponentRole::Source,
@@ -1054,8 +1057,9 @@ impl FactoryMetadata {
             "management must be declared exactly with a Pause or Stop update boundary"
         );
         anyhow::ensure!(
-            !c.indexed_processing || (self.role == ComponentRole::Transformer && !c.transactional),
-            "indexed processing requires a non-participant transformer"
+            !c.indexed_processing
+                || (self.role == ComponentRole::ContinuousModel && !c.transactional),
+            "indexed processing requires a non-participant continuous model"
         );
         anyhow::ensure!(
             !c.volatile_processing
@@ -1101,7 +1105,7 @@ impl FactoryMetadata {
             .filter(|port| port.is_some())
             .count()
                 <= 1,
-            "a transformer declares at most one bootstrap input profile"
+            "a continuous model declares at most one bootstrap input profile"
         );
         if let Some(input) = c
             .quiescent_bootstrap
@@ -1109,13 +1113,13 @@ impl FactoryMetadata {
             .or(c.bounded_bootstrap.as_ref())
         {
             anyhow::ensure!(
-                self.role == ComponentRole::Transformer
+                self.role == ComponentRole::ContinuousModel
                     && !c.transactional
                     && !c.indexed_processing
                     && self.ports.iter().any(|port| {
                         port.direction() == PortDirection::Input && port.id() == input
                     }),
-                "volatile bootstrap requires a non-indexed, non-participant transformer input"
+                "volatile bootstrap requires a non-indexed, non-participant continuous model input"
             );
         }
         if let Some(input) = &c.durable_bootstrap {
@@ -1186,8 +1190,8 @@ impl FactoryMetadata {
         }
         anyhow::ensure!(
             !c.query_observations
-                || (self.role == ComponentRole::Transformer && c.output_queries.len() == 1),
-            "query observations require one registered query output on a transformer"
+                || (self.role == ComponentRole::ContinuousModel && c.output_queries.len() == 1),
+            "query observations require one registered query output on a continuous model"
         );
         anyhow::ensure!(
             !c.query_recovery_views || c.query_observations,
@@ -1195,12 +1199,12 @@ impl FactoryMetadata {
         );
         anyhow::ensure!(
             !(c.continuations || c.wakeups || c.transactional)
-                || self.role == ComponentRole::Transformer,
-            "transformer capability on another role"
+                || self.role == ComponentRole::ContinuousModel,
+            "continuous model capability on another role"
         );
         anyhow::ensure!(
             !c.startup_continuation || c.continuations,
-            "startup continuation requires transformer continuations"
+            "startup continuation requires continuous model continuations"
         );
         c.services.validate(self, outputs)?;
         anyhow::ensure!(self.fingerprint_version > 0, "invalid fingerprint version");
@@ -1314,10 +1318,10 @@ mod tests {
     use crate::config::ValueType;
     use serde_json::json;
 
-    /// Any transformer may declare a port with query reads; it is not a
+    /// Any continuous model may declare a port with query reads; it is not a
     /// query's alone.
     #[test]
-    fn a_transformer_that_is_not_a_query_may_declare_query_reads() -> anyhow::Result<()> {
+    fn a_continuous_model_that_is_not_a_query_may_declare_query_reads() -> anyhow::Result<()> {
         let schema = drasi_contracts::GraphChangeCodec::schema();
         let plugin = PluginIdentity {
             id: "query-reads-test".into(),
@@ -1325,7 +1329,7 @@ mod tests {
         };
         let mut metadata = FactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/served-view", "1")?,
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: PublishedSchema::from_fields([]),
             ports: vec![
@@ -1351,7 +1355,10 @@ mod tests {
             fingerprint_version: 1,
         };
         metadata.implementation.plugin = Some(plugin.clone());
-        assert_ne!(metadata.semantic_kind(), ComponentSemanticKind::Query);
+        assert_ne!(
+            metadata.semantic_kind(),
+            ComponentSemanticKind::ContinuousQuery
+        );
         metadata.validate(&plugin, &[schema.descriptor().clone()])?;
         Ok(())
     }
@@ -1365,7 +1372,7 @@ mod tests {
         };
         let mut metadata = FactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/recovered", "1")?,
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: PublishedSchema::from_fields([]),
             ports: vec![
@@ -1470,11 +1477,11 @@ mod abi_version_tests {
     #[test]
     fn accepts_only_this_pre_release_version() {
         assert!(super::accepts_abi_version(super::abi::ABI_VERSION));
-        assert!(super::accepts_abi_version("0.2.7"));
+        assert!(super::accepts_abi_version("0.3.7"));
         assert!(!super::accepts_abi_version("0.0.1"));
-        assert!(!super::accepts_abi_version("0.1.0"));
-        assert!(!super::accepts_abi_version("0.3.0"));
-        assert!(!super::accepts_abi_version("0.2"));
+        assert!(!super::accepts_abi_version("0.2.0"));
+        assert!(!super::accepts_abi_version("0.4.0"));
+        assert!(!super::accepts_abi_version("0.3"));
         assert!(!super::accepts_abi_version("5.0.0"));
     }
 }

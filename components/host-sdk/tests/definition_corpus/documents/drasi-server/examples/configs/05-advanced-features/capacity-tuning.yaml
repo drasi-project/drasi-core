@@ -14,7 +14,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 50
-transformers:
+continuousModels:
   default-capacity:
     kind: drasi.query/indexed
     inputs: [high-throughput]

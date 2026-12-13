@@ -175,7 +175,7 @@ pub fn declaration(
 /// the coordination protocol its paired providers must use. Coordination is
 /// then required: the source admits no live write before its coordinated
 /// snapshot, which its paired providers hand over, so it starts only after
-/// its readers have started (`startsAfterReaders`).
+/// its readers have started (`startsAfterSubscribers`).
 pub fn configuration_declaration(
     config: &SqliteSourceConfig,
     descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
@@ -192,7 +192,7 @@ pub fn configuration_declaration(
                 required: true,
                 catch_up: true,
             })
-            .with_starts_after_readers();
+            .with_starts_after_subscribers();
     }
     Ok(declaration.with_relations(relations))
 }

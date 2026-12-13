@@ -39,7 +39,7 @@ storage:
 sources:
   orders: {kind: application}
   returns: {kind: application}
-transformers:
+continuousModels:
   late:
     kind: drasi.query/indexed
     inputs: [orders]
@@ -224,8 +224,8 @@ fn catalogue() -> Vec<Case> {
             &[],
         ),
         Case::new(
-            "waitForReaders",
-            edit("  orders: {kind: application}", "  orders: {kind: application, waitForReaders: true}"),
+            "waitForSubscribers",
+            edit("  orders: {kind: application}", "  orders: {kind: application, waitForSubscribers: true}"),
             &["rename orders"],
         ),
         // Connections.
@@ -915,7 +915,7 @@ instance: {allowExternalComponentIds: true}
 sources:
   orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}
   returns: {kind: application, id: 60000000-0000-4000-8000-000000000000}
-transformers:
+continuousModels:
   late:
     id: 20000000-0000-4000-8000-000000000000
     kind: drasi.query/indexed

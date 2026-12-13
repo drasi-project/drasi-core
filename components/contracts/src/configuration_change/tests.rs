@@ -20,7 +20,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
     ChangeRecord::Component(ComponentRecord {
         id: id(LATE),
         name: name.into(),
-        role: ComponentRole::Transformer,
+        role: ComponentRole::ContinuousModel,
         kind: Some("drasi.query/indexed".into()),
         version: Some("1".into()),
         plugin: None,
@@ -38,7 +38,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         auto_start,
         input_merge: InputMerge::Arrival,
         recovery: Vec::new(),
-        wait_for_readers: false,
+        wait_for_subscribers: false,
         control_inputs: Vec::new(),
         subscriptions: Vec::new(),
         resources: BTreeSet::new(),
@@ -55,7 +55,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         references: Vec::new(),
         authored_ids: BTreeSet::from([id(LATE)]),
         authored_initial_state: BTreeSet::from([ConnectionKey {
-            consumer: id(LATE),
+            subscriber: id(LATE),
             input_port: port("in"),
             producer: id(ORDERS),
             output_port: port("out"),
@@ -74,7 +74,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
 
 fn connection() -> ChangeRecord {
     ChangeRecord::Connection(ConnectionRecord {
-        consumer: id(LATE),
+        subscriber: id(LATE),
         input_port: port("in"),
         producer: id(ORDERS),
         output_port: port("out"),
@@ -151,7 +151,7 @@ fn example() -> ConfigurationChange {
             ChangeDirective::Retire,
         ],
         erased_unread: vec![ConnectionKey {
-            consumer: id(LATE),
+            subscriber: id(LATE),
             input_port: PortId::try_new("in").unwrap(),
             producer: id(ORDERS),
             output_port: PortId::try_new("out").unwrap(),
@@ -281,7 +281,7 @@ fn keys_order_instance_graph_resources_components_connections() {
     let resource = |name: &str| RecordKey::Resource(ResourceId::try_new(name).unwrap());
     let connection = |consumer: &str, input: &str, producer: &str| {
         RecordKey::Connection(ConnectionKey {
-            consumer: id(consumer),
+            subscriber: id(consumer),
             input_port: port(input),
             producer: id(producer),
             output_port: port("out"),
@@ -563,14 +563,13 @@ fn a_component_node_loses_nothing_of_its_record() {
     };
     let elements = publication::configuration_elements([&record], &publication).unwrap();
     let mut node = properties(&elements[0]);
-    assert_eq!(node["role"], json!("transformer"));
+    assert_eq!(node["role"], json!("continuousModel"));
     assert_eq!(node["storage"], json!("main"));
     assert_eq!(node["identity"], json!("none"));
     assert_eq!(
         node["config"]["query"],
         json!({"Literal": "MATCH (o) RETURN o"})
     );
-    node.insert("role".into(), json!("Transformer"));
     let mut bindings = serde_json::Map::new();
     for name in ["storage", "identity"] {
         bindings.insert(name.into(), node.remove(name).unwrap());

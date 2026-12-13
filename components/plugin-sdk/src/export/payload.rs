@@ -301,7 +301,7 @@ pub(super) async fn execute_payload(
         BOOTSTRAP_INPUT => {
             anyhow::ensure!(
                 instance.bootstrapping.load(Ordering::Acquire),
-                "transformer is not initializing"
+                "continuous model is not initializing"
             );
             let input = wire::decode::<wire::Envelope>(input)?.into_input(&instance.codec)?;
             anyhow::ensure!(
@@ -319,7 +319,7 @@ pub(super) async fn execute_payload(
         BOOTSTRAP_COMPLETE => {
             anyhow::ensure!(
                 instance.bootstrapping.load(Ordering::Acquire),
-                "transformer is not awaiting bootstrap completion"
+                "continuous model is not awaiting bootstrap completion"
             );
             let completion = if instance.factory.capabilities.quiescent_bootstrap.is_none() {
                 drasi_contracts::BootstrapCompletion::try_from(wire::decode::<
@@ -344,14 +344,14 @@ pub(super) async fn execute_payload(
         BOOTSTRAP_STATUS => {
             anyhow::ensure!(
                 input.is_empty() && !instance.running.load(Ordering::Acquire),
-                "transformer cannot inspect bootstrap requirements while running"
+                "continuous model cannot inspect bootstrap requirements while running"
             );
             return wire::encode(&bootstrap_input(&mut component)?.bootstrap_status()?);
         }
         BOOTSTRAP_REBUILD => {
             anyhow::ensure!(
                 instance.bootstrapping.load(Ordering::Acquire),
-                "transformer is not initializing"
+                "continuous model is not initializing"
             );
             let crate::BootstrapInput::Durable(handler) = bootstrap_input(&mut component)? else {
                 anyhow::bail!("a rebuild requires a durable bootstrap input");
@@ -361,7 +361,7 @@ pub(super) async fn execute_payload(
         BOOTSTRAP_RESET => {
             anyhow::ensure!(
                 input.is_empty() && instance.bootstrapping.load(Ordering::Acquire),
-                "transformer is not initializing"
+                "continuous model is not initializing"
             );
             match bootstrap_input(&mut component)? {
                 crate::BootstrapInput::Durable(input) => input.reset_bootstrap().await?,
@@ -408,7 +408,7 @@ pub(super) async fn execute_payload(
             );
         }
         TRANSFORM | CONTINUE | ON_WAKEUP => {
-            let transformer = component.transformer_mut()?;
+            let model = component.continuous_model_mut()?;
             let outputs = match code {
                 TRANSFORM => {
                     let mut input =
@@ -421,15 +421,15 @@ pub(super) async fn execute_payload(
                         &input.envelope,
                         PortDirection::Input,
                     )?;
-                    transformer.transform(input).await?
+                    model.transform(input).await?
                 }
-                CONTINUE => transformer.continue_transform().await?,
-                _ => transformer.on_wakeup().await?,
+                CONTINUE => model.continue_transform().await?,
+                _ => model.on_wakeup().await?,
             };
-            let pending = transformer.has_pending_emissions();
+            let pending = model.has_pending_emissions();
             anyhow::ensure!(
                 !pending || instance.factory.capabilities.continuations,
-                "transformer produced undeclared continuation work"
+                "continuous model produced undeclared continuation work"
             );
             for output in &outputs {
                 wire::check_port(
@@ -521,7 +521,7 @@ pub(super) async fn execute_payload(
                     .await?;
             } else {
                 component
-                    .transformer_mut()?
+                    .continuous_model_mut()?
                     .delivery_completed(&outputs)
                     .await?;
             }
@@ -658,16 +658,18 @@ pub(super) fn bootstrap_input(
     component: &mut Component,
 ) -> anyhow::Result<crate::BootstrapInput<'_>> {
     component
-        .transformer_mut()?
+        .continuous_model_mut()?
         .bootstrap_input()
-        .ok_or_else(|| anyhow::anyhow!("transformer does not declare provider-driven bootstrap"))
+        .ok_or_else(|| {
+            anyhow::anyhow!("continuous model does not declare provider-driven bootstrap")
+        })
 }
 
 pub(super) fn durable_output(
     component: &mut Component,
 ) -> anyhow::Result<&mut dyn crate::PluginDurableOutput> {
     component
-        .transformer_mut()?
+        .continuous_model_mut()?
         .durable_output()
-        .ok_or_else(|| anyhow::anyhow!("transformer does not declare durable output"))
+        .ok_or_else(|| anyhow::anyhow!("continuous model does not declare durable output"))
 }

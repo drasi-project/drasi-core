@@ -279,7 +279,7 @@ async fn managed_wiring() -> anyhow::Result<()> {
     core.start().await?;
     let (source, _) = add_application(&core, source_factory.clone(), "orders", None).await?;
     let query = core
-        .add_query_with_handle(
+        .add_continuous_model_with_handle(
             Query::cypher(
                 drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
             )
@@ -324,7 +324,11 @@ async fn managed_wiring() -> anyhow::Result<()> {
         "the stored query must read its source by UUID"
     );
     assert_eq!(
-        core.get_query_config_by_id(query.id()).await?.inputs[0]
+        core.get_continuous_model_config_by_id(query.id())
+            .await?
+            .into_query()
+            .expect("query form")
+            .inputs[0]
             .component
             .as_id(),
         Some(source.id())

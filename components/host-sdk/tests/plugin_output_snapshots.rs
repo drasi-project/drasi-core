@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Generic output snapshots, end to end: a real SSE reaction reads source,
-//! transformer and query-shaped outputs through the host's output-snapshot
+//! continuous model and query-shaped outputs through the host's output-snapshot
 //! capability, ABI and the graph's output catalogue. Every output is backed by
 //! an independently written `SnapshotProvider` fixture; nothing pretends that a
 //! live-only source has a snapshot.
@@ -35,7 +35,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// The statically linked continuous query plugin's `QueryConfig` factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
     PluginLibrary::from_definition(
-        drasi_transformer_query::plugin().expect("query plugin definition"),
+        drasi_continuous_query::plugin().expect("query plugin definition"),
     )
     .expect("query plugin")
     .query_factory()
@@ -225,13 +225,13 @@ impl EnvelopeSource for FixtureSource {
     }
 }
 
-struct FixtureTransformer {
+struct FixtureModel {
     descriptor: ComponentDescriptor,
     readers: OutputReaders,
 }
 
 #[async_trait]
-impl Component for FixtureTransformer {
+impl Component for FixtureModel {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -245,7 +245,7 @@ impl Component for FixtureTransformer {
 }
 
 #[async_trait]
-impl Transformer for FixtureTransformer {
+impl ContinuousModel for FixtureModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -357,12 +357,12 @@ async fn add_source(
     Ok(())
 }
 
-async fn add_transformer(core: &DrasiLib, id: &str, output: &Arc<Output>) -> Result<()> {
+async fn add_continuous_model(core: &DrasiLib, id: &str, output: &Arc<Output>) -> Result<()> {
     let handle = core
         .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new(id).expect("fixture component name"),
-                ConstructedComponent::transformer(Box::new(FixtureTransformer {
+                ConstructedComponent::continuous_model(Box::new(FixtureModel {
                     descriptor: ComponentDescriptor::try_new(
                         component_id(id),
                         vec![
@@ -465,7 +465,7 @@ async fn world(name: &str) -> Result<World> {
     let alt = Output::new("multi", "alt", &[("only", 9)]);
     let xform = Output::new("xform", "out", &[("x", 10), ("y", 20), ("z", 30)]);
     add_source(&core, "multi", &[("out", Some(&main)), ("alt", Some(&alt))]).await?;
-    add_transformer(&core, "xform", &xform).await?;
+    add_continuous_model(&core, "xform", &xform).await?;
     // A live-only output registers no snapshot provider at all.
     add_source(&core, "bare", &[("out", None)]).await?;
     let other = Output::new("denied", "out", &[("secret", 1)]);
@@ -508,7 +508,7 @@ fn by_id(changes: &Value) -> Result<Vec<(String, Value)>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> Result<()> {
+async fn source_continuous_model_and_second_port_snapshots_use_one_generic_path() -> Result<()> {
     let world = world("generic-snapshots").await?;
     let result = async {
         let sse_port = free_port();
@@ -575,7 +575,7 @@ async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> 
         assert_eq!(alt_rows.len(), 1);
         assert_eq!(alt_rows[0].0, "only");
 
-        // A transformer, selected without a port, resolves through its primary.
+        // A continuous model, selected without a port, resolves through its primary.
         let primary = get(&client, sse_port, "primary").await?;
         assert_eq!(primary.status(), 200);
         assert_eq!(primary.headers()["x-drasi-output-position"], "3");

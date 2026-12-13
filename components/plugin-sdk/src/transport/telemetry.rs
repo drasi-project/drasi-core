@@ -551,8 +551,8 @@ mod tests {
             .unwrap()
             .component(
                 owner.clone(),
-                ComponentRole::Transformer,
-                ComponentSemanticKind::Transformer,
+                ComponentRole::ContinuousModel,
+                ComponentSemanticKind::ContinuousModel,
             );
         let binding = PluginTelemetry::new(Arc::new(Binding {
             config: PluginTelemetryConfig {
@@ -573,7 +573,7 @@ mod tests {
         }));
         let mut factory = crate::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/step", "1").unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
             ports: vec![],

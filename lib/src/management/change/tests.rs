@@ -111,7 +111,7 @@ pub(super) fn connection(
     input: &str,
 ) -> RecordKey {
     RecordKey::Connection(drasi_contracts::configuration_change::ConnectionKey {
-        consumer: id(desired, consumer),
+        subscriber: id(desired, consumer),
         input_port: PortId::try_new(input).unwrap(),
         producer: id(desired, producer),
         output_port: PortId::try_new(output).unwrap(),

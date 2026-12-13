@@ -34,7 +34,7 @@
 //! | Read component state, logs or events | [`component_graph::ComponentGraphView`], [`component_events`], [`observability`], [`metrics`] |
 //! | Supply query storage | [`indexes`] |
 //!
-//! Sources, reactions, bootstrap providers, transformers, secret stores,
+//! Sources, reactions, bootstrap providers, continuous models, secret stores,
 //! identity providers and index providers are plugins. A plugin implements
 //! the traits in the [plugin SDK](https://docs.rs/drasi-plugin-sdk), not this
 //! crate's graph-owning traits; its shared messages and codecs come from
@@ -66,11 +66,11 @@
 //!
 //! DrasiLib has no built-in query evaluator. A graph definition
 //! ([`DrasiLibBuilder::with_definition_yaml`]) declares a query as a
-//! transformer of the query plugin's kind, `drasi.query/indexed`, which must
+//! continuous model of the query plugin's kind, `drasi.query/indexed`, which must
 //! be registered with [`DrasiLibBuilder::with_component_factories`] (for
 //! example through the Host SDK's `PluginLibrary::register_factories`).
 //! Queries declared with [`DrasiLibBuilder::with_query`] or
-//! [`DrasiLib::add_query`] need the plugin's query factory
+//! [`DrasiLib::add_continuous_model`] need the plugin's query factory
 //! (`PluginLibrary::query_factory`), registered with
 //! [`DrasiLibBuilder::with_query_factory`] or [`DrasiLib::register_query_factory`].
 //!
@@ -108,7 +108,7 @@
 //! version: 1
 //! sources:
 //!   events: {kind: application}
-//! transformers:
+//! continuousModels:
 //!   my-query:
 //!     kind: drasi.query/indexed
 //!     inputs: [events]
@@ -166,8 +166,9 @@
 //!   [`wait_for_status_by_name`] waits for a status without polling.
 //! - [`DrasiLib::snapshot_configuration`] and
 //!   [`DrasiLib::snapshot_graph_configuration`] capture the current
-//!   configuration; [`QueryConfigurationSnapshot`] holds a query's saved
-//!   settings and [`graph::QueryResultSnapshot`] its result rows.
+//!   configuration; [`ContinuousModelSnapshot`] holds a continuous model's
+//!   saved settings and [`graph::QueryResultSnapshot`] a Continuous Query's
+//!   result rows.
 //!
 //! ## Observability
 //!
@@ -198,8 +199,8 @@
 //! #     query_id: &ComponentId,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
 //! core.start_source_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-//! let status = core.get_query_status_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-//! let same_status = core.get_query_status_by_id(query_id).await?;
+//! let status = core.get_continuous_model_status_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
+//! let same_status = core.get_continuous_model_status_by_id(query_id).await?;
 //! assert_eq!(status, same_status);
 //! # Ok(())
 //! # }
@@ -351,8 +352,9 @@ pub use observability::{
 
 /// Instance, query and snapshot configuration types.
 pub use config::{
-    AssignedQueryConfig, ConfigurationSnapshot, DrasiLibConfig, QueryConfig,
-    QueryConfigurationSnapshot, QueryInputConfig, QueryLanguage, QueryResultConfig, QueryRuntime,
+    AssignedContinuousModelConfig, AssignedQueryConfig, ConfigurationSnapshot,
+    ContinuousModelConfig, ContinuousModelEntry, ContinuousModelRuntime, ContinuousModelSnapshot,
+    DrasiLibConfig, QueryConfig, QueryInputConfig, QueryLanguage, QueryResultConfig,
     ReactionRuntime, ReactionSnapshot, RuntimeConfig, SourceRuntime, SourceSnapshot,
 };
 

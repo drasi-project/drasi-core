@@ -71,7 +71,7 @@ impl WakeupSource for QueryDeliveryWakeup {
     }
 }
 
-impl ContinuousQueryTransformer {
+impl ContinuousQueryModel {
     /// Retain committed output until the graph confirms delivery to its bound
     /// destinations. Query factories enable this automatically; direct component
     /// construction must opt in when it needs durable output replay.

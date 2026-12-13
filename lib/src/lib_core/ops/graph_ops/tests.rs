@@ -45,7 +45,7 @@ async fn get_graph_empty_has_instance_root() {
     assert!(!snapshot
         .nodes
         .iter()
-        .any(|n| n.kind == Some(ComponentSemanticKind::Query)));
+        .any(|n| n.kind == Some(ComponentSemanticKind::ContinuousQuery)));
     assert!(!snapshot
         .nodes
         .iter()
@@ -80,7 +80,7 @@ async fn get_graph_with_components() {
     let kinds: Vec<_> = snapshot.nodes.iter().map(|n| &n.kind).collect();
     assert!(kinds.contains(&&None));
     assert!(kinds.contains(&&Some(ComponentSemanticKind::Source)));
-    assert!(kinds.contains(&&Some(ComponentSemanticKind::Query)));
+    assert!(kinds.contains(&&Some(ComponentSemanticKind::ContinuousQuery)));
 
     // There should be edges connecting the components
     assert!(!snapshot.edges.is_empty());
@@ -128,7 +128,10 @@ async fn get_dependents_source_with_query() {
             .clone()
         )
     );
-    assert_eq!(dependents[0].kind, Some(ComponentSemanticKind::Query));
+    assert_eq!(
+        dependents[0].kind,
+        Some(ComponentSemanticKind::ContinuousQuery)
+    );
 }
 
 #[tokio::test]

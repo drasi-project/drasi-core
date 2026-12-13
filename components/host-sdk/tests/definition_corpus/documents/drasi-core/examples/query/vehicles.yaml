@@ -18,7 +18,7 @@ sources:
   fleet:
     kind: application
     description: The program pushes the vehicles, the zone and the relation changes.
-transformers:
+continuousModels:
   parking-lot:
     kind: drasi.query/indexed
     inputs: [fleet]

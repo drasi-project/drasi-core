@@ -104,7 +104,7 @@ pub fn declaration(
             .providing_on_outputs(descriptor, Capability::RestartableOutput);
     } else {
         declaration = declaration
-            .with_relations(ComponentDescription::undeclared().with_starts_after_readers());
+            .with_relations(ComponentDescription::undeclared().with_starts_after_subscribers());
     }
     if config.settings.barrier_table.is_some() {
         declaration = declaration.requiring(Claim::component(Capability::StableComponentIds));
@@ -421,7 +421,7 @@ mod tests {
             .providing(Claim::output(Capability::RestartableOutput, out.clone()));
         let barrier = Claim::component(Capability::StableComponentIds);
         let mut all = Vec::new();
-        for (bound, barrier_table, expected, starts_after_readers) in [
+        for (bound, barrier_table, expected, starts_after_subscribers) in [
             (Some(true), false, persistent.clone(), false),
             (Some(false), false, InstanceClaims::new(), true),
             (None, false, InstanceClaims::new(), true),
@@ -470,8 +470,8 @@ mod tests {
             let claims = declared.claims().with_laws();
             assert_eq!(claims, expected.with_laws(), "{bound:?} {barrier_table}");
             assert_eq!(
-                declared.relations.starts_after_readers,
-                starts_after_readers
+                declared.relations.starts_after_subscribers,
+                starts_after_subscribers
             );
             assert!(declared.relations.coordination.is_some());
             assert_eq!(claims.output_identity(&out), None);

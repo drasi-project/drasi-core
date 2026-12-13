@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "definitions": {
     "Activation": {
-      "description": "Whether the producer must be running before the consumer.",
+      "description": "Whether the producer must be running before the subscriber.",
       "oneOf": [
         {
           "const": "independent",
@@ -424,7 +424,7 @@
             "null"
           ]
         },
-        "waitForReaders": {
+        "waitForSubscribers": {
           "description": "Whether the component waits until the components that read its\noutput are ready before it produces. Default `false`.",
           "type": [
             "boolean",
@@ -756,7 +756,7 @@
         },
         "config": {
           "additionalProperties": true,
-          "description": "The consumer plugin's settings for this one input.",
+          "description": "The subscriber plugin's settings for this one input.",
           "type": [
             "object",
             "null"
@@ -1262,7 +1262,7 @@
           ]
         },
         "subscriber": {
-          "description": "`qos`: the name the channel keeps a position for. Default the\nconsumer's component ID.",
+          "description": "`qos`: the name the channel keeps a position for. Default the\nsubscriber's component ID.",
           "else": {
             "else": {
               "type": "string"
@@ -1411,7 +1411,7 @@
           "then": true
         },
         "fenceProducerOnFailure": {
-          "description": "The consumer's failure stops the producer. Default `false`.",
+          "description": "The subscriber's failure stops the producer. Default `false`.",
           "else": {
             "else": {
               "type": "boolean"
@@ -1449,7 +1449,7 @@
           "then": true
         },
         "propagateFailure": {
-          "description": "The producer's failure fails the consumer. Default `false`.",
+          "description": "The producer's failure fails the subscriber. Default `false`.",
           "else": {
             "else": {
               "type": "boolean"
@@ -1467,8 +1467,8 @@
           },
           "then": true
         },
-        "rebindOnConsumerReplace": {
-          "description": "Rebind when the consumer is recreated. Default `false`.",
+        "rebindOnSubscriberReplace": {
+          "description": "Rebind when the subscriber is recreated. Default `false`.",
           "else": {
             "else": {
               "type": "boolean"
@@ -1487,7 +1487,7 @@
           "then": true
         },
         "requiredForBinding": {
-          "description": "The connection must bind for the consumer to run. Default `true`.",
+          "description": "The connection must bind for the subscriber to run. Default `true`.",
           "else": {
             "else": {
               "type": "boolean"
@@ -1506,7 +1506,7 @@
           "then": true
         },
         "requiredForCreation": {
-          "description": "The consumer cannot be created without the producer. Default `false`.",
+          "description": "The subscriber cannot be created without the producer. Default `false`.",
           "else": {
             "else": {
               "type": "boolean"
@@ -1651,6 +1651,13 @@
             "null"
           ]
         },
+        "continuousModels": {
+          "description": "The store of continuous models.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reactions": {
           "description": "The store of reactions.",
           "type": [
@@ -1667,13 +1674,6 @@
         },
         "sources": {
           "description": "The store of sources.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "transformers": {
-          "description": "The store of transformers.",
           "type": [
             "string",
             "null"
@@ -2246,6 +2246,13 @@
       "description": "Bootstrap providers, by name.",
       "type": "object"
     },
+    "continuousModels": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ComponentEntry"
+      },
+      "description": "Continuous models, Continuous Queries included, by name.",
+      "type": "object"
+    },
     "defaults": {
       "description": "Graph-wide defaults.",
       "else": {
@@ -2320,13 +2327,6 @@
         "$ref": "#/definitions/StoreEntry"
       },
       "description": "Named stores for component state. `memory` always exists.",
-      "type": "object"
-    },
-    "transformers": {
-      "additionalProperties": {
-        "$ref": "#/definitions/ComponentEntry"
-      },
-      "description": "Transformers, queries included, by name.",
       "type": "object"
     },
     "version": {

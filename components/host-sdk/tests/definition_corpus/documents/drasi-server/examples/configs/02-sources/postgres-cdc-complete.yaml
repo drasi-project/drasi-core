@@ -54,7 +54,7 @@ bootstrapProviders:
         table: products
       tables: [users, orders, products]
       user: ${env:DRASI_PG_APP_DATABASE_USER}
-transformers:
+continuousModels:
   user-changes:
     kind: drasi.query/indexed
     inputs: [app-database]

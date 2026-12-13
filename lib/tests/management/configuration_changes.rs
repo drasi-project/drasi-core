@@ -28,7 +28,7 @@ version: 1
 sources:
   configuration:
     kind: drasi.lib/configuration-changes
-transformers:
+continuousModels:
   reactions-in-use:
     kind: drasi.query/indexed
     inputs: [configuration]

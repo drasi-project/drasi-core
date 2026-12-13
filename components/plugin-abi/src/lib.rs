@@ -16,7 +16,7 @@
 //!
 //! # Version rule
 //!
-//! The ABI version is [`ABI_VERSION`] (0.2.0), independent of crate versions.
+//! The ABI version is [`ABI_VERSION`] (0.3.0), independent of crate versions.
 //! Every table starts with a [`Header`]; read and validate it before reading
 //! any other field. While the major is 0 every minor is breaking, so a host
 //! accepts only its own major and exactly its own minor, and the table size
@@ -65,11 +65,11 @@
 use std::{ffi::c_void, fmt, mem::size_of, ptr};
 
 /// The plugin ABI version this crate defines, as `major.minor.patch`.
-pub const ABI_VERSION: &str = "0.2.0";
+pub const ABI_VERSION: &str = "0.3.0";
 /// The major component of [`ABI_VERSION`].
 pub const ABI_MAJOR: u16 = 0;
 /// The minor component of [`ABI_VERSION`].
-pub const ABI_MINOR: u16 = 2;
+pub const ABI_MINOR: u16 = 3;
 /// The family magic every [`Header`] carries (`DRASICG0` in ASCII).
 pub const ABI_MAGIC: u64 = 0x4452_4153_4943_4730; // DRASICG0
 /// The payload wire version a plugin's metadata must declare; other versions
@@ -928,7 +928,7 @@ mod tests {
         for invalid in [
             b"no marker".as_slice(),
             twice.as_slice(),
-            b"drasi-plugin-abi=0.2.0",
+            b"drasi-plugin-abi=0.3.0",
             b"drasi-plugin-abi=\0",
             b"drasi-plugin-abi=\xff\0",
         ] {

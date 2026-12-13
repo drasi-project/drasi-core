@@ -582,7 +582,7 @@ impl PipelineBuilder {
                     RelationshipPolicy {
                         initial_state: Some(false),
                         activation: ActivationCoupling::RequiresRunning,
-                        rebind_on_consumer_replace: true,
+                        rebind_on_subscriber_replace: true,
                         propagate_failure: true,
                         fence_producer_on_failure: true,
                         ..Default::default()
@@ -730,7 +730,7 @@ impl PipelineBuilder {
                     config.name.clone(),
                     ComponentSpecification {
                         descriptor,
-                        role: ComponentRole::Transformer,
+                        role: ComponentRole::ContinuousModel,
                         completion: None,
                         implementation: query_factory
                             .as_ref()

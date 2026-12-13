@@ -28,7 +28,6 @@ pub(crate) async fn empty_core() -> Arc<DrasiLib> {
             ..Default::default()
         },
         Default::default(),
-        None,
     );
     let mut core = DrasiLib::new_with_middleware(
         Arc::new(config),
@@ -46,7 +45,7 @@ pub(crate) async fn query_instance(
     core: &DrasiLib,
     name: &ComponentName,
 ) -> anyhow::Result<Arc<dyn crate::queries::Query>> {
-    let id = core.resolve_component_name(name, "query")?;
+    let id = core.resolve_component_name(name, "continuousModel")?;
     let query = core.graph_runtime.query_instance(&id).await?;
     assert!(
         query.as_any().is::<crate::graph::runtime::GraphQuery>(),
@@ -69,7 +68,7 @@ pub(crate) async fn start_query_and_wait_by_id(
     core: &DrasiLib,
     id: &ComponentId,
 ) -> anyhow::Result<()> {
-    core.start_query_by_id(id).await?;
+    core.start_continuous_model_by_id(id).await?;
     let handle = core.component_by_id(id)?;
     tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_started()).await??;
     Ok(())

@@ -129,7 +129,7 @@ impl ComponentFactory for PluginComponentFactory {
     fn record_schemas(&self) -> Vec<Arc<Schema>> {
         self.schemas.clone()
     }
-    /// A stateful transformer rebuilds its own state from its inputs or
+    /// A stateful continuous model rebuilds its own state from its inputs or
     /// provider when an update directive resets it.
     fn supports_state_reconstruction(&self) -> bool {
         if self
@@ -140,7 +140,7 @@ impl ComponentFactory for PluginComponentFactory {
             return true;
         }
         let capabilities = &self.metadata.capabilities;
-        self.metadata.role == ComponentRole::Transformer
+        self.metadata.role == ComponentRole::ContinuousModel
             && capabilities.indexed_processing
             && capabilities.durable_output
             && capabilities.durable_bootstrap.is_some()
@@ -554,7 +554,9 @@ impl ComponentFactory for PluginComponentFactory {
         let proxy = proxy.with_description(description);
         Ok(match self.metadata.role {
             ComponentRole::Source => ConstructedComponent::source(Box::new(proxy)),
-            ComponentRole::Transformer => ConstructedComponent::transformer(Box::new(proxy)),
+            ComponentRole::ContinuousModel => {
+                ConstructedComponent::continuous_model(Box::new(proxy))
+            }
             ComponentRole::Reaction => ConstructedComponent::reaction(Box::new(proxy)),
             ComponentRole::Service => ConstructedComponent::service(Box::new(proxy)),
             ComponentRole::BootstrapProvider => {

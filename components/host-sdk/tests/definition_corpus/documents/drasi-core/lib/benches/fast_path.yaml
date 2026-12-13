@@ -15,7 +15,7 @@ sources:
   # The program builds input with {"capacity": 64}.
   input:
     kind: application
-transformers:
+continuousModels:
   projection:
     kind: drasi.query/indexed
     inputs: [input]

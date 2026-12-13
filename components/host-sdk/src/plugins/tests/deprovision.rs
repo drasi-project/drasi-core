@@ -68,9 +68,8 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/stateful-transformer", "1")
-                .unwrap(),
-            role: ComponentRole::Transformer,
+            implementation: ImplementationIdentity::try_new("test/stateful-model", "1").unwrap(),
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: PublishedSchema::default(),
             ports: vec![port(PortDirection::Input), port(PortDirection::Output)],
@@ -96,14 +95,14 @@ impl sdk::Factory for Factory {
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
-        let component = StatefulTransformer {
+        let component = StatefulContinuousModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             state: self.state.clone(),
             implemented: self.implemented,
             reads: self.reads,
         };
         Ok(sdk::CreatedComponent {
-            component: sdk::Component::Transformer(Box::new(component)),
+            component: sdk::Component::ContinuousModel(Box::new(component)),
             control_handler: self.control.then(|| {
                 Arc::new(Control(self.state.clone())) as Arc<dyn sdk::PluginControlHandler>
             }),
@@ -111,7 +110,7 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct StatefulTransformer {
+struct StatefulContinuousModel {
     descriptor: ComponentDescriptor,
     state: Arc<State>,
     implemented: bool,
@@ -119,7 +118,7 @@ struct StatefulTransformer {
 }
 
 #[async_trait]
-impl sdk::PluginComponent for StatefulTransformer {
+impl sdk::PluginComponent for StatefulContinuousModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -183,7 +182,7 @@ impl sdk::PluginComponent for StatefulTransformer {
     }
 }
 
-impl StatefulTransformer {
+impl StatefulContinuousModel {
     async fn delete_owned_resources(&mut self) -> anyhow::Result<()> {
         self.state.deprovisions.fetch_add(1, Ordering::SeqCst);
         if self.state.block_deprovision.load(Ordering::SeqCst) {
@@ -200,7 +199,7 @@ impl StatefulTransformer {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for StatefulTransformer {
+impl sdk::PluginContinuousModel for StatefulContinuousModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -288,38 +287,38 @@ async fn erase_reaches_every_plugin_and_is_a_no_op_for_one_that_owns_nothing_cas
 
 async fn deletion_requires_a_successful_stop_and_permanently_fences_restart_case(
 ) -> anyhow::Result<()> {
-    let (mut transformer, state) = fixture(true, true, false, false).await?;
-    transformer
+    let (mut model, state) = fixture(true, true, false, false).await?;
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
-    assert!(transformer
+    assert!(model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
 
     state.fail_stop.store(true, Ordering::SeqCst);
-    assert!(transformer
+    assert!(model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .is_err());
-    assert!(transformer
+    assert!(model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     state.fail_stop.store(false, Ordering::SeqCst);
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
-    transformer
+    model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
-    transformer
+    model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 1);
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
-    assert!(transformer
+    assert!(model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
@@ -337,29 +336,29 @@ async fn deletion_requires_a_successful_stop_and_permanently_fences_restart_case
 }
 
 async fn cancelled_stop_is_retained_and_cannot_authorize_deletion_case() -> anyhow::Result<()> {
-    let (mut transformer, state) = fixture(true, true, false, false).await?;
-    transformer
+    let (mut model, state) = fixture(true, true, false, false).await?;
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     state.block_stop.store(true, Ordering::SeqCst);
 
     let stop_context = drasi_lib::test_support::lifecycle_contexts::stop();
-    let mut stop = Box::pin(transformer.stop(&stop_context));
+    let mut stop = Box::pin(model.stop(&stop_context));
     assert_pending(&mut stop).await;
     state.stop_entered.notified().await;
     drop(stop);
-    assert!(transformer
+    assert!(model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
 
     state.stop_release.notify_one();
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(state.stops.load(Ordering::SeqCst), 1);
-    transformer
+    model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
@@ -368,30 +367,30 @@ async fn cancelled_stop_is_retained_and_cannot_authorize_deletion_case() -> anyh
 
 async fn cancelled_and_failed_deprovision_remain_fenced_and_are_retryable_case(
 ) -> anyhow::Result<()> {
-    let (mut transformer, state) = fixture(true, true, false, false).await?;
-    transformer
+    let (mut model, state) = fixture(true, true, false, false).await?;
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     state.block_deprovision.store(true, Ordering::SeqCst);
 
     let erase_context = drasi_lib::test_support::lifecycle_contexts::erase();
-    let mut deletion = Box::pin(transformer.dispose(&erase_context));
+    let mut deletion = Box::pin(model.dispose(&erase_context));
     assert_pending(&mut deletion).await;
     state.deprovision_entered.notified().await;
     drop(deletion);
-    assert!(transformer
+    assert!(model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
-    assert!(transformer
+    assert!(model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .is_err());
     state.deprovision_release.notify_one();
-    transformer
+    model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 1);
@@ -423,11 +422,11 @@ async fn cancelled_and_failed_deprovision_remain_fenced_and_are_retryable_case(
 }
 
 async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result<()> {
-    let (mut transformer, state) = fixture(true, true, true, false).await?;
-    transformer
+    let (mut model, state) = fixture(true, true, true, false).await?;
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
-    let remote = transformer.inner.clone();
+    let remote = model.inner.clone();
     let message = sdk::wire::encode(&sdk::ControlMessage {
         from: ComponentId::try_new("ca2454e5-2adc-48f2-a4eb-902d00105a46")?,
         generation: 1,
@@ -440,7 +439,7 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
     let mut control = Box::pin(remote.unit(abi::operation::CONTROL, &message));
     assert_pending(&mut control).await;
     state.control_entered.notified().await;
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     let error = control
@@ -452,7 +451,7 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
             failure.code,
             abi::status::CLOSED | abi::status::CANCELLED
         ))));
-    transformer
+    model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
@@ -460,22 +459,22 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
 }
 
 async fn deletion_cancels_unpolled_reads_and_releases_their_provider_case() -> anyhow::Result<()> {
-    let (mut transformer, state) = fixture(true, true, false, true).await?;
-    transformer
+    let (mut model, state) = fixture(true, true, false, true).await?;
+    model
         .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
-    let readers = transformer.output_readers();
+    let readers = model.output_readers();
     let snapshot = readers.ports()[&PortId::try_new("out")?]
         .snapshot()
         .cloned()
         .expect("snapshot reader");
     let mut read = Box::pin(snapshot.snapshot());
     assert_pending(&mut read).await;
-    transformer
+    model
         .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert!(read.await.is_err());
-    transformer
+    model
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);

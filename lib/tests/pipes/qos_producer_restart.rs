@@ -40,7 +40,7 @@ storage:
   main: {kind: application}
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   names:
     kind: drasi.query/indexed
     storage: main
@@ -57,7 +57,7 @@ storage:
   main: {kind: application}
 sources:
   orders: {kind: application, admission: {storage: main}}
-transformers:
+continuousModels:
   names:
     kind: drasi.query/indexed
     storage: main

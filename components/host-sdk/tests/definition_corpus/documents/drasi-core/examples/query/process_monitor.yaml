@@ -18,7 +18,7 @@ sources:
   system:
     kind: application
     description: The program pushes one update per running process every second.
-transformers:
+continuousModels:
   high-cpu:
     kind: drasi.query/indexed
     inputs: [system]

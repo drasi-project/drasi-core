@@ -45,7 +45,7 @@ fn library() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     directory.join(format!(
-        "{}drasi_transformer_query{}",
+        "{}drasi_continuous_query{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ))
@@ -91,8 +91,7 @@ async fn run_query() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("query factory missing from loaded plugin")?;
     let configuration = json!({
@@ -176,8 +175,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -233,8 +231,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -320,8 +317,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -392,8 +388,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -465,8 +460,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -545,8 +539,7 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -753,8 +746,7 @@ async fn graph_query(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("missing query factory")?
         .clone();

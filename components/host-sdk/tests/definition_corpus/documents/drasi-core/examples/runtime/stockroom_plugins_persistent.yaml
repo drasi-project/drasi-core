@@ -42,7 +42,7 @@ sources:
       maxProducers: 1
       receiptsPerProducer: 32
       maxEntryBytes: 1048576
-transformers:
+continuousModels:
   low-stock:
     kind: drasi.query/indexed
     inputs:

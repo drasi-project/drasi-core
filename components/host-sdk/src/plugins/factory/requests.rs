@@ -74,7 +74,7 @@ impl PluginComponentFactory {
         }
         if services.delivery_reaction.is_none()
             && metadata.capabilities.committed_input_progress.is_none()
-            && (metadata.role == ComponentRole::Transformer
+            && (metadata.role == ComponentRole::ContinuousModel
                 || (metadata.role == ComponentRole::Reaction
                     && metadata.completion == Some(ReactionCompletion::Handled)))
         {
@@ -177,9 +177,9 @@ impl PluginComponentFactory {
         anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
         if supported == 1 {
             anyhow::ensure!(
-                self.metadata.role == ComponentRole::Transformer
-                    && self.metadata.semantic_kind() == ComponentSemanticKind::Query,
-                "query instrumentation requires a semantic query transformer"
+                self.metadata.role == ComponentRole::ContinuousModel
+                    && self.metadata.semantic_kind() == ComponentSemanticKind::ContinuousQuery,
+                "query instrumentation requires a semantic Continuous Query"
             );
             self.query_telemetry = Some(table);
         }
@@ -397,7 +397,7 @@ impl PluginComponentFactory {
     /// The Host owns the bootstrap ports it adds to every instance, so it
     /// declares their facts: a source relays its consumers' sessions to the
     /// provider on its bootstrap input (whose namespace it is) and completes
-    /// them as that provider does; a transformer accepts the initialization
+    /// them as that provider does; a continuous model accepts the initialization
     /// its capability names and serves committed output snapshots. Plugins
     /// declare no bootstrap port facts, and only a source offers coordination.
     pub(super) fn with_bootstrap_facts(

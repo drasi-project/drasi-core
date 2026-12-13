@@ -31,7 +31,7 @@ async fn empty_instance_and_source_only_pipeline_do_not_require_a_query_factory(
     let run = async {
         core.pipeline()?.build()?;
         let error = core
-            .add_query(query())
+            .add_continuous_model(query())
             .await
             .expect_err("late query creation must not select a built-in implementation");
         anyhow::ensure!(
@@ -41,7 +41,7 @@ async fn empty_instance_and_source_only_pipeline_do_not_require_a_query_factory(
             "missing query registration returned an unrelated failure: {error}"
         );
         anyhow::ensure!(
-            core.list_queries().await?.is_empty(),
+            core.list_continuous_models().await?.is_empty(),
             "missing registration installed a partial query"
         );
         let result = core

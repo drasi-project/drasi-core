@@ -884,7 +884,7 @@ impl World {
             Answer::History,
         );
         builder = builder
-            .transformer(name("relay"), Box::new(Relay::new()))
+            .continuous_model(name("relay"), Box::new(Relay::new()))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
             .connect(edge(SOURCE, RELAY), self.pipe())
             .reaction(

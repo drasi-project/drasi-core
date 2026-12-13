@@ -24,7 +24,7 @@ sources:
       tableKeys:
       - table: observation
         keyColumns: [id]
-transformers:
+continuousModels:
   observed-values:
     kind: drasi.query/indexed
     inputs: [observations]

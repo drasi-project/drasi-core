@@ -44,7 +44,7 @@ sources:
     config:
       host: 127.0.0.1
       port: ${env:HTTP_PORT:-19090}
-transformers:
+continuousModels:
   http-transform:
     kind: drasi.standard/arithmetic
     inputs: [http]

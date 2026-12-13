@@ -10,7 +10,7 @@
 //! `complete` or `failed` marker.
 //!
 //! - [`PipeBootstrapProvider`] is the consumer side. It implements
-//!   [`SubscriberBootstrapProvider`], so a query or transformer bootstraps
+//!   [`SubscriberBootstrapProvider`], so a query or continuous model bootstraps
 //!   from its bootstrap edges exactly as it would from a local provider.
 //! - [`BootstrapProviderComponent`] is a [`BootstrapProvider`] graph node
 //!   that serves each session from a fresh [`SubscriberBootstrapProvider`].
@@ -103,7 +103,7 @@ pub const QUERY_SCHEDULED_HELPER: &str = "query-scheduled";
 ///
 /// A consumer with no data input is a source relaying its consumers'
 /// sessions: the provider serves the source itself and its single output
-/// stream. Any other consumer (a query or transformer with a local provider)
+/// stream. Any other consumer (a query or continuous model with a local provider)
 /// is served the namespace of the single producer of its data inputs (its own
 /// scheduled-notification helper aside). `None`
 /// when that is ambiguous (no single source or stream). The graph applies

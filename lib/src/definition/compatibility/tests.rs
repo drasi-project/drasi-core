@@ -81,9 +81,9 @@ const STORES: &str = "storage:\n  main: {kind: test/indexes, config: {path: /dat
 #[test]
 fn finding_01_persistent_reader_of_a_process_local_source() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, inputs: [counter]}}\n"
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, inputs: [counter]}}\n"
     );
-    let message = refused(&text, &host(), "transformers.q.inputs[0].from", "M1.a");
+    let message = refused(&text, &host(), "continuousModels.q.inputs[0].from", "M1.a");
     assert!(
         message.contains("`q` requires `restartableOutput` of `counter`"),
         "{message}"
@@ -102,14 +102,14 @@ fn finding_01_persistent_reader_of_a_process_local_source() {
 #[test]
 fn a_persistent_lossless_channel_restarts_a_persistent_reader() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, inputs: [{{from: counter, pipe: {{kind: qos, storage: main, capacity: 8}}}}]}}\n"
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, inputs: [{{from: counter, pipe: {{kind: qos, storage: main, capacity: 8}}}}]}}\n"
     );
     accepted(&text, &host());
     // A channel that drops its oldest entries is lossy.
     refused(
         &text.replace("capacity: 8}", "capacity: 8, retention: pruneOldest}"),
         &host(),
-        "transformers.q.inputs[0].from",
+        "continuousModels.q.inputs[0].from",
         "M1.a",
     );
 }
@@ -121,7 +121,7 @@ fn a_keyed_input_requires_an_output_identity() {
     let message = refused(text, &host(), "reactions.r.inputs[0].from", "M1.b");
     assert!(message.contains("no output identity"), "{message}");
     accepted(
-        "version: 1\ntransformers:\n  q: {kind: test/durable-reader}\nreactions:\n  r: {kind: test/keyed-reaction, inputs: [q]}\n",
+        "version: 1\ncontinuousModels:\n  q: {kind: test/durable-reader}\nreactions:\n  r: {kind: test/keyed-reaction, inputs: [q]}\n",
         &host(),
     );
 }
@@ -130,7 +130,7 @@ fn a_keyed_input_requires_an_output_identity() {
 #[test]
 fn finding_13_exactly_once_behind_a_volatile_producer() {
     let text = format!(
-        "version: 1\n{STORES}transformers:\n  q: {{kind: test/durable-reader}}\nreactions:\n  r: {{kind: test/keyed-reaction, config: {{exactlyOnce: true}}, inputs: [q]}}\n"
+        "version: 1\n{STORES}continuousModels:\n  q: {{kind: test/durable-reader}}\nreactions:\n  r: {{kind: test/keyed-reaction, config: {{exactlyOnce: true}}, inputs: [q]}}\n"
     );
     let message = refused(&text, &host(), "reactions.r.inputs[0].from", "M1.c");
     assert!(message.contains("`outputIdentity(durable)`"), "{message}");
@@ -153,11 +153,11 @@ fn finding_13_exactly_once_behind_a_volatile_producer() {
 /// is refused rather than silently dropped.
 #[test]
 fn finding_20_initial_state_with_no_lane() {
-    let text = "version: 1\nsources:\n  feed: {kind: test/feed}\ntransformers:\n  t: {kind: test/transformer, inputs: [{from: feed, initialState: true}]}\n";
+    let text = "version: 1\nsources:\n  feed: {kind: test/feed}\ncontinuousModels:\n  t: {kind: test/model, inputs: [{from: feed, initialState: true}]}\n";
     let message = refused(
         text,
         &host(),
-        "transformers.t.inputs[0].initialState",
+        "continuousModels.t.inputs[0].initialState",
         "M1.d",
     );
     assert!(message.contains("`startingState`"), "{message}");
@@ -171,16 +171,16 @@ fn finding_20_initial_state_with_no_lane() {
     );
 }
 
-/// M1.d through a relay: a stateless transformer that relays its input's
+/// M1.d through a relay: a stateless continuous model that relays its input's
 /// starting state gives it only when its input's producer does, over any
 /// number of relays; whether or not the reader's input is a state lane
 /// (matched when the state is matched, or when its inputs are compiled).
 #[test]
 fn a_relay_gives_starting_state_only_when_its_input_does() {
-    let reader = "  t: {kind: test/transformer, inputs: [{from: last, initialState: true}]}\n";
+    let reader = "  t: {kind: test/model, inputs: [{from: last, initialState: true}]}\n";
     let relays = |producer: &str, relay: &str, hops: usize| {
         let mut text =
-            format!("version: 1\nsources:\n  feed: {{kind: {producer}}}\ntransformers:\n");
+            format!("version: 1\nsources:\n  feed: {{kind: {producer}}}\ncontinuousModels:\n");
         let mut from = "feed".to_owned();
         for hop in 1..=hops {
             let name = if hop == hops {
@@ -213,7 +213,7 @@ fn a_relay_gives_starting_state_only_when_its_input_does() {
         let message = refused(
             &relays("test/feed", hops),
             &host(),
-            "transformers.t.inputs[0].initialState",
+            "continuousModels.t.inputs[0].initialState",
             "M1.d",
         );
         // The producer the last relay reads gives none.
@@ -236,7 +236,7 @@ fn a_relay_gives_starting_state_only_when_its_input_does() {
 fn relayed_state(relay: &str) -> DesiredInstance {
     accepted(
         &format!(
-            "version: 1\nsources:\n  feed: {{kind: test/source}}\n  other: {{kind: test/feed}}\ntransformers:\n  r1: {{kind: {relay}, inputs: [feed]}}\n  last: {{kind: {relay}, inputs: [r1]}}\n  t: {{kind: test/transformer, inputs: [{{from: last, initialState: true}}]}}\n"
+            "version: 1\nsources:\n  feed: {{kind: test/source}}\n  other: {{kind: test/feed}}\ncontinuousModels:\n  r1: {{kind: {relay}, inputs: [feed]}}\n  last: {{kind: {relay}, inputs: [r1]}}\n  t: {{kind: test/model, inputs: [{{from: last, initialState: true}}]}}\n"
         ),
         &host(),
     )
@@ -269,22 +269,24 @@ fn merged(current: &DesiredInstance, text: &str) -> Result<DesiredInstance, Defi
 #[test]
 fn a_relay_a_merge_keeps_is_followed_to_its_changed_producer() {
     let current = relayed_state("test/relay");
-    let reader = "  t: {kind: test/transformer, inputs: [{from: last, initialState: true}]}\n";
+    let reader = "  t: {kind: test/model, inputs: [{from: last, initialState: true}]}\n";
     merged(
         &current,
-        &format!("version: 1\ntransformers:\n  r1: {{kind: test/relay, inputs: [feed]}}\n{reader}"),
+        &format!(
+            "version: 1\ncontinuousModels:\n  r1: {{kind: test/relay, inputs: [feed]}}\n{reader}"
+        ),
     )
     .unwrap_or_else(|error| panic!("{error}"));
     let error = merged(
         &current,
         &format!(
-            "version: 1\ntransformers:\n  r1: {{kind: test/relay, inputs: [other]}}\n{reader}"
+            "version: 1\ncontinuousModels:\n  r1: {{kind: test/relay, inputs: [other]}}\n{reader}"
         ),
     )
     .expect_err("the kept relay gives no starting state");
     assert_eq!(error.issues.len(), 1, "{error}");
     let issue = error
-        .at("transformers.t.inputs[0].initialState")
+        .at("continuousModels.t.inputs[0].initialState")
         .unwrap_or_else(|| panic!("{error}"));
     assert!(
         issue
@@ -306,16 +308,16 @@ fn a_merge_that_breaks_a_kept_relay_refuses_its_kept_reader() {
         let current = relayed_state(relay);
         merged(
             &current,
-            &format!("version: 1\ntransformers:\n  r1: {{kind: {relay}, inputs: [feed]}}\n"),
+            &format!("version: 1\ncontinuousModels:\n  r1: {{kind: {relay}, inputs: [feed]}}\n"),
         )
         .unwrap_or_else(|error| panic!("{relay}: {error}"));
         let error = merged(
             &current,
-            &format!("version: 1\ntransformers:\n  r1: {{kind: {relay}, inputs: [other]}}\n"),
+            &format!("version: 1\ncontinuousModels:\n  r1: {{kind: {relay}, inputs: [other]}}\n"),
         )
         .expect_err("the kept reader is refused");
         let issue = error
-            .at("transformers.t.inputs[0].initialState")
+            .at("continuousModels.t.inputs[0].initialState")
             .unwrap_or_else(|| panic!("{relay}: {error}"));
         assert!(
             issue.message.contains("[M1.d]") && issue.message.contains("reads `r1`"),
@@ -335,7 +337,7 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
     let state = |input: &str| {
         accepted(
             &format!(
-                "version: 1\nsources:\n  feed: {{kind: test/feed}}\ntransformers:\n  last: {{kind: test/starting, config: {{starting: true}}, inputs: [feed]}}\n  t: {{kind: test/transformer, inputs: [{input}]}}\n"
+                "version: 1\nsources:\n  feed: {{kind: test/feed}}\ncontinuousModels:\n  last: {{kind: test/starting, config: {{starting: true}}, inputs: [feed]}}\n  t: {{kind: test/model, inputs: [{input}]}}\n"
             ),
             &host(),
         )
@@ -343,7 +345,7 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
     // The merge rewrites `last` to read a new source.
     let producer = |starting: bool| {
         format!(
-            "version: 1\nsources:\n  fresh: {{kind: test/feed}}\ntransformers:\n  last: {{kind: test/starting, config: {{starting: {starting}}}, inputs: [fresh]}}\n"
+            "version: 1\nsources:\n  fresh: {{kind: test/feed}}\ncontinuousModels:\n  last: {{kind: test/starting, config: {{starting: {starting}}}, inputs: [fresh]}}\n"
         )
     };
     let authored = state("{from: last, initialState: true}");
@@ -357,7 +359,7 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
     let error = merged(&authored, &producer(false)).expect_err("the kept reader is refused");
     assert_eq!(error.issues.len(), 1, "{error}");
     let issue = error
-        .at("transformers.t.inputs[0].initialState")
+        .at("continuousModels.t.inputs[0].initialState")
         .unwrap_or_else(|| panic!("{error}"));
     assert!(
         issue.message.contains("[M1.d]")
@@ -381,9 +383,9 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
 #[test]
 fn committed_processing_requires_atomic_commit_along_the_path() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  m: {{kind: test/durable-reader, storage: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test/durable-reader, storage: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  m: {{kind: test/durable-reader, storage: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test/durable-reader, storage: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
     );
-    let message = refused(&text, &host(), "transformers.t.inputs[0].from", "M1.e");
+    let message = refused(&text, &host(), "continuousModels.t.inputs[0].from", "M1.e");
     assert!(message.contains("`m`"), "{message}");
     accepted(&text.replace(", publication: nonAtomic", ""), &host());
 }
@@ -395,7 +397,7 @@ fn an_acknowledged_persistent_output_needs_a_persistent_connection() {
     // Applies only through declarations: `test/durable-reader`'s output
     // asks for no acknowledgement, so any pipe reads it.
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  m: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test/plain-reaction, inputs: [m]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  m: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test/plain-reaction, inputs: [m]}}\n"
     );
     accepted(&text, &host());
 }
@@ -432,11 +434,11 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/claiming}\ntransformers:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/claiming}\ncontinuousModels:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
     refused(
         text,
         &host(),
-        "transformers.r.inputs[0].pipe.storage",
+        "continuousModels.r.inputs[0].pipe.storage",
         "M1.h",
     );
     accepted(
@@ -462,13 +464,13 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
     };
     let source = |kind: &str| {
         format!(
-            "version: 1\n{STORES}sources:\n  feed: {{kind: {kind}}}\ntransformers:\n{}",
+            "version: 1\n{STORES}sources:\n  feed: {{kind: {kind}}}\ncontinuousModels:\n{}",
             read("feed")
         )
     };
     // A volatile producer: a reader without its store gives a volatile identity.
     let volatile = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ntransformers:\n  feed: {{kind: test/durable-reader, inputs: [counter]}}\n{}",
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ncontinuousModels:\n  feed: {{kind: test/durable-reader, inputs: [counter]}}\n{}",
         read("feed")
     );
     for (text, provided) in [
@@ -479,7 +481,7 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
         let message = refused(
             &text,
             &host(),
-            "transformers.r.inputs[0].pipe.recovery",
+            "continuousModels.r.inputs[0].pipe.recovery",
             "M1.o",
         );
         assert!(
@@ -500,10 +502,10 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
 #[test]
 fn persistent_data_needs_stable_component_ids() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\n"
     );
     let memory = HostFacts::new();
-    let message = refused(&text, &memory, "transformers.q.storage", "M1.i");
+    let message = refused(&text, &memory, "continuousModels.q.storage", "M1.i");
     assert!(
         message.contains("predictable component IDs are off"),
         "{message}"
@@ -530,12 +532,12 @@ fn persistent_data_through_defaults_needs_stable_component_ids() {
     for (defaults, location) in [
         ("defaults:\n  storage: main\n", "defaults.storage"),
         (
-            "defaults:\n  storage:\n    transformers: main\n",
-            "defaults.storage.transformers",
+            "defaults:\n  storage:\n    continuousModels: main\n",
+            "defaults.storage.continuousModels",
         ),
     ] {
         let text = format!(
-            "version: 1\n{defaults}{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  q: {{kind: test/durable-reader, inputs: [feed]}}\n"
+            "version: 1\n{defaults}{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, inputs: [feed]}}\n"
         );
         let message = refused(&text, &memory, location, "M1.i");
         assert!(message.contains("`q` keeps data in `main`"), "{message}");
@@ -602,7 +604,7 @@ fn identity_is_asked_of_the_scope() {
 /// requires the instance's temporary directory.
 #[test]
 fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persistence() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test/feed}\ntransformers:\n  q: {kind: test/durable-reader, storage: scratch, inputs: [feed]}\n";
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test/feed}\ncontinuousModels:\n  q: {kind: test/durable-reader, storage: scratch, inputs: [feed]}\n";
     refused(
         text,
         &HostFacts::new()
@@ -620,14 +622,14 @@ fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persist
 // --- Relational rules -------------------------------------------------------
 
 /// R1; finding 6: an explicit `requiresRunning` reader of a producer that
-/// starts after its readers never starts.
+/// starts after its subscribers never starts.
 #[test]
 fn finding_06_activation_deadlocks() {
-    let text = "version: 1\nsources:\n  s: {kind: test/after-readers}\ntransformers:\n  t: {kind: test/transformer, inputs: [{from: s, policy: {activation: requiresRunning}}]}\n";
+    let text = "version: 1\nsources:\n  s: {kind: test/after-readers}\ncontinuousModels:\n  t: {kind: test/model, inputs: [{from: s, policy: {activation: requiresRunning}}]}\n";
     let message = refused(
         text,
         &host(),
-        "transformers.t.inputs[0].policy.activation",
+        "continuousModels.t.inputs[0].policy.activation",
         "R1",
     );
     assert!(
@@ -652,7 +654,7 @@ fn finding_06_activation_deadlocks() {
 /// (a graph fact DrasiLib derives), so its readers do not wait for it.
 #[test]
 fn a_paired_provider_makes_its_source_start_after_its_readers() {
-    let text = "version: 1\nsources:\n  s: {kind: test/coordinated-source, bootstrap: {provider: p}}\nbootstrapProviders:\n  p: {kind: test/paired-provider}\ntransformers:\n  t: {kind: test/transformer, inputs: [s]}\n";
+    let text = "version: 1\nsources:\n  s: {kind: test/coordinated-source, bootstrap: {provider: p}}\nbootstrapProviders:\n  p: {kind: test/paired-provider}\ncontinuousModels:\n  t: {kind: test/model, inputs: [s]}\n";
     let desired = accepted(text, &host());
     assert_eq!(
         crate::definition::fixtures::relationship(&desired, "s", "t")
@@ -767,12 +769,12 @@ fn kept_declarations_are_reused_only_for_the_same_values() {
 #[test]
 fn finding_15_duplicate_qos_subscriber() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  a: {{kind: test/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n  b: {{kind: test/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ncontinuousModels:\n  a: {{kind: test/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n  b: {{kind: test/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n"
     );
     refused(
         &text,
         &host(),
-        "transformers.b.inputs[0].pipe.subscriber",
+        "continuousModels.b.inputs[0].pipe.subscriber",
         "R6",
     );
     accepted(
@@ -786,7 +788,7 @@ fn finding_15_duplicate_qos_subscriber() {
 #[test]
 fn finding_12_persistent_reader_across_isolation() {
     let text = format!(
-        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test/source}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, isolation: gpu, inputs: [feed]}}\n"
+        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test/source}}\ncontinuousModels:\n  q: {{kind: test/durable-reader, storage: main, isolation: gpu, inputs: [feed]}}\n"
     );
     let error = matched(&text, &host()).expect_err("refused");
     assert!(

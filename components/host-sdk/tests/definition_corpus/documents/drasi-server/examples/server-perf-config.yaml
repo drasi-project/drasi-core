@@ -48,7 +48,7 @@ sources:
       port: ${param:PERF_SOURCE_PORT}
       ingressCapacity: ${param:PERF_CAPACITY}
       timeoutMs: 60000
-transformers:
+continuousModels:
   building-comfort:
     kind: drasi.query/indexed
     inputs: [facilities-db]

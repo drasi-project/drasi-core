@@ -99,7 +99,7 @@ impl Compiler<'_, '_> {
     }
 
     /// The ports of an application component, which has no factory to
-    /// declare them: a source's `out`, a transformer's `in` and `out`, a
+    /// declare them: a source's `out`, a continuous model's `in` and `out`, a
     /// reaction's `in` (an input's schema is its producers') and, when its
     /// constructor declares a snapshot input, a bootstrap input for `in`, a
     /// bootstrap provider's `snapshot`; a service has none.
@@ -153,7 +153,7 @@ impl Compiler<'_, '_> {
                         g::PipeRequirements::default(),
                     )]
                 }),
-            super::RoleSection::Transformers => port("in").and_then(|input| {
+            super::RoleSection::ContinuousModels => port("in").and_then(|input| {
                 Ok(vec![
                     g::PortDescriptor::new(
                         input,
@@ -748,7 +748,7 @@ impl Compiler<'_, '_> {
                 || !member.application
                 || !matches!(
                     member.section,
-                    super::RoleSection::Reactions | super::RoleSection::Transformers
+                    super::RoleSection::Reactions | super::RoleSection::ContinuousModels
                 )
             {
                 continue;

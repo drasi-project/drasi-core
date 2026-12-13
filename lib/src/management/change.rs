@@ -19,7 +19,7 @@
 //! - A **component** record holds the component as stored (name, role,
 //!   kind, version, configuration with its derived settings, dependency
 //!   bindings, ports, streams, `autoStart`, `inputMerge`), its recovery
-//!   assertion, `waitForReaders`, its control inputs and the producers it
+//!   assertion, `waitForSubscribers`, its control inputs and the producers it
 //!   subscribes to, and its configuration-only facts: description,
 //!   bindings, origin and input order.
 //! - A **connection** record holds the pipe and policy of one connection.
@@ -226,7 +226,7 @@ fn provider_key(provider: &DesiredProvider) -> anyhow::Result<ResourceId> {
 
 fn connection_key(edge: &EdgeDefinition) -> ConnectionKey {
     ConnectionKey {
-        consumer: edge.to.component.clone(),
+        subscriber: edge.to.component.clone(),
         input_port: edge.to.port.clone(),
         producer: edge.from.component.clone(),
         output_port: edge.from.port.clone(),
@@ -236,7 +236,7 @@ fn connection_key(edge: &EdgeDefinition) -> ConnectionKey {
 fn edge(key: &ConnectionKey) -> EdgeDefinition {
     EdgeDefinition::new(
         Endpoint::new(key.producer.clone(), key.output_port.clone()),
-        Endpoint::new(key.consumer.clone(), key.input_port.clone()),
+        Endpoint::new(key.subscriber.clone(), key.input_port.clone()),
     )
 }
 
@@ -334,7 +334,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
         .push(stored(requirement)?);
     }
     for id in &topology.readiness_required {
-        owner(&mut components, id, "waitForReaders")?.wait_for_readers = true;
+        owner(&mut components, id, "waitForSubscribers")?.wait_for_subscribers = true;
     }
     for (producer, consumer) in &topology.control_connections {
         owner(&mut components, consumer, "a control connection")?
@@ -389,7 +389,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
     {
         let key = connection_key(&relationship.definition);
         let record = change::ConnectionRecord {
-            consumer: key.consumer.clone(),
+            subscriber: key.subscriber.clone(),
             input_port: key.input_port.clone(),
             producer: key.producer.clone(),
             output_port: key.output_port.clone(),
@@ -552,7 +552,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
             InputMergePolicy::EventTimeAcrossStreams => InputMerge::EventTime,
         },
         recovery: Vec::new(),
-        wait_for_readers: false,
+        wait_for_subscribers: false,
         control_inputs: Vec::new(),
         subscriptions: Vec::new(),
         resources: BTreeSet::new(),
@@ -816,7 +816,7 @@ fn compose_component(
         );
         topology.recovery_requirements.push(requirement);
     }
-    if record.wait_for_readers {
+    if record.wait_for_subscribers {
         topology.readiness_required.insert(id.clone());
     }
     topology.control_connections.extend(

@@ -348,7 +348,7 @@ impl EnvelopeSource for RoleLogger {
 }
 
 #[async_trait]
-impl Transformer for RoleLogger {
+impl ContinuousModel for RoleLogger {
     async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -385,8 +385,8 @@ async fn role_logs(instance_id: &str) {
                 &["out"],
             ))),
         )
-        .transformer(
-            ComponentName::try_new("transformer").unwrap(),
+        .continuous_model(
+            ComponentName::try_new("model").unwrap(),
             Box::new(RoleLogger(descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001af")
                     .expect("fixture UUID"),
@@ -394,7 +394,7 @@ async fn role_logs(instance_id: &str) {
                 &["out"],
             ))),
         )
-        .transformer(
+        .continuous_model(
             ComponentName::try_new("query").unwrap(),
             Box::new(RoleLogger(
                 descriptor(
@@ -403,7 +403,7 @@ async fn role_logs(instance_id: &str) {
                     &["in"],
                     &["out"],
                 )
-                .with_semantic_kind(ComponentSemanticKind::Query),
+                .with_semantic_kind(ComponentSemanticKind::ContinuousQuery),
             )),
         )
         .reaction(
@@ -441,7 +441,7 @@ async fn role_logs(instance_id: &str) {
                     .expect("fixture UUID"),
                 "out",
             ),
-            stream("transformer"),
+            stream("model"),
         )
         .bind_stream(
             endpoint(
@@ -490,8 +490,8 @@ async fn role_logs(instance_id: &str) {
         .unwrap();
     let categories = [
         ("source", ComponentSemanticKind::Source),
-        ("transformer", ComponentSemanticKind::Transformer),
-        ("query", ComponentSemanticKind::Query),
+        ("model", ComponentSemanticKind::ContinuousModel),
+        ("query", ComponentSemanticKind::ContinuousQuery),
         ("reaction", ComponentSemanticKind::Reaction),
         ("service", ComponentSemanticKind::Service),
     ];
@@ -506,7 +506,7 @@ async fn role_logs(instance_id: &str) {
         receivers.push((component_id, category, receiver));
     }
     for (id, role) in [
-        ("transformer", ComponentRole::Transformer),
+        ("model", ComponentRole::ContinuousModel),
         ("reaction", ComponentRole::Reaction),
         ("service", ComponentRole::Service),
     ] {
@@ -520,9 +520,8 @@ async fn role_logs(instance_id: &str) {
     }
     assert!(core
         .subscribe_component_logs_by_name(
-            ComponentSemanticKind::Query,
-            &drasi_core_types::ComponentName::try_new("transformer")
-                .expect("fixture component name"),
+            ComponentSemanticKind::ContinuousQuery,
+            &drasi_core_types::ComponentName::try_new("model").expect("fixture component name"),
         )
         .await
         .is_err());

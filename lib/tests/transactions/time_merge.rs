@@ -80,8 +80,8 @@ fn input(envelope: ChangeEnvelope) -> InputEnvelope {
     }
 }
 
-async fn open(definition: SourceTimeMergeDefinition) -> SourceTimeMergeTransformer {
-    let mut merger = SourceTimeMergeTransformer::new(definition, schema()).expect("valid merger");
+async fn open(definition: SourceTimeMergeDefinition) -> SourceTimeMergeModel {
+    let mut merger = SourceTimeMergeModel::new(definition, schema()).expect("valid merger");
     merger
         .start(&lifecycle_contexts::start())
         .await
@@ -106,7 +106,7 @@ fn logical(output: &OutputEnvelope) -> u64 {
 }
 
 async fn collect(
-    merger: &mut SourceTimeMergeTransformer,
+    merger: &mut SourceTimeMergeModel,
     mut batch: Vec<OutputEnvelope>,
 ) -> Vec<OutputEnvelope> {
     let mut result = Vec::new();
@@ -563,14 +563,14 @@ fn rejects_invalid_configuration() {
     c.max_buffered_bytes = size(usize::MAX);
     configs.push(c);
     for config in configs {
-        assert!(SourceTimeMergeTransformer::new(config, schema()).is_err());
+        assert!(SourceTimeMergeModel::new(config, schema()).is_err());
     }
 }
 
 async fn finite_graph() {
     let mut config = definition();
     config.max_wait_ms = 20;
-    let merger = SourceTimeMergeTransformer::new(config, schema()).expect("valid merger");
+    let merger = SourceTimeMergeModel::new(config, schema()).expect("valid merger");
     let observation = merger.subscribe();
     let received = Received::default();
     let mut graph = Graph::builder("merge-test")
@@ -584,7 +584,7 @@ async fn finite_graph() {
                 .expect("fixture UUID"),
             vec![output(event("b", 1, 30)), output(event("b", 2, 20))],
         )))
-        .fixture_transformer(Box::new(merger))
+        .fixture_model(Box::new(merger))
         .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
@@ -687,8 +687,7 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     use drasi_lib::channels::{SourceEvent, SourceEventWrapper};
-    let mut merger =
-        SourceTimeMergeTransformer::new(definition(), GraphChangeCodec::schema()).unwrap();
+    let mut merger = SourceTimeMergeModel::new(definition(), GraphChangeCodec::schema()).unwrap();
     merger.start(&lifecycle_contexts::start()).await.unwrap();
     for (source, sequence, timestamp) in [("a", 1, 90), ("a", 2, 10), ("b", 1, 80), ("b", 2, 20)] {
         let envelope = GraphChangeCodec::encode_source_event(
@@ -896,7 +895,7 @@ impl EnvelopeReaction for BlockedReaction {
 async fn quiet_graph_cancellation() {
     let mut config = definition();
     config.max_wait_ms = 20;
-    let merger = SourceTimeMergeTransformer::new(config, schema()).expect("valid merger");
+    let merger = SourceTimeMergeModel::new(config, schema()).expect("valid merger");
     let mut observation = merger.subscribe();
     let entered = Arc::new(tokio::sync::Notify::new());
     let mut graph = Graph::builder("merge-test")
@@ -920,7 +919,7 @@ async fn quiet_graph_cancellation() {
             ),
             outputs: Default::default(),
         }))
-        .fixture_transformer(Box::new(merger))
+        .fixture_model(Box::new(merger))
         .fixture_reaction(Box::new(BlockedReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
@@ -1116,8 +1115,7 @@ async fn volatile_producer_incarnations_order_its_numberings() {
 
 #[tokio::test]
 async fn query_controls_are_not_source_changes() {
-    let mut merger =
-        SourceTimeMergeTransformer::new(definition(), GraphChangeCodec::schema()).unwrap();
+    let mut merger = SourceTimeMergeModel::new(definition(), GraphChangeCodec::schema()).unwrap();
     merger.start(&lifecycle_contexts::start()).await.unwrap();
     let notification = GraphChangeCodec::encode_futures_due(stream("a"), 1, time(10)).unwrap();
     assert!(merger.transform(input(notification)).await.is_err());
@@ -1126,7 +1124,7 @@ async fn query_controls_are_not_source_changes() {
 
 #[tokio::test]
 async fn producer_sequence_inputs_are_rejected_and_event_time_inputs_keep_ordering() {
-    let mut merger = SourceTimeMergeTransformer::new(definition(), schema()).unwrap();
+    let mut merger = SourceTimeMergeModel::new(definition(), schema()).unwrap();
     merger.start(&lifecycle_contexts::start()).await.unwrap();
     let source = event("a", 1, 10);
     let sequenced = ChangeEnvelope::new(
@@ -1150,7 +1148,7 @@ async fn source_idle_grace_starts_at_activation_not_construction() {
     let mut config = definition();
     config.reorder_window_ms = 0;
     config.idle_timeout_ms = Some(100);
-    let mut merger = SourceTimeMergeTransformer::new(config, schema()).unwrap();
+    let mut merger = SourceTimeMergeModel::new(config, schema()).unwrap();
     tokio::time::advance(Duration::from_secs(10)).await;
     merger.start(&lifecycle_contexts::start()).await.unwrap();
     assert!(merger

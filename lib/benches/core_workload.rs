@@ -363,7 +363,7 @@ async fn exercise(
 
 /// The continuous query plugin, loaded statically.
 fn query_plugin() -> Result<Arc<drasi_host_sdk::plugins::PluginLibrary>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)
         .map_err(anyhow::Error::from)
 }
 
@@ -408,7 +408,8 @@ async fn run_application(options: &Options) -> Result<Value> {
     )
     .await?;
     for index in 0..options.queries {
-        core.add_query(options.query_config(index)?).await?;
+        core.add_continuous_model(options.query_config(index)?)
+            .await?;
     }
     let mut reaction_batch =
         ComponentBatch::builder().reaction(ComponentName::try_new("output")?, Box::new(reaction));

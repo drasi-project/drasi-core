@@ -30,7 +30,7 @@ impl Factory for TestFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/input-bindings", "1").unwrap(),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
@@ -61,7 +61,7 @@ impl Factory for TestFactory {
         _: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Transformer(Box::new(TestTransformer {
+        Ok(Component::ContinuousModel(Box::new(TestModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             implemented: self.implemented,
             seen: self.seen.clone(),
@@ -70,14 +70,14 @@ impl Factory for TestFactory {
     }
 }
 
-struct TestTransformer {
+struct TestModel {
     descriptor: ComponentDescriptor,
     implemented: bool,
     seen: Arc<Mutex<Vec<Vec<InputBinding>>>>,
 }
 
 #[async_trait]
-impl PluginComponent for TestTransformer {
+impl PluginComponent for TestModel {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -95,7 +95,7 @@ impl PluginComponent for TestTransformer {
 }
 
 #[async_trait]
-impl crate::PluginInputBindings for TestTransformer {
+impl crate::PluginInputBindings for TestModel {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         anyhow::ensure!(
             !bindings
@@ -109,7 +109,7 @@ impl crate::PluginInputBindings for TestTransformer {
 }
 
 #[async_trait]
-impl Transformer for TestTransformer {
+impl ContinuousModel for TestModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }

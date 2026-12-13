@@ -19,7 +19,7 @@ in `components/bootstrap/`. Not "bootstrapper" or "initial-data provider".
 **Transformer.** A component that reads changes on its inputs and writes
 changes on its outputs (`ComponentRole::Transformer`): middleware, views,
 policies, and continuous queries. Its plugins are `drasi-transformer-*`
-crates in `components/transformers/`.
+crates in `components/continuous-models/`.
 
 **Query.** A continuous query: a transformer that evaluates a Cypher or GQL
 query and emits result changes. It executes as `ComponentRole::Transformer`

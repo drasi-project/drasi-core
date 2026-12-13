@@ -124,20 +124,20 @@ async fn get_source_status_not_found() {
 }
 
 // ========================================================================
-// list_queries
+// list_continuous_models
 // ========================================================================
 
 #[tokio::test]
 async fn list_queries_empty() {
     let core = build_and_start().await;
-    let queries = core.list_queries().await.unwrap();
+    let queries = core.list_continuous_models().await.unwrap();
     assert!(queries.is_empty(), "No queries initially");
 }
 
 #[tokio::test]
 async fn list_queries_after_adding() {
     let core = build_with_source_and_query().await;
-    let queries = core.list_queries().await.unwrap();
+    let queries = core.list_continuous_models().await.unwrap();
     assert_eq!(queries.len(), 1);
     assert_eq!(
         queries[0].name,
@@ -153,7 +153,7 @@ async fn list_queries_after_adding() {
 async fn get_query_status_found() {
     let core = build_with_source_and_query().await;
     let status = core
-        .get_query_status_by_name(
+        .get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .await
@@ -165,7 +165,7 @@ async fn get_query_status_found() {
 async fn get_query_status_not_found() {
     let core = build_and_start().await;
     let err = core
-        .get_query_status_by_name(
+        .get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("nonexistent")
                 .expect("fixture component name"),
         )
@@ -250,9 +250,9 @@ async fn get_current_config_returns_snapshot() {
     let core = build_with_source_and_query().await;
     let config = core.current_config().await.unwrap();
     assert_eq!(config.id, "test");
-    assert_eq!(config.queries.len(), 1);
+    assert_eq!(config.continuous_models.len(), 1);
     assert_eq!(
-        config.queries[0].id.as_ref(),
+        config.continuous_models[0].as_query().unwrap().id.as_ref(),
         Some(
             core.component_by_name(
                 &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
@@ -262,7 +262,7 @@ async fn get_current_config_returns_snapshot() {
         )
     );
     assert_eq!(
-        config.queries[0].name,
+        config.continuous_models[0].as_query().unwrap().name,
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
     );
 }
@@ -272,7 +272,7 @@ async fn get_current_config_empty_queries() {
     let core = build_and_start().await;
     let config = core.current_config().await.unwrap();
     assert_eq!(config.id, "test");
-    assert!(config.queries.is_empty());
+    assert!(config.continuous_models.is_empty());
 }
 
 // ========================================================================

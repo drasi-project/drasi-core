@@ -8,7 +8,7 @@ instance:
   allowExternalComponentIds: true
 defaults:
   storage:
-    transformers: indexes
+    continuousModels: indexes
 storage:
   indexes:
     kind: drasi.rocksdb/indexes
@@ -40,7 +40,7 @@ sources:
 bootstrapProviders:
   building-facilities-bootstrap:
     kind: drasi.postgres/coordinated-changes-bootstrap
-transformers:
+continuousModels:
   room-comfort:
     kind: drasi.query/indexed
     id: fc6b056c-0407-41e6-a7d2-19e579239be9

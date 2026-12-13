@@ -450,7 +450,7 @@ async fn recovery_graph_requires_the_sources_own_port_view_not_a_subscribers_pro
         query.prepare_processing().await?;
         let graph = Graph::builder(GRAPH)
             .source(ComponentName::try_new("source")?, Box::new(source))
-            .transformer(ComponentName::try_new("query")?, Box::new(query))
+            .continuous_model(ComponentName::try_new("query")?, Box::new(query))
             .reaction(
                 ComponentName::try_new("reaction")?,
                 Box::new(reaction("reaction", QueryChangeCodec::schema())?),

@@ -283,7 +283,7 @@ pub(in crate::graph) fn materialized_session(
     }
     let edge = BootstrapOutputEdge {
         output_port: request.output_port.clone(),
-        consumer: request.consumer.clone(),
+        consumer: request.subscriber.clone(),
         input_port: request.input_port.clone(),
     };
     let delivery = ports.materialized_output(&edge, request.session)?;

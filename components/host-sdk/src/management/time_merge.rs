@@ -60,7 +60,7 @@ pub(super) fn validate_owner(
             {
                 anyhow::ensure!(
                     specification.descriptor.id() == &config.component
-                        && specification.role == ComponentRole::Transformer
+                        && specification.role == ComponentRole::ContinuousModel
                         && specification
                             .dependencies
                             .get("storage")

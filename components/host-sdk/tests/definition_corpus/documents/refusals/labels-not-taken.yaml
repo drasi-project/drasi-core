@@ -1,9 +1,9 @@
 # `as` on an input of a component whose plugin takes no labels.
-# expect: transformers.totals.inputs[0].as :: label
+# expect: continuousModels.totals.inputs[0].as :: label
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     inputs: [{from: orders, as: placed}]

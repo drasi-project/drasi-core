@@ -290,7 +290,7 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -342,8 +342,7 @@ fn plugin_query_bootstrapped(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .context("indexed query factory")?
         .create_component_with_processing_resource(
@@ -394,7 +393,7 @@ fn query_branch(
 ) -> Result<ComponentBatchBuilder> {
     let capture = format!("{label}-capture");
     Ok(builder
-        .transformer(name(label), Box::new(query))
+        .continuous_model(name(label), Box::new(query))
         .reaction(
             name(&capture),
             Box::new(Capture {

@@ -61,7 +61,7 @@ bootstrapProviders:
     kind: drasi.postgres/coordinated-changes-bootstrap
   k8s-bootstrap:
     kind: drasi.kubernetes/snapshot
-transformers:
+continuousModels:
   current-health:
     kind: drasi.query/indexed
     id: 97471d43-3175-45e4-a663-0cbf726b2739

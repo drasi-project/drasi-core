@@ -1,13 +1,13 @@
 # Fields that do not apply to their components.
 # expect: reactions.audit.delivery :: delivery
 # expect: reactions.audit.completion :: completion
-# expect: transformers.relay.admission :: admission
+# expect: continuousModels.relay.admission :: admission
 version: 1
 storage:
   main: {kind: application}
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   relay: {kind: application, inputs: [orders], admission: {storage: main}}
 reactions:
   audit:

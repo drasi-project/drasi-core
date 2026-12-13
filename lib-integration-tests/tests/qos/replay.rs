@@ -268,15 +268,13 @@ async fn query(path: &Path) -> Result<Query> {
 /// A persistent query from the continuous query plugin.
 async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
     let provider = lib_integration_tests::rocksdb_indexes(path);
-    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin()?,
-    )?;
+    let plugin =
+        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
         })
         .ok_or_else(|| anyhow::anyhow!("indexed query factory"))?;
     factory.create_component_with_processing(
@@ -771,8 +769,8 @@ async fn binding_graph(
                 },
             }),
         )
-        .transformer(
-            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
+        .continuous_model(
+            drasi_lib::graph::ComponentName::try_new("fixture-model-1")
                 .expect("fixture component name"),
             Box::new(producer),
         )

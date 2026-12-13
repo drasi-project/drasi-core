@@ -47,7 +47,7 @@ bootstrapProviders:
         keyColumns: [payment_id]
       - table: inventory
         keyColumns: [product_id]
-transformers:
+continuousModels:
   high-value-orders:
     kind: drasi.query/indexed
     inputs: [orders-db]

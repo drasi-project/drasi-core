@@ -23,7 +23,7 @@ sources:
       metricAllowlist: [latency_p99_ms]
       heartbeatMetric: health.heartbeat
       dependencyTtlMs: 60000
-transformers:
+continuousModels:
   checkout-latency:
     kind: drasi.query/indexed
     inputs: [otel]

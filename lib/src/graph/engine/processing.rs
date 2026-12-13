@@ -190,7 +190,7 @@ pub(super) async fn run_node(
         return Ok(());
     }
     let wakeup = match &*component {
-        NodeObject::Transformer(transformer) => transformer.wakeup_source(),
+        NodeObject::ContinuousModel(model) => model.wakeup_source(),
         _ => None,
     };
     if inputs.is_empty() && !matches!(component, NodeObject::Source(_)) && wakeup.is_none() {
@@ -242,8 +242,8 @@ pub(super) async fn run_node(
                 }
             }
             _ => 'input_work: {
-                if let NodeObject::Transformer(transformer) = component {
-                    if transformer.has_pending_emissions() {
+                if let NodeObject::ContinuousModel(model) = component {
+                    if model.has_pending_emissions() {
                         if scheduled_work.is_none() {
                             scheduled_work =
                                 activity.as_ref().and_then(|activity| activity.enter(false));
@@ -252,11 +252,11 @@ pub(super) async fn run_node(
                                 return Ok(());
                             }
                         }
-                        break 'input_work process_transformer(
-                            transformer.as_mut(),
+                        break 'input_work process_model(
+                            model.as_mut(),
                             node,
                             &mut processing_scope,
-                            TransformerCall::Continue,
+                            ModelCall::Continue,
                         )
                         .await?;
                     }
@@ -306,16 +306,18 @@ pub(super) async fn run_node(
                     };
                     if scheduled {
                         match component {
-                            NodeObject::Transformer(transformer) => {
-                                break 'input_work process_transformer(
-                                    transformer.as_mut(),
+                            NodeObject::ContinuousModel(model) => {
+                                break 'input_work process_model(
+                                    model.as_mut(),
                                     node,
                                     &mut processing_scope,
-                                    TransformerCall::Wakeup,
+                                    ModelCall::Wakeup,
                                 )
                                 .await?;
                             }
-                            _ => return Err(topology("non-transformer received scheduled work")),
+                            _ => return Err(topology(
+                                "a component other than a continuous model received scheduled work",
+                            )),
                         }
                     }
                     let Some((incoming, delivery)) = incoming else {
@@ -344,7 +346,7 @@ pub(super) async fn run_node(
                 let chosen = if node.input_merge == InputMergePolicy::EventTimeAcrossStreams {
                     event_time_selection(ready.iter().map(|incoming| {
                         // INVARIANT: a chosen input holds a pending delivery, only queries and
-                        // transformers receive input, and a source run emits at least one output.
+                        // continuous models receive input, and a source run emits at least one output.
                         #[allow(clippy::expect_used)]
                         incoming
                             .pending
@@ -360,7 +362,7 @@ pub(super) async fn run_node(
                 };
                 let incoming = ready.remove(chosen);
                 // INVARIANT: a chosen input holds a pending delivery, only queries and
-                // transformers receive input, and a source run emits at least one output.
+                // continuous models receive input, and a source run emits at least one output.
                 #[allow(clippy::expect_used)]
                 let PendingInput { delivery, work } =
                     incoming.pending.take().expect("ready delivery");
@@ -414,8 +416,8 @@ pub(super) async fn run_node(
                     }
                 }
                 match component {
-                    NodeObject::Transformer(transformer) => {
-                        if transformer.observes_input(&input) {
+                    NodeObject::ContinuousModel(model) => {
+                        if model.observes_input(&input) {
                             let observation =
                                 crate::observability::ComponentObservations::current_or_disabled()
                                     .begin_untraced(
@@ -435,12 +437,12 @@ pub(super) async fn run_node(
                                         component_error(node, "observe callback", error.into())
                                     })?;
                             let outputs = observation
-                                .run(transformer.transform(input))
+                                .run(model.transform(input))
                                 .await
                                 .map_err(|source| component_error(node, "transform", source))?;
                             processing_scope = execution_scope.with_context(
-                                transformer.processing_context().ok_or_else(|| {
-                                    topology("an observation-owning transformer must supply its processing context")
+                                model.processing_context().ok_or_else(|| {
+                                    topology("an observation-owning continuous model must supply its processing context")
                                 })?,
                             );
                             outputs
@@ -460,13 +462,13 @@ pub(super) async fn run_node(
                             processing_scope =
                                 execution_scope.with_context(observation.context().clone());
                             observation
-                                .run_outputs(transformer.transform(input))
+                                .run_outputs(model.transform(input))
                                 .await
                                 .map_err(|source| component_error(node, "transform", source))?
                         }
                     }
                     // INVARIANT: a chosen input holds a pending delivery, only queries and
-                    // transformers receive input, and a source run emits at least one output.
+                    // continuous models receive input, and a source run emits at least one output.
                     #[allow(clippy::unreachable)]
                     NodeObject::Source(_)
                     | NodeObject::Reaction(_)
@@ -485,7 +487,7 @@ pub(super) async fn run_node(
             check_descriptor(component, node)?;
             if matches!(component, NodeObject::Source(_)) {
                 // INVARIANT: a chosen input holds a pending delivery, only queries and
-                // transformers receive input, and a source run emits at least one output.
+                // continuous models receive input, and a source run emits at least one output.
                 #[allow(clippy::expect_used)]
                 let emission = emissions.first().expect("source output");
                 let parent = crate::observability::ComponentObservations::current_or_disabled()
@@ -534,7 +536,7 @@ pub(super) async fn run_node(
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
             }
-            if let NodeObject::Transformer(transformer) = component {
+            if let NodeObject::ContinuousModel(model) = component {
                 observe(
                     node,
                     crate::observability::ObservedOperation::Confirm,
@@ -544,21 +546,21 @@ pub(super) async fn run_node(
                         ..Default::default()
                     },
                 )?
-                .run(transformer.delivery_completed(&emissions))
+                .run(model.delivery_completed(&emissions))
                 .await
                 .map_err(|source| component_error(node, "complete delivery", source))?;
             }
             let continuation = match component {
-                NodeObject::Transformer(transformer) if transformer.has_pending_emissions() => {
+                NodeObject::ContinuousModel(model) if model.has_pending_emissions() => {
                     if let Some(yield_node) = budget.checkpoint() {
                         yield_node.await;
                     }
                     Some(
-                        process_transformer(
-                            transformer.as_mut(),
+                        process_model(
+                            model.as_mut(),
                             node,
                             &mut processing_scope,
-                            TransformerCall::Continue,
+                            ModelCall::Continue,
                         )
                         .await?,
                     )

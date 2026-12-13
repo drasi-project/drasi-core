@@ -456,8 +456,8 @@ fn the_normal_form_document_exports_in_normal_form() {
         "${secret:PG_PASSWORD}"
     );
     assert_eq!(value["sources"]["orders"]["autoStart"], true);
-    assert_eq!(value["sources"]["orders"]["waitForReaders"], false);
-    let query = &value["transformers"]["late-orders"];
+    assert_eq!(value["sources"]["orders"]["waitForSubscribers"], false);
+    let query = &value["continuousModels"]["late-orders"];
     assert_eq!(query["storage"], "memory");
     assert_eq!(query["publication"], "atomic");
     assert_eq!(query["inputMerge"], "arrival");
@@ -637,7 +637,7 @@ sources:
   feed:
     kind: drasi.standard/mock
     config: {intervalMs: 60000, dataType: {type: generic}}
-transformers:
+continuousModels:
   first:
     kind: drasi.query/indexed
     inputs: [feed]
@@ -727,7 +727,7 @@ sources:
   feed:
     kind: drasi.standard/mock
     config: {intervalMs: 100, dataType: {type: generic}}
-transformers:
+continuousModels:
   everything:
     kind: drasi.query/indexed
     inputs: [feed]

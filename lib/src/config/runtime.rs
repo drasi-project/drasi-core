@@ -85,61 +85,6 @@ pub struct SourceRuntime {
     pub properties: HashMap<String, serde_json::Value>,
 }
 
-/// Runtime representation of a query with execution status
-///
-/// `QueryRuntime` combines query configuration with runtime state information.
-/// Used for monitoring query execution, tracking which sources it subscribes to,
-/// and inspecting any runtime errors.
-///
-/// # Status Values
-///
-/// - `ComponentStatus::Stopped`: Query is configured but not processing
-/// - `ComponentStatus::Starting`: Query is initializing (bootstrap phase)
-/// - `ComponentStatus::Running`: Query is actively processing events
-/// - `ComponentStatus::Error`: Query encountered an error (see `error_message`)
-///
-/// # Examples
-///
-/// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder().with_id("my-server").build().await?;
-/// core.start().await?;
-///
-/// // Get runtime information for a query
-/// let query_info = core.get_query_info_by_name(&drasi_lib::ComponentName::try_new("active_orders")?).await?;
-/// println!("Query: {}", query_info.query);
-/// println!("Status: {:?}", query_info.status);
-/// println!("Inputs: {:?}", query_info.inputs);
-///
-/// if let Some(joins) = query_info.joins {
-///     println!("Synthetic joins configured: {}", joins.len());
-/// }
-/// # Ok(())
-/// # }
-/// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct QueryRuntime {
-    /// Unique identifier for the query
-    pub id: ComponentId,
-    /// Current graph-owned name.
-    pub name: ComponentName,
-    /// Cypher or GQL query string
-    pub query: String,
-    /// Current status of the query
-    pub status: ComponentStatus,
-    /// The error when status is Error, the last error of a retry in place
-    /// while status is Running, or what the component waits for
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
-    /// Upstream component inputs with middleware pipelines
-    pub inputs: Vec<super::QueryInputConfig>,
-    /// Optional synthetic joins for the query
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub joins: Option<Vec<super::schema::QueryJoinConfig>>,
-}
-
 /// Runtime representation of a reaction with execution status
 ///
 /// `ReactionRuntime` combines reaction configuration with runtime state information.
@@ -197,20 +142,6 @@ pub struct ReactionRuntime {
     pub properties: HashMap<String, serde_json::Value>,
 }
 
-impl From<super::AssignedQueryConfig> for QueryRuntime {
-    fn from(config: super::AssignedQueryConfig) -> Self {
-        Self {
-            id: config.id,
-            name: config.name,
-            query: config.query,
-            status: ComponentStatus::Stopped,
-            error_message: None,
-            inputs: config.inputs,
-            joins: config.joins,
-        }
-    }
-}
-
 /// Runtime configuration with applied defaults
 ///
 /// `RuntimeConfig` is the instance's resolved settings. It's created from
@@ -219,7 +150,7 @@ impl From<super::AssignedQueryConfig> for QueryRuntime {
 /// are part of the instance's desired state.
 ///
 /// `priorityQueueCapacity` is the default input queue capacity of a query
-/// [`DrasiLib::add_query`](crate::DrasiLib::add_query) declares without its
+/// [`DrasiLib::add_continuous_model`](crate::DrasiLib::add_continuous_model) declares without its
 /// own (default: 10000).
 #[derive(Clone)]
 pub struct RuntimeConfig {
@@ -246,10 +177,6 @@ pub struct RuntimeConfig {
     pub cleanup_timeout_ms: Option<u64>,
     /// Opt-in same-graph feedback drain at whole-graph stop.
     pub feedback_shutdown: bool,
-    /// Global default recovery policy for all queries.
-    /// Per-query `QueryConfig::recovery_policy` overrides this.
-    /// If neither is set, defaults to `Strict`.
-    pub default_recovery_policy: Option<crate::RecoveryPolicy>,
 }
 
 impl std::fmt::Debug for RuntimeConfig {
@@ -271,7 +198,6 @@ impl std::fmt::Debug for RuntimeConfig {
             )
             .field("cleanup_timeout_ms", &self.cleanup_timeout_ms)
             .field("feedback_shutdown", &self.feedback_shutdown)
-            .field("default_recovery_policy", &self.default_recovery_policy)
             .finish()
     }
 }
@@ -281,11 +207,7 @@ impl RuntimeConfig {
     ///
     /// Queries naming a registered provider keep their storage there. Without
     /// any provider, queries use in-memory storage.
-    pub fn new(
-        config: super::schema::DrasiLibConfig,
-        index_providers: IndexProviders,
-        default_recovery_policy: Option<crate::RecoveryPolicy>,
-    ) -> Self {
+    pub fn new(config: super::schema::DrasiLibConfig, index_providers: IndexProviders) -> Self {
         // Preserve original global defaults for config snapshot round-tripping
         let global_priority_queue_capacity = config.priority_queue_capacity;
 
@@ -301,13 +223,12 @@ impl RuntimeConfig {
             resource_construction_timeout_ms: config.resource_construction_timeout_ms,
             cleanup_timeout_ms: config.cleanup_timeout_ms,
             feedback_shutdown: config.feedback_shutdown,
-            default_recovery_policy,
         }
     }
 }
 
 impl From<super::schema::DrasiLibConfig> for RuntimeConfig {
     fn from(config: super::schema::DrasiLibConfig) -> Self {
-        Self::new(config, IndexProviders::default(), None)
+        Self::new(config, IndexProviders::default())
     }
 }

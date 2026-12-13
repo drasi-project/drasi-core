@@ -88,7 +88,7 @@ pub(crate) trait BuilderFixtures {
     /// Declare a [`ComponentFixture`]; preconstructed components need external IDs.
     fn with_component_fixture(self, fixture: impl ComponentFixture) -> Self;
     /// Build the instance and declare `queries` in it with
-    /// [`DrasiLib::add_query`].
+    /// [`DrasiLib::add_continuous_model`].
     async fn build_with_queries(
         self,
         queries: impl IntoIterator<Item = crate::config::QueryConfig>,
@@ -107,7 +107,7 @@ impl BuilderFixtures for DrasiLibBuilder {
     ) -> crate::Result<DrasiLib> {
         let core = self.build().await?;
         for query in queries {
-            core.add_query(query).await?;
+            core.add_continuous_model(query).await?;
         }
         Ok(core)
     }

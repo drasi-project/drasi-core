@@ -267,10 +267,9 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     // guide:end
     let admission = SourceAdmission::new(incoming.clone(), PortId::try_new("out")?).await?;
     // The continuous query plugin, loaded statically.
-    let query_factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_transformer_query::plugin()?,
-    )?
-    .query_factory()?;
+    let query_factory =
+        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+            .query_factory()?;
     let mut query = query_factory.specification_from_config(
         named_component_id("low-stock"),
         serde_json::json!({

@@ -107,13 +107,13 @@ async fn observations(path: &Path, count: usize) -> Result<Vec<Value>> {
     .await?
 }
 
-async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Result<()> {
+async fn separately_loaded_continuous_model_receives_live_input_bindings_case() -> Result<()> {
     let plugin = shared::delivery_reaction_plugin()?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "fixture/input-bindings")
-        .context("missing input-binding transformer in recovery fixture")?
+        .context("missing input-binding continuous model in recovery fixture")?
         .clone();
     assert!(factory.metadata().capabilities.input_binding_updates);
     assert!(!factory.metadata().capabilities.binds_inputs);
@@ -135,8 +135,8 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
             Box::new(right),
         )
         .component(
-            name("transformer"),
-            factory.specification(id("transformer"), json!({"observations":path}))?,
+            name("model"),
+            factory.specification(id("model"), json!({"observations":path}))?,
             factory,
         )
         .reaction(
@@ -150,7 +150,7 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
             capture("terminal")?,
         )
         .connect(
-            edge("left", "transformer"),
+            edge("left", "model"),
             Box::new(BoundedPipeConfig { capacity: 2 }),
         )
         .connect(
@@ -162,12 +162,12 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
             Box::new(BoundedPipeConfig { capacity: 2 }),
         )
         .connect(
-            edge("transformer", "terminal"),
+            edge("model", "terminal"),
             Box::new(BoundedPipeConfig { capacity: 2 }),
         )
         .bind_stream(endpoint("left", "out"), stream("left/out"))
         .bind_stream(endpoint("right", "out"), stream("right/out"))
-        .bind_stream(endpoint("transformer", "out"), stream("transformer/out"))
+        .bind_stream(endpoint("model", "out"), stream("model/out"))
         .build()?;
     let run = graph.start()?;
     let control = run.control();
@@ -180,7 +180,7 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
                 "{startup:?}; observed: {:#?}",
                 control.observed()
             );
-            let generation = control.observed().components[&id("transformer")].generation;
+            let generation = control.observed().components[&id("model")].generation;
             left_sender.send(event("left/out", 1)?).await?;
             let first = observations(&path, 1).await?;
             assert_eq!(
@@ -199,26 +199,26 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
                     control.desired_snapshot().revision,
                     vec![
                         DesiredMutation::Unbind {
-                            edge: edge("left", "transformer"),
+                            edge: edge("left", "model"),
                             policy: RemovalPolicy::Reject,
                         },
                         DesiredMutation::Bind(DesiredRelationship {
-                            definition: edge("right", "transformer"),
+                            definition: edge("right", "model"),
                             policy: RelationshipPolicy::default(),
                             pipe: DesiredPipe::Bounded { capacity: 2 },
                         }),
                     ],
                 )
                 .await?;
-            assert!(!preview.replaced().contains(&id("transformer")));
+            assert!(!preview.replaced().contains(&id("model")));
             let report = control
                 .reconcile(preview, TopologyBindings::default())
                 .await?;
             assert!(report.committed && report.failures.is_empty(), "{report:?}");
             assert_eq!(
-                control.observed().components[&id("transformer")].generation,
+                control.observed().components[&id("model")].generation,
                 generation,
-                "live input binding must not reconstruct the transformer"
+                "live input binding must not reconstruct the continuous model"
             );
             right_sender.send(event("right/out", 1)?).await?;
             let actual = observations(&path, 2).await?;
@@ -331,13 +331,15 @@ fn transaction_steps_reject_required_input_binding_updates() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn separately_loaded_transformer_receives_live_input_bindings_current_thread() -> Result<()> {
-    separately_loaded_transformer_receives_live_input_bindings_case().await
+async fn separately_loaded_continuous_model_receives_live_input_bindings_current_thread(
+) -> Result<()> {
+    separately_loaded_continuous_model_receives_live_input_bindings_case().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn separately_loaded_transformer_receives_live_input_bindings_multi_thread() -> Result<()> {
-    separately_loaded_transformer_receives_live_input_bindings_case().await
+async fn separately_loaded_continuous_model_receives_live_input_bindings_multi_thread() -> Result<()>
+{
+    separately_loaded_continuous_model_receives_live_input_bindings_case().await
 }
 
 #[tokio::test(flavor = "current_thread")]

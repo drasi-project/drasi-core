@@ -682,9 +682,9 @@ impl Driver {
             };
             for record in &deleted {
                 if let ChangeRecord::Connection(connection) = record {
-                    if (erased.contains(&connection.consumer)
+                    if (erased.contains(&connection.subscriber)
                         || erased.contains(&connection.producer))
-                        && known(&connection.consumer, &restore)
+                        && known(&connection.subscriber, &restore)
                         && known(&connection.producer, &restore)
                     {
                         restore.insert(record.key(), (*record).clone());

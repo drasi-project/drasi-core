@@ -102,7 +102,7 @@ impl QueryIndexProviderResource {
 
 /// The declaration of a query whose state and outputs follow what its index
 /// provider provides, the same claims as the query plugin's own form
-/// (`drasi_plugin_sdk::transformer::declare`): its output always gives a new
+/// (`drasi_plugin_sdk::continuous_model::declare`): its output always gives a new
 /// reader its current results (`startingState`); on a provider with
 /// `persistence`, it provides `persistence` and its outputs a durable
 /// identity with `replay` (and `atomicCommit` under `atomic` publication),
@@ -151,7 +151,7 @@ pub(super) fn indexed_declaration(
 }
 
 /// The kind lists of a query declared by [`indexed_declaration`]: the query
-/// plugin's lists (`drasi_plugin_sdk::transformer::kind_capabilities`), so
+/// plugin's lists (`drasi_plugin_sdk::continuous_model::kind_capabilities`), so
 /// one kind publishes one set of lists for both of its forms.
 pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
     use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities, PortId};
@@ -252,7 +252,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
         {
             FactoryDescriptor {
                 implementation,
-                role: ComponentRole::Transformer,
+                role: ComponentRole::ContinuousModel,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
                     fields,

@@ -18,7 +18,7 @@ default = []
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.2.0"
+abi-version = "0.3.0"
 kind = "source-postgres"
 
 [dependencies]
@@ -41,7 +41,7 @@ uuid = { version = "1", features = ["v4"] }
 [dev-dependencies]
 drasi-bootstrap-postgres.workspace = true
 drasi-reaction-storedproc-postgres.workspace = true
-drasi-transformer-query = { path = "../../transformers/query" }
+drasi-continuous-query = { path = "../../continuous-models/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true }

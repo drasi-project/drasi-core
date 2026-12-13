@@ -85,7 +85,7 @@ pub enum Compression {
 }
 
 /// Settings for one gRPC graph-change reaction. Each bound output may be a
-/// source, a transformer or a query port.
+/// source, a continuous model or a query port.
 ///
 /// Secret fields (`secretMetadata`, `tlsClientPrivateKeyPem`) are supplied as
 /// host secret references and never printed by `Debug`. `configuration()`

@@ -15,7 +15,7 @@
 use super::*;
 use crate::{
     component_events::ComponentEvent,
-    config::{QueryRuntime, ReactionRuntime, SourceRuntime},
+    config::{ContinuousModelRuntime, ReactionRuntime, SourceRuntime},
     observability::{ComponentLogKey, LogMessage},
 };
 
@@ -105,7 +105,7 @@ impl Runtime {
         node.descriptor
             .semantic_kind()
             .unwrap_or_else(|| node.role.into())
-            == ComponentSemanticKind::Query
+            == ComponentSemanticKind::ContinuousQuery
     }
 
     /// The queries that feed `id` directly through graph data edges.
@@ -127,8 +127,8 @@ impl Runtime {
             .collect()
     }
 
-    /// The kind DrasiLib's source, query and reaction APIs report for a
-    /// node; `None` for components those APIs do not expose.
+    /// The kind DrasiLib's source, continuous-model and reaction APIs report
+    /// for a node; `None` for components those APIs do not expose.
     pub(crate) fn public_semantic_kind(
         snapshot: &GraphSnapshot,
         node: &NodeSnapshot,
@@ -148,18 +148,40 @@ impl Runtime {
         matches!(
             kind,
             ComponentSemanticKind::Source
-                | ComponentSemanticKind::Query
+                | ComponentSemanticKind::ContinuousModel
+                | ComponentSemanticKind::ContinuousQuery
                 | ComponentSemanticKind::Reaction
         )
         .then_some(kind)
     }
 
-    /// [`Self::public_semantic_kind`]'s spelling.
+    /// The DrasiLib API collection of a public kind: `source`,
+    /// `continuousModel` (every continuous model, Continuous Queries
+    /// included) or `reaction`.
+    pub(crate) fn public_collection(kind: ComponentSemanticKind) -> &'static str {
+        match kind {
+            ComponentSemanticKind::ContinuousQuery => {
+                ComponentSemanticKind::ContinuousModel.as_str()
+            }
+            kind => kind.as_str(),
+        }
+    }
+
+    /// The collection of [`Self::public_semantic_kind`].
     pub(crate) fn public_component_kind(
         snapshot: &GraphSnapshot,
         node: &NodeSnapshot,
     ) -> Option<&'static str> {
-        Self::public_semantic_kind(snapshot, node).map(ComponentSemanticKind::as_str)
+        Self::public_semantic_kind(snapshot, node).map(Self::public_collection)
+    }
+
+    /// Whether `id` is a Continuous Query of the current desired graph.
+    pub(super) fn is_query_at(publication: &GraphRegistrySnapshot, id: &ComponentId) -> bool {
+        publication
+            .desired
+            .nodes
+            .iter()
+            .any(|node| node.descriptor.id() == id && Self::is_query_node(node))
     }
 
     pub(super) fn component_observation_at<'a>(
@@ -247,7 +269,9 @@ impl Runtime {
             .nodes
             .iter()
             .find(|node| node.descriptor.id() == id && Self::is_query_node(node))
-            .ok_or_else(|| crate::error::ComponentNotFoundError::new("query", id.clone()))?;
+            .ok_or_else(|| {
+                crate::error::ComponentNotFoundError::new("continuousModel", id.clone())
+            })?;
         let component = node.descriptor.id();
         let mut config = if let Some(ConfigurationValue::Literal(value)) = publication
             .desired
@@ -290,7 +314,7 @@ impl Runtime {
         publication: &'a GraphRegistrySnapshot,
         id: &ComponentId,
     ) -> anyhow::Result<&'a ObservedComponent> {
-        self.component_observation_at(publication, id, "query")
+        self.component_observation_at(publication, id, "continuousModel")
     }
 
     pub(crate) async fn component_events(&self, id: &ComponentId) -> Vec<ComponentEvent> {
@@ -305,11 +329,12 @@ impl Runtime {
                 matches!(
                     event.semantic_kind,
                     ComponentSemanticKind::Source
-                        | ComponentSemanticKind::Query
+                        | ComponentSemanticKind::ContinuousModel
+                        | ComponentSemanticKind::ContinuousQuery
                         | ComponentSemanticKind::Reaction
-                ) && kind
-                    .as_ref()
-                    .is_none_or(|kind| kind == &event.semantic_kind)
+                ) && kind.as_ref().is_none_or(|kind| {
+                    Self::public_collection(*kind) == Self::public_collection(event.semantic_kind)
+                })
             })
             .collect()
     }
@@ -387,22 +412,82 @@ impl Runtime {
         self.source_info_at(&publication, id)
     }
 
-    pub(crate) async fn query_info(&self, id: &ComponentId) -> anyhow::Result<QueryRuntime> {
+    /// Whether `id` is a Continuous Query.
+    pub(crate) fn is_query(&self, id: &ComponentId) -> anyhow::Result<bool> {
+        Ok(Self::is_query_at(&self.control()?.registry_snapshot(), id))
+    }
+
+    pub(crate) async fn continuous_model_info(
+        &self,
+        id: &ComponentId,
+    ) -> anyhow::Result<ContinuousModelRuntime> {
         let publication = self.control()?.registry_snapshot();
-        let config = self.graph_query_configuration_at(&publication, id)?;
-        let observed = self.query_observation_at(&publication, id)?;
-        Ok(QueryRuntime {
-            id: id.to_owned(),
-            name: config.name,
-            query: config.query,
-            status: events::observed_status(observed, ComponentStatus::Added),
-            error_message: observed
+        self.continuous_model_info_at(&publication, id)
+    }
+
+    fn continuous_model_info_at(
+        &self,
+        publication: &GraphRegistrySnapshot,
+        id: &ComponentId,
+    ) -> anyhow::Result<ContinuousModelRuntime> {
+        let state = self.component_observation_at(publication, id, "continuousModel")?;
+        let node = publication
+            .desired
+            .component_by_id(&id.clone())
+            .ok_or(GraphError::StaleGeneration)?;
+        let (model_type, properties) =
+            self.graph_component_properties(publication, id, "continuousModel")?;
+        // A query's own helpers are part of it, not inputs.
+        let inputs = publication
+            .desired
+            .data_dependencies(id)
+            .into_iter()
+            .filter(|input| {
+                publication.desired.nodes.iter().any(|node| {
+                    node.descriptor.id() == input
+                        && Self::public_semantic_kind(&publication.desired, node).is_some()
+                })
+            })
+            .map(crate::config::ComponentReference::by_id)
+            .collect();
+        Ok(ContinuousModelRuntime {
+            id: id.clone(),
+            name: node.name.clone(),
+            model_type,
+            semantic_kind: ComponentSemanticKind::for_component(node.role, &node.descriptor),
+            status: events::observed_status(state, ComponentStatus::Added),
+            error_message: state
                 .failure
                 .as_ref()
                 .map(|failure| format!("{:#}", failure.cause))
-                .or_else(|| observed.waiting_reason()),
-            inputs: config.inputs,
-            joins: config.joins,
+                .or_else(|| state.waiting_reason()),
+            inputs,
+            properties,
+        })
+    }
+
+    /// The snapshot of the continuous model `id`, with a Continuous Query's
+    /// configuration in DrasiLib's query form.
+    fn continuous_model_snapshot_at(
+        &self,
+        publication: &GraphRegistrySnapshot,
+        id: &ComponentId,
+    ) -> anyhow::Result<crate::config::ContinuousModelSnapshot> {
+        let info = self.continuous_model_info_at(publication, id)?;
+        let query = if Self::is_query_at(publication, id) {
+            Some(self.graph_query_configuration_at(publication, id)?)
+        } else {
+            None
+        };
+        Ok(crate::config::ContinuousModelSnapshot {
+            id: id.clone(),
+            name: info.name,
+            model_type: info.model_type,
+            semantic_kind: info.semantic_kind,
+            status: info.status,
+            auto_start: publication.desired.lifecycle_policies[id].auto_start,
+            query,
+            properties: info.properties,
         })
     }
 
@@ -762,7 +847,7 @@ impl Runtime {
         self.component_status(
             id,
             match kind {
-                "query" => "query",
+                "continuousModel" => "continuousModel",
                 "source" => "source",
                 "reaction" => "reaction",
                 _ => anyhow::bail!("unsupported component kind {kind}"),
@@ -785,7 +870,7 @@ impl Runtime {
         self.component_status(
             id,
             match kind {
-                "query" => "query",
+                "continuousModel" => "continuousModel",
                 "source" => "source",
                 "reaction" => "reaction",
                 _ => anyhow::bail!("unsupported component kind {kind}"),
@@ -909,29 +994,22 @@ impl Runtime {
                 _ => {}
             }
         }
-        // Queries assembled outside the declared query path, such as by
-        // `pipeline()`, are reported with their inputs too.
+        // Continuous models other than declared queries, such as queries
+        // assembled by `pipeline()`, are reported with their inputs too.
         let mut assembled = BTreeSet::new();
-        for node in publication
-            .desired
-            .nodes
-            .iter()
-            .filter(|node| Self::is_query_node(node))
-        {
+        for node in publication.desired.nodes.iter().filter(|node| {
+            Self::public_component_kind(&publication.desired, node) == Some("continuousModel")
+        }) {
             let id = node.descriptor.id();
-            if !snapshot.queries.iter().any(|query| &query.id == id) {
+            if !snapshot
+                .continuous_models
+                .iter()
+                .any(|model| &model.id == id)
+            {
                 assembled.insert(id.clone());
                 snapshot
-                    .queries
-                    .push(crate::config::QueryConfigurationSnapshot {
-                        id: id.to_owned(),
-                        name: node.name.clone(),
-                        config: self.graph_query_configuration_at(&publication, id)?,
-                        status: events::observed_status(
-                            self.query_observation_at(&publication, id)?,
-                            ComponentStatus::Added,
-                        ),
-                    });
+                    .continuous_models
+                    .push(self.continuous_model_snapshot_at(&publication, id)?);
                 snapshot.edges.extend(super::snapshot::ownership_edges(
                     &self.config.id,
                     &GraphEntityId::Component(id.clone()),
@@ -959,29 +1037,21 @@ impl Runtime {
     ) -> anyhow::Result<crate::config::snapshot::ConfigurationSnapshot> {
         use crate::{
             component_graph::{GraphEdge, RelationshipKind},
-            config::snapshot::{ConfigurationSnapshot, QueryConfigurationSnapshot},
+            config::snapshot::ConfigurationSnapshot,
         };
         let mut snapshot = ConfigurationSnapshot {
             instance_id: self.config.id.clone(),
             timestamp: chrono::Utc::now().to_rfc3339(),
             sources: Vec::new(),
-            queries: Vec::new(),
+            continuous_models: Vec::new(),
             reactions: Vec::new(),
             edges: Vec::new(),
         };
         let declared_queries = self.query_declarations_at(publication)?;
         for id in declared_queries.keys() {
-            let mut config = self.graph_query_configuration_at(publication, id)?;
-            config.auto_start = publication.desired.lifecycle_policies[id].auto_start;
-            snapshot.queries.push(QueryConfigurationSnapshot {
-                id: id.clone(),
-                name: config.name.clone(),
-                config,
-                status: events::observed_status(
-                    self.query_observation_at(publication, id)?,
-                    ComponentStatus::Added,
-                ),
-            });
+            snapshot
+                .continuous_models
+                .push(self.continuous_model_snapshot_at(publication, id)?);
             snapshot.edges.extend(super::snapshot::ownership_edges(
                 &self.config.id,
                 &GraphEntityId::Component(id.clone()),

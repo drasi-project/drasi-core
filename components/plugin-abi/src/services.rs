@@ -128,7 +128,7 @@ mod tests {
                 && none.state.is_null()
                 && none.delivery_reaction == 0
         );
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(ABI_VERSION, "0.3.0");
         assert_eq!(WIRE_VERSION, 2);
     }
 }

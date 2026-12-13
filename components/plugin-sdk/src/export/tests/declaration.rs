@@ -375,13 +375,13 @@ fn the_kind_lists_admit_every_declaration_of_their_helpers() {
         );
     }
     let request = at(
-        FactoryMetadata::transformer("fixture/transformer", &schema),
+        FactoryMetadata::continuous_model("fixture/model", &schema),
         &[],
     );
     admitted(
-        kind_lists::volatile_transformer(),
+        kind_lists::volatile_continuous_model(),
         &request,
-        request.volatile_transformer(),
+        request.volatile_continuous_model(),
     );
     let request = at(
         FactoryMetadata::reaction(
@@ -417,7 +417,7 @@ fn a_relayed_starting_state_must_be_a_declared_projection() {
         ComponentDescription::undeclared()
             .with_relayed_starting_state(PortId::output(), PortId::input()),
     );
-    let metadata = FactoryMetadata::transformer("fixture/relay", &schema());
+    let metadata = FactoryMetadata::continuous_model("fixture/relay", &schema());
     let error = metadata
         .relays_starting_state(&relaying)
         .expect_err("no projection is declared");

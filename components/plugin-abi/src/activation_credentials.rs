@@ -66,7 +66,7 @@ mod tests {
             size_of::<crate::FactoryVtable>(),
             16 + 3 * size_of::<usize>()
         );
-        assert_eq!(crate::ABI_VERSION, "0.2.0");
+        assert_eq!(crate::ABI_VERSION, "0.3.0");
         assert_eq!(crate::WIRE_VERSION, 2);
     }
 }

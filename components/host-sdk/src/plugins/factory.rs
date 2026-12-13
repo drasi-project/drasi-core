@@ -297,7 +297,7 @@ pub(super) fn update_directive(directive: &ComponentUpdateDirective) -> wire::Up
     }
 }
 
-impl TransactionalTransformerFactory for PluginComponentFactory {
+impl TransactionalContinuousModelFactory for PluginComponentFactory {
     fn implementation(&self) -> ImplementationIdentity {
         self.metadata.implementation.clone()
     }
@@ -307,7 +307,7 @@ impl TransactionalTransformerFactory for PluginComponentFactory {
     fn create(
         &self,
         definition: &TransactionStepDefinition,
-    ) -> anyhow::Result<Box<dyn TransactionalTransformer>> {
+    ) -> anyhow::Result<Box<dyn TransactionalContinuousModel>> {
         anyhow::ensure!(
             self.metadata.capabilities.transactional,
             "factory did not opt into transaction participation"

@@ -78,7 +78,7 @@ impl Config {
         }
     }
 
-    pub fn uses_transformer(&self) -> bool {
+    pub fn uses_continuous_model(&self) -> bool {
         matches!(self.scenario.as_str(), "follow" | "controls")
     }
 
@@ -111,7 +111,7 @@ impl Config {
     pub fn json(&self) -> Value {
         json!({
             "scenario": self.scenario, "profile": self.profile,
-            "transformer": self.uses_transformer(),
+            "continuous_model": self.uses_continuous_model(),
             "source": self.source(),
             "sampling": self.sampling, "tracing": self.tracing,
             "metrics": self.metrics, "log_level": self.logs,
@@ -539,12 +539,12 @@ mod tests {
     }
 
     #[test]
-    fn main_http_workloads_use_the_transformer_but_other_modes_do_not() {
+    fn main_http_workloads_use_the_continuous_model_but_other_modes_do_not() {
         for scenario in ["follow", "controls"] {
             let lab = lab(scenario);
-            assert!(lab.config.uses_transformer());
+            assert!(lab.config.uses_continuous_model());
             assert_eq!(lab.config.source(), "http");
-            assert_eq!(lab.config.json()["transformer"], true);
+            assert_eq!(lab.config.json()["continuous_model"], true);
             assert_eq!(lab.config.json()["handled_branch_latency"], false);
             assert_eq!(
                 lab.targets(&Session::default()).unwrap(),
@@ -552,7 +552,7 @@ mod tests {
             );
         }
         for scenario in ["latency", "postgres"] {
-            assert!(!lab(scenario).config.uses_transformer());
+            assert!(!lab(scenario).config.uses_continuous_model());
         }
     }
 

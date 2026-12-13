@@ -1,7 +1,7 @@
 # SQL Server stored-procedure reaction: design
 
 `drasi.mssql/storedproc` (crate `drasi-reaction-storedproc-mssql`,
-plugin ABI 0.2.0) calls a SQL Server stored procedure, or any
+plugin ABI 0.3.0) calls a SQL Server stored procedure, or any
 parameterized T-SQL batch, for each graph change it receives.
 
 > **Live qualification is deferred (CW-78).** Everything below is verified by

@@ -122,8 +122,9 @@ pub(crate) struct QueryBinding {
 
 impl PluginComponentFactory {
     pub fn supports_query_authoring(&self) -> bool {
-        self.metadata().role == ComponentRole::Transformer
-            && self.metadata().capabilities.semantic_kind == Some(ComponentSemanticKind::Query)
+        self.metadata().role == ComponentRole::ContinuousModel
+            && self.metadata().capabilities.semantic_kind
+                == Some(ComponentSemanticKind::ContinuousQuery)
             && self.metadata().capabilities.indexed_processing
             && self
                 .metadata()
@@ -340,7 +341,7 @@ impl QueryConstructor for PluginQueryConstructor {
             if !defer_build {
                 component.prepare_processing().await?;
             }
-            Ok::<_, anyhow::Error>(ConstructedComponent::transformer(Box::new(component)))
+            Ok::<_, anyhow::Error>(ConstructedComponent::continuous_model(Box::new(component)))
         };
         create.await.map_err(ComponentCreationError::terminal)
     }
@@ -385,7 +386,7 @@ mod tests {
     #[test]
     fn query_update_planning_uses_the_plugins_fingerprints_and_keeps_host_settings(
     ) -> anyhow::Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let current = factory
             .query_authoring()
@@ -428,7 +429,7 @@ mod tests {
 
     #[test]
     fn declared_and_direct_queries_take_the_plugins_one_configuration() -> anyhow::Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let id = ComponentId::try_new("0f5b1c4e-8a7d-4b0e-9f3a-2c6d1e7b9a40")?;
         let configuration = serde_json::json!({
@@ -470,7 +471,7 @@ mod tests {
 
     #[test]
     fn semantic_query_updates_distinguish_streaming_reset_and_bootstrap() -> anyhow::Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let mut current = factory
             .query_authoring()
@@ -513,7 +514,7 @@ mod tests {
 
     #[test]
     fn the_query_factory_accepts_a_catalog_binding_under_its_own_kind() -> anyhow::Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let mut specification = factory
             .query_authoring()
@@ -524,7 +525,7 @@ mod tests {
             )?;
         assert_eq!(
             specification.implementation.name.as_ref(),
-            drasi_transformer_query::QUERY_INDEXED
+            drasi_continuous_query::QUERY_INDEXED
         );
         specification
             .dependencies
@@ -535,7 +536,7 @@ mod tests {
 
     #[test]
     fn registered_plugins_restore_declared_queries() -> anyhow::Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let authoring = plugin.query_factory()?;
         let specification = authoring
             .query_authoring()
@@ -583,11 +584,11 @@ mod tests {
     #[test]
     fn query_selection_is_explicit_unambiguous_and_reuses_the_registered_factory(
     ) -> anyhow::Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let first = plugin.query_factory()?;
         assert_eq!(
             first.descriptor().implementation.name.as_ref(),
-            drasi_transformer_query::QUERY_INDEXED
+            drasi_continuous_query::QUERY_INDEXED
         );
         assert!(Arc::ptr_eq(&first, &plugin.query_factory()?));
         let mut registry = crate::PluginRegistry::new();

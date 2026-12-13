@@ -30,9 +30,9 @@ sources:
       host: ${env:PGHOST:-localhost}
       port: ${env:PGPORT}
       password: ${secret:PG_PASSWORD}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [orders]
     config:
       token: ${env:TOKEN}
@@ -103,9 +103,9 @@ sources:
     config:
       password: hunter2
       host: "db-${env:HOST}"
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [orders]
     config:
       token: ${env:TOKEN:-open}
@@ -116,11 +116,11 @@ transformers:
     .unwrap_err();
     assert!(refused_at(&error, "sources.orders.config.password").contains("this setting is secret"));
     assert!(refused_at(&error, "sources.orders.config.host").contains("inside a longer string"));
-    assert!(refused_at(&error, "transformers.late.config.token")
+    assert!(refused_at(&error, "continuousModels.late.config.token")
         .contains("cannot take a reference with a default"));
-    assert!(refused_at(&error, "transformers.late.config.query").contains("is ambiguous"));
+    assert!(refused_at(&error, "continuousModels.late.config.query").contains("is ambiguous"));
     assert_eq!(
-        refused_at(&error, "transformers.late.config.inputs"),
+        refused_at(&error, "continuousModels.late.config.inputs"),
         "`inputs` is a derived setting (`inputs`): DrasiLib fills it in from the graph, and an author never writes it"
     );
     assert_eq!(
@@ -146,9 +146,9 @@ version: 1
 sources:
   orders: {kind: test/source}
   feed: {kind: test/feed}
-transformers:
+continuousModels:
   late:
-    kind: test/transformer
+    kind: test/model
     inputs: [orders]
     config:
       target: orders
@@ -167,7 +167,7 @@ transformers:
 
     let error = compile_yaml(&text.replace("target: orders", "target: missing")).unwrap_err();
     assert_eq!(
-        refused_at(&error, "transformers.late.config.target"),
+        refused_at(&error, "continuousModels.late.config.target"),
         "this setting requires component `missing` [R3]; this definition declares no \
          component `missing`: declare it, or name a component this definition declares"
     );
@@ -176,7 +176,7 @@ transformers:
     assert_eq!(
         refusal(
             &text.replace("namespace: orders", "namespace: feed"),
-            "transformers.late.config.namespace"
+            "continuousModels.late.config.namespace"
         ),
         "kind `test/feed` declares no record namespace for its port `out`, so `feed` cannot be named here"
     );
@@ -219,7 +219,7 @@ storage:
   shared: {kind: application}
 identityProviders:
   login: {kind: test/identity, context: {tenant: shop}}
-transformers:
+continuousModels:
   late: {kind: test/stateful, storage: scratch, identity: login}
   kept: {kind: test/stateful, storage: shared}
   past: {kind: test/stateful, storage: history}

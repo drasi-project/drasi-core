@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Build `drasi-transformer-view --features dynamic-plugin` first.
+//! Build `drasi-continuous-view --features dynamic-plugin` first.
 //! This test loads the real library; it has no Rust dependency on the view crate.
-//! The view runs on the shared stateful-transformer runtime; with an in-memory
+//! The view runs on the shared stateful continuous model runtime; with an in-memory
 //! index provider it uses the runtime's volatile profile.
 
 #[path = "common/hooks.rs"]
@@ -19,12 +19,12 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginComponentProxy, PluginLibrary};
-use drasi_lib::graph::{Component, Transformer};
+use drasi_lib::graph::{Component, ContinuousModel};
 use drasi_plugin_sdk::wire::Scope;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-const PACKAGE: &str = "drasi-transformer-view";
+const PACKAGE: &str = "drasi-continuous-view";
 const STANDARD_VIEW: &str = "drasi.standard/view";
 const VIEW_ID: &str = "f178dc35-4d59-52b1-bf05-c7168dd497a1";
 

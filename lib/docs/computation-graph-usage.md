@@ -38,7 +38,7 @@ drasi-lib = { path = "../drasi-core/lib" }
 ```
 
 Add the source and reaction plugin crates your application uses, plus
-`drasi-host-sdk` and `drasi-transformer-query`. Keep the Drasi dependencies
+`drasi-host-sdk` and `drasi-continuous-query`. Keep the Drasi dependencies
 from the same checkout; the complete example above already does so.
 
 Register the plugins' factories, including the query plugin's, and seed the

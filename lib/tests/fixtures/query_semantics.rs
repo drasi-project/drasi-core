@@ -76,7 +76,7 @@ impl Case {
 
     pub async fn exercise(
         &self,
-        query: &mut dyn Transformer,
+        query: &mut dyn ContinuousModel,
         reader: Arc<dyn SnapshotProvider>,
     ) -> Result<()> {
         query.start(&lifecycle_contexts::start()).await?;

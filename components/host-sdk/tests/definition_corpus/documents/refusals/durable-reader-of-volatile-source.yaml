@@ -1,12 +1,12 @@
 # A query that keeps its state in a durable store reading an application
 # source without `admission`, which it cannot read again after a restart.
-# expect: transformers.totals.inputs[0].from :: [M1.a]
+# expect: continuousModels.totals.inputs[0].from :: [M1.a]
 version: 1
 storage:
   main: {kind: application}
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     storage: main

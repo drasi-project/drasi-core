@@ -1494,7 +1494,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                     Some(super::StorageDefault::ByRole(roles)) => match section {
                         RoleSection::Sources => roles.sources.clone(),
                         RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
-                        RoleSection::Transformers => roles.transformers.clone(),
+                        RoleSection::ContinuousModels => roles.continuous_models.clone(),
                         RoleSection::Reactions => roles.reactions.clone(),
                         RoleSection::Services => roles.services.clone(),
                     },
@@ -1767,7 +1767,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
 
     /// Under `recovery: committedProcessing`, each stateful producer on the
     /// recovery path publishes its output in its commit (M1.e): a
-    /// transformer that keeps persistent state provides `atomicCommit`.
+    /// continuous model that keeps persistent state provides `atomicCommit`.
     fn recovery(&mut self) {
         let mut refused = Vec::new();
         for requirement in &self.desired.topology.recovery_requirements {
@@ -1793,7 +1793,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                     let Some(producer) = self.known.get(&from.component) else {
                         continue;
                     };
-                    if producer.component.role != g::ComponentRole::Transformer {
+                    if producer.component.role != g::ComponentRole::ContinuousModel {
                         continue;
                     }
                     let Some(claims) = producer.declared.as_ref().map(|d| d.claims()) else {
@@ -1827,10 +1827,10 @@ impl<'d, 'c> Matcher<'d, 'c> {
 
     // --- R1: activation ----------------------------------------------------
 
-    /// The activation wait graph has no cycle (R1). A reader with
+    /// The activation wait graph has no cycle (R1). A subscriber with
     /// `requiresRunning` waits for its producer; a producer with
-    /// `waitForReaders` or one that starts after its readers waits for each
-    /// reader.
+    /// `waitForSubscribers` or one that starts after its subscribers waits
+    /// for each subscriber.
     fn activation(&mut self) {
         let mut edges: Vec<WaitEdge<g::ComponentId>> = Vec::new();
         let mut places: Vec<Location> = Vec::new();
@@ -1839,7 +1839,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
             for (relationship, location) in self.data_inputs(id) {
                 let edge = &relationship.definition;
                 let producer = &edge.from.component;
-                let after = starts_after_readers(
+                let after = starts_after_subscribers(
                     self.desired,
                     self.context.factories,
                     self.known
@@ -1861,11 +1861,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
                     edges.push(WaitEdge {
                         waiter: producer.clone(),
                         awaited: id.clone(),
-                        wait: Wait::WaitForReaders,
+                        wait: Wait::WaitForSubscribers,
                         explicit: false,
                     });
                     places.push(match self.known.get(producer) {
-                        Some(known) => known.location.key("waitForReaders"),
+                        Some(known) => known.location.key("waitForSubscribers"),
                         None => location.key("from"),
                     });
                 }
@@ -1873,7 +1873,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                     edges.push(WaitEdge {
                         waiter: producer.clone(),
                         awaited: id.clone(),
-                        wait: Wait::StartsAfterReaders,
+                        wait: Wait::StartsAfterSubscribers,
                         explicit: false,
                     });
                     places.push(location.key("from"));
@@ -1906,7 +1906,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
             .collect();
         let message = format!(
             "the activation wait graph has a cycle [R1]: {}; none of them would start: remove \
-             the explicit `activation: requiresRunning`, or `waitForReaders`",
+             the explicit `activation: requiresRunning`, or `waitForSubscribers`",
             walk.join(", then ")
         );
         let owner = edges[culprit].waiter.clone();
@@ -1946,17 +1946,17 @@ impl<'d, 'c> Matcher<'d, 'c> {
     }
 }
 
-/// Whether `producer` starts only after its readers have started: its
+/// Whether `producer` starts only after its subscribers have started: its
 /// declaration says so (a source with a required paired provider, or one
 /// whose progress is on no store), or a bootstrap provider paired with it is
 /// attached (a graph fact DrasiLib derives).
-pub(crate) fn starts_after_readers(
+pub(crate) fn starts_after_subscribers(
     desired: &DesiredInstance,
     factories: &FactoryRegistry,
     declared: Option<&drasi_contracts::InstanceDeclaration>,
     producer: &g::ComponentId,
 ) -> bool {
-    if declared.is_some_and(|declared| declared.relations.starts_after_readers) {
+    if declared.is_some_and(|declared| declared.relations.starts_after_subscribers) {
         return true;
     }
     let topology = &desired.topology;

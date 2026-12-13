@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A real non-query transformer: retain an input, then emit it when due.
+//! A real continuous model that is not a Continuous Query: retain an input, then emit it when due.
 //! Request state, business state, completion and retained output use one owner.
 
 use std::{num::NonZeroUsize, sync::Arc};
@@ -72,7 +72,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
                 .expect("fixture identity"),
-            role: ComponentRole::Transformer,
+            role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([
                 ("delay_ms", sdk::config::ValueType::Integer, true),
@@ -119,7 +119,7 @@ impl sdk::Factory for Factory {
         let scheduling = processing
             .scheduling()
             .context("missing scheduling service")?;
-        Ok(sdk::Component::Transformer(Box::new(Delay {
+        Ok(sdk::Component::ContinuousModel(Box::new(Delay {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             scope: request.scope.clone().context("missing processing scope")?,
@@ -297,7 +297,7 @@ impl sdk::PluginComponent for Delay {
 }
 
 #[async_trait]
-impl sdk::PluginTransformer for Delay {
+impl sdk::PluginContinuousModel for Delay {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         Some(self.scheduling.wakeup_source())
     }

@@ -40,7 +40,7 @@ bootstrapProviders:
       sslMode: prefer
       # The table the query reads (its label is the table's name).
       tables: [Order]
-transformers:
+continuousModels:
   high-value-orders:
     kind: drasi.query/indexed
     inputs: [my-postgres-db]

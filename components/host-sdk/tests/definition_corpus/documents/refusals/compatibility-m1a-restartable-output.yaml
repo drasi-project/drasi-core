@@ -1,13 +1,13 @@
 # M1.a (finding 1): a query that keeps its state in a persistent store reads
 # a counter, which numbers its changes again in each process, so the query
 # cannot restart from the position it kept (5.5).
-# expect: transformers.totals.inputs[0].from :: [M1.a]
+# expect: continuousModels.totals.inputs[0].from :: [M1.a]
 version: 1
 storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
 sources:
   ticks: {kind: drasi.standard/counter, config: {count: 4}}
-transformers:
+continuousModels:
   totals:
     kind: drasi.query/indexed
     storage: main

@@ -16,7 +16,7 @@ const DEFINITION: &str = r#"
 version: 1
 sources:
   orders: {kind: application}
-transformers:
+continuousModels:
   hot:
     kind: drasi.query/indexed
     inputs: [{from: orders, pipe: {capacity: "${env:DRASI_LIB_TEST_JOURNAL_CAPACITY}"}}]
@@ -213,14 +213,14 @@ fn steps() -> Vec<(&'static str, On, Step)> {
         }),
         ("add_query", On::Adapter, |core, _| {
             Box::pin(async move {
-                core.add_query(query("MATCH (o:Order) RETURN o.total AS total"))
+                core.add_continuous_model(query("MATCH (o:Order) RETURN o.total AS total"))
                     .await?;
                 Ok(None)
             })
         }),
         ("update_query_by_name", On::Adapter, |core, _| {
             Box::pin(async move {
-                core.update_query_by_name(
+                core.update_continuous_model_by_name(
                     &name("extra"),
                     query("MATCH (o:Order) WHERE o.total > 1 RETURN o.total AS total"),
                 )
@@ -231,7 +231,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
         ("update_query_by_id", On::Adapter, |core, _| {
             Box::pin(async move {
                 let extra = core.component_by_name(&name("extra"))?.id().clone();
-                core.update_query_by_id(
+                core.update_continuous_model_by_id(
                     &extra,
                     query("MATCH (o:Order) WHERE o.total > 2 RETURN o.total AS total"),
                 )

@@ -146,11 +146,11 @@ impl GraphTelemetry {
             };
             if let Some(inherited) = context.handled_output() {
                 if self.scope().and_then(super::TelemetryScope::semantic_kind)
-                    != Some(drasi_contracts::ComponentSemanticKind::Query)
+                    != Some(drasi_contracts::ComponentSemanticKind::ContinuousQuery)
                 {
                     anyhow::ensure!(
                         inherited == &output,
-                        "timing output attribution changed across a non-query transformer"
+                        "timing output attribution changed across a continuous model other than a Continuous Query"
                     );
                 }
             }

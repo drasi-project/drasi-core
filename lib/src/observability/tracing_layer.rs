@@ -366,16 +366,16 @@ mod tests {
             Some(ComponentSemanticKind::Source)
         );
         assert_eq!(
-            ComponentSemanticKind::parse("query"),
-            Some(ComponentSemanticKind::Query)
+            ComponentSemanticKind::parse("continuousQuery"),
+            Some(ComponentSemanticKind::ContinuousQuery)
         );
         assert_eq!(
             ComponentSemanticKind::parse("reaction"),
             Some(ComponentSemanticKind::Reaction)
         );
         assert_eq!(
-            ComponentSemanticKind::parse("transformer"),
-            Some(ComponentSemanticKind::Transformer)
+            ComponentSemanticKind::parse("continuousModel"),
+            Some(ComponentSemanticKind::ContinuousModel)
         );
         assert_eq!(
             ComponentSemanticKind::parse("Service"),

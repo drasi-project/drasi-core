@@ -19,7 +19,7 @@ bootstrapProviders:
     kind: drasi.standard/script-file-bootstrap
     config:
       filePaths: [./readings.jsonl]
-transformers:
+continuousModels:
   north-room:
     kind: drasi.query/indexed
     inputs: [probe-feed]

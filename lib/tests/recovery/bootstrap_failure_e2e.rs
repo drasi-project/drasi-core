@@ -85,7 +85,7 @@ async fn wait_for_query_status(
     let mut events = core.subscribe_all_component_events();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let status = core.get_query_status_by_name(query_id).await?;
+            let status = core.get_continuous_model_status_by_name(query_id).await?;
             if status == expected {
                 return Ok(status);
             }
@@ -164,10 +164,10 @@ async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
     let name = drasi_core_types::ComponentName::try_new("q1").expect("fixture component name");
     assert_eq!(
-        core.get_query_status_by_name(&name).await?,
+        core.get_continuous_model_status_by_name(&name).await?,
         ComponentStatus::Error
     );
-    core.stop_query_by_name(&name).await?;
+    core.stop_continuous_model_by_name(&name).await?;
     assert_eq!(
         wait_for_query_status(
             &core,
@@ -178,7 +178,7 @@ async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
         ComponentStatus::Stopped
     );
     let repeated_stop = core
-        .stop_query_by_name(
+        .stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .await
@@ -193,32 +193,38 @@ async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
 async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
     let mut config = core
-        .get_query_config_by_name(
+        .get_continuous_model_config_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .await?
+        .into_query()
+        .expect("query form")
         .into_authoring();
     config.query = "MATCH (p:Person) RETURN p".to_string();
     config.enable_bootstrap = false;
     config.id = None;
     config.auto_start = false;
 
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
-    let replacement = core.add_query_with_handle(config.clone()).await?;
+    let replacement = core
+        .add_continuous_model_with_handle(config.clone())
+        .await?;
     replacement.wait_created().await?;
     assert_eq!(
-        core.get_query_config_by_name(
+        core.get_continuous_model_config_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
         )
         .await?
+        .into_query()
+        .expect("query form")
         .query,
         config.query
     );
     assert_eq!(
-        core.get_query_status_by_name(
+        core.get_continuous_model_status_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
         )
         .await?,
@@ -232,7 +238,7 @@ async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
     assert_eq!(observed.lifecycle, ComponentLifecycle::Stopped);
     assert!(!observed.started);
 
-    core.start_query_by_name(
+    core.start_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
@@ -252,12 +258,12 @@ async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
 #[tokio::test]
 async fn removing_a_failed_query_removes_its_instance() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    core.remove_query_by_name(
+    core.remove_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
     assert!(core
-        .get_query_info_by_name(
+        .get_continuous_model_info_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
         )
         .await
@@ -313,7 +319,7 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
     core.start().await?;
 
     let error = core
-        .start_query_by_name(
+        .start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("conflicting-query")
                 .expect("fixture component name"),
         )
@@ -361,7 +367,7 @@ async fn managed_query_stop_after_duplicate_label_failure() -> Result<()> {
     let core = core_with_conflicting_query().await?;
 
     for _ in 0..2 {
-        core.stop_query_by_name(
+        core.stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("conflicting-query")
                 .expect("fixture component name"),
         )
@@ -378,7 +384,7 @@ async fn managed_query_stop_after_duplicate_label_failure() -> Result<()> {
             ComponentStatus::Error
         );
         let error = core
-            .start_query_by_name(
+            .start_continuous_model_by_name(
                 &drasi_core_types::ComponentName::try_new("conflicting-query")
                     .expect("fixture component name"),
             )
@@ -398,7 +404,7 @@ async fn managed_query_stop_after_duplicate_label_failure() -> Result<()> {
             ComponentStatus::Error
         );
     }
-    core.stop_query_by_name(
+    core.stop_continuous_model_by_name(
         &drasi_core_types::ComponentName::try_new("conflicting-query")
             .expect("fixture component name"),
     )
@@ -428,7 +434,7 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
 version: 1
 sources:
   test-source: {kind: application}
-transformers:
+continuousModels:
   restart-query:
     kind: drasi.query/indexed
     autoStart: false
@@ -444,7 +450,7 @@ transformers:
     core.start().await?;
 
     for _ in 0..2 {
-        core.start_query_by_name(
+        core.start_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("restart-query")
                 .expect("fixture component name"),
         )
@@ -459,7 +465,7 @@ transformers:
             .await?,
             ComponentStatus::Running
         );
-        core.stop_query_by_name(
+        core.stop_continuous_model_by_name(
             &drasi_core_types::ComponentName::try_new("restart-query")
                 .expect("fixture component name"),
         )
@@ -562,7 +568,7 @@ async fn a_pending_bootstrap_delays_running_status() -> Result<()> {
         "the query must not start before its bootstrap completes"
     );
     assert_ne!(
-        core.get_query_status_by_name(&gated()).await?,
+        core.get_continuous_model_status_by_name(&gated()).await?,
         ComponentStatus::Running
     );
     release.notify_one();

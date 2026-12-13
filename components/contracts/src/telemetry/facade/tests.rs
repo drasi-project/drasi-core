@@ -81,8 +81,8 @@ impl Recorder for Recording {
 fn scope(instance: &str) -> TelemetryScope {
     TelemetryScope::graph(instance, "graph").unwrap().component(
         ComponentId::try_new("064e948e-04b4-40d2-8dcd-32740a66e91f").unwrap(),
-        ComponentRole::Transformer,
-        ComponentSemanticKind::Query,
+        ComponentRole::ContinuousModel,
+        ComponentSemanticKind::ContinuousQuery,
     )
 }
 
@@ -633,7 +633,7 @@ fn recording_is_typed_labelled_and_independent_of_sampling() {
                     .collect();
                 assert_eq!(labels["instance_id"], "one");
                 assert_eq!(labels["graph_id"], "graph");
-                assert_eq!(labels["component_kind"], "query");
+                assert_eq!(labels["component_kind"], "continuousQuery");
                 assert!(!labels.contains_key("generation"));
             }
         }

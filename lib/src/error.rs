@@ -27,7 +27,7 @@
 //! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`: component, query and inspection operations |
 //! | **Graph control** | [`crate::graph::GraphError`] | [`crate::graph::GraphControl`], [`crate::graph::Graph`] and component handles |
 //! | **Internal modules** | `anyhow::Result<T>` | Runtime internals — use `.context()` for rich chains |
-//! | **Component traits** | `anyhow::Result<T>` | `Transformer`, `EnvelopeReaction`, `SubscriberBootstrapProvider` methods |
+//! | **Component traits** | `anyhow::Result<T>` | `ContinuousModel`, `EnvelopeReaction`, `SubscriberBootstrapProvider` methods |
 //!
 //! ## Bridge: Internal → Public
 //!
@@ -74,6 +74,15 @@
 
 use crate::{ComponentId, ComponentName};
 use thiserror::Error;
+
+/// The words a message uses for a component type: the `continuousModel`
+/// collection reads as "continuous model".
+fn component_noun(component_type: &str) -> &str {
+    match component_type {
+        "continuousModel" => "continuous model",
+        other => other,
+    }
+}
 
 /// What a failed operation was applied to: a component by UUID or name, or a
 /// non-component owner.
@@ -128,7 +137,7 @@ pub struct PartialStartError {
 ///
 /// Public API boundaries can downcast to this cause without parsing messages.
 #[derive(Debug, Error)]
-#[error("{component_type} not found: {component_id}")]
+#[error("{} not found: {component_id}", component_noun(.component_type))]
 pub struct ComponentNotFoundError {
     /// The kind looked up (`"source"`, `"query"`, `"reaction"` or `"component"`).
     pub component_type: &'static str,
@@ -151,7 +160,7 @@ impl ComponentNotFoundError {
 /// DrasiLib does not currently return it: a component whose producer is
 /// stopped waits for the producer and starts when it starts.
 #[derive(Debug, Error)]
-#[error("{component_type} dependency {dependency} is explicitly stopped")]
+#[error("{} dependency {dependency} is explicitly stopped", component_noun(.component_type))]
 pub struct DependencyStoppedError {
     /// The kind of the component that could not start.
     pub component_type: &'static str,
@@ -168,7 +177,7 @@ pub struct DependencyStoppedError {
 #[derive(Error, Debug)]
 pub enum DrasiError {
     /// No component (source, query, reaction or other) has the requested name or ID.
-    #[error("{component_type} '{subject}' not found")]
+    #[error("{} '{subject}' not found", component_noun(.component_type))]
     ComponentNotFound {
         /// The type of component (e.g., "source", "query", "reaction")
         component_type: String,
@@ -177,7 +186,7 @@ pub enum DrasiError {
     },
 
     /// A component with the given name or ID already exists.
-    #[error("{component_type} '{subject}' already exists")]
+    #[error("{} '{subject}' already exists", component_noun(.component_type))]
     AlreadyExists {
         /// The type of component
         component_type: String,
@@ -207,7 +216,7 @@ pub enum DrasiError {
     },
 
     /// A component operation (start, stop, remove and others) failed.
-    #[error("Failed to {operation} {component_type} '{subject}': {reason}")]
+    #[error("Failed to {operation} {} '{subject}': {reason}", component_noun(.component_type))]
     OperationFailed {
         /// The type of component
         component_type: String,
