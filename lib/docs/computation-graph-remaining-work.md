@@ -2462,36 +2462,39 @@ check them before the source does.
 
 **Kind:** Issue. **Priority:** Medium (P1). **Effort:** Medium.
 
-Plugins implement `plan_update`, but the Host adapter refuses to ask most of
-them. It rejects every factory that binds its own inputs and every
-configuration that contains an unresolved reference, so "supports lifecycle"
-does not mean a plugin can be reconfigured.
+Plugins implement `plan_update`, but the Host adapter refuses to ask a
+factory that binds its own inputs, so "supports lifecycle" does not mean a
+plugin can be reconfigured.
+
+**Done:** configurations that hold references are assessed by comparing the
+references, not resolved values
+(`drasi-core/components/host-sdk/src/plugins/factory/assessment.rs`). The
+same reference at the same setting on both sides is the same placeholder, so
+the plugin sees that setting unchanged: its default when it has one, else a
+value of the setting's type. A different reference at a text setting is a
+different placeholder, so the plugin sees a change. A different reference at
+a setting that is not text is refused, naming the setting. Applying an
+approved update checks the stored recipe against the object's resolved
+configuration with references standing for any value. Test:
+`update_planning_compares_secret_references_instead_of_refusing_them` (the
+HTTP delivery reaction with a secret `token`).
 
 **What remains:**
 
-- Assess configurations that hold secret references, by comparing references
-  rather than resolved values.
 - A shared rule for what each change kind returns (`Replace`/`Recreate`,
   `Preserve`/`Reset`/`Rebootstrap`), applied by every plugin's `plan_update`,
   with tests. `Rebootstrap` acceptance is [CW-92](#cw-92); live input
   rebinding is [CW-94](#cw-94).
 - Say in the SDK guide which changes a vendor can expect to apply live.
+- A placeholder for an environment reference without a default at a text
+  setting the plugin parses (a URL, for example) fails the plugin's own check;
+  such a setting is assessed only through the live object or by replacement.
 
-**Example:** changing the PostgreSQL source's `slotName` while its password is a
-secret reference fails with "update assessment requires literal
-configuration; unresolved references cannot be assessed", before the plugin
-sees the change.
+**Evidence:** `drasi-core/components/host-sdk/src/plugins/factory/component_factory.rs`
+(`binds_inputs` rejection in `plan_update`).
 
-**Evidence:** `drasi-core/components/host-sdk/src/plugins/factory/component_factory.rs:102-106`
-(`binds_inputs` rejection), `drasi-core/components/host-sdk/src/plugins/factory.rs:200-215`
-(literal configuration); `drasi-core/lib/src/management/runtime/update_planning.rs:519-522,563-572`.
-
-Unverified: whether every managed update reaches this adapter check; DrasiLib
-also calls `factory.plan_update` directly.
-
-**Done when:** a plugin with secret references gets its `plan_update` called;
-each plugin's plan follows the shared rule and is tested; and the guide lists
-the supported live changes.
+**Done when:** each plugin's plan follows the shared rule and is tested, and
+the guide lists the supported live changes.
 
 <a id="source-x-05"></a>
 <a id="source-x-06"></a>

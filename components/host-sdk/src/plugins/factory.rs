@@ -73,6 +73,7 @@ fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
     }
 }
 
+pub(in crate::plugins) mod assessment;
 mod component_factory;
 mod creation;
 pub(crate) mod query;

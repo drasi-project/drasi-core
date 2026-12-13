@@ -111,12 +111,21 @@ impl ComponentFactory for PluginComponentFactory {
                 && current.dependencies == proposed.dependencies,
             "configuration updates cannot change ports, role or resource bindings"
         );
-        let request = |specification: &ComponentSpecification| -> anyhow::Result<CreateRequest> {
+        // References are compared, not resolved (see `assessment`).
+        let (current_configuration, proposed_configuration) =
+            super::assessment::assessment_configurations(
+                &self.metadata.configuration,
+                &current.configuration,
+                &proposed.configuration,
+            )?;
+        let request = |specification: &ComponentSpecification,
+                       configuration: serde_json::Value|
+         -> anyhow::Result<CreateRequest> {
             Ok(CreateRequest {
                 id: specification.descriptor.id().clone(),
                 implementation: specification.implementation.clone(),
                 configuration_version: specification.configuration_version,
-                configuration: literal_configuration(specification)?,
+                configuration,
                 scope: None,
                 inputs: Vec::new(),
                 activation_credentials_bound: false,
@@ -124,8 +133,8 @@ impl ComponentFactory for PluginComponentFactory {
             })
         };
         self.plan_update_request(&wire::UpdateRequest {
-            current: request(current)?,
-            proposed: request(proposed)?,
+            current: request(current, current_configuration)?,
+            proposed: request(proposed, proposed_configuration)?,
         })
     }
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {

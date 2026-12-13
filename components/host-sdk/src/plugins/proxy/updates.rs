@@ -108,14 +108,15 @@ impl PluginComponentProxy {
                     || current.configuration_version == self.metadata.configuration_version),
             "retained-object update cannot change its factory or configuration version"
         );
-        let current_configuration = match self.update_configuration(current)? {
-            Some(configuration) => configuration,
-            None => super::super::factory::literal_configuration(current)?,
+        // The base holds resolved values where the stored recipe holds references.
+        let current_matches = match self.update_configuration(current)? {
+            Some(configuration) => configuration == base.configuration,
+            None => super::super::factory::assessment::matches_resolved(
+                &current.configuration,
+                &base.configuration,
+            ),
         };
-        anyhow::ensure!(
-            current_configuration == base.configuration,
-            "update's previous configuration is stale"
-        );
+        anyhow::ensure!(current_matches, "update's previous configuration is stale");
         let mut next = base.clone();
         next.configuration = match self.update_configuration(proposed)? {
             Some(configuration) => configuration,

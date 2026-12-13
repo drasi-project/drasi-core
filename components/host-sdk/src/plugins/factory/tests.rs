@@ -948,3 +948,66 @@ fn recovery_rejects_malformed_extension_before_plugin_entry() {
         assert!(!ENTERED.load(Ordering::Relaxed));
     }
 }
+
+/// A plugin is asked to plan an update of a configuration that holds a secret
+/// reference, and sees the reference unchanged (Source X-04).
+#[test]
+fn update_planning_compares_secret_references_instead_of_refusing_them() -> Result<()> {
+    let plugin = super::super::PluginLibrary::from_definition(drasi_reaction_http::plugin()?)?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_reaction_http::NETWORK_HTTP_DELIVERY
+        })
+        .context("delivery reaction factory")?
+        .clone();
+    let secret = |key: &str| ConfigurationValue::Reference {
+        resource: ResourceId::try_new("secrets").expect("fixture resource"),
+        key: key.into(),
+        secret: true,
+    };
+    let mut current = factory.specification_from_config(
+        component_id(42),
+        serde_json::json!({"url": "https://receiver.example/drasi", "timeoutMs": 1000}),
+    )?;
+    for (slot, requirement) in &ComponentFactory::descriptor(factory.as_ref()).dependencies {
+        if requirement.minimum > 0 {
+            current
+                .dependencies
+                .insert(slot.clone(), vec![ResourceId::try_new(slot.as_ref())?]);
+        }
+    }
+    current
+        .configuration
+        .insert("token".into(), secret("TOKEN"));
+    let plan = |proposed: &ComponentSpecification| {
+        ComponentFactory::plan_update(factory.as_ref(), &current, proposed)
+    };
+
+    let mut timeout = current.clone();
+    timeout
+        .configuration
+        .insert("timeoutMs".into(), ConfigurationValue::Literal(2000.into()));
+    assert_eq!(
+        plan(&timeout)?,
+        ComponentUpdatePlan {
+            mode: ComponentUpdateMode::InPlace,
+            data: ComponentUpdateData::Preserve,
+        }
+    );
+
+    let mut url = current.clone();
+    url.configuration.insert(
+        "url".into(),
+        ConfigurationValue::Literal("https://other.example/drasi".into()),
+    );
+    assert_eq!(plan(&url)?.mode, ComponentUpdateMode::Restart);
+
+    // A different secret is a token change, which the plugin applies in place.
+    let mut token = current.clone();
+    token.configuration.insert("token".into(), secret("OTHER"));
+    assert_eq!(plan(&token)?.mode, ComponentUpdateMode::InPlace);
+    Ok(())
+}
