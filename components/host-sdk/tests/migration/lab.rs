@@ -230,6 +230,21 @@ impl Lab {
         Ok(control::source(&self.id(source)?)?.request(steps))
     }
 
+    /// How many starting states the bootstrap provider of `source` has
+    /// served.
+    pub fn served(&self, source: &str) -> anyhow::Result<u64> {
+        Ok(control::source(&self.id(source)?)?.served())
+    }
+
+    /// Waits until the bootstrap provider of `source` has served more than
+    /// `count` starting states.
+    pub async fn served_after(&self, source: &str, count: u64) -> anyhow::Result<()> {
+        let served = control::source(&self.id(source)?)?
+            .served_after(count, WAIT)
+            .await;
+        served.with_context(|| self.states())
+    }
+
     pub async fn reached(&self, source: &str, target: u64) -> anyhow::Result<Published> {
         let reached = control::source(&self.id(source)?)?
             .reached(target, WAIT)

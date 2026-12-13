@@ -808,6 +808,49 @@ async fn refusals_name_their_place_in_the_definition() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A plugin setting given as an environment reference is checked against the
+/// plugin's schema with the value it resolves to now, on preview and on
+/// apply, at the setting (3.10, 5.4).
+#[tokio::test]
+async fn a_reference_to_a_value_the_plugin_refuses_is_refused_at_its_setting() -> anyhow::Result<()>
+{
+    std::env::set_var("TOTALS_JOINS", r#"{"not": "a list"}"#);
+    let application = Application::default();
+    let core = instance(FIRST, &application).await?;
+    let yaml = FIRST.replace(
+        r#"config: {query: "MATCH (o:Order) RETURN count(o) AS total"}"#,
+        r#"config: {query: "MATCH (o:Order) RETURN count(o) AS total", joins: "${env-json:TOTALS_JOINS}"}"#,
+    );
+    let changed = definition(&yaml);
+    let previewed = core
+        .preview_definition(&changed, &ApplyOptions::default())
+        .await
+        .err()
+        .context("the preview is refused")?;
+    let applied = core
+        .apply_definition(&changed, ApplyOptions::default())
+        .await
+        .err()
+        .context("the apply is refused")?;
+    for error in [previewed, applied] {
+        assert_eq!(locations(&error), ["transformers.totals.config.joins"]);
+        assert!(
+            format!("{error:#}").contains("${env-json:TOTALS_JOINS}"),
+            "the refusal names the reference: {error:#}"
+        );
+    }
+
+    core.shutdown().await?;
+
+    // A value the plugin takes is accepted.
+    std::env::set_var("TOTALS_JOINS", "[]");
+    instance(&yaml, &Application::default())
+        .await?
+        .shutdown()
+        .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_missing_application_constructor_is_refused_until_supplied() -> anyhow::Result<()> {
     let application = Application::default();

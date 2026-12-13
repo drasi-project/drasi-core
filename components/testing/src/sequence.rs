@@ -702,7 +702,9 @@ impl QuiescentBootstrapProvider for SequenceBootstrapProvider {
 
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let namespace = self.served.source.to_string();
-        let published = control::source(&namespace)?.published();
+        let control = control::source(&namespace)?;
+        let published = control.published();
+        control.serve();
         let envelopes = published
             .rows
             .iter()

@@ -334,6 +334,72 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// Whether the factory accepts `configuration` with its environment
+    /// references resolved now: a check of 5.4 that needs a referenced value
+    /// runs on the value of this compile (3.10). A refusal names the
+    /// setting and the references in it.
+    fn environment_accepted(
+        &mut self,
+        index: usize,
+        configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
+    ) -> bool {
+        let member = &self.members[index];
+        let (Some(factory), Some(id)) = (member.factory.clone(), member.id.clone()) else {
+            return true;
+        };
+        let location = member.location.key("config");
+        let mut resolved = Vec::new();
+        let mut problems = Vec::new();
+        let values = values::with_environment(
+            configuration,
+            &factory.descriptor().configuration,
+            &mut resolved,
+            &mut problems,
+        );
+        let accepted = problems.is_empty();
+        for (field, message) in problems {
+            self.issue(&location.key(&field), message);
+        }
+        if resolved.is_empty() || !accepted {
+            return accepted;
+        }
+        let Err(error) = factory.specification_from_config(id, values::collapse_object(values))
+        else {
+            return true;
+        };
+        let message = format!("{error:#}");
+        let authored = self.members[index].entry.config.clone().unwrap_or_default();
+        let at = setting_location(&location, &authored, &message);
+        let named: Vec<&str> = resolved
+            .iter()
+            .filter(|reference| {
+                let field = location.key(&reference.field);
+                at == field
+                    || at
+                        .as_str()
+                        .strip_prefix(field.as_str())
+                        .is_some_and(|rest| rest.starts_with(['.', '[']))
+            })
+            .map(|reference| reference.expression.as_str())
+            .collect();
+        self.issue(
+            &at,
+            format!(
+                "with {} as resolved now: {message}",
+                if named.is_empty() {
+                    resolved
+                        .iter()
+                        .map(|reference| reference.expression.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                } else {
+                    named.join(", ")
+                }
+            ),
+        );
+        false
+    }
+
     /// The derived settings the factory takes. With `resolved`, from the
     /// resolved inputs and ports; otherwise the best values known before the
     /// factory has described any component, for that first description.
@@ -582,6 +648,7 @@ impl Compiler<'_, '_> {
             }
             let mut configuration = config;
             configuration.extend(self.derived_values(index, true));
+            let unresolved = configuration.clone();
             if let Some((field, _)) = self.members[index]
                 .derived
                 .iter()
@@ -600,6 +667,10 @@ impl Compiler<'_, '_> {
                 self.members[index].valid = false;
                 continue;
             };
+            if !self.environment_accepted(index, &unresolved) {
+                self.members[index].valid = false;
+                continue;
+            }
             if let Some(id) = self.members[index].id.clone() {
                 for site in sites {
                     self.record_site(

@@ -306,6 +306,35 @@ transformers:
     }
 }
 
+/// A source that keeps a view of its subscribers' progress on no store
+/// starts only once its subscribers have started, so an input from it does
+/// not wait for it to run; on a store its view is ready at once (3.4).
+#[test]
+fn an_input_from_a_source_that_waits_for_its_subscribers_does_not_wait_for_it() {
+    let desired = compile_yaml(
+        r#"
+version: 1
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
+sources:
+  volatile: {kind: test/progress-source}
+  kept: {kind: test/progress-source, storage: main}
+transformers:
+  first: {kind: test/transformer, inputs: [volatile]}
+  second: {kind: test/transformer, inputs: [kept]}
+"#,
+    )
+    .unwrap();
+    for (producer, consumer, activation) in [
+        ("volatile", "first", ActivationCoupling::Independent),
+        ("kept", "second", ActivationCoupling::RequiresRunning),
+    ] {
+        let input = relationship(&desired, producer, consumer);
+        assert_eq!(input.policy.initial_state, Some(true), "{consumer}");
+        assert_eq!(input.policy.activation, activation, "{consumer}");
+    }
+}
+
 #[test]
 fn qos_pipes_share_one_channel_per_producer_port_and_store() {
     let text = r#"

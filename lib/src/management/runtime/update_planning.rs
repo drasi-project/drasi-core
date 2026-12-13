@@ -1384,8 +1384,9 @@ impl Driver {
     /// A changed connection is drained before it changes, as any is (7.7).
     /// The rest of the domain keeps running. The resolver's own policy
     /// decides: the current configuration without the removed components, to
-    /// the request without the added ones, with each kept component and the
-    /// current connections put back, must be a transition the resolver
+    /// the request without the added ones, with each kept component, the
+    /// current connections and each resource the resolver rebuilds with its
+    /// users (holding no data) put back, must be a transition the resolver
     /// accepts.
     pub(super) async fn accepted_domain_changes(
         &mut self,
@@ -1420,6 +1421,62 @@ impl Driver {
         unchanged.subscriptions = remaining.subscriptions.clone();
         unchanged.control_connections = remaining.control_connections.clone();
         unchanged.recovery_requirements = remaining.recovery_requirements.clone();
+        // A resource its owner rebuilds with its users and that holds no
+        // data (the resolver plans its change as Recreate with Preserve; for
+        // example a reader of current output, which follows its reaction's
+        // inputs, 4.7) changes, comes or goes with them: it is not recovery
+        // state.
+        let ids: BTreeSet<ResourceId> = remaining
+            .resources
+            .iter()
+            .chain(&unchanged.resources)
+            .map(|resource| resource.id.clone())
+            .collect();
+        for id in ids {
+            let recipe = |topology: &crate::graph::DesiredTopology| {
+                (
+                    topology
+                        .resources
+                        .iter()
+                        .find(|resource| resource.id == id)
+                        .cloned(),
+                    topology.resource_configurations.get(&id).cloned(),
+                    topology.resource_dependencies.get(&id).cloned(),
+                )
+            };
+            let before = recipe(&remaining);
+            if before == recipe(&unchanged) {
+                continue;
+            }
+            let side = if before.0.is_some() && recipe(&unchanged).0.is_none() {
+                &remaining
+            } else {
+                &unchanged
+            };
+            let rebuilt = self
+                .resolver
+                .plan_update(&id, &remaining, side)
+                .is_ok_and(|plan| {
+                    plan == ComponentUpdatePlan {
+                        mode: ComponentUpdateMode::Recreate,
+                        data: ComponentUpdateData::Preserve,
+                    }
+                });
+            if !rebuilt {
+                continue;
+            }
+            let (specification, entry, dependencies) = before;
+            unchanged.resources.retain(|resource| resource.id != id);
+            unchanged.resources.extend(specification);
+            match entry {
+                Some(entry) => unchanged.resource_configurations.insert(id.clone(), entry),
+                None => unchanged.resource_configurations.remove(&id),
+            };
+            match dependencies {
+                Some(dependencies) => unchanged.resource_dependencies.insert(id, dependencies),
+                None => unchanged.resource_dependencies.remove(&id),
+            };
+        }
         self.resolver
             .validate_transition(&remaining, &unchanged)
             .is_ok()

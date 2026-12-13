@@ -309,7 +309,9 @@ async fn merge_adds_a_reader(store: Store) -> anyhow::Result<()> {
 /// total starts from the source's starting state, and the recorder (which
 /// has no starting state) receives what follows. On a durable store the
 /// total reads the source's journal from its start, so the recorder also
-/// receives each output the total makes on the way.
+/// receives each output the total makes on the way. On a memory store the
+/// starting state is the rows the source's provider serves when the total
+/// asks, which has no cut: no step is asked for until it is served.
 async fn merge_adds_a_total(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
     run.model.spec = run
@@ -318,10 +320,17 @@ async fn merge_adds_a_total(store: Store) -> anyhow::Result<()> {
         .clone()
         .total("tally", "rows")
         .recorder("tallies", "tally");
+    let journaled = run.model.journaled("rows");
+    let served = if journaled {
+        0
+    } else {
+        run.lab.served("rows")?
+    };
     run.merge(&["tally", "tallies"]).await?;
     run.model.start_recorder("tallies");
     run.model.attach_total("tally");
-    if !run.model.journaled("rows") {
+    if !journaled {
+        run.lab.served_after("rows", served).await?;
         run.restart_mark("tallies")?;
     }
     finish(run).await

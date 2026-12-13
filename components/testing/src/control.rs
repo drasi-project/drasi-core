@@ -37,6 +37,7 @@ pub struct Published {
 pub struct SourceControl {
     requested: watch::Sender<u64>,
     published: watch::Sender<Published>,
+    served: watch::Sender<u64>,
 }
 
 impl SourceControl {
@@ -44,7 +45,38 @@ impl SourceControl {
         Self {
             requested: watch::Sender::new(0),
             published: watch::Sender::new(Published::default()),
+            served: watch::Sender::new(0),
         }
+    }
+
+    /// How many starting states the source's bootstrap provider has served.
+    /// A served starting state holds the rows of the step the source had
+    /// emitted when it was read, with no cut: a reader takes it correctly
+    /// only while the source emits nothing, so a test waits for it before
+    /// asking for more steps.
+    pub fn served(&self) -> u64 {
+        *self.served.borrow()
+    }
+
+    /// Waits until the provider has served more than `count` starting states.
+    ///
+    /// # Errors
+    ///
+    /// When it has not within `timeout`.
+    pub async fn served_after(&self, count: u64, timeout: Duration) -> anyhow::Result<()> {
+        let mut served = self.served.subscribe();
+        let waited = tokio::time::timeout(timeout, served.wait_for(|served| *served > count)).await;
+        match waited {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) => anyhow::bail!("the source control closed"),
+            Err(_) => anyhow::bail!(
+                "the bootstrap provider served no starting state after the {count} it had served"
+            ),
+        }
+    }
+
+    pub(crate) fn serve(&self) {
+        self.served.send_modify(|served| *served += 1);
     }
 
     /// What the source has emitted.

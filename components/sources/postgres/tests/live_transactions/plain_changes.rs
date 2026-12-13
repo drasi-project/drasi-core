@@ -1022,3 +1022,74 @@ async fn temporary_exported_snapshot_preserves_configured_slot_and_imported_read
     query.stop(&lifecycle_ctx::stop()).await?;
     database.shutdown().await
 }
+
+/// A definition seeding a `drasi.postgres/changes` source that takes no
+/// coordinated snapshot and names no bootstrap provider, with a query that
+/// reads it: both start. The source starts only once its subscribers have,
+/// so the query's input does not wait for it to run (3.4).
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn a_definition_starts_plain_changes_and_its_reader() -> Result<()> {
+    let mut database = Database::new().await?;
+    database.config.slot_ownership = drasi_source_postgres::SlotOwnership::Managed;
+    database.config.slot_name = None;
+    database.config.start_lsn = None;
+    std::env::set_var("DRASI_TEST_POSTGRES_PASSWORD", POSTGRES_PASSWORD);
+    let config = &database.config;
+    let definition = json!({
+        "version": 1,
+        "sources": {"people": {
+            "kind": drasi_source_postgres::POSTGRES_CHANGES,
+            "config": {
+                "host": config.host,
+                "port": config.port,
+                "database": config.database,
+                "user": config.user,
+                "password": "${env:DRASI_TEST_POSTGRES_PASSWORD}",
+                "publication": config.publication,
+                "tables": ["person"],
+                "sslMode": "prefer",
+            },
+        }},
+        "transformers": {"names": {
+            "kind": "drasi.query/indexed",
+            "inputs": ["people"],
+            "config": {"query": "MATCH (n:person) RETURN n.id AS id, n.name AS name"},
+        }},
+    });
+    let mut factories = FactoryRegistry::standard();
+    PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?
+        .register_factories(&mut factories)?;
+    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+        .register_factories(&mut factories)?;
+    let resources = drasi_host_sdk::management::HostManagementResources::new(
+        &drasi_host_sdk::PluginRegistry::new(),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?;
+    let core = DrasiLib::builder()
+        .with_component_factories(factories)
+        .with_management_resources(Arc::new(resources))
+        .with_definition_yaml(&serde_json::to_string(&definition)?)
+        .build()
+        .await?;
+    let started = tokio::time::timeout(Duration::from_secs(30), async {
+        core.start().await?;
+        for name in ["people", "names"] {
+            core.component_by_name(&ComponentName::try_new(name)?)?
+                .wait_started()
+                .await?;
+        }
+        Result::<()>::Ok(())
+    })
+    .await;
+    let outcome = match started {
+        Ok(result) => result,
+        Err(_) => Err(anyhow::anyhow!(
+            "the source and its reader did not start: {:?}",
+            core.graph_control()?.observed()
+        )),
+    };
+    core.shutdown().await?;
+    database.shutdown().await?;
+    outcome
+}

@@ -194,6 +194,24 @@ impl Compiler<'_, '_> {
                 .is_some_and(|factory| factory.pairs_with_source())
     }
 
+    /// Whether `producer`, a source, finishes starting only after its
+    /// subscribers have started: a source that keeps a view of its
+    /// subscribers' progress (`source_progress`) on no store has no saved
+    /// starting point in a new process, so its view is ready, and the source
+    /// starts, only once each subscriber has recovered its progress or
+    /// stopped. A reader that waited for it to run would never start (3.4).
+    fn waits_for_subscribers(&self, producer: usize) -> bool {
+        let member = &self.members[producer];
+        member.section == RoleSection::Sources
+            && member.factory.as_deref().is_some_and(|factory| {
+                super::slots::declares(factory, "source_progress", g::ResourceRole::IndexBackend)
+            })
+            && self
+                .stores
+                .get(&member.store)
+                .is_none_or(|store| store.volatile)
+    }
+
     /// Resolves every component's inputs and bootstrap provider. A
     /// component whose `config` its factory refused has no known ports: its
     /// inputs and bootstrap are checked, and connect nothing.
@@ -516,7 +534,9 @@ impl Compiler<'_, '_> {
                 .unwrap_or(mode == BootstrapMode::Inputs);
             let consumer = &self.members[index];
             let supplies = requested && lane;
-            let requires_running = supplies && !self.paired_starting_state(producer);
+            let requires_running = supplies
+                && !self.paired_starting_state(producer)
+                && !self.waits_for_subscribers(producer);
             let initial_state = (lane || !requested).then_some(requested);
             let Some(consumer_id) = consumer.id.clone() else {
                 continue;
@@ -547,18 +567,33 @@ impl Compiler<'_, '_> {
             };
             // The engine fails a durable consumer at its first input from a
             // producer that cannot be read again ("persistent graph
-            // processing cannot recover through volatile middleware").
+            // processing cannot recover through volatile middleware"): a
+            // source that admits writes from outside the graph (an
+            // application source, or one whose plugin declares source
+            // admission) keeps them only in its `admission` journal.
             let producer_member = &self.members[producer];
-            if producer_member.application
+            let admits = producer_member.application
+                || producer_member.factory.as_deref().is_some_and(|factory| {
+                    super::slots::declares(factory, "admission", g::ResourceRole::StateStore)
+                });
+            if admits
                 && producer_member.section == RoleSection::Sources
                 && producer_member.entry.admission.is_none()
             {
                 if let Some(store) = self.durable_consumer(index) {
                     let consumer = self.members[index].name;
+                    let what = if producer_member.application {
+                        "an application source".to_owned()
+                    } else {
+                        format!(
+                            "a source of kind `{}`, which admits writes from outside the graph,",
+                            producer_member.entry.kind
+                        )
+                    };
                     self.issue(
                         &field("from"),
                         format!(
-                            "`{consumer}` keeps its state in durable store `{store}`, so it reads only inputs it can read again after a restart; `{}` is an application source without `admission`, whose writes a restart loses: give it `admission`, or keep `{consumer}` on a volatile store",
+                            "`{consumer}` keeps its state in durable store `{store}`, so it reads only inputs it can read again after a restart; `{}` is {what} without `admission`, whose writes a restart loses: give it `admission`, or keep `{consumer}` on a volatile store",
                             settings.from
                         ),
                     );

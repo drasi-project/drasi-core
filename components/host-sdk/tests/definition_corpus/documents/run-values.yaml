@@ -15,13 +15,13 @@ environment:
   DRASI_HTTP_PRICE_FEED_PORT: "9000"
   DRASI_MSSQL_BARRIER_TABLE: '"dbo.DrasiBarrier"'
   DRASI_MSSQL_DATABASE: '"inventory"'
-  DRASI_MSSQL_ENCRYPTION: '"off"'
+  DRASI_MSSQL_ENCRYPTION: '"disabled"'
   DRASI_MSSQL_HOST: '"localhost"'
   DRASI_MSSQL_PASSWORD: '"Drasi-Password-1"'
   DRASI_MSSQL_PORT: "1433"
   DRASI_MSSQL_SINK_DATABASE: '"inventory"'
   DRASI_MSSQL_SINK_DEFAULT_TEMPLATE: '{"added": {"command": "EXEC dbo.ItemAdded @id = @after.id"}}'
-  DRASI_MSSQL_SINK_ENCRYPTION: '"off"'
+  DRASI_MSSQL_SINK_ENCRYPTION: '"disabled"'
   DRASI_MSSQL_SINK_HOST: '"localhost"'
   DRASI_MSSQL_SINK_PASSWORD: '"Drasi-Password-1"'
   DRASI_MSSQL_SINK_PORT: "1433"

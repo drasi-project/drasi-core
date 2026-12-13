@@ -1174,8 +1174,9 @@ impl<'a> Exporter<'a> {
         let edge = &relationship.definition;
         let policy = &relationship.policy;
         let defaults = g::RelationshipPolicy::default();
-        let requires_running =
-            policy.initial_state == Some(true) && !self.paired_starting_state(producer);
+        let requires_running = policy.initial_state == Some(true)
+            && !self.paired_starting_state(producer)
+            && !self.waits_for_subscribers(producer);
         let flag = |which, value: bool, default: bool| {
             self.setting(edge, which, value, Some(&default), &[])
         };
@@ -1285,6 +1286,25 @@ impl<'a> Exporter<'a> {
                                         g::ComponentConstruction::External { .. } => false,
                                     }
                             })
+                })
+    }
+
+    /// Whether `producer` is a source that keeps a view of its subscribers'
+    /// progress on no store, and so starts only after them (3.4): its
+    /// factory has the `source_progress` slot, and the slot is unbound.
+    fn waits_for_subscribers(&self, producer: &g::DesiredComponent) -> bool {
+        let g::ComponentConstruction::Factory(specification) = &producer.construction else {
+            return false;
+        };
+        producer.role == g::ComponentRole::Source
+            && !specification.dependencies.contains_key("source_progress")
+            && self
+                .factory(&specification.implementation)
+                .is_some_and(|factory| {
+                    factory
+                        .dependency_slots()
+                        .get("source_progress")
+                        .is_some_and(|slot| slot.role == g::ResourceRole::IndexBackend)
                 })
     }
 

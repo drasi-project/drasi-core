@@ -1,0 +1,17 @@
+# A query that keeps its state in a durable store reading an HTTP source
+# without `admission`: the source keeps the writes it receives only while it
+# runs, so the query cannot read them again after a restart.
+# expect: transformers.locations.inputs[0] :: admits writes from outside the graph
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  tracker:
+    kind: drasi.network/http-source
+    config: {host: 127.0.0.1, port: 9000}
+transformers:
+  locations:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [tracker]
+    config: {query: "MATCH (l:Location) RETURN l.id AS id"}

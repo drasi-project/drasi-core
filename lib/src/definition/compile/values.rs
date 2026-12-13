@@ -6,7 +6,9 @@
 //! nested step lists (3.10, 3.11, 4.1 to 4.3).
 //!
 //! An environment or secret reference is stored as a reference and resolved
-//! when the component is built. A parameter reference, as the whole value or
+//! when the component is built; the plugin's schema also checks the value an
+//! environment reference outside a secret setting has when the definition
+//! is compiled ([`with_environment`]). A parameter reference, as the whole value or
 //! inside a longer string, is resolved now; its site is recorded so that
 //! each start resolves it again.
 
@@ -472,6 +474,145 @@ fn reference(
             "`${{{word}{body}}}` is filled only when a definition is read from a file"
         )),
     }
+}
+
+/// An environment reference outside a secret setting that resolved now:
+/// the top-level field it is in and the reference as written.
+pub(super) struct ResolvedReference {
+    pub(super) field: String,
+    pub(super) expression: String,
+}
+
+/// `configuration` with each environment reference outside a secret
+/// setting replaced by the value it resolves to now, converted to the type
+/// its position declares as a build converts it, so that the plugin's
+/// schema checks that value (3.10). A variable that is unset, and a value
+/// that is not JSON where `${env-json:...}` reads JSON, keep the reference;
+/// the latter is returned as a problem.
+pub(super) fn with_environment(
+    configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
+    schema: &crate::graph::ConfigurationSchema,
+    resolved: &mut Vec<ResolvedReference>,
+    problems: &mut Vec<(String, String)>,
+) -> BTreeMap<Arc<str>, ConfigurationValue> {
+    configuration
+        .iter()
+        .map(|(key, value)| {
+            let field = schema.fields.get(key);
+            let position = field
+                .and_then(|field| field.constraint.as_ref())
+                .map(|constraint| constraint.position())
+                .unwrap_or_default();
+            let expected = field
+                .and_then(|field| super::settings::json_type(field.value_type))
+                .or_else(|| position.json_type());
+            let mut found = Found {
+                field: key,
+                resolved,
+                problems,
+            };
+            (
+                key.clone(),
+                environment(value, expected, &position, &mut found),
+            )
+        })
+        .collect()
+}
+
+struct Found<'a> {
+    field: &'a str,
+    resolved: &'a mut Vec<ResolvedReference>,
+    problems: &'a mut Vec<(String, String)>,
+}
+
+fn environment(
+    value: &ConfigurationValue,
+    expected: Option<&str>,
+    position: &ConfigurationPosition<'_>,
+    found: &mut Found<'_>,
+) -> ConfigurationValue {
+    let variable = |resource: &ResourceId, key: &str| {
+        if resource.as_str() != CONFIGURATION_RESOURCE {
+            return None;
+        }
+        let (word, name) = key.split_once(':')?;
+        matches!(word, "env" | "env-json").then_some((word == "env-json", name.to_owned()))
+    };
+    let (json, name, default, expression) = match value {
+        ConfigurationValue::Reference {
+            resource,
+            key,
+            secret: false,
+        } => match variable(resource, key) {
+            Some((json, name)) => (json, name, None, format!("${{{key}}}")),
+            None => return value.clone(),
+        },
+        ConfigurationValue::Fallback {
+            resource,
+            key,
+            default,
+        } => match variable(resource, key) {
+            Some((json, name)) => (
+                json,
+                name,
+                Some(default.clone()),
+                format!(
+                    "${{{key}:-{}}}",
+                    default
+                        .as_str()
+                        .map_or_else(|| default.to_string(), str::to_owned)
+                ),
+            ),
+            None => return value.clone(),
+        },
+        ConfigurationValue::Object(members) => {
+            return ConfigurationValue::Object(
+                members
+                    .iter()
+                    .map(|(name, member)| {
+                        let position = position.member(name);
+                        let expected = position.json_type();
+                        (
+                            name.clone(),
+                            environment(member, expected, &position, found),
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        ConfigurationValue::Array(items) => {
+            let position = position.item();
+            let expected = position.json_type();
+            return ConfigurationValue::Array(
+                items
+                    .iter()
+                    .map(|item| environment(item, expected, &position, found))
+                    .collect(),
+            );
+        }
+        _ => return value.clone(),
+    };
+    let text = std::env::var(&name).ok();
+    let resolved = match (text, default) {
+        (Some(text), _) if json => match serde_json::from_str::<Value>(&text) {
+            Ok(value) => value,
+            Err(_) => {
+                found.problems.push((
+                    found.field.to_owned(),
+                    format!("`{expression}`: the environment variable {name} does not hold JSON"),
+                ));
+                return value.clone();
+            }
+        },
+        (Some(text), _) => Value::String(text),
+        (None, Some(default)) => default,
+        (None, None) => return value.clone(),
+    };
+    found.resolved.push(ResolvedReference {
+        field: found.field.to_owned(),
+        expression,
+    });
+    ConfigurationValue::Literal(references::coerce(resolved, expected))
 }
 
 /// Resolves the `$${` escape in a structural string, which takes no

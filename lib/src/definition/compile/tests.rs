@@ -399,8 +399,9 @@ pub(crate) fn factories() -> FactoryRegistry {
         "test/progress-source",
         "1",
         Source,
-        vec![data("out", Output)],
+        vec![data("out", Output), state("snapshot", Output), state("bootstrap", Input)],
     )
+    .primaries(None, Some("out"))
     .slot("source_progress", R::IndexBackend, 0);
     let delivering = Fixture::new("test/delivering", "1", Reaction, vec![data("in", Input)])
         .slot("delivery", R::IndexBackend, 1)

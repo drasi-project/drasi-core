@@ -80,7 +80,17 @@ impl Viewer {
                     )]),
                     allow_additional: false,
                 },
-                dependencies: BTreeMap::new(),
+                // Like the Server's SSE reaction, it reads current output
+                // through an `outputSnapshots` entry over its inputs.
+                dependencies: BTreeMap::from([(
+                    Arc::from("output_snapshots"),
+                    ResourceRequirement {
+                        role: ResourceRole::OutputCatalogue,
+                        minimum: 0,
+                        maximum: Some(1),
+                        concrete_type: None,
+                    },
+                )]),
             },
         }
     }
@@ -475,7 +485,11 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
         .await?;
     assert_eq!(
         components(&applied.change),
-        [("added", "counts".to_owned()), ("deleted", "sums".to_owned())]
+        [
+            ("added", "counts".to_owned()),
+            ("deleted", "sums".to_owned()),
+            ("updated", VIEW.to_owned())
+        ]
     );
     assert_eq!(
         applied.change.directives,
@@ -781,6 +795,95 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         .providers
         .iter()
         .all(|provider| provider.name != SECRETS));
+    core.shutdown().await?;
+    Ok(())
+}
+
+/// `FIRST` with its queries on a durable store `main`, fed through the
+/// source's journal.
+const DURABLE: &str = r#"
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+transformers:
+  late:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
+  totals:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
+"#;
+
+/// A live view holds nothing durable, so a change of its inputs on a
+/// durable instance recreates it like on a volatile one (4.7, 7.3).
+#[tokio::test]
+async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()> {
+    let store = tempfile::tempdir()?;
+    let core = Application::default()
+        .source(definition::builder(DURABLE), "orders")
+        .with_index_provider(
+            "main",
+            Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
+        )
+        .with_host_owner(OWNER)
+        .build()
+        .await?;
+    core.register_component_factory(Arc::new(Viewer::new()))
+        .await?;
+    core.start().await?;
+    converged(&core).await?;
+
+    core.apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+        .await?;
+    converged(&core).await?;
+    let view_id = id(&core, VIEW);
+
+    let rebound = core
+        .apply_host_change(put(vec![view(VIEW, &["late", "totals"])]), None, None)
+        .await?;
+    assert_eq!(
+        rebound.change.directives,
+        [ChangeDirective::Replace(vec![view_id.clone()])]
+    );
+    assert_eq!(inputs(&core, VIEW)?, ["late", "totals"]);
+    converged(&core).await?;
+
+    let narrowed = core
+        .apply_host_change(put(vec![view(VIEW, &["totals"])]), None, None)
+        .await?;
+    assert_eq!(
+        narrowed.change.directives,
+        [ChangeDirective::Replace(vec![view_id.clone()])]
+    );
+    assert_eq!(inputs(&core, VIEW)?, ["totals"]);
+    converged(&core).await?;
+
+    // With no input the view reads no current output.
+    core.apply_host_change(put(vec![view(VIEW, &[])]), None, None)
+        .await?;
+    assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
+    converged(&core).await?;
+    core.apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+        .await?;
+    converged(&core).await?;
+
+    core.apply_host_change(
+        HostChange {
+            owner: OWNER.into(),
+            put: GraphDefinition::new(),
+            remove: vec![VIEW.into()],
+        },
+        None,
+        None,
+    )
+    .await?;
+    converged(&core).await?;
     core.shutdown().await?;
     Ok(())
 }
