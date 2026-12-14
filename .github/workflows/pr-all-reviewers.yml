@@ -47,10 +47,11 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "Sequential review chain target: $PR_URL"
 
-  # Each reviewer runs only after the previous one finishes. `if: always()`
+  # Each reviewer runs only after the previous one finishes. `if: !cancelled()`
   # ensures a failed reviewer does NOT abort the chain — subsequent
-  # reviewers still run. We still gate on `resolve` succeeding so the
-  # chain stops if PR-URL resolution itself failed.
+  # reviewers still run — while cancelling the run still stops the chain
+  # (`always()` would keep starting reviewers after a cancel). We still gate
+  # on `resolve` succeeding so the chain stops if PR-URL resolution itself failed.
   # NOTE: A unique `aw_context` value is passed to each reusable reviewer workflow.
   # The gh-aw `compute_artifact_prefix.sh` script derives the artifact name prefix by
   # hashing `toJSON(inputs) + GITHUB_RUN_ATTEMPT`. When the calling workflow invokes
@@ -70,7 +71,7 @@ jobs:
 
   security:
     needs: [resolve, correctness]
-    if: ${{ always() && needs.resolve.result == 'success' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     uses: drasi-project/.github/.github/workflows/pr-security-reviewer.lock.yml@main
     secrets: inherit
     with:
@@ -79,7 +80,7 @@ jobs:
 
   design:
     needs: [resolve, security]
-    if: ${{ always() && needs.resolve.result == 'success' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     uses: drasi-project/.github/.github/workflows/pr-design-reviewer.lock.yml@main
     secrets: inherit
     with:
@@ -88,7 +89,7 @@ jobs:
 
   testing:
     needs: [resolve, design]
-    if: ${{ always() && needs.resolve.result == 'success' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     uses: drasi-project/.github/.github/workflows/pr-testing-reviewer.lock.yml@main
     secrets: inherit
     with:
@@ -97,7 +98,7 @@ jobs:
 
   docs:
     needs: [resolve, testing]
-    if: ${{ always() && needs.resolve.result == 'success' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     uses: drasi-project/.github/.github/workflows/pr-docs-reviewer.lock.yml@main
     secrets: inherit
     with:
@@ -106,7 +107,7 @@ jobs:
 
   prior_art:
     needs: [resolve, docs]
-    if: ${{ always() && needs.resolve.result == 'success' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     uses: drasi-project/.github/.github/workflows/pr-prior-art-reviewer.lock.yml@main
     secrets: inherit
     with:
