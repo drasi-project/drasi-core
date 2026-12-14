@@ -13,9 +13,9 @@ permissions:
 jobs:
   publish-plugins:
     if: ${{ github.repository == 'drasi-project/drasi-core' && !github.event.deleted }}
-    runs-on: macos-latest
+    runs-on: macos-15
     env:
-      TARGET: darwin-arm64
+      TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
