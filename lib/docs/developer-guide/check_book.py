@@ -192,10 +192,8 @@ def compile_contexts(project):
         "shared-pipe": "channel: Arc<QosChannel>, journal_resource_id: ResourceId, group_resource_id: ResourceId",
         "query-factory": "",
         "provider-resource": f"{provider}, {batch}, indexes: ResourceId, specification: ComponentSpecification, factory: Arc<dyn ComponentFactory>",
-        "identity-provider": "items",
-        "index-provider-factory": "items",
         "index-owner-inventory": "items",
-        "provider-instances": "secrets_file: &Path, warehouse_identity_plugin: fn() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition>",
+        "provider-instances": "secrets_file: &Path",
         "secret-reference": "",
         "credential-request": "service: drasi_plugin_sdk::CredentialService",
         "apply-configuration": "items",
@@ -291,6 +289,11 @@ def test_starter(test, network):
                 "-p", "drasi-reaction-http",
                 "--features", "dynamic-plugin",
             ], cwd=REPOSITORY, env=environment, check=True)
+            # Stockroom's own plugin as a loadable library (Chapter 25).
+            subprocess.run([
+                "cargo", "build", "--locked", "--quiet",
+                "--manifest-path", "plugin/Cargo.toml", "--features", "dynamic-plugin",
+            ], cwd=project, env=environment, check=True)
             subprocess.run([
                 sys.executable, str(BOOK / "network_smoke.py"),
                 "--binary", str(executable),

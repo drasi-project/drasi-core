@@ -15,7 +15,7 @@ plugins = [
 callbacks = []
 persistence = [
     "dep:drasi-index-rocksdb", "dep:drasi-source-sqlite",
-    "dep:drasi-bootstrap-sqlite", "dep:reqwest",
+    "dep:drasi-bootstrap-sqlite", "dep:reqwest", "drasi-plugin-sdk?/indexes",
 ]
 management = ["dep:drasi-config-store-redb"]
 

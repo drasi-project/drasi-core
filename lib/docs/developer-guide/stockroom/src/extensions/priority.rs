@@ -94,6 +94,10 @@ impl Factory for ReorderPriorityFactory {
             configuration: serde_json::from_value(request.configuration.clone())?,
             products: BTreeMap::new(),
             reorders: BTreeMap::new(),
+            scope: request.scope.as_ref().map_or_else(
+                || ("volatile".to_owned(), "volatile".to_owned()),
+                |scope| (scope.instance_id.clone(), scope.graph_id.clone()),
+            ),
             identity: None,
             sequence: 0,
         };
@@ -118,6 +122,9 @@ struct ReorderPriority {
     products: BTreeMap<String, Stock>,
     /// The Reorder nodes the model has published, by SKU.
     reorders: BTreeMap<String, Reorder>,
+    /// The instance and graph the model runs in, which scope its output's
+    /// numbering.
+    scope: (String, String),
     /// The output's identity, with the incarnation of the first start.
     identity: Option<GraphProducerIdentity>,
     sequence: u64,
@@ -147,8 +154,8 @@ impl PluginComponent for ReorderPriority {
     async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
         if self.identity.is_none() {
             self.identity = Some(GraphProducerIdentity::volatile(
-                "volatile".to_owned(),
-                "volatile".to_owned(),
+                self.scope.0.clone(),
+                self.scope.1.clone(),
                 self.descriptor.id().clone(),
                 self.configuration.stream.clone(),
                 context.output_incarnation(&PortId::output())?,

@@ -11,8 +11,8 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{
     wire::{CreateRequest, DeclareRequest},
-    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
-    PluginService, ServiceBindings,
+    Capabilities, Component, ControlSender, CreatedComponent, CredentialRequest, CredentialService,
+    Factory, FactoryMetadata, HostServices, PluginComponent, PluginService, ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -69,13 +69,21 @@ impl Configuration {
 pub(crate) struct ReorderSummaryFactory;
 
 impl Factory for ReorderSummaryFactory {
-    /// A service has no data ports.
+    /// A service has no data ports. It can take credentials from an
+    /// identity provider, when its definition names one.
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
             role: ComponentRole::Service,
             ports: Vec::new(),
             ..FactoryMetadata::source(REORDER_SUMMARY, &schema())
         }
+        .with_capabilities(Capabilities {
+            services: HostServices {
+                credentials: true,
+                ..HostServices::default()
+            },
+            ..Capabilities::default()
+        })
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -95,11 +103,12 @@ impl Factory for ReorderSummaryFactory {
         &self,
         request: &CreateRequest,
         _control: ControlSender,
-        _services: ServiceBindings,
+        services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
         let summary = ReorderSummary {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: Configuration::parse(&request.configuration)?,
+            credentials: services.credentials,
             reported: None,
             running: false,
         };
@@ -111,6 +120,8 @@ impl Factory for ReorderSummaryFactory {
 struct ReorderSummary {
     descriptor: ComponentDescriptor,
     configuration: Configuration,
+    /// The credential service, when the definition names an identity.
+    credentials: Option<CredentialService>,
     /// The count last reported; kept in the object, because a pause or stop
     /// can drop the `run` future.
     reported: Option<usize>,
@@ -151,6 +162,11 @@ impl PluginService for ReorderSummary {
     /// Runs until the graph stops it; the graph drops this future at a pause
     /// or stop and calls `run` again when the service resumes or restarts.
     async fn run(&mut self) -> anyhow::Result<()> {
+        if let (Some(service), None) = (&self.credentials, self.reported) {
+            let request = CredentialRequest::new().with("hostname", "warehouse.internal");
+            let (username, _token) = service.request(request).await?.try_into_auth_pair()?;
+            println!("Reporting to warehouse.internal as {username}.");
+        }
         loop {
             let text = tokio::fs::read_to_string(&self.configuration.path)
                 .await

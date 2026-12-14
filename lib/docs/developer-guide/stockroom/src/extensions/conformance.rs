@@ -1,15 +1,17 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The plugin SDK's conformance kit run against Stockroom's reorder notifier
-//! and secret store.
+//! The plugin SDK's conformance kit run against Stockroom's reorder notifier,
+//! secret store and identity provider.
 
 use super::notifier::ReorderNotifierFactory;
 use drasi_plugin_sdk::contracts::{
     ComponentId, FingerprintChange, GraphChangeCodec, InputBinding, InputEnvelope, OutputEndpoint,
     PortId, StreamId,
 };
-use drasi_plugin_sdk::testing::{secret_store_conformance, ReactionConformance, ReactionProbe};
+use drasi_plugin_sdk::testing::{
+    identity_conformance, secret_store_conformance, ReactionConformance, ReactionProbe,
+};
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -142,5 +144,20 @@ async fn secrets_file_passes_secret_store_conformance() -> anyhow::Result<()> {
         &[("inventory-password", Some("stockroom-secret")), ("absent", None)],
     )
     .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warehouse_identity_passes_identity_conformance() -> anyhow::Result<()> {
+    let request = drasi_plugin_sdk::CredentialRequest::new().with("hostname", "warehouse.internal");
+    let credentials = identity_conformance(
+        super::plugin()?,
+        super::identity::WAREHOUSE_IDENTITY,
+        json!({"token": "stockroom-token"}),
+        request,
+    )
+    .await?;
+    let (username, _token) = credentials.try_into_auth_pair()?;
+    anyhow::ensure!(username == "stockroom", "unexpected user {username}");
+    Ok(())
 }
 // ANCHOR_END: conformance-suite

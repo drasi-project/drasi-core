@@ -6,7 +6,8 @@
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec, OutputEnvelope, PortId, StreamId,
+    definition::RecordNamespace, ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec,
+    OutputEnvelope, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::types::models::{
@@ -18,7 +19,11 @@ use drasi_plugin_sdk::{
     PluginSource, ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 const WAREHOUSE_FEED: &str = "stockroom/warehouse-feed";
 
@@ -97,6 +102,8 @@ pub(crate) struct WarehouseFeedFactory;
 impl Factory for WarehouseFeedFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(WAREHOUSE_FEED, &schema())
+            // Each Product node is keyed by this component's ID and the SKU.
+            .with_record_namespace(RecordNamespace::ComponentId)
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -153,6 +160,14 @@ pub(super) async fn read_products(
         .filter(|product| warehouse.is_none_or(|warehouse| warehouse == product.warehouse))
         .map(|product| (product.sku.clone(), product))
         .collect())
+}
+
+/// The time of a read, in Unix epoch milliseconds: the effective time of the
+/// changes the read finds.
+pub(super) fn read_time() -> anyhow::Result<u64> {
+    Ok(u64::try_from(
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis(),
+    )?)
 }
 
 /// The Product node of `product`, identified by the source `namespace` and
@@ -227,7 +242,7 @@ impl PluginSource for WarehouseFeed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         anyhow::ensure!(self.running, "the warehouse feed is not running");
         loop {
-            let changes = self.read_changes().await;
+            let changes = self.read_changes().await?;
             if !changes.is_empty() {
                 self.sequence += 1;
                 let envelope = GraphChangeCodec::encode_changes(
@@ -253,7 +268,7 @@ impl WarehouseFeed {
     /// Reads the file and returns the changes since the last read. A file
     /// that cannot be read or parsed leaves the published products as they
     /// are, so saving a half-edited file publishes nothing.
-    async fn read_changes(&mut self) -> Vec<SourceChange> {
+    async fn read_changes(&mut self) -> anyhow::Result<Vec<SourceChange>> {
         let current = match read_products(
             &self.configuration.path,
             self.configuration.warehouse.as_deref(),
@@ -263,20 +278,23 @@ impl WarehouseFeed {
             Ok(products) => products,
             Err(error) => {
                 drasi_plugin_sdk::log::warn!("warehouse feed kept its products: {error:#}");
-                return Vec::new();
+                return Ok(Vec::new());
             }
         };
+        // The feed's records carry its component ID, the namespace its
+        // snapshot provider serves; the time is when this read happened.
         let namespace = self.descriptor.id().as_str();
-        let time = self.sequence + 1;
+        let time = read_time()?;
         let mut changes = Vec::new();
         for (sku, product) in &current {
             match self.products.get(sku) {
                 None => changes.push(SourceChange::Insert {
                     element: product_element(namespace, product, time),
                 }),
-                Some(previous) if previous != product => changes.push(SourceChange::Update {
+                // The file holds each product's full row, so a changed product
+                // replaces the old image.
+                Some(previous) if previous != product => changes.push(SourceChange::Replace {
                     element: product_element(namespace, product, time),
-                    removed_properties: Default::default(),
                 }),
                 Some(_) => {}
             }
@@ -289,6 +307,6 @@ impl WarehouseFeed {
             }
         }
         self.products = current;
-        changes
+        Ok(changes)
     }
 }

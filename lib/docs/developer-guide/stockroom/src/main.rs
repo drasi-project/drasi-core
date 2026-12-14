@@ -30,6 +30,8 @@ mod cli;
 mod connect;
 #[cfg(feature = "plugins")]
 mod extensions;
+#[cfg(all(feature = "plugins", feature = "persistence"))]
+mod ledger;
 #[cfg(feature = "management")]
 mod managed;
 #[cfg(feature = "plugins")]
@@ -712,7 +714,10 @@ impl Alerts {
 }
 
 // ANCHOR: late-query
-async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result<()> {
+async fn add_low_stock_count(
+    core: &DrasiLib,
+    bootstrap: bool,
+) -> anyhow::Result<watch::Receiver<ResultView>> {
     // `add_continuous_model` constructs queries with the instance's registered query factory.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
@@ -728,9 +733,52 @@ async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
-    Ok(())
+    // Print the new query's changes, labelled with its name.
+    add_display(core, query.id().clone(), "low-stock-count").await
 }
 // ANCHOR_END: late-query
+
+/// Add an `Alerts` reaction that prints `query`'s answer with `label`.
+async fn add_display(
+    core: &DrasiLib,
+    query: ComponentId,
+    label: &str,
+) -> anyhow::Result<watch::Receiver<ResultView>> {
+    let (view, reader) = watch::channel(ResultView::default());
+    let id = component_id(762);
+    let name = ComponentName::try_new(format!("{label}-display"))?;
+    let reaction = Alerts {
+        descriptor: descriptor(
+            id.clone(),
+            &[(
+                "in",
+                PortDirection::Input,
+                QueryChangeCodec::schema().descriptor().clone(),
+            )],
+        )?,
+        label: label.to_owned(),
+        view,
+        output: tokio::io::stdout(),
+        audit: false,
+        reorders: false,
+        display: true,
+    };
+    core.add_components(
+        ComponentBatch::builder()
+            .reaction(name.clone(), Box::new(reaction))
+            .connect(
+                EdgeDefinition::new(endpoint(query, "out")?, endpoint(id.clone(), "in")?),
+                Box::new(BoundedPipeConfig { capacity: 8 }),
+            )
+            .build()?,
+    )
+    .await?;
+    let display = cli::declared_component(core, &id, &name).await?;
+    tokio::time::timeout(Duration::from_secs(10), display.wait_started())
+        .await
+        .context("wait for the display's readiness")??;
+    Ok(reader)
+}
 
 async fn finish<T>(core: &DrasiLib, work: anyhow::Result<T>) -> anyhow::Result<T> {
     let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
@@ -1341,7 +1389,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
                 "stockroom webhook <plugin-library-directory> <url> (requires --features plugins)"
             );
             println!("stockroom live <plugin-library-directory> (requires --features plugins)");
-            println!("stockroom definition <definition-file> (requires --features plugins)");
+            println!("stockroom definition <definition-file> [--library <directory>] (requires --features plugins)");
             println!("stockroom chain [--no-bootstrap]");
             println!(
                 "stockroom --state <directory> [--hold-alerts] (requires --features persistence)"
@@ -1373,11 +1421,18 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         let path = args
             .next()
             .context("definition requires a definition file")?;
+        let library = match args.next().as_deref() {
+            None => None,
+            Some("--library") => Some(PathBuf::from(
+                args.next().context("--library requires a directory")?,
+            )),
+            Some(value) => anyhow::bail!("unsupported definition option {value:?}"),
+        };
         ensure!(args.next().is_none(), "unexpected additional arguments");
         #[cfg(feature = "plugins")]
-        return connect::run(Path::new(&path), &mut shutdown).await;
+        return connect::run(Path::new(&path), library.as_deref(), &mut shutdown).await;
         #[cfg(not(feature = "plugins"))]
-        anyhow::bail!("definition {path} requires --features plugins");
+        anyhow::bail!("definition {path} ({library:?}) requires --features plugins");
     }
     if mode.as_deref() == Some("--state") {
         let directory = args.next().context("--state requires a directory")?;
@@ -1485,7 +1540,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
                 health.check()?;
                 return Ok(());
             };
-            add_low_stock_count(&core, bootstrap).await?;
+            let _count = add_low_stock_count(&core, bootstrap).await?;
             println!(
                 "Added low-stock-count while low-stock had {rows} row{}.",
                 if rows == 1 { "" } else { "s" }
@@ -2335,7 +2390,22 @@ mod tests {
                     view.wait_for(|view| !view.rows().is_empty()),
                 )
                 .await??;
-                add_low_stock_count(&core, bootstrap).await
+                let mut count = add_low_stock_count(&core, bootstrap).await?;
+                // A changed row: only a count that started empty sees it as new.
+                save(&path, &inventory(2)).await?;
+                if bootstrap {
+                    tokio::time::sleep(Duration::from_millis(1000)).await;
+                    assert!(!count.has_changed()?, "the bootstrapped count changed");
+                    // The restock removes the row the count loaded at its start.
+                    save(&path, &inventory(8)).await?;
+                }
+                tokio::time::timeout(Duration::from_secs(5), count.changed()).await??;
+                let items = if bootstrap { 0 } else { 1 };
+                assert_eq!(
+                    count.borrow().rows(),
+                    [serde_json::json!({ "items": items })]
+                );
+                Ok::<_, anyhow::Error>(())
             }
             .await;
             finish(&core, work).await?;

@@ -202,6 +202,33 @@ list what each role must meet: [sources](../../components/sources/STANDARD.md),
 [continuous models](../../components/continuous-models/STANDARD.md) and
 [reactions](../../components/reactions/STANDARD.md).
 
+## Service and provider limits
+
+The bounds the host services and providers enforce. A request beyond a limit
+is refused.
+
+| Service | Limit |
+|---|---|
+| Component state (`component_state`, `ComponentState`) | Keys 256 bytes; values 1 MiB; 1,024 entries and 16 MiB per component; 1,024 mutations per commit (`drasi_contracts` `MAX_STATE_*`) |
+| Scheduled processing (`HostProcessingContext`) | Keys 256 bytes; payloads 64 KiB; 4,096 outstanding requests; 1 MiB of encoded scheduling state (`MAX_SCHEDULED_*`) |
+| Bootstrap initialization state (`BootstrapState`) | 1 through 65,536 bytes (`MAX_BOOTSTRAP_STATE_BYTES`) |
+| Source transactions | Transaction IDs 1 through 256 bytes; opaque source positions 1 through 65,536 bytes, including framing and identity (`MAX_SOURCE_POSITION_BYTES`) |
+| A transaction group | One processor and at most 256 active journals |
+| `CompositeBootstrapProvider` | 1 through 32 distinct providers (`MAX_COMPOSITE_BOOTSTRAP_PROVIDERS`); their initialization state in one record within 65,536 bytes; at most 256 distinct watermarks (`MAX_COMPOSITE_BOOTSTRAP_WATERMARKS`) |
+| Credentials (`credentials`) | A `CredentialRequest` has at most 32 properties, with keys of letters, digits, `.`, `_` and `-` (128 bytes) and values of 4,096 bytes; at most four requests per component in flight (`MAX_CREDENTIAL_REQUESTS`); each credential field 64 KiB |
+| Provider requests | Concurrent up to the factory's `max_concurrency`: 16 unless its metadata sets it, at most 64 (`MAX_PROVIDER_CONCURRENCY`); each bounded by a 30-second deadline (`PROVIDER_DEADLINE`) |
+| Secret stores | A secret name is 1 to 1,024 bytes without control characters; a `SecretValue` holds at most 64 KiB |
+
+The developer guide teaches each service:
+[component state](../../lib/docs/developer-guide/README.md#use-other-storage-services-for-their-intended-purpose),
+[bootstrap state](../../lib/docs/developer-guide/README.md#persist-external-initialization-intent),
+[combined bootstrap](../../lib/docs/developer-guide/README.md#combine-initial-data-from-multiple-inputs),
+[source transactions](../../lib/docs/developer-guide/README.md#keep-a-source-commit-together),
+[transaction groups](../../lib/docs/developer-guide/README.md#commit-a-producer-and-its-journals-together),
+[credentials](../../lib/docs/developer-guide/README.md#supply-credentials-to-a-component),
+[scheduled processing](../../lib/docs/developer-guide/README.md#choose-the-stateful-runtime-and-indexed-processing)
+and [providers](../../lib/docs/developer-guide/README.md#know-what-a-provider-is).
+
 ## Loading
 
 | Item | Value |

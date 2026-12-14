@@ -176,7 +176,6 @@ pub(super) async fn accepted_component(
     declared_component(core, &id, name).await
 }
 
-#[cfg(any(test, feature = "plugins", feature = "management"))]
 pub(super) async fn declared_component(
     core: &DrasiLib,
     id: &ComponentId,

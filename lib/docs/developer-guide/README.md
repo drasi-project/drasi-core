@@ -36,7 +36,7 @@ Follow the main Stockroom path first; sections marked **Alternative** or
 | File lessons, beginning with `cargo run --locked` | Changing facts, queries, views and composition | The input file; processing is rebuilt |
 | `--features persistence -- --state ...` in Part III | SQLite capture, query storage, retained alerts and saved reorders | Processing and reaction completion in the same state directory |
 | `--features management -- managed ...` in Part IV | Graph definitions, factories and revisioned configuration | Configuration; this variant rebuilds its memory query from the file |
-| `--features plugins -- definition ...` in Chapter 9 and Part V | Plugins configured in a graph definition, and plugins Stockroom writes | The external system's own data; processing is rebuilt |
+| `--features plugins -- ...` in Chapters 5, 9 and 18 and Part V | Loading plugins, plugins configured in a graph definition, and plugins Stockroom writes | The external system's own data; processing is rebuilt |
 
 Read Parts I and II in order to build and operate an application. Continue with
 Part III when it must survive a restart, Part IV when it needs saved
@@ -122,7 +122,9 @@ event-driven workflows.
 
 Keep Stockroom running while you edit an inventory file. You will lower a
 product's quantity, see it enter the low-stock view, and restock it to make
-the alert disappear. You control the input by editing and saving that file.
+the alert disappear. You control the input by editing and saving that file. At
+the end of this chapter you will have Stockroom running from your own copy of
+the starter and answering your edits.
 
 #### Copy and run the starter
 
@@ -139,10 +141,8 @@ If you already have this edition locally, use that checkout instead.
 Keep the book and its `stockroom` folder together with the matching library
 revision; a different branch or a registry package is not a substitute.
 
-The book does not install a different library version for you. Build plugin libraries
-from the same revision as the host application; shared-library interfaces and
-record encodings must agree. These development APIs are not a promise of
-compatibility with earlier binaries or saved formats.
+Build plugin libraries from the same revision as the host application;
+shared-library interfaces and record encodings must agree.
 
 The final directory name **`drasi-core`** is significant: the supplied Cargo
 paths expect it beside your application. The [starter project](stockroom)
@@ -175,6 +175,7 @@ Your copy contains these lesson files:
 
 ```text
 stockroom/
+  .gitignore
   Cargo.toml
   Cargo.lock
   rust-toolchain.toml
@@ -186,20 +187,32 @@ stockroom/
   http-restock.json
   destination.json
   webhook_receiver.py
+  connect.yaml  feed.yaml  notify.yaml  priority.yaml  snapshot.yaml
+  summary.yaml  secrets.yaml  identity.yaml  tracked.yaml  current.yaml
+  stored.yaml
   src/
     main.rs
     cli.rs
     network.rs
+    connect.rs
     persistence.rs
     managed.rs
+    ledger.rs
+    extensions/
+  plugin/
   tests/
     cli.rs
 ```
 
-Begin with `inventory.json` and `src/main.rs`. The plugin-integration and recovery lessons use `src/network.rs`,
-`src/persistence.rs`, and `src/managed.rs`. `src/cli.rs` owns terminal signals,
-concise error reporting, and key generation. Cargo features select the optional
-integration and storage dependencies.
+Begin with `inventory.json` and `src/main.rs`. The plugin-loading lessons of
+Chapters 5 and 18 use `src/network.rs`. Chapter 9 and Part V run the YAML
+graph definitions through `src/connect.rs`. Part III uses `src/persistence.rs`
+and Part IV `src/managed.rs`. Stockroom's own plugin, written in Part V, is in
+`src/extensions/`, and `plugin/` packages it as a loadable library
+(Chapter 25); `src/ledger.rs` is its index provider, which a host links
+(Chapter 24). `src/cli.rs` owns terminal signals, concise error reporting,
+and key generation. Cargo features select the optional integration and storage
+dependencies.
 
 #### Build prerequisites
 
@@ -344,8 +357,8 @@ Stockroom runs its queries through the continuous query plugin
 Every application that runs queries registers the plugin's query factory with
 `with_query_factory`, `register_query_factory` or pipeline `query_factory`.
 The [query plugin guide](../../../components/continuous-models/query/README.md)
-shows both static plugin registration and dynamic loading. Both paths reuse
-the same Core evaluator and shared query implementation.
+shows both static plugin registration and dynamic loading. Both paths run
+the same query implementation, with the evaluator in the `drasi-core` crate.
 
 Use an existing component when it supports your integration. The small
 file source makes the first exercise self-contained; Chapter 5 replaces it
@@ -353,9 +366,7 @@ with a packaged HTTP source and adds an SSE notification reaction without writin
 network handlers.
 
 The [complete source](stockroom/src/main.rs) and its adjacent modules form the
-running companion for all four parts of the book. Source excerpts are checked
-against that code; illustrative alternatives are separately marked and
-compile-checked with their surrounding types. Its
+running companion for all five parts of the book. Its
 memory-backed processing state and small file source are starting points:
 storage providers and source and reaction plugins support persistent state and
 other external systems.
@@ -520,7 +531,9 @@ minimum. Restock only the first product and predict which row remains.
 
 Stockroom needs to distinguish a product changing from a different product
 arriving. In this chapter, the input becomes a property graph with stable
-identities, explicit update semantics, and source time.
+identities, explicit update semantics, and source time. At the end of this
+chapter you will know how Stockroom's source turns each saved file into
+inserts, replacements and deletions of stable elements.
 
 #### Describe entities, not query results
 
@@ -573,8 +586,13 @@ fn metadata(sku: &str, time: u64) -> ElementMetadata {
 
 The element's identity is the pair **dataset namespace, element ID**, held in
 `ElementReference`'s `namespace` and `element_id` fields. The namespace names a
-set of data, not the UUID or editable name of a running component.
-`inventory/bolts` and `catalog/bolts` are different elements. The `"Product"`
+set of data, never a component's editable name. An application source such
+as Stockroom's file source chooses a dataset name, `inventory`. A source
+plugin such as the PostgreSQL or HTTP source uses its component ID, the stable
+UUID that renaming does not change ([Chapter 20](#publish-changes-from-next));
+the gRPC source takes the namespace each change it receives carries. Either
+way, `inventory/bolts` and
+`catalog/bolts` are different elements. The `"Product"`
 label describes the element's type; it does not identify an individual
 product. A mutable property such as a display name is usually a poor element ID.
 Renaming the `inventory` component leaves the `"inventory"` dataset namespace
@@ -698,10 +716,10 @@ properties. That does not turn partial knowledge into a producer-authoritative
 full image. Whether those fields suffice for a query or another subscriber is a separate
 question.
 
-The standard graph encoding preserves rich values, but enum tags can normalize:
-canonical nonnegative integers use `Unsigned`, while negative integers use
-`Signed`. This preserves numeric meaning; it is not a promise to preserve the
-input language's integer variant. JSON remains a presentation boundary.
+The standard graph encoding preserves rich values and their numeric meaning,
+but not always the integer variant: a nonnegative integer you send as a signed
+integer may come back as an unsigned one, with the same value. JSON remains a
+presentation boundary.
 
 Several operations in one envelope are processed together by the receiving
 contract, but collection alone is not proof of a database commit. A complete
@@ -862,7 +880,9 @@ query can maintain rather than approximations of the desired answer.
 
 The first query finds individual low-stock products. Extend that answer to
 warehouse totals, joined catalog data, and conditions that depend on time.
-These are changes to the maintained calculation, not new polling loops.
+These are changes to the maintained calculation, not new polling loops. At the
+end of this chapter you will have run queries that total, join and wait, each
+maintained as the file changes.
 
 #### Think in changing answer sets
 
@@ -1111,9 +1131,11 @@ turns answer differences into a correct application view.
 ### 4. Maintain an application view
 
 The application must distinguish two equal-looking rows, retract results that
-stop matching, and avoid confusing a current snapshot with a live subscription.
-Stockroom's in-memory result view is enough for a disposable display, provided
-those rules are explicit.
+stop matching, and avoid confusing a current snapshot with a live
+subscription. Stockroom's in-memory result view is enough for a disposable
+display, provided those rules are explicit. At the end of this chapter you
+will have a keyed view that follows the query exactly, a reaction that acts on
+each change, and tests that check both.
 
 #### Choose the reaction for the job
 
@@ -1448,11 +1470,13 @@ provides an asynchronous live stream; a snapshot input adds the starting point.
 
 ### 5. Compose a processing pipeline
 
-Connect Stockroom to external producers and subscribers using plugins,
-and see what happens when a destination fails. Then add a processing step
-before the query, declare what each component guarantees so the graph can
-check connections, normalize real input, expand records, and perform work that
-is not itself a query.
+Connect Stockroom to external producers and subscribers using plugins, and see
+what happens when a destination fails. Then add a processing step before the
+query, declare what each component guarantees so the graph can check
+connections, normalize real input, expand records, and perform work that is
+not itself a query. At the end of this chapter Stockroom will take input over
+HTTP, notify a webhook, check every connection before data flows, and chain
+one query from another.
 
 #### Connect existing plugins
 
@@ -1529,7 +1553,10 @@ path:
 trusted library -> plugin factory -> validated specification -> ComponentBatch
 ```
 
-`drasi_host_sdk::plugins::load` supplies the factory. Its
+The **Host SDK** (`drasi-host-sdk`) is the library a host application uses to
+load plugins and give them the services they need.
+`drasi_host_sdk::plugins::load` loads a trusted plugin library and supplies its
+factories. A factory's
 `specification` method validates configuration and supplies the component's
 ports and schemas. Stockroom connects the source's graph-change output to the
 query, then fans the query's output out to its local view and the SSE reaction.
@@ -1543,7 +1570,7 @@ change-data-capture (CDC) sources instead detect committed database changes.
 SQLite captures writes through its source-owned connection; PostgreSQL and MySQL
 use replication protocols. These are different capture boundaries, not
 interchangeable SQL APIs. [Chapter 9](#9-connect-external-systems) follows a
-PostgreSQL table, and Part III uses the SQLite handle.
+PostgreSQL table, and Part III writes through the SQLite source's REST API.
 The plugin catalogue lists each database's
 [setup and qualification](../../../docs/reference/plugins.md#database-setup)
 and what each source
@@ -1803,21 +1830,20 @@ needs storage and a defined completion boundary.
 
 #### Use component roles deliberately
 
-The graph supports five kinds of work:
+The graph supports five kinds of work, the five execution roles of
+`ComponentRole`:
 
 | Role | Processing contract |
 |---|---|
 | Source | `EnvelopeSource` produces envelopes |
 | Continuous model | `ContinuousModel` consumes an envelope and produces zero or more outputs |
-| Continuous model used as a query | Maintains results; its descriptor identifies its semantic kind as `ContinuousQuery` |
 | Reaction | `EnvelopeReaction` accepts or handles input without data outputs |
 | Service | `Service` runs an activity with no data ports |
 | Bootstrap provider | `BootstrapProvider` serves snapshots on bootstrap outputs and has no data ports; see [Chapter 11](#connect-a-bootstrap-provider) |
 
-These are the five execution roles of `ComponentRole`: Source, ContinuousModel,
-Reaction, Service and BootstrapProvider. ContinuousQuery is a semantic kind of continuous model,
-not another role. All implement `Component` for description and
-lifecycle. Several complete pipelines can coexist in one instance. A pipeline can also
+A query is a continuous model that maintains results: its descriptor names its
+semantic kind, `ContinuousQuery`, which is not another role. All roles
+implement `Component` for description and lifecycle. Several complete pipelines can coexist in one instance. A pipeline can also
 contain no query at all: normalization, routing, and custom calculations do
 not require inventing query text.
 
@@ -1905,7 +1931,7 @@ The graph checks each data edge when it binds it:
 |---|---|
 | Nothing | Anything |
 | `outputIdentity(volatile)` | A volatile or durable identity |
-| `restartableOutput` | `restartableOutput`, or a connection that provides `persistence`, such as a persistent QoS channel, which keeps what the producer sent |
+| `restartableOutput` | `restartableOutput`, or a connection that provides `persistence`, such as a persistent QoS channel ([Chapter 6](#select-a-transport-policy)), a journal that keeps what the producer sent |
 | `exactlyOnceDelivery` | A durable identity, and `replay`, by the output itself or by a replaying pipe between them |
 
 The connection counts as well as the producer. A persistent query requires
@@ -1939,11 +1965,14 @@ before any data flows:
 
 ```text
 Starting Stockroom for low-stock. Press Ctrl-C to stop.
-Stockroom: component 'alerts' failed: the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)`
+Stockroom: component 'alerts' failed: the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)` …
 ```
 
-Some runs print only the start report, without this cause; that is a
-[known issue](../computation-graph-remaining-work.md#cw-141).
+The message ends with a short bracketed code naming the rule in the library's
+source. Depending on timing, the failure reaches `start` first, and Stockroom
+prints the start report instead: `Stockroom: start Stockroom: components: …`,
+with the same cause or with only each component's state. Chapter 8 shows how to
+[inspect the failed component](#start-with-state-then-inspect-history).
 
 The in-memory query's output identity is volatile, which cannot support
 exactly-once delivery. Require
@@ -2007,7 +2036,10 @@ adds a second query, `low-stock-count`, while `low-stock` is already running:
 
 <!-- excerpt: stockroom/src/main.rs#late-query -->
 ```rust
-async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result<()> {
+async fn add_low_stock_count(
+    core: &DrasiLib,
+    bootstrap: bool,
+) -> anyhow::Result<watch::Receiver<ResultView>> {
     // `add_continuous_model` constructs queries with the instance's registered query factory.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
@@ -2023,7 +2055,8 @@ async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
-    Ok(())
+    // Print the new query's changes, labelled with its name.
+    add_display(core, query.id().clone(), "low-stock-count").await
 }
 ```
 
@@ -2032,25 +2065,41 @@ Stockroom builds `low-stock` directly, so this lesson registers the reference
 factory first. `with_input_by_name` connects `low-stock`'s output to the new
 query's input. With bootstrap enabled, it also connects `low-stock`'s
 `snapshot` output to the new query's `bootstrap` input. `wait_started` returns
-after the new query has loaded that snapshot and is running.
+after the new query has loaded that snapshot and is running. `add_display`
+then connects another `Alerts` reaction to the new query, which prints each
+change to its answer with the label `low-stock-count`.
+
+A query publishes changes to its answer, not the answer it starts with, so
+the display prints nothing until the count changes. (A reaction that must show
+the current answer as soon as it connects declares a snapshot input;
+[Chapter 12](#recover-a-keyed-view-at-every-start) shows how.)
 
 **Try it.** Run `cargo run --locked -- chain`, then lower a quantity below its
 minimum and save. As soon as `low-stock` has a row, Stockroom adds the second
-query and prints its first answer:
+query:
 
 ```text
 low-stock: [{"quantity":3,"sku":"bolts"}]
 Added low-stock-count while low-stock had 1 row.
-low-stock-count: [{"items":1}]
 ```
 
-The new query counted a row that already existed; no change was needed. Stop
-Stockroom and run `cargo run --locked -- chain --no-bootstrap`. The file still
-holds the low quantity, so the second query is added right after startup, and
-this time it starts empty:
+Lower the quantity again, to 2. `low-stock` changes its row, but the count
+does not change, so only `low-stock` prints. The new query already counted
+the row, which it loaded from `low-stock`'s snapshot. Restock the product to 8:
 
 ```text
-low-stock-count: []
+low-stock: []
+low-stock-count: [{"items":0}]
+```
+
+The count falls from 1 to 0. Stop Stockroom, set the quantity back to 3, and run
+`cargo run --locked -- chain --no-bootstrap`. The file holds the low
+quantity, so the second query is added right after startup, and this time it
+starts empty. Lower the quantity to 2:
+
+```text
+low-stock: [{"quantity":2,"sku":"bolts"}]
+low-stock-count: [{"items":1}]
 ```
 
 Without the bootstrap edge, the new query sees only changes made after it
@@ -2069,17 +2118,10 @@ their output cursor while the live pipe is already bound, and the downstream
 query skips the output that cursor covers. A persistent downstream query
 cannot bootstrap from a volatile upstream.
 
-After a restart, a volatile downstream query keeps its view and resumes from
-its pipe when the pipe skipped nothing while it was stopped (a restart that a
-configuration change makes keeps the pipe on); otherwise it loads a fresh
-snapshot of the upstream's answer. A persistent downstream query takes no fresh snapshot, and on
-this path nothing replays the upstream output it had received but not yet
-committed. An abrupt stop can therefore lose that output. The downstream query
-detects the loss when the next upstream output arrives, fails with
-`graph input logical progress has a gap`, and fails the same way after every
-restart. AutoReset does not repair it, because the gap is found while
-processing rather than at startup. Keep a chained query volatile when it must
-survive an abrupt stop. Choose `enable_bootstrap(false)` for future-only input.
+Choose `enable_bootstrap(false)` for future-only input. What a chained
+query does after a restart depends on whether it is persistent;
+[Chapter 11](#choose-where-a-querys-initial-data-comes-from) explains it once
+Part III has introduced persistent queries.
 
 Data connections form a directed acyclic graph. Control relationships, covered
 in Chapter 7, carry readiness signals separately from the acyclic data path.
@@ -2176,10 +2218,7 @@ The input selector names the **immediate connected producer**, not the namespace
 inside its records. The example above applies when `inventory/out` connects
 directly to the query. After `inventory -> audit -> query`, select `audit` (and
 its output port when needed), even though the records still name `inventory`.
-API-owned source helpers map back to the declared ordinary input alias. The
-host derives this scope from trusted port/stream bindings; it is not supplied
-by arbitrary record metadata. Direct evaluator calls without an explicit input
-scope retain namespace-based behavior.
+The graph takes the producer from the connection, never from the records.
 The `nodes` and `relations` lists describe input subscription interests; they are
 not a general-purpose filter installed on every pipe. Apply the query's
 `MATCH`/`WHERE` predicates or a deliberately chosen continuous model for data selection,
@@ -2210,9 +2249,8 @@ cannot in general be mapped without knowing what came before, so that `update`
 rule is skipped (a debug diagnostic is logged) rather than failing; explicit
 rules that produce `Insert`, `Replace` or `Delete` can still run. A missing
 selection or unmatched rule produces no mapped event, while a malformed change or
-a failing configured expression is still an error. The domain API's `Future` notification is scheduled control, not a fifth
-ordinary element mutation. Such controls pass through rather than being mapped.
-Use an event mapper for
+a failing configured expression is still an error. Scheduling controls, such
+as a query's `Future` notification, pass through unmapped. Use an event mapper for
 reshaping each event. If you need a *maintained* derived dataset (retracting
 outputs that stop matching a filter, or re-keying outputs), that is a different,
 stateful component: the
@@ -2286,23 +2324,9 @@ finite graph account for outstanding scheduled work. Persist both schedules
 and their completion when timers must recover. A wall-clock alarm held only in
 a Rust field is volatile.
 
-For recoverable **non-query work**, negotiate `scheduled_processing`
-alongside indexed processing, committed input progress and wakeups. Use
-`HostProcessingContext` to request, replace or cancel work, then claim and
-explicitly complete due work. `processing.scheduling().wakeup_source()` connects
-the existing graph wakeup hook. Requests, state and retained output commit
-together; only committed deadlines become visible. Incarnation tokens reject
-stale completion after replacement or cancellation.
-
-The qualified standalone profile uses atomic persistent RocksDB and persistent
-checkpoints; memory/no-op and non-atomic bundles reject this capability.
-Keys are bounded to 256 bytes, payloads to 64 KiB, outstanding requests to 4,096,
-and encoded scheduling state to 1 MiB. A committed completion does not make
-external delivery exactly once. The
-[SDK scheduling guide](../../../components/plugin-sdk/README.md)
-and [real delayed-emission fixture](../../../components/host-sdk/tests/fixtures/scheduling_fixture.rs)
-show the complete service contract. Query temporal functions already use the
-shared committed wakeup policy; they do not require this optional capability.
+A wakeup whose schedule must survive a restart needs persistent state, which
+Part III introduces; [Chapter 22](#choose-the-stateful-runtime-and-indexed-processing)
+shows the scheduling service a continuous model plugin uses for it.
 
 A `Service` can run a periodic health activity without data ports.
 Its `run` future must yield, and its pause/stop hooks must account for any
@@ -2319,9 +2343,11 @@ share capacity and ordering.
 
 ### 6. Control flow, ordering, and memory
 
-Stockroom works while every component is fast. Now consider a burst of inventory
-updates, a quiet catalog, or an alert reaction that slows down. Queue and ordering
-choices determine what the application does under those conditions.
+Stockroom works while every component is fast. Now consider a burst of
+inventory updates, a quiet catalog, or an alert reaction that slows down.
+Queue and ordering choices determine what the application does under those
+conditions. At the end of this chapter you will be able to size Stockroom's
+pipes, choose a transport and ordering policy, and merge two sources by time.
 
 #### Size one concrete path
 
@@ -2566,7 +2592,9 @@ Stockroom understandable when input or subscribers stop behaving ideally.
 
 An embedded runtime is part of the application's lifetime. Stockroom needs to
 know when it is usable, stop without abandoning ownership, and distinguish an
-idle source from a damaged component.
+idle source from a damaged component. At the end of this chapter you will know
+what each lifecycle call does to Stockroom's components and how to start and
+stop them without losing ownership.
 
 #### Follow an object from creation to disposal
 
@@ -2657,7 +2685,7 @@ Each hook receives a context describing the call:
 | `deadline()` | When the graph stops waiting; reaching it does not undo work already done |
 | `StopContext::mode()` | `StopMode::Drain` for ordinary stops, shutdown and updates: finish in-flight work, then join workers. `StopMode::Abort` when the object has been quarantined, for example after it panicked: cancel promptly, then join |
 | `DisposeContext::reason()` | `Shutdown`, `Removal`, `Replacement` or `InitializationFailure` |
-| `DisposeContext::intent()` | `StateIntent::Erase` when the component is removed, otherwise `StateIntent::Preserve` |
+| `DisposeContext::intent()` | `StateIntent::Erase` when the component is removed or an update resets its state, otherwise `StateIntent::Preserve` |
 
 A slow hook should watch its token, for example in `tokio::select!`, and
 return when it is cancelled. The token belongs to the graph operation that
@@ -2789,8 +2817,11 @@ current observations or the failure monitor for continuing health checks.
 A valid declaration can be accepted before all of its dependencies are usable.
 Inspect the component's observed state and the running topology when readiness
 does not arrive: check source and resource availability as well as port
-connections. Repair the missing dependency while preserving auto-start settings
-and explicit stops. Reserve retries for failures classified as retryable, rather
+connections. Then supply what is missing, such as the `low-stock` query a
+reaction waits for, and leave the rest alone: a waiting component starts by
+itself once its dependency is usable, unless you set it not to start
+automatically or stopped it explicitly, and supplying the dependency does not
+change either choice. Retry only failures classified as retryable, rather
 than treating every unready component as a failed constructor.
 
 An empty graph and an unconnected declaration are valid starting points.
@@ -2888,7 +2919,7 @@ that cannot undo an external action already performed.
 | `ComponentHandle::stop` or `DrasiLib::stop` | Stop processing and keep the initialized objects for a later start |
 | `DrasiLib::shutdown` | Stop and dispose every object with `DisposeReason::Shutdown`, preserving saved state; this instance cannot restart |
 | Standalone graph `dispose` | Release graph-owned resources after its run/cleanup boundary |
-| Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_continuous_model_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
+| Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_continuous_model_by_name(name)`, `remove_reaction_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
 
 An explicit stop is respected rather than waited out. A component whose
 producer was explicitly stopped waits for it: its start reports it as blocked,
@@ -2906,8 +2937,9 @@ of the same resource.
 
 A producer may still need its progress owner while draining.
 The runtime keeps that owner and its read capabilities alive until producer cleanup
-finishes. For example, stopping SQLite closes new HTTP admission but drains
-already accepted requests through its existing worker. Cancelling a stop waiter
+finishes. For example, stopping a source with its own HTTP endpoint, such as the
+SQLite source of Chapter 10, closes new requests but drains the ones it already
+accepted through its existing worker. Cancelling a stop waiter
 does not abandon the accepted stop operation or authorize a replacement owner.
 Unrelated cleanup remains independent; a failed producer is not permission to
 retire the owners it still needs.
@@ -3026,8 +3058,9 @@ both recovery and live replacement possible.
 When Stockroom stops producing the alerts you expect, first find where
 processing stopped. Drasi reports the state of the running graph directly, so
 start with its inspection APIs instead of keeping your own copy of that state.
-This chapter then sets up logging, traces and metrics, and shows how to measure
-progress.
+This chapter then sets up logging, traces and metrics, and shows how to
+measure progress. At the end of this chapter you will be able to find where
+Stockroom stopped, read its logs, and export its traces and metrics.
 
 #### Diagnose a real failure
 
@@ -3038,7 +3071,7 @@ it:
 |---|---|---|
 | `invalid inventory JSON` / `duplicate record key` | File parsing | Correct the file. A startup error needs a restart; a later bad save keeps the last valid state |
 | `normalize mode requires --features normalize` | Build configuration | Rerun with the lesson's feature enabled |
-| `load trusted native library ...` | Plugin loading | Build the named package and pass the directory that contains it |
+| `load trusted library ...` | Plugin loading | Build the named package and pass the directory that contains it |
 | Address already in use during plugin startup | Resource acquisition | Release or reconfigure the conflicting listener; inspect the failed component rather than assuming the query failed |
 | `wait for component '...' readiness` / `deadline has elapsed` | Incomplete startup | Read the missing connection or dependency named in the message; for query readiness, inspect bootstrap progress |
 | `component 'webhook' is retrying: ...` | Outgoing delivery, transient failure | The component has not failed: the graph keeps the change and retries it. Restore the receiver; Stockroom prints `component 'webhook' recovered` after the next successful delivery |
@@ -3051,6 +3084,22 @@ it:
 
 [Handle delivery failures](#handle-delivery-failures) explains which delivery
 failures the graph retries and which stop a reaction.
+
+**Try it.** Run `cargo run --locked`, then delete the last `]` from
+`inventory.json` and save. Stockroom keeps running, and the message names the
+file and the parsing step, not the graph:
+
+```text
+inventory.json: invalid inventory JSON: EOF while parsing a list at line 8 column 0. Keeping the last valid state; retrying.
+```
+
+The query still holds the last valid inventory. Restore the `]`, lower the
+quantity to 3 and save:
+
+```text
+inventory.json is valid again; watching for changes.
+low-stock: [{"quantity":3,"sku":"bolts"}]
+```
 
 For lifecycle detail, run `RUST_LOG=info cargo run --locked`. An empty result is
 not a failure: a product above its minimum produces no low-stock row. The tests
@@ -3297,7 +3346,9 @@ label the message.
 
 Your application can read the captured history.
 `DrasiLib::subscribe_component_logs_by_name` (or `_by_id`) returns a
-component's most recent messages, up to 100, together with a live receiver. Its
+component's most recent messages, up to a
+[per-component limit](../../../docs/reference/telemetry.md#logs), together
+with a live receiver. Its
 first argument is the component's kind, a `ComponentSemanticKind`, or a
 `ComponentRole` whose kind it is. A continuous query's kind is
 `ComponentSemanticKind::ContinuousQuery`. In Stockroom, use `ComponentSemanticKind::ContinuousQuery`
@@ -3336,13 +3387,13 @@ variables, such as `TELEMETRY_PROFILE`, configure the example, not `DrasiLib`.
 A host sets up telemetry in six steps:
 
 1. **Add dependencies.** Enable the `otel-context` feature of `drasi-lib`, and
-   use the OpenTelemetry versions it is built against: `opentelemetry`,
-   `opentelemetry_sdk`, and `opentelemetry-otlp` 0.33.1, and
-   `tracing-opentelemetry` 0.34.0. For metrics, add a recorder for the
-   `metrics` 0.24 facade, such as `metrics-exporter-prometheus` 0.17. The
-   example's [manifest](../../../examples/lib/observability/Cargo.toml) lists a working
-   set. A host that exports only metrics needs neither OpenTelemetry nor the
-   feature.
+   use the `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp` and
+   `tracing-opentelemetry` versions it is built against. For metrics, add a
+   recorder for the `metrics` facade, such as `metrics-exporter-prometheus`.
+   The example's [manifest](../../../examples/lib/observability/Cargo.toml)
+   lists a working set, and the [telemetry reference](../../../docs/reference/telemetry.md)
+   the settings. A host that exports only metrics needs neither OpenTelemetry
+   nor the feature.
 2. **Create the exporters.** Build an OpenTelemetry `SdkTracerProvider` with
    your span exporter and service name. Create the metrics recorder and wrap it
    in one `MetricRegistrationContext`, shared by every instance that uses that
@@ -3431,8 +3482,8 @@ An input that the query filters out advances input progress but not output
 progress. Queries that are not ready, are stopped, or do not support progress
 are left out, never reported as zero. A terminal graph or a failed read returns
 an error; report that error rather than a zero or an earlier sample. Drasi
-Server can export these values for you; see
-[Configure Drasi Server telemetry](#configure-drasi-server-telemetry).
+Server can export these values for you; see its
+[telemetry reference](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/docs/telemetry-configuration.md).
 
 Progress alone does not show that a workload has finished. To show that a
 finite workload is complete:
@@ -3613,16 +3664,22 @@ these three integrations and Stockroom's own plugin, which Part V writes.
 Linking a plugin needs only its crate in `Cargo.toml`; the starter's `plugins`
 feature selects them.
 
-The builder takes the factories and the definition:
+The builder takes the factories and the definition. `stockroom` is Stockroom's
+own plugin, which Part V writes; until then, read it as one more linked
+plugin:
 
 <!-- excerpt: stockroom/src/connect.rs#connect-builder -->
 ```rust
-async fn build(definition: GraphDefinition) -> anyhow::Result<DrasiLib> {
-    let plugins = provider_plugins()?;
+async fn build(
+    definition: GraphDefinition,
+    stockroom: Arc<PluginLibrary>,
+) -> anyhow::Result<DrasiLib> {
+    let factories = factories(&stockroom)?;
+    let plugins = provider_plugins(stockroom)?;
     Ok(DrasiLib::builder()
         .with_id("stockroom")
         .with_component_logging(crate::component_logging()?)
-        .with_component_factories(factories()?)
+        .with_component_factories(factories)
         .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
         .with_management_resources(resources(&plugins)?)
         // The same name and settings give a component the same ID in
@@ -3634,9 +3691,14 @@ async fn build(definition: GraphDefinition) -> anyhow::Result<DrasiLib> {
 }
 ```
 
+`provider_plugins` collects the plugins that supply providers rather than
+components: index stores, secret stores and identity providers. A provider
+registry, passed with `with_provider_registry`, lets a definition name those
+providers by kind; [Chapter 24](#24-write-services-and-providers) writes one.
 `with_management_resources` supplies the standard resources a definition can
 use, such as the in-memory store that holds the query's state. The Host SDK's
-`HostManagementResources` provides them.
+`HostManagementResources` provides them, built by `resources(&plugins)` from
+the same plugins.
 
 `with_predictable_component_ids(true)` is there for the source. The PostgreSQL
 source keeps a replication slot in the database, named from its component ID,
@@ -3726,8 +3788,9 @@ receiver, and remove the container with `podman stop stockroom-postgres`.
 The source's slot is **managed**: the source creates it on its first start and
 keeps it across restarts. While Stockroom is stopped, the slot retains the
 database's write-ahead log, so when you no longer need a source on a database
-you keep, remove it with erase, which drops its slot
-([Choose removal semantics](#choose-removal-semantics)). The
+you keep, remove the source: every removal erases what a component owns, so
+the source drops its slot
+([Follow an object from creation to disposal](#follow-an-object-from-creation-to-disposal)). The
 [source's configuration](../../../components/sources/postgres/CONFIGURATION.md#slots)
 explains slot ownership and the
 [server prerequisites](../../../components/sources/postgres/CONFIGURATION.md#server-prerequisites)
@@ -3790,59 +3853,13 @@ then follow its storage, bootstrap, replay, and completion boundaries through
 the next chapters. The same `inventory.json` remains your input; the application
 adds SQLite capture, persistent query storage, and retained alert output.
 
-#### Follow one accepted input to completed work
-
-The persistent path has several commits, not one transaction across the graph:
-
-| Boundary | What it commits or establishes | What can still be unfinished |
-|---|---|---|
-| Source database transaction | Changed products and their source-journal entry | Query processing |
-| Atomic query processing transaction | Query indexes, input checkpoint, live rows, result sequence and outbox | Forwarding to outgoing journals and subscribers |
-| Outgoing journal acceptance | A retained delivery obligation for its subscriber | Business handling |
-| Transactional reaction operation | One business mutation and its completion record | Later operations in the batch |
-| Completed reaction batch | All operations promised by that reaction | Unrelated branches or external work outside its contract |
-
-SQLite's file synchronization groups one saved snapshot's mutations in a known
-database commit. The source emits **one complete transaction envelope** containing
-ordinary graph operations plus completeness metadata. The receiving query is
-explicitly transaction-enabled with matching limits, so it does not publish a
-half-applied source group. A snapshot load or arbitrary envelope batch does not
-acquire that guarantee simply by containing several rows.
-
-For one query input, processing proceeds in this order:
-
-```text
-source commit and retained input
-  -> atomic query commit
-  -> publish query results and committed QuerySourceProgress
-  -> forward output to every required branch
-  -> delivery-completion callback (downstream acceptance, not business completion)
-  -> finish any continuations belonging to this same input
-  -> optional graph handled-input progress and upstream Handled acknowledgement
-```
-
-Query committed progress can be visible before output forwarding finishes.
-The graph's upstream delivery acknowledgement cannot pass unfinished forwarding
-or continuations. A crash after query commit therefore replays retained output,
-not the business calculation; journal replay receipts resolve a handoff whose
-acceptance was recorded but whose confirmation was lost.
-Downstream subscribers have their own concurrent handling/acknowledgement path.
-Their work may finish before or after the producer receives an acceptance; that
-acceptance does not itself prove their business completion.
-
-These are owner-specific boundaries. They do not provide a universal mapping
-from arbitrary source counters to every output. To reason about final completion,
-first establish a finite accepted-input cut, stop new producers, account for
-scheduled work, and use the actual owners' progress/completion evidence. The
-held-alert capstone supplies a concrete controlled boundary; quiet output alone
-does not.
-
 ### 10. Make query state durable
 
 Stockroom can rebuild its current inventory from the file, but that does not
 restore query history, scheduled work, or unfinished alerts. This chapter adds
 persistent query state; the following chapters protect input and output across
-recovery.
+recovery. At the end of this chapter Stockroom will keep its query state in
+RocksDB and reopen it after a restart.
 
 All bindings in this part use `INSTANCE`, defined in `persistence.rs` as
 `"stockroom-persistent"`, and `GRAPH`, `ComponentBatch::GRAPH_ID`, the identity
@@ -3860,23 +3877,40 @@ cargo run --locked --features persistence -- --state ./state/stockroom
 
 This feature builds SQLite and RocksDB and needs the native-build tools listed
 in Chapter 1. The first build is longer; later runs reuse it.
-Wait for readiness, change quantity to 3, and save. You will see:
+Stockroom reports what it restored and then waits:
+
+```text
+Starting persistent Stockroom in ./state/stockroom.
+Saved reorders: []
+No pending alerts in the output journal at open.
+Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
+```
+
+Change quantity to 3 and save. The query's low-stock row reaches the alert
+reaction, which saves it as a reorder:
 
 ```text
 Saved reorder changes through query sequence 1.
 Saved reorders: [{"sku":"bolts","quantity":3}]
-low-stock: [{"quantity":3,"sku":"bolts"}]
 ```
 
 Use Ctrl-C, then run the **same command with the same directory** again.
-The application restores the low-stock answer before applying further file
-changes. If the outgoing journal has no outstanding deliveries, it reports
-`No pending alerts in the output journal at open.` It remains ready for edits rather
-than waiting for an event that may never arrive.
+The query reopens its saved state, and the reaction reports the reorder it
+saved: `Saved reorders: [{"sku":"bolts","quantity":3}]`. The outgoing journal
+has no outstanding deliveries, so Stockroom reports
+`No pending alerts in the output journal at open.` and waits for edits rather
+than for an event that may never arrive.
 
-Restock the product while the application is stopped, then restart it. The
-file synchronization step compares against the saved database rows, submits
-the changed quantity, and retracts the low-stock result.
+Use Ctrl-C, restock the product to 8 while the application is stopped, then
+restart it. The file synchronization step compares the file with the saved
+database rows and submits the changed quantity. The query still holds the
+low-stock row from before the restart, so it retracts it, and the reaction
+removes the reorder:
+
+```text
+Saved reorder changes through query sequence 2.
+Saved reorders: []
+```
 
 **Lifecycle check.** While this persistent lesson is applying an edit, press
 Ctrl-C. Its signal receiver remains owned while admitted work completes, and
@@ -3996,6 +4030,11 @@ let inventory = InventoryClient {
     token: token.clone(),
 };
 ```
+
+The source's `source_progress` dependency names its **port view**: the
+graph's record of the positions the source's subscribers have saved. The
+source resumes from it after a restart, and
+[Chapter 11](#subscribe-restart-and-catch-up) shows how subscribers share it.
 
 The application talks to the source through a small client for the SQL
 endpoint:
@@ -4164,11 +4203,8 @@ bootstrap and retained source transactions. Keep those owners together when
 adapting it. Replacing only the file lesson's query provider would leave its
 volatile source sequence and comparison state unrecoverable.
 
-For directly constructed queries, bind the stable enclosing scope before
-registration or activation:
-
-The running query combines scope, transaction mode and the bound
-progress owner. `limits` is the same `SourceTransactionLimits` used
+Stockroom constructs its persistent query directly. The running query
+combines scope, transaction mode and the bound progress owner. `limits` is the same `SourceTransactionLimits` used
 by SQLite; the source's paired bootstrap and progress bindings are explained in
 [Chapter 11](#follow-stockrooms-sqlite-source).
 
@@ -4282,23 +4318,6 @@ evidence.
 
 After assembling the relevant owners, add an explicit requirement:
 
-The requirement's `subscriber` field names one boundary component and all inputs
-contributing to it;
-it does not silently enroll unrelated branches as required subscribers.
-
-| Guarantee | Required evidence at that boundary |
-|---|---|
-| Acceptance | Success returned upstream protects the input for the selected scope |
-| Replay | Accepted input can reach this boundary again after interruption |
-| CommittedProcessing | Participating state, input progress and output commit together |
-| Publication | Committed output reaches recoverable storage before its owner releases it |
-
-For example, a persistent query followed by a volatile outgoing pipe cannot
-satisfy process-restart Publication. A memory-only input path cannot establish
-process-restart acceptance merely because the query's own indexes are durable.
-These are assertions over the constructed contracts, not switches that install
-the missing services.
-
 <!-- illustration: recovery-requirement -->
 ```rust
 let requirement = RecoveryRequirement {
@@ -4316,8 +4335,24 @@ let requirement = RecoveryRequirement {
 };
 ```
 
-Pass it to the batch's `require_recovery`. The first in-memory Stockroom does
-not satisfy this requirement. The runtime checks the constructed contracts
+Pass it to the batch's `require_recovery`. Its `subscriber` field names one
+boundary component and all inputs contributing to it; it does not enroll
+unrelated branches as required subscribers.
+
+| Guarantee | Required evidence at that boundary |
+|---|---|
+| Acceptance | Success returned upstream protects the input for the selected scope |
+| Replay | Accepted input can reach this boundary again after interruption |
+| CommittedProcessing | Participating state, input progress and output commit together |
+| Publication | Committed output reaches recoverable storage before its owner releases it |
+
+For example, a persistent query followed by a volatile outgoing pipe cannot
+satisfy process-restart Publication. A memory-only input path cannot establish
+process-restart acceptance merely because the query's own indexes are durable.
+These are assertions over the constructed contracts, not switches that install
+the missing services.
+
+The first in-memory Stockroom does not satisfy this requirement. The runtime checks the constructed contracts
 and storage along the selected path. Supply the journals, checkpoint writers,
 and retry logic before asserting their guarantees; unknown evidence fails the
 stronger requirement.
@@ -4327,8 +4362,7 @@ stronger requirement.
 A component's own durable key/value state uses the component state service
 ([`ComponentState`](../../src/graph/component/state.rs); plugins reach
 it as `HostServices.component_state`). It is scoped to one component, stored in
-an index provider, and bounded (256-byte keys, 1 MiB values, 1,024 entries,
-16 MiB, 1,024 mutations per commit). Each commit is atomic, and a source's state
+an index provider, and [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits). Each commit is atomic, and a source's state
 can commit together with the input it admits. Erasing disposal deletes it. Use
 it for small private state such as projection or cursor data, not as a general
 multi-component store.
@@ -4359,7 +4393,9 @@ Stockroom's file source begins with the current file. A source with separate
 snapshot and live-change interfaces needs a coordinated boundary when loading
 initial inventory: a database dump followed by a subscription can miss changes
 made between the two, and applying both the dump and those changes can apply a
-change twice.
+change twice. At the end of this chapter you will know how a query takes its
+initial data from a snapshot and hands over to live changes without a gap or a
+duplicate.
 
 **Bootstrap** is that initial load together with its **handover** to live or
 replayed input. The component serving the snapshot also reports its **handover
@@ -4531,19 +4567,18 @@ low-stock: [{"quantity":2,"sku":"bolts"}]
 `low-stock` answers as before. The new subscriber on its output took its own
 snapshot, and `low-stock` was neither restarted nor asked to send its earlier
 output again. Chapter 18's
-[live destination](#add-a-new-alert-destination-while-running) does the same
-for a reaction that subscribes to a running query.
+[live webhook](#add-a-new-alert-destination-while-running) also subscribes to
+a running query without restarting it; it receives changes only.
 
 **Restart.** A persistent query that completed its bootstrap takes no fresh
 snapshot when it restarts. It sends a *resume* request, with the state it saved,
 to each producer that returned state. The producer restores that handover, such
 as a paired source's live boundary, and completes without records; replay then
 continues after the saved checkpoints. A volatile query instead rebuilds its
-view from a fresh snapshot, including removals made while it was stopped,
-unless its pipes skipped nothing while it was stopped (a restart that a
-configuration change makes keeps them on): a restarted volatile query that
-kept its view then resumes from them. The
-table in
+view from a fresh snapshot, including removals made while it was stopped.
+If its pipes skipped nothing while it was stopped, it keeps its view and
+resumes from them instead; that happens when a configuration change restarts
+it, because such a restart keeps its pipes on. The table in
 [Establish the handover before consuming rows](#establish-the-handover-before-consuming-rows)
 lists every starting state.
 
@@ -4556,14 +4591,8 @@ if it does not start again. When a persistent query
 returns behind its source, its bootstrap request carries a **catch-up** request:
 the position it saved. A database source with a paired provider answers from
 its own history, on the returning query's bootstrap edge, while the other
-subscribers carry on:
-
-| Source | How a returning subscriber catches up |
-|---|---|
-| PostgreSQL | Reads a temporary copy of the source's replication slot; the source's own stream is untouched |
-| MySQL | Opens a second, finite binlog reader at the saved position |
-| SQL Server | Reads the CDC change tables on its own connection |
-| SQLite | Reads the source's journal a page at a time, between the source's other work |
+subscribers carry on; the plugin catalogue lists
+[how each database source does it](../../../docs/reference/plugins.md#catch-up-and-stopped-history).
 
 A source that can only re-read its single live stream rewinds that stream
 instead. Every other subscriber's pipe drops the changes it already delivered,
@@ -4578,16 +4607,8 @@ While every subscriber of a source is stopped, nothing confirms the source's
 history. The source then keeps its history only up to its configured limit and
 releases the oldest beyond it, so a stopped application cannot fill the
 database's disk; a query that returns behind the released history takes a new
-snapshot or fails, as above.
-The limit is each source's own:
-PostgreSQL [`stoppedHistoryLimitBytes`](../../../components/sources/postgres/CONFIGURATION.md)
-(WAL behind the server's WAL end, 1 GiB by default),
-SQLite [`stoppedHistoryLimitBytes`](../../../components/sources/sqlite/CONFIGURATION.md)
-(journal bytes, by default up to `maxJournalBytes`; a full journal retires its
-oldest transactions), MySQL the server's binlog expiry
-([`binlog_expire_logs_seconds`](../../../components/sources/mysql/CONFIGURATION.md))
-and SQL Server its
-[CDC cleanup retention](../../../components/sources/mssql/CONFIGURATION.md).
+snapshot or fails, as above. The limit is each source's own setting, listed
+in the [plugin catalogue](../../../docs/reference/plugins.md#catch-up-and-stopped-history).
 
 **Check catch-up at binding.** A query that saves its progress must be able to
 catch up. When its source can neither replay its history to that query nor
@@ -4620,9 +4641,21 @@ as the boundary, so output covered by the snapshot is skipped. If the upstream's
 results do not become ready in time, the session fails. A persistent query
 cannot bootstrap from a volatile upstream query. One query can bootstrap from a
 relaying source and an upstream query together; it reads their sessions in
-turn. A persistent downstream query gets no replay of upstream output after a
-restart; [Chain maintained outputs](#chain-maintained-outputs) explains the
-consequence. The query builder connects these edges itself when bootstrap is enabled,
+turn.
+
+After a restart, a volatile downstream query loads a fresh snapshot of the
+upstream's answer. If its pipe skipped nothing while it was stopped, it keeps
+its view and resumes from the pipe instead; that happens when a configuration
+change restarts it, because such a restart keeps its pipes on. A persistent
+downstream query takes no fresh snapshot, and nothing replays the upstream
+output it had received but not yet committed, so an abrupt stop can lose that
+output. The downstream query detects the loss when the next upstream output
+arrives, fails with `graph input logical progress has a gap`, and fails the
+same way after every restart. AutoReset does not repair it, because the gap is
+found while processing rather than at startup. Keep a chained query volatile
+when it must survive an abrupt stop.
+
+The query builder connects these edges itself when bootstrap is enabled,
 the query has no local provider, and an input component has a bootstrap output,
 as in [Chain maintained outputs](#chain-maintained-outputs), where Stockroom's
 `chain` lesson shows a query subscribing late with and without its bootstrap edge.
@@ -4838,8 +4871,8 @@ with the watermarks and completed marker.
 
 For Stockroom, the bytes might identify a database subscription and its
 snapshot boundary. Validate the recovered identity against the configured
-database before reusing it. The state is bounded initialization metadata,
-1 through 65,536 bytes, not an unrestricted application store.
+database before reusing it. The state is small, [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits)
+initialization metadata, not an unrestricted application store.
 
 Initialization metadata survives an explicit query reset so the provider can
 reuse or release external state coherently. Deprovision removes it.
@@ -4959,14 +4992,14 @@ A query can combine provider objects instead: build a
 `CompositeBootstrapProvider::new(instance, graph, query, providers)` and attach
 it as the query's `bootstrap` resource. The composite:
 
-- takes 1 through 32 distinct provider objects with distinct resource IDs;
-  children that read query progress must share the query's one progress owner;
+- takes distinct provider objects with distinct resource IDs, up to a
+  [limit](../../../docs/reference/plugin-interface.md#service-and-provider-limits); children that read query progress must share the query's
+  one progress owner;
 - streams the children in order without collecting their snapshots;
 - stores each child's initialization state under its resource ID in one
-  versioned record within the 65,536-byte bound, so keep the order and
-  membership stable;
-- commits the combined completion state and at most 256 distinct watermarks in
-  the query's transaction;
+  versioned record, so keep the order and membership stable;
+- commits the combined completion state and watermarks in the query's
+  transaction;
 - reports the strongest preparation outcome (`ResetRequired`, then
   `RefreshVolatile`, then `Ready`); after any other outcome than `Ready`, it
   stops and rearms every child, including those that returned `Ready`, before
@@ -4986,8 +5019,10 @@ cleanup. The query then starts from a recoverable boundary.
 ### 12. Retain input and replay output
 
 Protect the intervals before a query accepts inventory and after it commits an
-alert. The goal is not merely to have data somewhere on disk, but to know which
-owner remains responsible for each unfinished handoff.
+alert. The goal is not merely to have data somewhere on disk, but to know
+which owner remains responsible for each unfinished handoff. At the end of
+this chapter you will know how Stockroom retains its input and replays its
+query's output after a restart.
 
 Stockroom's running persistent path retains input in the SQLite source
 and output in a QoS journal. This chapter explains its outgoing connection,
@@ -5183,10 +5218,7 @@ submission is refused until a subscriber catches up:
 
 <!-- illustration: channel-definition -->
 ```rust
-fn channel_definition(
-    stream: &str,
-    subscriber: &str,
-) -> anyhow::Result<QosChannelDefinition> {
+fn channel_definition(stream: &str) -> anyhow::Result<QosChannelDefinition> {
     Ok(QosChannelDefinition {
         stream: StreamId::try_new(stream)?,
         capacity: NonZeroUsize::new(32).expect("positive capacity"),
@@ -5207,7 +5239,7 @@ Open the input channel with producer admission:
 <!-- illustration: source-admission -->
 ```rust
 let incoming = QosChannel::persistent_with_recovery(
-    channel_definition("inventory/out", "low-stock")?,
+    channel_definition("inventory/out")?,
     provider.create_indexes(GRAPH, &component_id(768)).await?,
     codec()?,
     "inventory",
@@ -5231,9 +5263,9 @@ The instance scope must match the application's stable identity.
 The persistent companion uses its own constant for that scope.
 Declare/provide this input resource and select its subscriber pipe exactly as for
 the output journal above. Admission receipts identify client submissions;
-replay receipts identify the immediate persistent producer's output. The two modes
-cannot coexist on one channel. Disabled is the default, and reopening must retain
-the selected recovery contract.
+replay receipts identify the immediate persistent producer's output. A channel
+has one recovery mode, `Admission`, `Replay` or `Disabled` (the default), and
+must be reopened with the same mode.
 
 A source exposing this service returns it from `EnvelopeSource::admission`.
 The graph services its bounded mailbox; it does not also call `next` to publish
@@ -5357,7 +5389,8 @@ An application reaction that keeps a view of a query declares a **snapshot
 input**: wrap its constructor in `drasi_lib::application::snapshot_input` and
 declare the reaction (`kind: application`) with the query as its input. At
 every start DrasiLib reads the query's current contents, as it does for a
-plugin reaction, and delivers them first: one envelope per input stream, on
+plugin reaction that declares snapshot inputs
+([Chapter 21](#keep-current-results-from-a-starting-state)), and delivers them first: one envelope per input stream, on
 the reaction's `bootstrap` port, holding the input's whole contents. The
 reaction replaces what it holds for that input with it. It then receives only
 the changes that content does not already cover.
@@ -5384,7 +5417,9 @@ an alert; the next chapter makes "handled" mean something durable.
 
 An alert is not finished merely because it left a queue. Stockroom may update
 application state or request replenishment from another system. Those two
-destinations need different completion contracts.
+destinations need different completion contracts. At the end of this chapter
+Stockroom will save each reorder and its completion in one transaction, and
+you will know what a remote effect needs as well.
 
 #### Resume at the first unfinished operation
 
@@ -5507,8 +5542,9 @@ the retained alert is handled.
 Stored view versions and handled positions are validated. Per-record state
 without a matching enumeration index continues to process and recover, while
 the display reports that the full view is unavailable. It is never presented
-as an empty saved view. Complete enumeration of such a store requires a planned
-migration; use fresh directories for these exercises and preserve existing data.
+as an empty saved view. Listing every reorder in such a store needs a matching
+enumeration index; use fresh directories for these exercises and preserve
+existing data.
 
 #### Commit local business state with completion
 
@@ -5631,7 +5667,6 @@ if runner.recovery_required() {
 runner.deliver_transactional(&input, &SaveReorder).await?;
 let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
 println!("Saved reorder changes through query sequence {sequence}.");
-print_saved_reorders(&mut runner).await?;
 self.completed.send_replace(sequence);
 ```
 
@@ -5760,7 +5795,9 @@ unfinished work rather than acknowledging past it.
 Suppose a warehouse transfer decrements one bin and increments another in one
 database commit. Stockroom should not publish a misleading intermediate total.
 This chapter distinguishes a source transaction, a processing transaction, and
-a shared producer/journal commit.
+a shared producer/journal commit. At the end of this chapter you will know how
+a source transaction reaches the query whole, and how several steps commit
+together.
 
 #### Observe the source transaction in Stockroom
 
@@ -5821,9 +5858,9 @@ while waiting for source rows; a check on the next `push` cannot notice a
 source that stalls forever. A rejected change poisons the entire assembly,
 including its previously accepted prefix.
 
-Transaction IDs contain 1 through 256 bytes; opaque source positions contain
-1 through 65,536 bytes. The byte limit includes framing, identity, and position,
-not just row payloads.
+Transaction IDs and opaque source positions have
+[size limits](../../../docs/reference/plugin-interface.md#service-and-provider-limits) that include framing and identity, not just row
+payloads.
 
 #### Configure the receiving query
 
@@ -5931,8 +5968,8 @@ while waiting. Producer state, input progress, retained output, and participatin
 journal appends then commit together. Subsequent forwarding uses those committed
 receipts instead of appending again.
 
-A group has one processor and at most 256 active journals. Only the
-participating journals join its commit; separate-store branches keep their
+A group has one processor and a [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits) number of active journals.
+Only the participating journals join its commit; separate-store branches keep their
 own handoff protocols.
 
 Quiescing a healthy producer allows its journals to keep draining. Interrupting
@@ -5941,8 +5978,8 @@ and reconstruction. Subscriber acknowledgement and retirement leases prevent
 rebind from exposing half-finished progress changes.
 
 **Boundary:** a shared commit covers the local producer and participating
-journals. Cross-instance delivery, external effects, subscriber visibility, and
-existing-store migration remain separate responsibilities.
+journals. Cross-instance delivery, external effects and subscriber visibility
+remain separate responsibilities.
 
 **Summary.** Preserve the boundary that matters: one known source commit, one
 linear processing transaction, or one producer/journal transaction. None implies
@@ -5951,9 +5988,11 @@ both input consistency and unfinished output.
 
 ### 15. Capstone: a recoverable Stockroom
 
-Complete the application by recovering an alert that was committed and delivered
-to retained storage but never handled. This is the critical interval a simple
-"save query rows and restart" design misses.
+Complete the application by recovering an alert that was committed and
+delivered to retained storage but never handled. This is the critical interval
+a simple "save query rows and restart" design misses. At the end of this
+chapter you will have restarted Stockroom with an alert pending and seen it
+handled exactly once.
 
 #### Run the complete retained application
 
@@ -5986,22 +6025,22 @@ Keep the same directory and leave the file unchanged. Before delivery resumes,
 the application reports:
 
 ```text
-Restored low-stock: [{"quantity":3,"sku":"bolts"}]
 Saved reorders: []
 Pending alerts in the output journal at open: 1.
 ```
 
-The retained output then reaches `DeliveryRunner`. `SaveReorder` commits its
-state and completion:
+No reorder is saved yet, but the journal holds one alert. The query committed
+its low-stock row before the interruption, and the journal kept the output the
+reaction had not handled. The retained output then reaches `DeliveryRunner`.
+`SaveReorder` commits its state and completion:
 
 ```text
 Saved reorder changes through query sequence 1.
 Saved reorders: [{"sku":"bolts","quantity":3}]
 ```
 
-The file synchronization step finds no new product changes to submit. The
-query's restored row and the saved reorder are separate observations, which
-is why the startup report can show one before the other exists.
+The file synchronization step finds no new product changes to submit: the
+alert came from the journal, not from a second run of the query.
 
 Stop and reopen once more. With the journal already handled, the application
 prints `No pending alerts in the output journal at open.` and waits for new
@@ -6013,6 +6052,53 @@ This is a controlled interrupted-handling and reconstruction exercise, not
 a simulation of disk loss, every crash instruction, or every network failure.
 It performs no remote replenishment request. An external destination still
 needs the confirmation protocol from Chapter 13.
+
+#### Follow one accepted input to completed work
+
+The persistent path has several commits, not one transaction across the graph:
+
+| Boundary | What it commits or establishes | What can still be unfinished |
+|---|---|---|
+| Source database transaction | Changed products and their source-journal entry | Query processing |
+| Atomic query processing transaction | Query indexes, input checkpoint, live rows, result sequence and outbox | Forwarding to outgoing journals and subscribers |
+| Outgoing journal acceptance | A retained delivery obligation for its subscriber | Business handling |
+| Transactional reaction operation | One business mutation and its completion record | Later operations in the batch |
+| Completed reaction batch | All operations promised by that reaction | Unrelated branches or external work outside its contract |
+
+SQLite's file synchronization groups one saved snapshot's mutations in a known
+database commit. The source emits **one complete transaction envelope** containing
+ordinary graph operations plus completeness metadata. The receiving query is
+explicitly transaction-enabled with matching limits, so it does not publish a
+half-applied source group. A snapshot load or arbitrary envelope batch does not
+acquire that guarantee simply by containing several rows.
+
+For one query input, processing proceeds in this order:
+
+```text
+source commit and retained input
+  -> atomic query commit
+  -> publish query results and committed QuerySourceProgress
+  -> forward output to every required branch
+  -> delivery-completion callback (downstream acceptance, not business completion)
+  -> finish any continuations belonging to this same input
+  -> optional graph handled-input progress and upstream Handled acknowledgement
+```
+
+Query committed progress can be visible before output forwarding finishes.
+The graph's upstream delivery acknowledgement cannot pass unfinished forwarding
+or continuations. A crash after query commit therefore replays retained output,
+not the business calculation; journal replay receipts resolve a handoff whose
+acceptance was recorded but whose confirmation was lost.
+Downstream subscribers have their own concurrent handling/acknowledgement path.
+Their work may finish before or after the producer receives an acceptance; that
+acceptance does not itself prove their business completion.
+
+These are owner-specific boundaries. They do not provide a universal mapping
+from arbitrary source counters to every output. To reason about final completion,
+first establish a finite accepted-input cut, stop new producers, account for
+scheduled work, and use the actual owners' progress/completion evidence. The
+held alert in this chapter supplies a concrete controlled boundary; quiet
+output alone does not.
 
 #### Explain every successful return
 
@@ -6104,8 +6190,8 @@ recipes, and protected configuration persistence.
 
 Use separate processes when their failure boundary is required, not as a
 substitute for those contracts. There is no general graph-wide transaction,
-automatic exactly-once external effect, unlimited replay window, automatic
-state migration, or distributed active-active runtime.
+automatic exactly-once external effect, unlimited replay window, or
+distributed active-active runtime.
 
 **Summary.** Stockroom is recoverable when every accepted input and committed
 output remains owned until its promised boundary completes. That principle
@@ -6120,7 +6206,9 @@ It is the basis for extending the application without weakening its guarantees.
 The first Stockroom constructs Rust objects directly. Deployment requires a
 reproducible recipe: which implementation, which configuration, and which
 resources should create each object. Refactor those choices without changing
-the application's data contracts.
+the application's data contracts. At the end of this chapter Stockroom's
+components will be created by factories from specifications, with identities
+the library assigns.
 
 #### Follow the factory-backed Stockroom
 
@@ -6437,10 +6525,11 @@ Use a published provider, such as the file secret store
 (`drasi-secret-store-file`, kind `drasi.file/secret-store`), or write one with
 `drasi-plugin-sdk` and link it into the application
 ([Chapter 24](#24-write-services-and-providers)). The example below uses the
-file secret store and `warehouse_identity_plugin`, the identity provider that
-[Write an identity provider](#write-an-identity-provider) defines; it requires
-`drasi-host-sdk` and `drasi-secret-store-file`, and the starter's development
-dependencies compile-check it.
+file secret store and `stockroom/warehouse-identity`, an identity provider
+from Stockroom's own plugin; read it as any published identity provider until
+[Write an identity provider](#write-an-identity-provider) writes it. It
+requires `drasi-host-sdk` and `drasi-secret-store-file`, and the starter's
+development dependencies compile-check it.
 
 Register the plugins statically, construct named provider instances, and give
 the resulting resolver to the managed host:
@@ -6459,7 +6548,7 @@ registry.register_plugin(PluginLibrary::from_definition(
     drasi_secret_store_file::plugin()?,
 )?)?;
 registry.register_plugin(PluginLibrary::from_definition(
-    warehouse_identity_plugin()?,
+    crate::extensions::plugin()?,
 )?)?;
 let resources = HostManagementResources::new(
     &registry,
@@ -6564,8 +6653,8 @@ let request = drasi_plugin_sdk::CredentialRequest::new()
 let (username, token) = service.request(request).await?.try_into_auth_pair()?;
 ```
 
-A request has at most 32 properties, and at most four requests per component
-are in flight. The host caches nothing, so every request reaches the provider;
+Requests are [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits) in size and in how many one component has in
+flight. The host caches nothing, so every request reaches the provider;
 a provider that issues tokens owns their cache. Outside the activation a
 request fails with `CredentialErrorKind::Closed`. `try_into_auth_pair` refuses
 certificate credentials with `UnsupportedCredentials`, so a component without
@@ -6591,7 +6680,9 @@ definitions rather than a collection of opaque Rust objects.
 
 Processing state lets Stockroom recover its data. Saved desired configuration
 lets the host reconstruct the application that owns that data, including
-definitions that were accepted but failed to start.
+definitions that were accepted but failed to start. At the end of this chapter
+Stockroom will save its configuration in an encrypted store and restore it at
+the next start.
 
 Every initialized `DrasiLib` owns its accepted configuration, including the first
 in-memory Stockroom. The default private memory store forgets that configuration
@@ -6893,7 +6984,9 @@ merge or preview can carry one-time directives (`ApplyOptions::directives`):
 `Directive::Replace` recreates the named components even if they are
 unchanged, `Directive::Restart` restarts them without rebuilding them, and
 `Directive::Retire` authorizes abandoning the work of the recovery domains the
-request removes (Chapter 18).
+request removes: the sets of owners whose saved progress, state and output
+must stay consistent with each other
+([Chapter 18](#preserve-recovery-domains)).
 
 Before it commits anything, the configuration owner checks that the proposed
 configuration can work. Each kind publishes four capability lists: what every
@@ -6950,7 +7043,8 @@ updated and removed, the plan of each update, and its directives. The store
 writes it to its journal in the same commit as the new revision, so each
 revision has exactly one entry, and `configuration_changes(after_revision)`
 returns the entries after a revision. A request that changes nothing keeps
-its revision. The memory store keeps the latest 1,024 entries; the redb store
+its revision. The memory store keeps only the latest entries
+([how many](../../../docs/reference/managed-configuration.md#the-configuration-change-journal)); the redb store
 keeps all of them. To act on configuration changes inside the graph, add the
 `drasi.lib/configuration-changes` source. It reads the journal, keeps no copy
 of the configuration, and publishes each change as one change set numbered
@@ -7191,8 +7285,10 @@ lifecycle remain explicit application responsibilities.
 ### 18. Change a running application
 
 Stockroom needs a new alert destination while inventory continues to arrive.
-Plan the change around component generations, dependency ownership, and retained
-work rather than simply replacing an object in a map.
+Plan the change around component generations, dependency ownership, and
+retained work rather than simply replacing an object in a map. At the end of
+this chapter you will have added a webhook to a running Stockroom and know how
+to change, restart and remove its components safely.
 
 #### Add a new alert destination while running
 
@@ -7524,10 +7620,9 @@ plans each subscriber that keeps state as `Recreate` with `Rebootstrap` (or
 takes a starting state as `Recreate` with `Preserve`, all the way downstream,
 across isolation boundaries too. A subscriber that takes changes only, such as
 a reaction writing to an external system, follows the rebuilt component from
-the rebuild and receives no deletions for what the rebuild dropped; give it a
-starting state when it must stay exact. Sending it the difference is
-[not yet supported](../computation-graph-remaining-work.md#cw-140), and neither
-is a [graph-wide reset protocol](../computation-graph-remaining-work.md#cw-92).
+the rebuild and receives no deletions for what the rebuild dropped, and
+nothing resets such subscribers across the graph; give it a starting state when
+it must stay exact.
 
 #### Restart a component without replacing its definition
 
@@ -7656,10 +7751,12 @@ domain from the real bindings; do not construct it by matching directory names.
 
 The application does **not** build a public “proof object.” The management
 transition holds the real owners while it commits desired configuration and then
-reloads authoritative store state. Known changed state retires the held guards;
-known unchanged state resumes them. An unreadable/uncertain store retains the
-transition. Do not immediately restart old owners on an error: resolve the same
-request and let management establish which definition is authoritative.
+reloads authoritative store state. If the store shows the new definition, the
+old paths stay retired. If it shows the old definition, they resume. If the
+store cannot be read, or its state is uncertain, the transition stays held, and
+the old paths neither resume nor retire. Do not restart old owners on an error:
+resolve the same request and let management establish which definition is
+authoritative.
 
 If alerts still owes output 7, normal retirement rejects the pending domain.
 Resume/retry only after confirmed rejection and completed transition cleanup;
@@ -7734,11 +7831,13 @@ reset, and permanent retirement are different decisions.
 
 ### 19. Package and isolate extensions
 
-Stockroom's components can remain Rust code linked into the application,
-be packaged as dynamic plugin libraries, or run in independently hosted
-instances. Choose the boundary for deployment and failure isolation, not merely
-for code organization. This chapter loads plugin libraries, verifies them, and
-runs components in separate processes; Part V writes plugins.
+Stockroom's components can remain Rust code linked into the application, be
+packaged as dynamic plugin libraries, or run in independently hosted
+instances. Choose the boundary for deployment and failure isolation, not
+merely for code organization. This chapter loads plugin libraries, verifies
+them, and runs components in separate processes; Part V writes plugins. At the
+end of this chapter you will know how to load plugin libraries a host can
+trust and how to run components in a separate process.
 
 #### Load trusted code at the host
 
@@ -7867,59 +7966,20 @@ node to a source's `bootstrap` input or to one query as its local provider, and
 a paired one only to the source it pairs with
 ([Choose where a query's initial data comes from](#choose-where-a-querys-initial-data-comes-from)).
 
-Stockroom uses the SQLite source through its Rust handle in Part III. A
-separately loaded SQLite source accepts writes only through its own REST API;
-`DrasiLib` provides no general SQL API. A running source that publishes its
+Stockroom writes to the SQLite source through its REST API in Part III. A
+linked SQLite source also offers a Rust handle; a separately loaded one accepts
+writes only through its REST API. `DrasiLib` provides no general SQL API. A running source that publishes its
 data schema exposes it through `DrasiLib::get_source_schema_by_name` and
 `graph_schema`.
 
-<a id="server-host-progress-metrics"></a>
-
 #### Configure Drasi Server telemetry
 
-**Drasi Server configuration, not embedded Rust configuration.** An embedding
-application installs its own recorder and exporters
-([Chapter 8](#8-observe-and-diagnose-the-application)). Drasi Server reads a
-startup-only `telemetry` section at the root of its configuration, outside
-`instances`, and applies it to every instance it runs, including
-queries:
-
-```yaml
-telemetry:
-  profile: basic
-  metrics:
-    backend: prometheus
-    prometheus:
-      path: /metrics
-```
-
-This serves metrics on Server's management listener. Server adds no
-authentication to that route, so restrict the network or place an
-authenticating proxy in front of it. To push metrics instead, select
-`backend: otlp` and set `metrics.otlp.endpoint` to a full metrics URL,
-`protocol` to `http/protobuf`, and `exportInterval` and `exportTimeout` in
-seconds (30 and 5 by default). A `tracing` endpoint exports traces of host
-operations, including spans completed inside plugins. `profile` selects
-which measurements are recorded: `off`, `basic` (the default), `debug` or
-`persistence`. `metrics.backend` defaults to `none`.
-
-OTLP export keeps Drasi's dotted metric names, and Prometheus replaces the dots
-with underscores. Counters include `drasi.query.events_processed`, gauges
-include `drasi.queue.depth`, and duration histograms such as
-`drasi.query.engine.duration` are in seconds. OTLP export also carries the
-`drasi.query.progress.sequence` gauge, whose `drasi.progress.stage` attribute
-is `input.committed` or `output.produced`; Prometheus does not export it.
-
-A root `metrics` section is a separate exporter of that progress gauge alone,
-as OTLP/HTTP JSON (`endpoint`, `exportIntervalMs` and `exportTimeoutMs`).
-Server rejects a configuration that contains both `metrics` and a `telemetry`
-section, even an empty one. With neither section, Server starts no exporter.
-
-Change telemetry by editing the configuration and restarting; there is no live
-reconfiguration API. These measurements describe processing, not completed
-business work. The Server
+Drasi Server, which hosts DrasiLib instances from a configuration file, sets
+up telemetry for every instance it runs from one startup-only `telemetry`
+section; an embedding application installs its own recorder and exporters
+instead ([Chapter 8](#8-observe-and-diagnose-the-application)). The Server
 [telemetry reference](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/docs/telemetry-configuration.md)
-covers every field, limits, credentials and shutdown behavior.
+covers its settings, metric names and exporters.
 
 #### Run components in a separate process
 
@@ -8181,8 +8241,7 @@ transaction
 transaction implements `TransactionalComponent`
 ([Chapter 14](#14-preserve-transactions)). Bootstrap providers have their own
 factory trait ([Chapter 23](#23-write-a-bootstrap-provider-plugin)), and
-services implement `PluginService`
-([Chapter 24](#24-write-services-and-providers)).
+[Chapter 24](#24-write-services-and-providers) writes a service.
 
 A component has the same six lifecycle hooks as the in-process
 components of [Chapter 7](#follow-an-object-from-creation-to-disposal), called
@@ -8362,6 +8421,8 @@ pub(crate) struct WarehouseFeedFactory;
 impl Factory for WarehouseFeedFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(WAREHOUSE_FEED, &schema())
+            // Each Product node is keyed by this component's ID and the SKU.
+            .with_record_namespace(RecordNamespace::ComponentId)
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -8397,7 +8458,11 @@ impl Factory for WarehouseFeedFactory {
 ```
 
 `FactoryMetadata::source` declares a source with one graph-change output, `out`,
-and version 1 of the implementation and its configuration. The feed keeps no
+and version 1 of the implementation and its configuration.
+`with_record_namespace(RecordNamespace::ComponentId)` states that the records
+on `out` carry the feed's component ID as their namespace, as the PostgreSQL
+and HTTP sources' records do (see [Publish changes from `next`](#publish-changes-from-next)).
+The feed keeps no
 state and owns nothing outside the graph, so `declare` returns
 `request.declaration()`, which claims nothing. Because `declare` parses the
 configuration, a bad value is refused when the definition is compiled, before
@@ -8422,7 +8487,7 @@ impl PluginSource for WarehouseFeed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         anyhow::ensure!(self.running, "the warehouse feed is not running");
         loop {
-            let changes = self.read_changes().await;
+            let changes = self.read_changes().await?;
             if !changes.is_empty() {
                 self.sequence += 1;
                 let envelope = GraphChangeCodec::encode_changes(
@@ -8445,11 +8510,19 @@ impl PluginSource for WarehouseFeed {
 ```
 
 `read_changes` reads the file and compares it with the products the feed last
-published: a new SKU becomes an `Insert`, a changed one an `Update`, and a
-missing one a `Delete`. Each element's reference is the feed's component ID and
-the SKU, so the same product always has the same identity. A file that cannot
-be read or parsed publishes nothing and leaves the feed's products as they
-were. `GraphChangeCodec::encode_changes` encodes the batch with the feed's
+published: a new SKU becomes an `Insert`, a changed one a `Replace`, and a
+missing one a `Delete`. The file holds each product's full row, so a changed
+product replaces the old image, as in
+[Chapter 2](#distinguish-inserts-patches-and-deletions). Each element's
+reference is the feed's component ID and the SKU. The component ID is the
+feed's stable identity: renaming the feed does not change it, and a
+definition gives the same component the same ID in every run, so the same
+product always has the same identity. Each change's effective time is the
+Unix epoch milliseconds of the read that found it, as for the file source in
+[Chapter 2](#supply-meaningful-time). A feed that starts again therefore
+publishes changes newer than any a persistent query has saved, and the query
+applies them. A file that cannot be read or parsed publishes nothing and
+leaves the feed's products as they were. `GraphChangeCodec::encode_changes` encodes the batch with the feed's
 stream and a sequence number that grows by one with each envelope; the graph
 adds the output's incarnation, so a feed that starts again numbers above
 everything it sent before.
@@ -8503,9 +8576,10 @@ them instead
 ([Keep background work owned](#keep-background-work-owned)).
 
 `dispose` is where a component removes what it owns. The graph asks for
-`StateIntent::Erase` only when a component is removed with erase
-([Choose removal semantics](#choose-removal-semantics)); every other disposal
-preserves. A component that owns state outside the graph, such as the
+`StateIntent::Erase` when the component is removed, or reset by an update;
+every other disposal preserves
+([Chapter 7's table](#follow-an-object-from-creation-to-disposal) lists each
+request). A component that owns state outside the graph, such as the
 PostgreSQL source's replication slots, declares `Capabilities::erases_owned_state`
 and removes that state in `dispose`, idempotently, because a failed erase is
 retried. The feed owns nothing, so it declares nothing and its `dispose`
@@ -8519,14 +8593,17 @@ All of Stockroom's factories form one plugin
 <!-- excerpt: stockroom/src/extensions/mod.rs#plugin-definition -->
 ```rust
 /// The plugin's definition: its identity, its factories, the record schemas
-/// they use, its bootstrap provider and its secret store.
+/// they use, its bootstrap provider, its secret store and its identity
+/// provider.
 pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     use std::sync::Arc;
     let factories: Vec<Arc<dyn drasi_plugin_sdk::Factory>> = vec![
         Arc::new(WarehouseFeedFactory),
         Arc::new(ReorderNotifierFactory),
         Arc::new(ReorderPriorityFactory),
+        Arc::new(StoredPriorityFactory),
         Arc::new(ReorderSummaryFactory),
+        Arc::new(ReorderListFactory),
         #[cfg(feature = "persistence")]
         Arc::new(tracked::TrackedNotifierFactory),
     ];
@@ -8537,9 +8614,10 @@ pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
         vec![Arc::new(WarehouseSnapshotFactory)],
         vec![drasi_plugin_sdk::contracts::GraphChangeCodec::schema()],
     )?
-    .with_providers(vec![drasi_plugin_sdk::ProviderFactory::SecretStore(
-        Arc::new(SecretsFileFactory),
-    )])
+    .with_providers(vec![
+        drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(SecretsFileFactory)),
+        drasi_plugin_sdk::ProviderFactory::Identity(Arc::new(identity::WarehouseIdentityFactory)),
+    ])
 }
 ```
 
@@ -8556,20 +8634,22 @@ the integrations of Chapter 9:
 <!-- excerpt: stockroom/src/connect.rs#register-stockroom-plugin -->
 ```rust
 /// Every factory a Stockroom definition can name.
-fn factories() -> anyhow::Result<FactoryRegistry> {
+fn factories(stockroom: &PluginLibrary) -> anyhow::Result<FactoryRegistry> {
     let mut factories = FactoryRegistry::standard();
     crate::query_plugin()?.register_factories(&mut factories)?;
     register_integrations(&mut factories)?;
-    PluginLibrary::from_definition(crate::extensions::plugin()?)?
-        .register_factories(&mut factories)?;
+    stockroom.register_factories(&mut factories)?;
     Ok(factories)
 }
 ```
 
-`PluginLibrary::from_definition` takes the plugin through the Host SDK's
-loading checks, the same ones a library file passes, without building a
-separate library. [Chapter 25](#export-and-version-the-library) packages a
-plugin as a library instead.
+`stockroom` is the plugin as the Host SDK holds it, a `PluginLibrary`.
+Stockroom's `stockroom_plugin` builds it from the linked definition with
+`PluginLibrary::from_definition(crate::extensions::plugin()?)`, which takes the
+plugin through the Host SDK's loading checks, the same ones a library file
+passes, without building a separate library.
+[Chapter 25](#export-and-version-the-library) packages the same plugin as a
+library and loads it instead.
 
 #### Declare host services
 
@@ -8717,15 +8797,16 @@ source's factory publishes its configuration schema, declares the instance's
 claims purely from its configuration and builds the component without doing
 I/O; the graph fills in derived settings and plans updates from the schema's
 change marks. The source publishes through `next`, implements the lifecycle
-hooks and erases what it owns when it is removed with erase. Stockroom links
+hooks and erases what it owns when it is removed or reset. Stockroom links
 its plugin and loads it through the Host SDK like any other.
 
 ### 21. Write a reaction plugin
 
 At the end of this chapter Stockroom's own reaction,
 `stockroom/reorder-notifier`, appends a line to a supplier's order file for
-each low-stock change, and you will have seen how a reaction's completion and
-its failures decide what the graph does next.
+each low-stock change, and `stockroom/reorder-list` keeps a file of the
+current reorders from its starting state. You will have seen how a reaction's
+completion and its failures decide what the graph does next.
 
 #### Send reorders to the supplier's file
 
@@ -8921,6 +9002,178 @@ The `error 3:` prefix shows that the failure crossed the plugin boundary, even
 though the plugin is linked into the program
 ([Load trusted code at the host](#load-trusted-code-at-the-host)).
 
+#### Keep current results from a starting state
+
+The notifier reports changes. A reaction that keeps a query's **current**
+results, such as a view, a cache or a file that lists them, needs those
+results at every start as well, including any that were there before it
+started. It declares its input a **snapshot input**. Stockroom's
+`stockroom/reorder-list` keeps a file that lists the current reorders
+([reorder_list.rs](stockroom/src/extensions/reorder_list.rs)). Its factory
+lists the input in `Capabilities::snapshot_inputs`:
+
+<!-- excerpt: stockroom/src/extensions/reorder_list.rs#reorder-list-factory -->
+```rust
+pub(crate) struct ReorderListFactory;
+
+impl Factory for ReorderListFactory {
+    /// The `in` port is a snapshot input: the reaction keeps its current results.
+    fn metadata(&self) -> FactoryMetadata {
+        FactoryMetadata::reaction(REORDER_LIST, &schema(), ReactionCompletion::Handled)
+            .with_capabilities(Capabilities {
+                snapshot_inputs: vec![PortId::input()],
+                ..Capabilities::default()
+            })
+    }
+
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        schema()
+    }
+
+    fn declare(
+        &self,
+        request: &DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Configuration::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(Default::default()))
+    }
+
+    fn create(
+        &self,
+        request: &CreateRequest,
+        _control: ControlSender,
+        _services: ServiceBindings,
+    ) -> anyhow::Result<CreatedComponent> {
+        let list = ReorderList {
+            descriptor: self.metadata().descriptor(request.id.clone())?,
+            configuration: Configuration::parse(request.configuration.clone())?,
+            reorders: BTreeMap::new(),
+            starting: false,
+            running: false,
+        };
+        Ok(Component::Reaction(Box::new(list)).into())
+    }
+}
+```
+
+At every start the host hands the reaction its input's starting state: the
+query's current results, in one or more envelopes, through the
+`SnapshotReader` that `snapshot_reader` returns for the port. It then ends the
+starting state with `complete_starting_state`, also when the query gave none,
+and delivers only the changes after it, with no gap and no duplicate:
+
+<!-- excerpt: stockroom/src/extensions/reorder_list.rs#reorder-list-snapshot -->
+```rust
+#[async_trait]
+impl SnapshotReader for ReorderList {
+    /// One envelope of the input's current results: the first of a start
+    /// replaces what the list held.
+    async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        if !std::mem::replace(&mut self.starting, true) {
+            self.reorders.clear();
+        }
+        self.apply(&input)
+    }
+
+    /// The starting state is complete, even when the query gave none.
+    async fn complete_starting_state(&mut self, _port: &PortId) -> anyhow::Result<()> {
+        if !std::mem::replace(&mut self.starting, false) {
+            self.reorders.clear();
+        }
+        self.write().await?;
+        println!("Reorder list restored: {}.", self.count());
+        Ok(())
+    }
+}
+```
+
+The first envelope of a start replaces what the list held, later ones add to
+it, and `complete_starting_state` writes the file. A start with no starting
+state empties the list. `handle` applies each later change in the same way and
+rewrites the file:
+
+<!-- excerpt: stockroom/src/extensions/reorder_list.rs#reorder-list-handle -->
+```rust
+#[async_trait]
+impl PluginReaction for ReorderList {
+    fn snapshot_reader(&mut self, port: &PortId) -> Option<&mut dyn SnapshotReader> {
+        (port == &PortId::input()).then_some(self as &mut dyn SnapshotReader)
+    }
+
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
+    }
+
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        anyhow::ensure!(self.running, "the reorder list is not running");
+        self.apply(&input).map_err(DeliveryFailure::permanent)?;
+        self.write().await.map_err(DeliveryFailure::transient)?;
+        println!("Reorder list updated: {}.", self.count());
+        Ok(())
+    }
+}
+```
+
+A reaction that declares no snapshot input receives changes only, as the
+notifier does. It can still read a producer's current output when it needs
+it, through the `output_snapshot_reads` host service
+([Declare host services](#declare-host-services)).
+
+**Try it.** This lesson needs the `persistence` feature as well as `plugins`,
+for the RocksDB store of Part III. [current.yaml](stockroom/current.yaml)
+keeps the query on a RocksDB store, `shelf`, so its results survive a restart.
+A persistent query requires inputs it can read again after a restart, so the
+query reads the volatile feed through a `qos` pipe kept on the same store
+([Select a transport policy](#select-a-transport-policy)). These are the
+entries that differ from `notify.yaml`:
+
+```yaml
+storage:
+  shelf:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: state/shelf
+continuousModels:
+  low-stock:
+    kind: drasi.query/indexed
+    storage: shelf
+    inputs:
+      - from: inventory
+        pipe: {kind: qos, capacity: 64, storage: shelf}
+reactions:
+  reorder-list:
+    kind: stockroom/reorder-list
+    inputs: [low-stock]
+    config:
+      path: reorder-list.txt
+```
+
+With the original inventory at quantity 8, run:
+
+```sh
+cargo run --locked --features plugins,persistence -- definition current.yaml
+```
+
+```text
+Reorder list restored: 0 reorders.
+Ready: running current.yaml. Ctrl-C stops.
+```
+
+Lower the quantity to 3 and save. Stockroom prints
+`Reorder list updated: 1 reorder.`, and `reorder-list.txt` holds
+`bolts: 3 on hand`. Press Ctrl-C, delete `reorder-list.txt`, and run the same
+command again without changing the inventory:
+
+```text
+Reorder list restored: 1 reorder.
+Ready: running current.yaml. Ctrl-C stops.
+```
+
+The file is back, with `bolts: 3 on hand`. No change reached the reaction: the
+query reopened its results from `state/shelf`, and the reaction rebuilt the
+file from them. Restock to 8 and the list empties. Delete `state/shelf` to
+start afresh.
+
 #### Track deliveries with the host's delivery runner
 
 An ordinary reaction completes a whole input or none of it. A **delivery
@@ -8953,9 +9206,14 @@ volatile one. It keeps no record of its own: a retried input delivers its
 operations again from the first, and the destination drops the repeats by
 their IDs.
 
-The HTTP and gRPC delivery reactions and the stored-procedure reactions in
-the [plugin catalogue](../../../docs/reference/plugins.md#reactions) are
-delivery reactions.
+The `drasi.network/http-delivery` and `drasi.network/grpc-delivery` kinds and
+the stored-procedure reactions in the
+[plugin catalogue](../../../docs/reference/plugins.md#reactions) are delivery
+reactions; the webhook of Chapters 5 and 9, `drasi.network/http-reaction`, is
+an ordinary reaction. Their IDs differ too: the webhook's
+`x-drasi-delivery-id` names an output position
+(`{component}/{port}/{incarnation}/{sequence}.{ordinal}`), while a delivery
+runner's `drasi-delivery-v1-…` ID is a digest of the operation it tracks.
 
 #### Alternative: track the notifier's deliveries
 
@@ -9119,8 +9377,17 @@ drasi-delivery-v1-3b809fc647c32e560cc379c735a2c0e2a203497173758fc8ae9fa637a88512
 drasi-delivery-v1-425cec5b45aee6706516d402ec0be7729e7477939afa9c43f9e843c9c507ee7d cancel reorder bolts
 ```
 
-The IDs differ from run to run. The query keeps its state in `state/ledger`;
-delete that directory to start the lesson afresh.
+The IDs differ from run to run. Press Ctrl-C and run the same command again.
+The query reopens its state in `state/ledger`, and the restarted feed's
+changes are newer than any change the query saved, so it applies them. Lower
+the quantity to 2, then restock, and two more lines follow:
+
+```text
+drasi-delivery-v1-a89b36b3c4fb1ee742bd4062c682c9ebc9bc30fa091b648e729e2395af74e520 reorder bolts: 2 on hand
+drasi-delivery-v1-c29c893cc694abe64ba3932b9a7a8bbaf91349c222d42790ca9a8120f41a26a1 cancel reorder bolts
+```
+
+Delete `state/ledger` and `reorders.txt` to start the lesson afresh.
 
 **Try it.** Repeat the failure of
 [Handle each change and classify its failures](#handle-each-change-and-classify-its-failures):
@@ -9160,6 +9427,8 @@ configuration, management and tests.
 **Summary.** A reaction declares its completion, and `handle` returns only when
 that completion is true. It classifies each failure: transient failures are
 retried with the same input, and permanent ones follow `onPermanentFailure`. A
+reaction that keeps current results declares a snapshot input and receives
+its input's starting state at every start. A
 delivery reaction lets the host record each operation's completion and gives
 the destination a stable delivery ID; a transactional one commits its effects
 and their completion together in the host's transaction.
@@ -9168,8 +9437,10 @@ and their completion together in the host's transaction.
 
 At the end of this chapter Stockroom's own continuous model,
 `stockroom/reorder-priority`, replaces the query: it keeps one `Reorder` node
-for each product below its minimum and marks the urgent ones. You will know how
-a continuous model keeps state, numbers its output and is updated.
+for each product below its minimum and marks the urgent ones, and
+`stockroom/stored-priority` does the same on the SDK's stateful runtime, with
+reorders that survive a restart. You will know how a continuous model keeps
+state, numbers its output and is updated.
 
 #### Prioritize reorders
 
@@ -9229,6 +9500,9 @@ struct ReorderPriority {
     products: BTreeMap<String, Stock>,
     /// The Reorder nodes the model has published, by SKU.
     reorders: BTreeMap<String, Reorder>,
+    /// The instance and graph the model runs in, which scope its output's
+    /// numbering.
+    scope: (String, String),
     /// The output's identity, with the incarnation of the first start.
     identity: Option<GraphProducerIdentity>,
     sequence: u64,
@@ -9379,6 +9653,10 @@ impl Factory for ReorderPriorityFactory {
             configuration: serde_json::from_value(request.configuration.clone())?,
             products: BTreeMap::new(),
             reorders: BTreeMap::new(),
+            scope: request.scope.as_ref().map_or_else(
+                || ("volatile".to_owned(), "volatile".to_owned()),
+                |scope| (scope.instance_id.clone(), scope.graph_id.clone()),
+            ),
             identity: None,
             sequence: 0,
         };
@@ -9393,7 +9671,11 @@ its output again. `request.volatile_continuous_model()` declares exactly that: a
 from `kind_lists::volatile_continuous_model()`, and every claim a declaration
 makes must lie within them. `with_record_namespace(RecordNamespace::ComponentId)`
 states that the records on its output carry the model's component ID as their
-namespace, as the `Reorder` nodes do.
+namespace, as the `Reorder` nodes do. A model's records are new elements
+derived from its input, so they take a namespace of their own rather than the
+input's; the component ID is the model's stable identity, as it is for a
+source plugin ([Chapter 2](#describe-entities-not-query-results)). A query's
+output likewise has its own namespace (Chapter 4).
 
 The identity is created at the first start:
 
@@ -9414,8 +9696,8 @@ impl PluginComponent for ReorderPriority {
     async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
         if self.identity.is_none() {
             self.identity = Some(GraphProducerIdentity::volatile(
-                "volatile".to_owned(),
-                "volatile".to_owned(),
+                self.scope.0.clone(),
+                self.scope.1.clone(),
                 self.descriptor.id().clone(),
                 self.configuration.stream.clone(),
                 context.output_incarnation(&PortId::output())?,
@@ -9430,8 +9712,12 @@ impl PluginComponent for ReorderPriority {
 }
 ```
 
-`StartContext::output_incarnation` is the incarnation the graph assigned the
-output. A plugin never chooses one, and the same object gets the same value at
+`GraphProducerIdentity::volatile` takes the instance and graph the numbering
+belongs to, then the component, its output stream and the output's
+incarnation. The factory keeps the instance and graph IDs from the create
+request's `scope`; a request without one, such as a direct test, gets the
+placeholder `"volatile"`. `StartContext::output_incarnation` is the
+incarnation the graph assigned the output. A plugin never chooses one, and the same object gets the same value at
 every start, so the identity is kept across a stop and a start.
 
 #### Plan updates from fingerprints
@@ -9504,6 +9790,202 @@ named tables the query uses. The
 [stateful continuous model](../../../components/continuous-models/STANDARD.md#stateful-continuous-models)
 section of the standard lists the hooks, the shared settings and the update
 rules the runtime applies.
+
+Stockroom's `stockroom/stored-priority`
+([stored_priority.rs](stockroom/src/extensions/stored_priority.rs)) is the
+reorder-priority model on the runtime. Its schema adds the runtime's shared
+settings (`bootstrap`, `volatile`, `recovery`, `outboxCapacity` and the
+others) to its own, and its factory publishes the runtime's capabilities and
+builds a `StatefulContinuousModel` around its logic:
+
+<!-- excerpt: stockroom/src/extensions/stored_priority.rs#stored-factory -->
+```rust
+pub(crate) struct StoredPriorityFactory;
+
+impl Factory for StoredPriorityFactory {
+    /// The runtime's capabilities: snapshots and replay of the output, and
+    /// state in the store the definition names.
+    fn metadata(&self) -> FactoryMetadata {
+        FactoryMetadata::continuous_model(STORED_PRIORITY, &schema())
+            .with_capabilities(continuous_model::capabilities(false))
+            .with_record_namespace(RecordNamespace::ComponentId)
+            .with_kind_capabilities(continuous_model::kind_capabilities())
+    }
+
+    fn configuration(&self) -> Schema {
+        schema()
+    }
+
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
+        Configuration::parse(&request.request.configuration)?;
+        continuous_model::declare(request)
+    }
+
+    fn create(
+        &self,
+        request: &CreateRequest,
+        _control: ControlSender,
+        services: ServiceBindings,
+    ) -> anyhow::Result<CreatedComponent> {
+        continuous_model::validate_reconstruction(request)?;
+        let configuration = Configuration::parse(&request.configuration)?;
+        let settings = continuous_model::Settings {
+            stream: configuration.stream.clone(),
+            capacity: continuous_model::output_capacity(request)?,
+            dataset: request.id.to_string(),
+            // Saved state is reused only while this value is the same.
+            identity: serde_json::json!({"urgentPercent": configuration.urgent_percent}),
+            source_transactions: None,
+        };
+        let logic = StoredPriority {
+            namespace: request.id.to_string(),
+            configuration,
+            state: HostState::default(),
+        };
+        Ok(
+            Component::ContinuousModel(Box::new(StatefulContinuousModel::new(
+                request,
+                self.metadata().descriptor(request.id.clone())?,
+                services
+                    .processing
+                    .context("the stored priority model requires host-owned processing")?,
+                logic,
+                settings,
+            )?))
+            .into(),
+        )
+    }
+}
+```
+
+`Settings::identity` is the configuration the saved state was built from: the
+runtime reuses saved state only while it is the same, so a changed
+`urgentPercent` rebuilds the reorders instead of mixing two thresholds. The
+logic keeps no fields of its own: each product's latest image is in the
+runtime's element index, and each reorder in a named table:
+
+<!-- excerpt: stockroom/src/extensions/stored_priority.rs#stored-logic -->
+```rust
+#[async_trait]
+impl ContinuousModelLogic for StoredPriority {
+    type State = ();
+    type Prepared = Vec<SourceChange>;
+    type Evaluation = Vec<SourceChange>;
+
+    fn bind(&self, context: &Arc<HostProcessingContext>) -> anyhow::Result<Box<dyn Send>> {
+        self.state.bind(context)
+    }
+
+    async fn open(&self, _context: &Arc<HostProcessingContext>) -> anyhow::Result<Arc<()>> {
+        Ok(Arc::new(()))
+    }
+
+    fn prepare(
+        &self,
+        input: &ChangeEnvelope,
+        _scope: Option<ComponentId>,
+        _source: Option<ComponentId>,
+        _phase: QueryObservationPhase,
+    ) -> anyhow::Result<Vec<SourceChange>> {
+        Ok(GraphChangeCodec::decode_changes(input)?)
+    }
+
+    /// Applies a batch to the stored products and returns the reorders it
+    /// adds, changes or removes. The runtime commits the stored state, the
+    /// input position and the output together.
+    async fn evaluate(
+        &self,
+        _state: &(),
+        changes: &mut Vec<SourceChange>,
+        _phase: QueryObservationPhase,
+        _observations: &Observations,
+    ) -> anyhow::Result<Vec<SourceChange>> {
+        let mut output = Vec::new();
+        for input in continuous_model::apply_inputs(&self.state, changes).await? {
+            let product = input.current.as_ref().or(input.previous.as_ref());
+            let Some(sku) = product.and_then(|product| string(product, "sku")) else {
+                continue;
+            };
+            let reorder = input
+                .current
+                .as_ref()
+                .and_then(|product| self.reorder(product));
+            let stored: Option<Reorder> =
+                continuous_model::get_value(&self.state, REORDERS, &sku).await?;
+            let time = input.effective_from;
+            match (&stored, &reorder) {
+                (None, Some(new)) => output.push(SourceChange::Insert {
+                    element: self.element(&sku, new, time),
+                }),
+                (Some(old), Some(new)) if old != new => output.push(SourceChange::Replace {
+                    element: self.element(&sku, new, time),
+                }),
+                (Some(_), None) => output.push(SourceChange::Delete {
+                    metadata: self.metadata(&sku, time),
+                }),
+                _ => continue,
+            }
+            match reorder {
+                Some(new) => continuous_model::set_value(&self.state, REORDERS, &sku, &new).await?,
+                None => self.state.delete_value(REORDERS, &sku).await?,
+            }
+        }
+        Ok(output)
+    }
+
+    fn project(
+        &self,
+        input: &ChangeEnvelope,
+        _changes: Vec<SourceChange>,
+        output: Vec<SourceChange>,
+        sequence: u64,
+    ) -> anyhow::Result<Option<ChangeEnvelope>> {
+        derive_output(input, &output, &self.configuration.stream, sequence)
+    }
+}
+```
+
+`apply_inputs` applies a batch to the element index and returns each touched
+product's image before and after it, so a change that carries only some
+properties is completed from the stored image. `evaluate` compares the new
+reorder with the stored one, as `transform` does with its field, and the
+runtime commits the stored products and reorders, the input position and the
+output together. `project` turns the output changes into the output envelope,
+numbered by the runtime, which also owns the producer identity.
+
+**Try it.** This lesson needs the `persistence` feature.
+[stored.yaml](stockroom/stored.yaml) keeps the model on a RocksDB store, reads
+the feed through a `qos` pipe on the same store, and sends the reorders to
+Chapter 21's reorder list. Delete `reorder-list.txt`, set the quantity to 8,
+and run:
+
+```sh
+cargo run --locked --features plugins,persistence -- definition stored.yaml
+```
+
+Lower the quantity to 3: `reorder-list.txt` holds `bolts: 3 on hand (normal)`.
+Press Ctrl-C, delete `reorder-list.txt`, and run the same command again. The
+model reopens its reorders from `state/stored`, and the reorder list gets
+them back as its starting state: `Reorder list restored: 1 reorder.`, and the
+file holds the same line. Lower the quantity to 2, below half the minimum,
+and the line becomes `bolts: 2 on hand (urgent)`. The volatile
+`reorder-priority` keeps its reorders in a field, so after a restart it starts
+empty and offers no starting state. Delete `state/stored` to start afresh.
+
+Time-driven work that must survive a restart negotiates `scheduled_processing`
+beside indexed processing. Use `HostProcessingContext` to request, replace or
+cancel work, then claim and explicitly complete due work;
+`processing.scheduling().wakeup_source()` connects it to the graph's wakeup
+hook. Requests, state and retained output commit together, so only committed
+deadlines become visible, and a replaced or cancelled request cannot be
+completed by a stale claim. It needs an atomic persistent store, such as
+RocksDB, and persistent checkpoints; a memory or non-atomic store refuses it.
+Its requests are [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits).
+A committed completion does not make external delivery exactly once. The
+[plugin SDK guide](../../../components/plugin-sdk/README.md) and a
+[delayed-emission fixture](../../../components/host-sdk/tests/fixtures/scheduling_fixture.rs)
+show the complete service contract. Query temporal functions already use the
+graph's committed wakeups and need none of this.
 
 #### Validate custom records
 
@@ -9689,8 +10171,9 @@ Chapter 21.
    bolts were low from its starting state, and removing them is a change.
 
 A starting state is what a subscriber's own results are built from; a
-reaction that must act on results that already exist reads them as described
-in [Chapter 4](#4-maintain-an-application-view).
+reaction plugin that must act on results that already exist declares snapshot
+inputs, as in
+[Keep current results from a starting state](#keep-current-results-from-a-starting-state).
 
 The provider's value shows with a late subscriber. The starter's test adds a
 second query to a running Stockroom, as Chapter 18 adds components, once with
@@ -9866,11 +10349,12 @@ impl QuiescentBootstrapProvider for WarehouseSnapshot {
         // Each product as the feed identifies it: the served source's ID and
         // the SKU, on the source's output stream.
         let namespace = self.served.source.as_str();
+        let time = super::feed::read_time()?;
         let envelopes = products
             .values()
             .zip(1..)
             .map(|(product, sequence)| {
-                let element = super::feed::product_element(namespace, product, 0);
+                let element = super::feed::product_element(namespace, product, time);
                 Ok(GraphChangeCodec::encode_change(
                     SourceChange::Insert { element },
                     self.served.stream.clone(),
@@ -9898,7 +10382,8 @@ graph-change envelopes on the served source's stream, and watermarks, which
 a quiescent provider leaves empty. Each product is built exactly as the feed
 builds it (`product_element` in [feed.rs](stockroom/src/extensions/feed.rs)),
 so the snapshot's elements have the identity the feed's later changes have.
-They carry effective time 0, older than any change the feed publishes. `stop`
+Like the feed's changes, they carry the time of the read, in Unix epoch
+milliseconds. `stop`
 finishes the provider's own cleanup; this one reads the file before it
 returns the stream, so nothing is left running.
 
@@ -9911,14 +10396,17 @@ A plugin publishes bootstrap factories beside its component factories with
 <!-- excerpt: stockroom/src/extensions/mod.rs#plugin-definition -->
 ```rust
 /// The plugin's definition: its identity, its factories, the record schemas
-/// they use, its bootstrap provider and its secret store.
+/// they use, its bootstrap provider, its secret store and its identity
+/// provider.
 pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     use std::sync::Arc;
     let factories: Vec<Arc<dyn drasi_plugin_sdk::Factory>> = vec![
         Arc::new(WarehouseFeedFactory),
         Arc::new(ReorderNotifierFactory),
         Arc::new(ReorderPriorityFactory),
+        Arc::new(StoredPriorityFactory),
         Arc::new(ReorderSummaryFactory),
+        Arc::new(ReorderListFactory),
         #[cfg(feature = "persistence")]
         Arc::new(tracked::TrackedNotifierFactory),
     ];
@@ -9929,9 +10417,10 @@ pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
         vec![Arc::new(WarehouseSnapshotFactory)],
         vec![drasi_plugin_sdk::contracts::GraphChangeCodec::schema()],
     )?
-    .with_providers(vec![drasi_plugin_sdk::ProviderFactory::SecretStore(
-        Arc::new(SecretsFileFactory),
-    )])
+    .with_providers(vec![
+        drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(SecretsFileFactory)),
+        drasi_plugin_sdk::ProviderFactory::Identity(Arc::new(identity::WarehouseIdentityFactory)),
+    ])
 }
 ```
 
@@ -10067,9 +10556,10 @@ settings, and can catch a returning subscriber up from the source's history.
 At the end of this chapter Stockroom runs a service of its own,
 `stockroom/reorder-summary`, which reports how many reorders it has sent, and
 reads the PostgreSQL password of Chapter 9 from its own secret store,
-`stockroom/secrets-file`. You will also know how to write the two other kinds
-of provider: an identity provider, which supplies credentials, and an index
-provider, which keeps the stores that queries and delivery tracking use.
+`stockroom/secrets-file`. It also publishes an identity provider, which
+supplies credentials, and links an index provider, which keeps the stores that
+queries and delivery tracking use; you will test the first and run a query on
+the second.
 
 #### Run a service beside the graph
 
@@ -10136,13 +10626,21 @@ The factory declares the service's role and no ports
 pub(crate) struct ReorderSummaryFactory;
 
 impl Factory for ReorderSummaryFactory {
-    /// A service has no data ports.
+    /// A service has no data ports. It can take credentials from an
+    /// identity provider, when its definition names one.
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
             role: ComponentRole::Service,
             ports: Vec::new(),
             ..FactoryMetadata::source(REORDER_SUMMARY, &schema())
         }
+        .with_capabilities(Capabilities {
+            services: HostServices {
+                credentials: true,
+                ..HostServices::default()
+            },
+            ..Capabilities::default()
+        })
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -10162,11 +10660,12 @@ impl Factory for ReorderSummaryFactory {
         &self,
         request: &CreateRequest,
         _control: ControlSender,
-        _services: ServiceBindings,
+        services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
         let summary = ReorderSummary {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: Configuration::parse(&request.configuration)?,
+            credentials: services.credentials,
             reported: None,
             running: false,
         };
@@ -10190,6 +10689,11 @@ impl PluginService for ReorderSummary {
     /// Runs until the graph stops it; the graph drops this future at a pause
     /// or stop and calls `run` again when the service resumes or restarts.
     async fn run(&mut self) -> anyhow::Result<()> {
+        if let (Some(service), None) = (&self.credentials, self.reported) {
+            let request = CredentialRequest::new().with("hostname", "warehouse.internal");
+            let (username, _token) = service.request(request).await?.try_into_auth_pair()?;
+            println!("Reporting to warehouse.internal as {username}.");
+        }
         loop {
             let text = tokio::fs::read_to_string(&self.configuration.path)
                 .await
@@ -10217,7 +10721,9 @@ connections of its own pauses and stops them in its hooks
 ([Keep background work owned](#keep-background-work-owned)); one that cannot
 hold its connections while paused returns `unsupported` from `pause`. When
 `run` returns `Ok`, the service's work is finished; an error fails the
-component, as any component's processing error does.
+component, as any component's processing error does. The first lines of `run`
+use credentials when the service's definition names an identity provider;
+[Write an identity provider](#write-an-identity-provider) runs it with one.
 
 **Try it.** Add `intervalMs: 50` under the service's `config` and run the
 lesson. Stockroom exits before it starts anything:
@@ -10248,8 +10754,8 @@ configuration alone; readiness I/O belongs in the provider's `open` and
 cleanup in its `close`. A failed request is a `ProviderError` with a reason,
 `notFound`, `denied`, `invalid` or `unavailable`; only `unavailable` is
 retried, and the message never contains secret material. The host runs
-requests concurrently up to the factory's `max_concurrency` (16 unless the
-metadata sets it, at most 64), and bounds each one by a 30-second deadline.
+requests concurrently up to the factory's `max_concurrency` and bounds each
+one by a deadline; the [provider limits](../../../docs/reference/plugin-interface.md#service-and-provider-limits) give both.
 
 #### Write a secret store
 
@@ -10349,8 +10855,8 @@ impl SecretsFile {
 `open` runs once, before any request, and fails the store's construction when
 the file cannot be read. `get_secret` reads the file again on every request:
 the host caches nothing, so a value changed in the file is used the next time
-a component is built. A `SecretValue` holds at most 64 KiB and never prints
-its value, and a secret name is 1 to 1024 bytes without control characters.
+a component is built. A `SecretValue` never prints its value; it and the
+secret's name have [size limits](../../../docs/reference/plugin-interface.md#service-and-provider-limits).
 There is no call that lists secrets. A secret store's own configuration may
 use only environment references (`${env:NAME}`), so a store never depends on
 another store.
@@ -10363,14 +10869,18 @@ when the builder has a provider registry that holds it
 <!-- excerpt: stockroom/src/connect.rs#provider-plugins -->
 ```rust
 /// The plugins whose providers a definition can name: Stockroom's secret
-/// store and, with `persistence`, the RocksDB store.
-fn provider_plugins() -> anyhow::Result<PluginRegistry> {
+/// store and identity provider and, with `persistence`, the RocksDB store and
+/// Stockroom's own index provider.
+fn provider_plugins(stockroom: Arc<PluginLibrary>) -> anyhow::Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
-    plugins.register_plugin(PluginLibrary::from_definition(crate::extensions::plugin()?)?)?;
+    plugins.register_plugin(stockroom)?;
     #[cfg(feature = "persistence")]
-    plugins.register_plugin(PluginLibrary::from_definition(
+    for plugin in [
         drasi_index_rocksdb::provider::plugin()?,
-    )?)?;
+        crate::ledger::ledger_plugin(drasi_index_rocksdb::RocksDbMemoryBudget::default())?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
+    }
     Ok(plugins)
 }
 ```
@@ -10450,22 +10960,15 @@ When you have finished, remove the container with
 #### Write an identity provider
 
 An identity provider answers credential requests. A request is a
-`CredentialRequest`: at most 32 properties, whose keys are letters, digits,
-`.`, `_` and `-`. A component sends its destination's `hostname` and `port`, a
+`CredentialRequest`, a [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits) set of properties. A component sends its destination's `hostname` and `port`, a
 `scope`, a `resource` or a `username`, and the identity entry's fixed context
 overrides what the component sends. Validate that destination before
-returning its credential:
+returning its credential. Stockroom's plugin publishes
+`stockroom/warehouse-identity`
+([identity.rs](stockroom/src/extensions/identity.rs)) beside its secret store:
 
-<!-- illustration: identity-provider -->
+<!-- excerpt: stockroom/src/extensions/identity.rs#identity-provider -->
 ```rust
-use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
-use drasi_plugin_sdk::{
-    config::{Field, Schema, ValueType},
-    CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory, PluginDefinition,
-    ProviderCategory, ProviderCreateRequest, ProviderError, ProviderFactory,
-    ProviderFactoryMetadata,
-};
-
 struct WarehouseIdentity {
     token: String,
 }
@@ -10487,13 +10990,13 @@ impl IdentityProvider for WarehouseIdentity {
     }
 }
 
-struct WarehouseIdentityFactory;
+pub(crate) struct WarehouseIdentityFactory;
 
 impl IdentityProviderFactory for WarehouseIdentityFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         let token = Field::new("token", ValueType::String, true, "The warehouse API token.");
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::implementation("stockroom/warehouse-identity"),
+            drasi_plugin_sdk::implementation(WAREHOUSE_IDENTITY),
             ProviderCategory::Identity,
             1,
             &Schema::new([token.secret()]),
@@ -10506,21 +11009,11 @@ impl IdentityProviderFactory for WarehouseIdentityFactory {
     fn create(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn IdentityProvider>> {
         let token = request.configuration["token"]
             .as_str()
-            .context("missing warehouse token")?;
+            .ok_or_else(|| anyhow::anyhow!("missing warehouse token"))?;
         Ok(Arc::new(WarehouseIdentity {
             token: token.into(),
         }))
     }
-}
-
-fn warehouse_identity_plugin() -> anyhow::Result<PluginDefinition> {
-    PluginDefinition::new_with_providers(
-        "stockroom-identity",
-        "0.1.0",
-        vec![ProviderFactory::Identity(Arc::new(
-            WarehouseIdentityFactory,
-        ))],
-    )
 }
 ```
 
@@ -10533,6 +11026,74 @@ secret store. [Resolve credentials and secrets explicitly](#resolve-credentials-
 constructs this provider as a host instance whose token comes from a secret
 store.
 
+**Try it.** The conformance kit drives an identity provider through the same
+interface a loaded library uses ([Chapter 25](#test-a-plugin-with-the-conformance-kit)).
+Run Stockroom's identity test:
+
+```sh
+cargo test --locked --features plugins identity_conformance
+```
+
+It asks for credentials for `warehouse.internal` and checks that the token
+never appears in their `Debug` output, that an oversized request is refused,
+and that a closed provider refuses further requests. Change the hostname in
+the request in [conformance.rs](stockroom/src/extensions/conformance.rs) to
+another host: the test fails with `unexpected credential destination`, the
+provider's refusal. Restore it.
+
+A component takes credentials from an identity provider through the
+`credentials` host service. The summary service's factory declares it in
+`Capabilities::services` (`HostServices { credentials: true, .. }`), and
+`create` keeps `ServiceBindings::credentials`, which holds a
+`CredentialService` when the service's definition names an identity and
+nothing otherwise. At its first `run` the service asks for credentials for
+`warehouse.internal`, the code shown in
+[Run a service beside the graph](#run-a-service-beside-the-graph).
+[identity.yaml](stockroom/identity.yaml) is `summary.yaml` with Stockroom's
+secret store and the warehouse identity, whose token comes from the store:
+
+```yaml
+secretStores:
+  stockroom-secrets:
+    kind: stockroom/secrets-file
+    config:
+      path: secrets.env
+identityProviders:
+  warehouse:
+    kind: stockroom/warehouse-identity
+    config:
+      token: ${secret:warehouse-token}
+```
+
+and names it on the service:
+
+```yaml
+services:
+  summary:
+    kind: stockroom/reorder-summary
+    identity: warehouse
+    config:
+      path: reorders.txt
+```
+
+**Try it.** Add the token to `secrets.env`, delete `reorders.txt`, and run the
+definition:
+
+```sh
+echo 'warehouse-token=stockroom-token' >> secrets.env
+cargo run --locked --features plugins -- definition identity.yaml
+```
+
+```text
+Reporting to warehouse.internal as stockroom.
+Reorders sent so far: 0
+Ready: running identity.yaml. Ctrl-C stops.
+```
+
+The service received the provider's credentials, built from a token that only
+the secret store holds; nothing printed the token. `summary.yaml`, without an
+identity, prints no `Reporting` line.
+
 #### Write an index provider
 
 An index provider keeps the stores a definition declares under `storage`: the
@@ -10544,21 +11105,12 @@ it. Because the host constructs the factory, it can hold host objects, such as
 a memory budget shared by every store it creates.
 
 A factory publishes the same metadata as other providers, and adds a pure
-`declare` that says what a store of a given configuration provides:
+`declare` that says what a store of a given configuration provides.
+Stockroom's `stockroom/ledger-indexes`
+([ledger.rs](stockroom/src/ledger.rs)) keeps RocksDB stores:
 
-<!-- illustration: index-provider-factory -->
+<!-- excerpt: stockroom/src/ledger.rs#index-provider-factory -->
 ```rust
-use drasi_core::graph::IndexProvider;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
-use drasi_plugin_sdk::contracts::{Capability, Claim, ConfigurationRefusal, KindCapabilities};
-use drasi_plugin_sdk::{
-    config::{Field, Schema, ValueType},
-    IndexProviderFactory, IndexProviderRequest, PluginDefinition, ProviderCategory,
-    ProviderFactory, ProviderFactoryMetadata,
-};
-
 /// `stockroom/ledger-indexes`: RocksDB stores under the host's storage
 /// directory, sharing one memory budget.
 struct LedgerIndexesFactory {
@@ -10592,14 +11144,19 @@ impl IndexProviderFactory for LedgerIndexesFactory {
     /// A store's committed data survives a process restart.
     fn declare(&self, configuration: &serde_json::Value) -> anyhow::Result<Vec<Claim>> {
         ConfigurationRefusal::ensure(
-            configuration["path"].as_str().is_some_and(|path| !path.is_empty()),
+            configuration["path"]
+                .as_str()
+                .is_some_and(|path| !path.is_empty()),
             "path",
             "path must not be empty",
         )?;
         Ok(vec![Claim::component(Capability::Persistence)])
     }
 
-    async fn create(&self, request: &IndexProviderRequest) -> anyhow::Result<Arc<dyn IndexProvider>> {
+    async fn create(
+        &self,
+        request: &IndexProviderRequest,
+    ) -> anyhow::Result<Arc<dyn IndexProvider>> {
         let path = request.request.configuration["path"]
             .as_str()
             .context("path")?;
@@ -10611,19 +11168,18 @@ impl IndexProviderFactory for LedgerIndexesFactory {
     }
 }
 
-fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<PluginDefinition> {
+pub(crate) fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         "stockroom-indexes",
         "0.1.0",
-        vec![ProviderFactory::Indexes(Arc::new(LedgerIndexesFactory {
-            budget,
-        }))],
+        vec![ProviderFactory::Indexes(Arc::new(LedgerIndexesFactory { budget }))],
     )
 }
 ```
 
 `declare` is asked when a definition is checked, before the store exists, so
-it builds, opens and connects nothing. `persistence` is the claim that matters:
+it builds, opens and connects nothing. A refusal from it does not refuse the
+definition: DrasiLib treats the store as providing nothing. `persistence` is the claim that matters:
 a store provides it exactly when its committed data survives a process
 restart, and components that keep state across a restart require it of their
 store. The claim must lie within the kind's lists, here `may_provide`. A store
@@ -10705,8 +11261,14 @@ impl IndexProvider for OwnerDirectories {
     /// ID is reported, never erased.
     async fn inventory(&self) -> std::result::Result<StoreInventory, IndexError> {
         let (mut owners, mut unmapped) = (Vec::new(), Vec::new());
-        let Ok(mut scopes) = tokio::fs::read_dir(&self.root).await else {
-            return Ok(StoreInventory::Listed { owners, unmapped });
+        let mut scopes = match tokio::fs::read_dir(&self.root).await {
+            Ok(scopes) => scopes,
+            // No root yet: the store holds nothing.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(StoreInventory::Listed { owners, unmapped });
+            }
+            // The store cannot tell what it holds, so nothing may be pruned.
+            Err(_) => return Ok(StoreInventory::Unlisted),
         };
         while let Some(scope) = scopes.next_entry().await.map_err(IndexError::other)? {
             let scope_name = scope.file_name().to_string_lossy().into_owned();
@@ -10751,11 +11313,23 @@ impl IndexProvider for OwnerDirectories {
 It delegates the indexes themselves to the RocksDB provider; a production
 provider also validates and hashes the scope and owner names it turns into
 paths, as `drasi.rocksdb/indexes` does
-([provider.rs](../../../components/indexes/rocksdb/src/provider.rs)). Link an
-index provider's plugin as Stockroom links the RocksDB one in
-`provider_plugins`; a definition then names its kind under `storage`, and
-[Alternative: track the notifier's deliveries](#alternative-track-the-notifiers-deliveries)
-uses one.
+([provider.rs](../../../components/indexes/rocksdb/src/provider.rs)).
+Stockroom links its index provider's plugin beside the RocksDB one in
+`provider_plugins` ([Write a secret store](#write-a-secret-store) shows the
+function), and a definition then names its kind under `storage`.
+
+**Try it.** This step needs the `persistence` feature. In
+[current.yaml](stockroom/current.yaml), the reorder list of Chapter 21, change
+the store's kind from `drasi.rocksdb/indexes` to `stockroom/ledger-indexes`,
+delete `state/shelf`, and repeat that lesson:
+
+```sh
+cargo run --locked --features plugins,persistence -- definition current.yaml
+```
+
+The query now keeps its results in Stockroom's own store, and the reorder list
+is restored from it after a restart exactly as before. Restore the file
+afterwards.
 
 #### Check services and providers against their standards
 
@@ -10781,11 +11355,12 @@ component owns.
 
 ### 25. Test, package, sign and publish a plugin
 
-At the end of this chapter Stockroom's reorder notifier and secret store pass
-the plugin SDK's conformance kit, and you will know how a plugin becomes a
-library that a host can trust: built as a release artefact, published to an
-OCI registry with a cosign signature, and verified by the host before it is
-loaded.
+At the end of this chapter Stockroom's reorder notifier, secret store and
+identity provider pass the plugin SDK's conformance kit, and Stockroom loads
+its own plugin from a library built from the starter's `plugin/` crate. You will know how a plugin
+becomes a library that a host can trust: built as a release artefact,
+published to an OCI registry with a cosign signature, and verified by the host
+before it is loaded.
 
 #### Test a plugin with the conformance kit
 
@@ -10919,6 +11494,21 @@ async fn secrets_file_passes_secret_store_conformance() -> anyhow::Result<()> {
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warehouse_identity_passes_identity_conformance() -> anyhow::Result<()> {
+    let request = drasi_plugin_sdk::CredentialRequest::new().with("hostname", "warehouse.internal");
+    let credentials = identity_conformance(
+        super::plugin()?,
+        super::identity::WAREHOUSE_IDENTITY,
+        json!({"token": "stockroom-token"}),
+        request,
+    )
+    .await?;
+    let (username, _token) = credentials.try_into_auth_pair()?;
+    anyhow::ensure!(username == "stockroom", "unexpected user {username}");
+    Ok(())
+}
 ```
 
 | Scenario | Checks |
@@ -10944,12 +11534,13 @@ cargo test --locked --features plugins conformance
 ```
 
 ```text
+test extensions::conformance::warehouse_identity_passes_identity_conformance ... ok
 test extensions::conformance::secrets_file_passes_secret_store_conformance ... ok
 test extensions::conformance::notifier_lifecycle_current_thread ... ok
 test extensions::conformance::notifier_retries_and_disposes ... ok
 test extensions::conformance::notifier_lifecycle_multi_thread ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.02s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.02s
 ```
 
 The order of the lines and the counts of filtered tests vary.
@@ -10986,13 +11577,32 @@ standards show complete suites.
 #### Export and version the library
 
 Stockroom links its plugin into its own binary. A plugin that other hosts
-load is its own crate, built as a dynamic library. Move the plugin's modules
-into a library crate whose `plugin()` returns the definition, as
-[mod.rs](stockroom/src/extensions/mod.rs) does, and export it with
-`export_plugin!(plugin())`, gated behind the crate's `dynamic-plugin` feature
-so that a statically linked build does not export duplicate symbols. The
-definition is built once, when the host first reads the library's metadata,
-and the host refuses the library if:
+load is its own crate, built as a dynamic library. The starter's `plugin/`
+directory is that crate for Stockroom's plugin
+([plugin/src/lib.rs](stockroom/plugin/src/lib.rs)):
+
+<!-- excerpt: stockroom/plugin/src/lib.rs#plugin-library -->
+```rust
+#[path = "../../src/extensions/mod.rs"]
+mod extensions;
+
+/// The plugin's definition, the same one Stockroom links.
+pub fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
+    extensions::plugin()
+}
+
+#[cfg(feature = "dynamic-plugin")]
+drasi_plugin_sdk::export_plugin!(plugin());
+```
+
+The crate compiles the modules of `src/extensions/`, so the program and the
+library share one copy of the source; a plugin written as its own crate keeps
+its modules in it. Its `plugin()` returns the definition of
+[mod.rs](stockroom/src/extensions/mod.rs), and `export_plugin!(plugin())`
+exports the library's entry points. The export is gated behind the crate's
+`dynamic-plugin` feature, so that a host that links the crate does not export
+duplicate symbols. The definition is built once, when the host first reads the
+library's metadata, and the host refuses the library if:
 
 - a factory declares host services that contradict each other;
 - a factory declares update planning, activation credentials or bootstrap
@@ -11007,18 +11617,20 @@ component's own handlers and readers are checked when it is constructed.
 Index provider factories are never exported: the export refuses a definition
 that publishes one, so link them into the host.
 
-The package needs both library crate types and explicit plugin metadata:
+The package needs both library crate types and explicit plugin metadata
+([plugin/Cargo.toml](stockroom/plugin/Cargo.toml)):
 
 ```toml
 [lib]
 crate-type = ["lib", "cdylib"]
 
 [features]
+# Exports the plugin's C ABI entry points; a host that links the crate leaves it off.
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "…" # the value of drasi_plugin_abi::ABI_VERSION
-kind = "source-example"
+abi-version = "0.1.0" # the value of drasi_plugin_abi::ABI_VERSION
+kind = "stockroom-plugins"
 ```
 
 Set `abi-version` to the value of `ABI_VERSION` in
@@ -11032,6 +11644,49 @@ same source revision. Optional interfaces travel in separately versioned
 extension tables, and a host rejects a malformed extension rather than falling
 back to another interface. `kind` names the artefact in a registry: lowercase
 letters, digits and `-`.
+
+**Try it.** From your Stockroom copy, build the library, then run Chapter 21's
+notifier lesson with the library in place of the linked plugin:
+
+```sh
+cargo build --locked --manifest-path plugin/Cargo.toml --features dynamic-plugin
+cargo run --locked --features plugins -- definition notify.yaml --library plugin/target/debug
+```
+
+```text
+Loaded Stockroom's plugin from plugin/target/debug/libstockroom_plugins.dylib.
+Ready: running notify.yaml. Ctrl-C stops.
+```
+
+On Linux the file is `libstockroom_plugins.so`; if you set `CARGO_TARGET_DIR`,
+pass its `debug` directory instead. Lower the quantity to 3 and save, then
+restock. Stockroom prints `reorder bolts: 3 on hand` and `cancel reorder bolts`,
+as in Chapter 21, from code it loaded through the plugin ABI. `--library`
+makes `stockroom_plugin` load the file instead of using the linked definition:
+
+<!-- excerpt: stockroom/src/connect.rs#load-stockroom-plugin -->
+```rust
+/// Stockroom's own plugin: linked into the program, or, given the directory
+/// `library`, the library built from `plugin/` and loaded from there.
+fn stockroom_plugin(library: Option<&Path>) -> anyhow::Result<Arc<PluginLibrary>> {
+    let Some(directory) = library else {
+        return Ok(PluginLibrary::from_definition(crate::extensions::plugin()?)?);
+    };
+    let path = directory.join(format!(
+        "{}stockroom_plugins{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX,
+    ));
+    let plugin = drasi_host_sdk::plugins::load(&path)
+        .with_context(|| format!("load trusted library {}", path.display()))?;
+    println!("Loaded Stockroom's plugin from {}.", path.display());
+    Ok(plugin)
+}
+```
+
+The definition is unchanged: its kinds now come from the library. Build with
+`--features dynamic-plugin,persistence` to include the tracked notifier of
+Chapter 21.
 
 Write diagnostics through the `log` facade, which the SDK re-exports as
 `drasi_plugin_sdk::log`. A loaded library forwards its records to
@@ -11158,24 +11813,10 @@ needs:
   `VerificationConfig::effective_identities` gives drasi-project's GitHub
   Actions workflows when no identities are configured.
 
-Drasi Server applies these checks to its own plugins through its
-configuration:
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `verifyPlugins` | `true` | Load only plugins whose cosign signature verifies from a trusted identity |
-| `trustedIdentities` | the drasi-project identity | A list of `issuer` and `subjectPattern`; when given, only those identities are trusted |
-| `pluginRegistry` | `ghcr.io/drasi-project` | The registry short plugin names resolve against |
-
-With `verifyPlugins`, Server verifies every plugin in its lockfile again
-against the registry at each start, not against the result it recorded at
-install, and loads only those signed by a trusted identity. It then checks
-each file on disk against the hash in the lockfile and drops one that differs
-or has none. Without a lockfile it loads no plugins. With verification on, it refuses to
-install plugins from a local-directory registry, because discovering a local
-library runs its metadata code before any signature can be checked. The `--skip-verification`
-command-line flag, or `verifyPlugins: false`, turns verification off for
-trusted local builds.
+Drasi Server applies these checks to its own plugins: by default it loads
+only plugins whose cosign signature verifies from a trusted identity, and
+checks each file against its lockfile. Its
+[configuration reference](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/README.md#configuration-reference) lists the settings.
 
 An application that loads libraries from disk without a registry pins them
 instead: the instance host's plugin allowlist names each library's absolute
@@ -11188,7 +11829,7 @@ or loaded, through the lifecycle, retry, disposal, configuration and update
 scenarios every production component passes, and a secret store or identity
 provider through the provider scenarios. A plugin ships as its own crate with
 both library types, a `dynamic-plugin` feature and a declaration of the ABI it
-is built for. xtask builds release artefacts, publishes them to an OCI
+is built for, as Stockroom's `plugin/` crate does. xtask builds release artefacts, publishes them to an OCI
 registry and signs them with cosign, and a host checks the ABI, the signature
 and the signer's identity before it loads a library.
 
@@ -11213,10 +11854,10 @@ and the signer's identity before it loads a library.
 | Stream | An ordered sequence emitted by one producer output |
 | Port / edge / pipe | A data or bootstrap boundary of a component / a declared connection / its transport implementation |
 | Component description | What a component guarantees: whether its progress survives a restart, the producer identity its outputs carry, and what its inputs require; the graph checks each edge against it |
-| Producer identity | The identity of the stream an output publishes: durable (it and its positions survive a restart), volatile (it changes with each construction) or untracked (none) |
+| Producer identity | The identity of the stream an output publishes: durable (it and its positions survive a restart) or volatile (it changes with each construction); a component that attaches no producer progress claims no identity |
 | Row signature | The evaluator's identity for a result row; it becomes the node's opaque identity within its output's dataset namespace, not its JSON value |
 | Result node | The ordinary graph node a query publishes for one result row, with one property per `RETURN` alias |
-| Dataset namespace | The data namespace stored in `ElementReference.namespace`; independent of component UUIDs and names |
+| Dataset namespace | The data namespace stored in `ElementReference.namespace`: a dataset name the source chooses or receives, or a source plugin's component ID; never a component's editable name |
 | Bootstrap | Coordinated initial loading and handover to live/replayed input |
 | Bootstrap provider | A component with the `BootstrapProvider` role and no data ports; it serves snapshots on a bootstrap output |
 | Bootstrap edge | A connection from a bootstrap output to a bootstrap input; it carries bootstrap sessions, never live data |
@@ -11252,7 +11893,7 @@ and the signer's identity before it loads a library.
 | Seed / apply / merge | Create a new instance's configuration from a definition / move an existing instance to a definition / add and update from a definition without removing anything |
 | Isolation group | The components a definition places in one child instance, run in its own supervised process |
 | Lifecycle hooks | `initialize` prepares an object once; `start` and `stop` begin and end an activation; `pause` and `resume` hold processing temporarily; `dispose` retires the object |
-| Quiesce / erase | Park processing with ownership retained / dispose with `StateIntent::Erase`, deleting everything a removed component holds |
+| Quiesce / erase | Park processing with ownership retained / dispose with `StateIntent::Erase`, deleting everything a component holds when it is removed or an update resets its state |
 | Assess / apply | Decide whether and at which boundary a configuration change can be made / make an accepted change at that boundary |
 | Fingerprints | The state and runtime fingerprints a factory's `declare` returns for a configuration; a change of the state fingerprint rebuilds the component's state, a change of the runtime one rebuilds its object |
 | Update plan | A `ComponentUpdatePlan`: whether a change is made in place, across a stop, or by replacing the object, and what happens to its state |
@@ -11326,16 +11967,17 @@ The book supplies the application path; the reference supplies the catalog.
 | Discover source data | `DrasiLib::get_source_schema_by_name`, `graph_schema`; [metadata](#expose-metadata-without-exposing-secrets) |
 | Configure logging and read component logs | `init_default_subscriber`, `ComponentLogRuntime`, `LogPolicy`, `DrasiLibBuilder::with_component_logging`, `DrasiLib::subscribe_component_logs_by_name`; [Set up logging](#set-up-logging) |
 | Export traces and metrics | `TelemetryOptions`, `TelemetrySettings`, `TelemetryProfile`, `MetricRegistrationContext`, `otel-context` feature; [setup steps](#enable-observability-in-your-application), [observability example](../../../examples/lib/observability/README.md), [telemetry reference](../../../docs/reference/telemetry.md) |
-| Observe committed query progress | `DrasiLib::continuous_model_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](#configure-drasi-server-telemetry) |
+| Observe committed query progress | `DrasiLib::continuous_model_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/docs/telemetry-configuration.md) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
 | Author and export a plugin | `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `Factory`, `PluginDefinition`, `export_plugin!`; [plugin authoring](#author-dynamic-plugin-components) and the [plugin SDK guide](../../../components/plugin-sdk/README.md) |
-| Write a source, reaction or continuous model plugin | `config::Schema`, `config::Field`, `DerivedSetting`, `DeclareRequest`, `GraphChangeCodec`, `GraphChangeBatch`, `DeliveryFailure`, `DeliveryHandler`, `PluginTransactionalDeliveryReaction`, `GraphProducerIdentity`, `continuous_model::StatefulContinuousModel`; [source](#20-write-a-source-plugin), [reaction](#21-write-a-reaction-plugin) and [continuous model](#22-write-a-continuous-model-plugin) chapters, [tracked.rs](stockroom/src/extensions/tracked.rs) and [src/extensions](stockroom/src/extensions/mod.rs) |
+| Write a source, reaction or continuous model plugin | `config::Schema`, `config::Field`, `DerivedSetting`, `DeclareRequest`, `GraphChangeCodec`, `GraphChangeBatch`, `DeliveryFailure`, `DeliveryHandler`, `PluginTransactionalDeliveryReaction`, `GraphProducerIdentity`, `continuous_model::StatefulContinuousModel`; [source](#20-write-a-source-plugin), [reaction](#21-write-a-reaction-plugin) and [continuous model](#22-write-a-continuous-model-plugin) chapters, [tracked.rs](stockroom/src/extensions/tracked.rs), [reorder_list.rs](stockroom/src/extensions/reorder_list.rs) and [src/extensions](stockroom/src/extensions/mod.rs) |
 | Declare host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
 | Write a bootstrap provider plugin | `BootstrapFactory`, `BootstrapOutputDescription`, `BootstrapSession`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`, `PluginSourceBootstrapCoordinator`; [bootstrap provider chapter](#23-write-a-bootstrap-provider-plugin) and [snapshot.rs](stockroom/src/extensions/snapshot.rs) |
-| Write a service or provider | `PluginService`, `SecretStoreFactory`, `SecretStore`, `IdentityProviderFactory`, `IdentityProvider`, `IndexProviderFactory`, `ProviderFactoryMetadata`, `PluginDefinition::with_providers`, `drasi_core::graph::IndexProvider`; [services and providers chapter](#24-write-services-and-providers), [summary.rs](stockroom/src/extensions/summary.rs) and [secrets.rs](stockroom/src/extensions/secrets.rs) |
+| Write a service or provider | `PluginService`, `SecretStoreFactory`, `SecretStore`, `IdentityProviderFactory`, `IdentityProvider`, `IndexProviderFactory`, `ProviderFactoryMetadata`, `PluginDefinition::with_providers`, `drasi_core::graph::IndexProvider`; [services and providers chapter](#24-write-services-and-providers), [summary.rs](stockroom/src/extensions/summary.rs), [secrets.rs](stockroom/src/extensions/secrets.rs), [identity.rs](stockroom/src/extensions/identity.rs) and [ledger.rs](stockroom/src/ledger.rs) |
 | Own plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::runtime::workers`; [owned workers](#keep-background-work-owned) |
-| Load plugin libraries | `drasi_host_sdk::plugins::load`, `PluginLibrary`, `PluginComponentFactory::specification`; [network.rs](stockroom/src/network.rs) and [Host SDK](../../../components/host-sdk/README.md#plugins) |
+| Load plugin libraries | `drasi_host_sdk::plugins::load`, `PluginLibrary`, `PluginComponentFactory::specification`; [network.rs](stockroom/src/network.rs), [connect.rs](stockroom/src/connect.rs) and [Host SDK](../../../components/host-sdk/README.md#plugins) |
+| Package a plugin as a library | `export_plugin!`, `[package.metadata.drasi-plugin]`; [the library crate](stockroom/plugin/src/lib.rs) and [export and version the library](#export-and-version-the-library) |
 | Test a plugin | `drasi_plugin_sdk::testing` (`SourceConformance`, `ReactionConformance`, `secret_store_conformance`, `identity_conformance`), `drasi_host_sdk::plugins::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) and [conformance.rs](stockroom/src/extensions/conformance.rs) |
 | Build, sign, publish and verify a plugin | `cargo run -p xtask -- build-plugins`, `publish-plugins --sign`; `drasi_host_sdk::registry` (`OciRegistryClient`, `CosignVerifier`, `TrustedIdentity`); [release artefacts](#build-release-artefacts), [signing](#sign-and-publish-to-a-registry) and [host verification](#verify-a-plugin-before-the-host-loads-it) |
 | Choose an integration | [Plugin catalogue](../../../docs/reference/plugins.md); [component catalogue](../../../components/PLUGINS.md); [available integrations](#available-integrations) |
@@ -11347,9 +11989,10 @@ For book maintenance, `python3 lib/docs/developer-guide/check_book.py --test --n
 checks local links and source-linked excerpts, compiles every Rust fence with
 explicit surrounding types, then runs the starter's default and extended
 lesson tests in a fresh copy. The `--network` option builds the three
-network libraries and exercises HTTP/SSE payloads, webhook delivery, retry,
-recovery and rejection, and live destination changes through the real
-application with logging disabled.
+network libraries and Stockroom's `plugin/` library, and exercises HTTP/SSE
+payloads, webhook delivery, retry, recovery and rejection, live destination
+changes and the loaded plugin through the real application with logging
+disabled.
 These bounded smoke tests use local endpoints and temporary files, and run on
 Linux/macOS; Windows remains unqualified. Omit `--network` to run only the
 book and starter checks. The combined command is part of the repository test workflow.
@@ -11453,7 +12096,7 @@ alone does not decide how a new subscriber obtains existing producer state.
 
 The instance, query, configuration-store and Host SDK settings, with their
 defaults, are in the [settings reference](../../../docs/reference/settings.md).
-The chapters explain when to change them: the runtime limits in
-[Chapter 7](#7-own-the-runtime-lifecycle), query storage in
+The chapters explain when to change them: queue and memory bounds in
+[Chapter 6](#6-control-flow-ordering-and-memory), query storage in
 [Chapter 10](#10-make-query-state-durable) and configuration in
 [Chapter 17](#17-save-and-restore-an-application).

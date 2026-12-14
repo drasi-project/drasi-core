@@ -1,0 +1,30 @@
+[package]
+name = "stockroom-plugins"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace: the library builds apart from the Stockroom host.
+[workspace]
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+# Exports the plugin's C ABI entry points; a host that links the crate leaves it off.
+dynamic-plugin = []
+# Also exports the delivery-tracked notifier (Chapter 21).
+persistence = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0" # the value of drasi_plugin_abi::ABI_VERSION
+kind = "stockroom-plugins"
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
+drasi-plugin-sdk = { path = "../../drasi-core/components/plugin-sdk" }

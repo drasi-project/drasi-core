@@ -143,11 +143,12 @@ impl QuiescentBootstrapProvider for WarehouseSnapshot {
         // Each product as the feed identifies it: the served source's ID and
         // the SKU, on the source's output stream.
         let namespace = self.served.source.as_str();
+        let time = super::feed::read_time()?;
         let envelopes = products
             .values()
             .zip(1..)
             .map(|(product, sequence)| {
-                let element = super::feed::product_element(namespace, product, 0);
+                let element = super::feed::product_element(namespace, product, time);
                 Ok(GraphChangeCodec::encode_change(
                     SourceChange::Insert { element },
                     self.served.stream.clone(),

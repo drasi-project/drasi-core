@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import signal
 import socket
 import subprocess
@@ -45,6 +46,7 @@ class Stockroom:
         self.directory = Path(self.temporary.name)
         self.save_inventory(8)
         self.save_destination(None)
+        shutil.copy(BOOK / "stockroom/notify.yaml", self.directory / "notify.yaml")
         self.stdout = self.directory / "stdout.log"
         self.stderr = self.directory / "stderr.log"
         environment = dict(os.environ, RUST_LOG="off", NO_PROXY="127.0.0.1,localhost")
@@ -355,12 +357,23 @@ def unsupported_destination_changes(binary, libraries):
                 app.expect_failure("this lesson adds one destination")
 
 
+def loaded_stockroom_plugin(binary, libraries):
+    with Stockroom(binary, ["definition", "notify.yaml", "--library", libraries]) as app:
+        app.wait_output("Loaded Stockroom's plugin from")
+        app.wait_output("Ready: running notify.yaml.")
+        app.save_inventory(3)
+        app.wait_output("reorder bolts: 3 on hand")
+        app.save_inventory(8)
+        app.wait_output("cancel reorder bolts")
+        app.stop()
+
+
 def run(binary, libraries):
     if os.name != "posix":
         raise SystemExit("Network smoke tests currently qualify Linux/macOS only.")
     for scenario in (
         http_to_sse, webhook, webhook_retries_until_receiver_returns, rejected_webhook,
-        live_destination, unsupported_destination_changes,
+        live_destination, unsupported_destination_changes, loaded_stockroom_plugin,
     ):
         scenario(binary, libraries)
         print(f"Passed network lesson: {scenario.__name__}", flush=True)

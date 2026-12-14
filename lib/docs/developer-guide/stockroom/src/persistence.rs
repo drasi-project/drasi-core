@@ -292,7 +292,6 @@ impl EnvelopeReaction for DurableAlerts {
         runner.deliver_transactional(&input, &SaveReorder).await?;
         let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
         println!("Saved reorder changes through query sequence {sequence}.");
-        print_saved_reorders(&mut runner).await?;
         self.completed.send_replace(sequence);
         // ANCHOR_END: durable-handle
         Ok(())

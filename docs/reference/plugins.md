@@ -21,6 +21,7 @@ and how to write, test and publish them in
 - [Reactions](#reactions)
 - [Providers](#providers)
 - [Completion and recovery](#completion-and-recovery)
+- [Catch-up and stopped history](#catch-up-and-stopped-history)
 - [Database setup](#database-setup)
 - [Test components](#test-components)
 - [Hosting](#hosting)
@@ -183,6 +184,23 @@ every reaction also accepts `onPermanentFailure` (`stall` or `skip`).
 | `drasi.{postgres,mysql,mssql}/storedproc` | A delivery reaction (`DeliveryRunner`). Each call commits with the reaction's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
 | `drasi.bridge/reaction` | Volatile acceptance or durable receiver admission; a statically linked factory only |
 | An [application callback or channel](../../lib/src/application/reaction.rs), in process only | Callback completion or bounded channel acceptance |
+
+## Catch-up and stopped history
+
+How a database source catches up a persistent query that returns behind it,
+and how much history it keeps while every subscriber is stopped. The guide
+teaches both in
+[Subscribe, restart and catch up](../../lib/docs/developer-guide/README.md#subscribe-restart-and-catch-up).
+
+| Source | How a returning subscriber catches up | History kept while every subscriber is stopped |
+|---|---|---|
+| PostgreSQL | Reads a temporary copy of the source's replication slot; the source's own stream is untouched | [`stoppedHistoryLimitBytes`](../../components/sources/postgres/CONFIGURATION.md): WAL behind the server's WAL end, 1 GiB by default |
+| MySQL | Opens a second, finite binlog reader at the saved position | The server's binlog expiry, [`binlog_expire_logs_seconds`](../../components/sources/mysql/CONFIGURATION.md) |
+| SQL Server | Reads the CDC change tables on its own connection | The [CDC cleanup retention](../../components/sources/mssql/CONFIGURATION.md), three days by default |
+| SQLite | Reads the source's journal a page at a time, between the source's other work | [`stoppedHistoryLimitBytes`](../../components/sources/sqlite/CONFIGURATION.md): journal bytes, by default up to `maxJournalBytes`; a full journal retires its oldest transactions |
+
+A query that returns behind the released history takes a new snapshot
+(AutoReset) or fails (Strict).
 
 ## Database setup
 

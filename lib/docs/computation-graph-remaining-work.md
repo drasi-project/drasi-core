@@ -31,7 +31,7 @@ after the Continuous Model rename):
 | **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
 | **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
-| **Medium** | Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
+| **Medium** | [CW-171](#cw-171) a store whose `declare` refuses its configuration is accepted; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
 | **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
 | **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and the [plugin and component taxonomy](#cw-161) (on hold). |
 | **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) to [CW-164](#cw-164), plus the decisions recorded inside entries ([Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
@@ -2845,6 +2845,12 @@ specification, outside any repository users see.
 - **Optimizer namespace:** `drasi.standard/optimization` declares no record
   namespace, so a definition cannot take a namespace from its output
   (`components/continuous-models/optimizer/CONFIGURATION.md`).
+- **Guide lesson still missing** (the reader review of the guide; the other
+  missing lessons were added):
+  - *Durable and paired bootstrap providers* (Chapter 23): the warehouse feed
+    keeps no positions, so no Stockroom provider implements
+    `DurableBootstrapProvider` or `SourceBootstrapCoordination`, and catch-up is
+    taught in prose. A lesson needs a source with real positions to pair with.
 
 **Done when:** the guide's Part II integration chapter and Part V exist with
 working, checked code (`check_book.py --test`); the reference covers every
@@ -2881,6 +2887,36 @@ happens twice; fix, and add the guide's Try it once it holds.
 
 **Done when:** in both pipe forms an unfinished operation is delivered
 exactly once after a restart, and never twice without one, with tests.
+
+<a id="cw-171"></a>
+
+### Refuse a definition whose store's `declare` refuses its configuration (CW-171)
+
+**Kind:** Issue. **Area:** Core (`lib` definition compilation).
+**Priority:** Medium. **Effort:** Small.
+
+Found while writing the developer guide's index provider lesson (Chapter 24,
+`lib/docs/developer-guide/stockroom/src/ledger.rs`,
+`stockroom/ledger-indexes`). `IndexProviderFactory::declare` documents that
+DrasiLib asks it when a configuration is checked
+(`components/plugin-sdk/src/providers.rs:276-283`), and
+`ProviderDescriptor::claims` returns "the declaration's refusal"
+(`lib/src/definition/registry.rs:70-97`). Both callers drop the refusal:
+`lib/src/definition/compatibility.rs:470-476` turns it into no claims with
+`.ok()`, and `lib/src/definition/compile/providers.rs:331-333` treats the
+store as volatile with `.map_or(true, ...)`. The definition is accepted, and
+the store fails later, when a component opens it.
+
+**Reproduction:** in the starter's `current.yaml`, set the store's kind to
+`stockroom/ledger-indexes` and its `path` to `""`, then run
+`cargo run --locked --features plugins,persistence -- definition current.yaml`.
+The factory's `declare` refuses `path` (`path must not be empty`), but the
+definition is accepted and Stockroom stops with
+`component 'low-stock' failed: No such file or directory (os error 2)`.
+
+**Done when:** a refusal from a store's `declare` refuses the definition at
+`storage.<name>.config.<setting>`, with a test; the guide's Chapter 24 then
+shows the refusal.
 
 <a id="cw-165"></a>
 

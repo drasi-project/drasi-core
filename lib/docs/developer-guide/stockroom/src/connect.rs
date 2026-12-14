@@ -22,28 +22,50 @@ fn register_integrations(factories: &mut FactoryRegistry) -> anyhow::Result<()> 
 }
 // ANCHOR_END: connect-factories
 
+// ANCHOR: load-stockroom-plugin
+/// Stockroom's own plugin: linked into the program, or, given the directory
+/// `library`, the library built from `plugin/` and loaded from there.
+fn stockroom_plugin(library: Option<&Path>) -> anyhow::Result<Arc<PluginLibrary>> {
+    let Some(directory) = library else {
+        return Ok(PluginLibrary::from_definition(crate::extensions::plugin()?)?);
+    };
+    let path = directory.join(format!(
+        "{}stockroom_plugins{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX,
+    ));
+    let plugin = drasi_host_sdk::plugins::load(&path)
+        .with_context(|| format!("load trusted library {}", path.display()))?;
+    println!("Loaded Stockroom's plugin from {}.", path.display());
+    Ok(plugin)
+}
+// ANCHOR_END: load-stockroom-plugin
+
 // ANCHOR: register-stockroom-plugin
 /// Every factory a Stockroom definition can name.
-fn factories() -> anyhow::Result<FactoryRegistry> {
+fn factories(stockroom: &PluginLibrary) -> anyhow::Result<FactoryRegistry> {
     let mut factories = FactoryRegistry::standard();
     crate::query_plugin()?.register_factories(&mut factories)?;
     register_integrations(&mut factories)?;
-    PluginLibrary::from_definition(crate::extensions::plugin()?)?
-        .register_factories(&mut factories)?;
+    stockroom.register_factories(&mut factories)?;
     Ok(factories)
 }
 // ANCHOR_END: register-stockroom-plugin
 
 // ANCHOR: provider-plugins
 /// The plugins whose providers a definition can name: Stockroom's secret
-/// store and, with `persistence`, the RocksDB store.
-fn provider_plugins() -> anyhow::Result<PluginRegistry> {
+/// store and identity provider and, with `persistence`, the RocksDB store and
+/// Stockroom's own index provider.
+fn provider_plugins(stockroom: Arc<PluginLibrary>) -> anyhow::Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
-    plugins.register_plugin(PluginLibrary::from_definition(crate::extensions::plugin()?)?)?;
+    plugins.register_plugin(stockroom)?;
     #[cfg(feature = "persistence")]
-    plugins.register_plugin(PluginLibrary::from_definition(
+    for plugin in [
         drasi_index_rocksdb::provider::plugin()?,
-    )?)?;
+        crate::ledger::ledger_plugin(drasi_index_rocksdb::RocksDbMemoryBudget::default())?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
+    }
     Ok(plugins)
 }
 // ANCHOR_END: provider-plugins
@@ -58,12 +80,16 @@ fn resources(plugins: &PluginRegistry) -> anyhow::Result<Arc<HostManagementResou
 }
 
 // ANCHOR: connect-builder
-async fn build(definition: GraphDefinition) -> anyhow::Result<DrasiLib> {
-    let plugins = provider_plugins()?;
+async fn build(
+    definition: GraphDefinition,
+    stockroom: Arc<PluginLibrary>,
+) -> anyhow::Result<DrasiLib> {
+    let factories = factories(&stockroom)?;
+    let plugins = provider_plugins(stockroom)?;
     Ok(DrasiLib::builder()
         .with_id("stockroom")
         .with_component_logging(crate::component_logging()?)
-        .with_component_factories(factories()?)
+        .with_component_factories(factories)
         .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
         .with_management_resources(resources(&plugins)?)
         // The same name and settings give a component the same ID in
@@ -77,8 +103,11 @@ async fn build(definition: GraphDefinition) -> anyhow::Result<DrasiLib> {
 
 /// Builds the instance from `definition` and starts it once every component
 /// it declares has been constructed.
-async fn open(definition: GraphDefinition) -> anyhow::Result<(DrasiLib, cli::Health)> {
-    let core = build(definition).await?;
+async fn open(
+    definition: GraphDefinition,
+    stockroom: Arc<PluginLibrary>,
+) -> anyhow::Result<(DrasiLib, cli::Health)> {
+    let core = build(definition, stockroom).await?;
     let setup = async {
         let health = cli::Health::new(&core)?;
         let status = core.reconcile_desired_state().await?;
@@ -100,10 +129,14 @@ async fn open(definition: GraphDefinition) -> anyhow::Result<(DrasiLib, cli::Hea
     }
 }
 
-pub(super) async fn run(path: &Path, shutdown: &mut cli::Shutdown) -> anyhow::Result<()> {
+pub(super) async fn run(
+    path: &Path,
+    library: Option<&Path>,
+    shutdown: &mut cli::Shutdown,
+) -> anyhow::Result<()> {
     let definition = GraphDefinition::from_path(path)
         .with_context(|| format!("read the definition {}", path.display()))?;
-    let (core, mut health) = open(definition).await?;
+    let (core, mut health) = open(definition, stockroom_plugin(library)?).await?;
     let work = async {
         println!("Ready: running {}. Ctrl-C stops.", path.display());
         tokio::select! {
@@ -136,11 +169,16 @@ mod tests {
             "snapshot.yaml",
             "summary.yaml",
             "secrets.yaml",
+            "identity.yaml",
             #[cfg(feature = "persistence")]
             "tracked.yaml",
+            #[cfg(feature = "persistence")]
+            "current.yaml",
+            #[cfg(feature = "persistence")]
+            "stored.yaml",
         ] {
             let definition = GraphDefinition::from_path(file)?;
-            let core = build(definition)
+            let core = build(definition, stockroom_plugin(None)?)
                 .await
                 .with_context(|| format!("compile {file}"))?;
             core.shutdown().await?;
@@ -191,7 +229,7 @@ mod tests {
         let mut definition = GraphDefinition::from_path("priority.yaml")?;
         set_path(&mut definition.sources, "inventory", &inventory)?;
         set_path(&mut definition.reactions, "supplier", &reorders)?;
-        let (core, _health) = open(definition).await?;
+        let (core, _health) = open(definition, stockroom_plugin(None)?).await?;
         let work = async {
             let wait = Duration::from_secs(10);
             tokio::time::timeout(wait, lines(&reorders, 1)).await?;
@@ -236,7 +274,7 @@ mod tests {
             "supplier",
             &directory.path().join("reorders.txt"),
         )?;
-        let (core, _health) = open(definition.clone()).await?;
+        let (core, _health) = open(definition.clone(), stockroom_plugin(None)?).await?;
         let work = async {
             let wait = Duration::from_secs(10);
             drasi_lib::test_support::results::wait_query_rows_by_name(
@@ -275,6 +313,119 @@ mod tests {
         );
         let rows = late_rows(GraphDefinition::from_path("notify.yaml")?).await?;
         ensure!(rows.is_empty(), "{rows:?}");
+        Ok(())
+    }
+
+    /// The reorder list rebuilds its file from the persistent query's
+    /// results at a restart, with no change to the inventory.
+    #[cfg(feature = "persistence")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn reorder_list_restores_from_its_starting_state() -> anyhow::Result<()> {
+        restores_reorder_list("current.yaml", "bolts: 3 on hand\n").await
+    }
+
+    /// The stored priority model keeps its reorders in its store, so the
+    /// reorder list gets them back after a restart.
+    #[cfg(feature = "persistence")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn stored_priority_survives_a_restart() -> anyhow::Result<()> {
+        restores_reorder_list("stored.yaml", "bolts: 3 on hand (normal)\n").await
+    }
+
+    /// Runs `file` twice on one store, with low bolts and the reorder list's
+    /// file deleted before each run, and expects `expected` in it both times.
+    #[cfg(feature = "persistence")]
+    async fn restores_reorder_list(file: &str, expected: &str) -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let list = directory.path().join("reorder-list.txt");
+        let products = serde_json::json!([
+            {"sku": "bolts", "quantity": 3, "minimum": 5, "warehouse": "west"}
+        ]);
+        std::fs::write(&inventory, serde_json::to_vec(&products)?)?;
+        let mut definition = GraphDefinition::from_path(file)?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(&mut definition.reactions, "reorder-list", &list)?;
+        definition
+            .storage
+            .get_mut("shelf")
+            .and_then(|store| store.config.as_mut())
+            .context("the shelf has a configuration")?
+            .insert(
+                "path".into(),
+                serde_json::json!(directory.path().join("shelf")),
+            );
+        let wait = Duration::from_secs(10);
+        for _ in 0..2 {
+            let _ = std::fs::remove_file(&list);
+            let (core, _health) = open(definition.clone(), stockroom_plugin(None)?).await?;
+            let work = async {
+                let text = tokio::time::timeout(wait, lines(&list, 1)).await?;
+                ensure!(text == expected, "{text}");
+                Ok(())
+            }
+            .await;
+            finish(&core, work).await?;
+        }
+        Ok(())
+    }
+
+    /// The tracked lesson run twice on one ledger: the restarted feed's
+    /// changes are newer than the ones the persistent query saved, so the
+    /// query applies them and the notifier records each one.
+    #[cfg(feature = "persistence")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn tracked_notifier_resumes_on_its_ledger() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let reorders = directory.path().join("reorders.txt");
+        let stock = |quantity: i64| -> anyhow::Result<()> {
+            let products = serde_json::json!([
+                {"sku": "bolts", "quantity": quantity, "minimum": 5, "warehouse": "west"}
+            ]);
+            Ok(std::fs::write(&inventory, serde_json::to_vec(&products)?)?)
+        };
+        let mut definition = GraphDefinition::from_path("tracked.yaml")?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(&mut definition.reactions, "supplier", &reorders)?;
+        definition
+            .storage
+            .get_mut("ledger")
+            .and_then(|store| store.config.as_mut())
+            .context("the ledger has a configuration")?
+            .insert(
+                "path".into(),
+                serde_json::json!(directory.path().join("ledger")),
+            );
+        let wait = Duration::from_secs(10);
+        stock(8)?;
+        for (run, quantities) in [[3, 4], [2, 8]].into_iter().enumerate() {
+            let (core, _health) = open(definition.clone(), stockroom_plugin(None)?).await?;
+            let work = async {
+                for (step, quantity) in quantities.into_iter().enumerate() {
+                    stock(quantity)?;
+                    tokio::time::timeout(wait, lines(&reorders, run * 2 + step + 1)).await?;
+                }
+                Ok(())
+            }
+            .await;
+            finish(&core, work).await?;
+        }
+        let text = tokio::fs::read_to_string(&reorders).await?;
+        let actions: Vec<_> = text
+            .lines()
+            .map(|line| line.split_once(' ').map_or(line, |(_, action)| action))
+            .collect();
+        ensure!(
+            actions
+                == [
+                    "reorder bolts: 3 on hand",
+                    "reorder bolts: 4 on hand",
+                    "reorder bolts: 2 on hand",
+                    "cancel reorder bolts",
+                ],
+            "{text}"
+        );
         Ok(())
     }
 
@@ -330,7 +481,7 @@ mod tests {
         let (handles, mut handle) = tokio::sync::mpsc::unbounded_channel();
         let core = DrasiLib::builder()
             .with_id("stockroom")
-            .with_component_factories(factories()?)
+            .with_component_factories(factories(&*stockroom_plugin(None)?)?)
             .with_management_resources(resources(&PluginRegistry::new())?)
             .with_application_component(
                 "inventory",
