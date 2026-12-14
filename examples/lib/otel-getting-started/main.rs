@@ -17,7 +17,7 @@
 //! reads service latencies from it, and the log reaction prints each change.
 
 use anyhow::Result;
-use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::{graph::*, DrasiLib, Query};
 use drasi_reaction_log::STANDARD_LOG;
 use drasi_source_otel::NETWORK_OTEL_SOURCE;
@@ -39,10 +39,16 @@ async fn main() -> Result<()> {
         Err(_) => 14317,
     };
 
-    let mut factories = FactoryRegistry::standard();
-    for plugin in [drasi_source_otel::plugin()?, drasi_reaction_log::plugin()?] {
-        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
+    // The query plugin also supplies the factory for continuous queries.
+    let mut plugins = PluginRegistry::new();
+    for plugin in [
+        drasi_source_otel::plugin()?,
+        drasi_reaction_log::plugin()?,
+        drasi_continuous_query::plugin()?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
+    let factories = plugins.factory_registry()?;
 
     // The Collector container reaches the source through the host's address,
     // so the listener is not loopback-only. This local demo accepts exports
@@ -69,10 +75,7 @@ async fn main() -> Result<()> {
     let drasi = DrasiLib::builder()
         .with_id("otel-getting-started")
         .with_allow_external_component_ids(true)
-        .with_component_factories(factories.clone())
-        .with_query_factory(
-            PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?,
-        )
+        .with_plugins(&plugins)
         .with_components(
             ComponentBatch::builder()
                 .component(ComponentName::try_new("otel")?, source, otel_factory)

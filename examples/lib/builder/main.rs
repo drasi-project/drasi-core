@@ -48,7 +48,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{graph::*, DrasiLib, Query};
 use drasi_reaction_log::STANDARD_LOG;
@@ -74,15 +74,18 @@ async fn main() -> Result<()> {
     // =========================================================================
     // Step 1: Register the plugins
     // =========================================================================
-    // Plugins are linked statically and registered as component factories.
+    // Plugins are linked statically and registered in one plugin registry.
     // The query plugin also supplies the factory for continuous queries.
 
-    let mut factories = FactoryRegistry::standard();
-    for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
-        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
+    let mut plugins = PluginRegistry::new();
+    for plugin in [
+        drasi_source_http::plugin()?,
+        drasi_reaction_log::plugin()?,
+        drasi_continuous_query::plugin()?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let query_factory =
-        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?;
+    let factories = plugins.factory_registry()?;
 
     // =========================================================================
     // Step 2: Declare the HTTP source
@@ -123,14 +126,13 @@ async fn main() -> Result<()> {
     // =========================================================================
     // Step 3: Build DrasiLib
     // =========================================================================
-    // The builder takes the factories and the source declaration.
+    // The builder takes the registered plugins and the source declaration.
 
     let core = Arc::new(
         DrasiLib::builder()
             .with_id("http-source-example")
             .with_allow_external_component_ids(true)
-            .with_component_factories(factories.clone())
-            .with_query_factory(query_factory)
+            .with_plugins(&plugins)
             .with_components(sources)
             .build()
             .await?,

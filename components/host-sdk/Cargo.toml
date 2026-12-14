@@ -23,6 +23,9 @@ drasi-query-common = { workspace = true }
 drasi-plugin-abi = { workspace = true }
 drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
 drasi-contracts = { workspace = true }
+# No features: the middleware kinds are those the build enables, for example
+# through the query plugin's `middleware-*` features.
+drasi-middleware = { workspace = true }
 libloading = "0.8"
 async-trait = "0.1"
 anyhow = "1.0"

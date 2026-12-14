@@ -251,6 +251,20 @@ fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> Rete
     }
 }
 
+/// A registry of the source middleware kinds this build links: every kind
+/// `drasi-middleware` is compiled with. Cargo unifies features across the
+/// build, so a program that links the query plugin with its default
+/// `middleware-*` features gets the same kinds as the plugin's own
+/// `default_middleware_registry`. Middleware factories cannot cross the
+/// plugin ABI, so a dynamically loaded plugin's kinds are not included.
+pub fn linked_middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
+    let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
+    for factory in drasi_middleware::source_middleware_factories() {
+        registry.register(factory);
+    }
+    Arc::new(registry)
+}
+
 /// Standard host-owned resource entries, including provider entries resolved
 /// from the plugin registry's provider factories. Supply a custom
 /// ManagementResourceResolver for other entry kinds; backend implementation
@@ -940,16 +954,20 @@ impl ManagementResourceResolver for HostManagementResources {
         }
     }
 
+    /// Checks the resources built from entries. A resource without an entry
+    /// is handed over already built by a process-local batch (a builder or
+    /// `add_continuous_model` query's input queue, scheduling and
+    /// middleware, or `create_components`): this resolver neither builds
+    /// nor protects it.
     fn validate_transition(
         &self,
         previous: &DesiredTopology,
         desired: &DesiredTopology,
     ) -> Result<()> {
         for resource in &desired.resources {
-            let entry = desired
-                .resource_configurations
-                .get(&resource.id)
-                .context("managed resource entry is unavailable")?;
+            let Some(entry) = desired.resource_configurations.get(&resource.id) else {
+                continue;
+            };
             let dependencies = desired
                 .resource_dependencies
                 .get(&resource.id)
@@ -1032,10 +1050,9 @@ impl ManagementResourceResolver for HostManagementResources {
         }
         let mut protected = Vec::new();
         for resource in &previous.resources {
-            let entry = previous
-                .resource_configurations
-                .get(&resource.id)
-                .context("managed resource entry is unavailable")?;
+            let Some(entry) = previous.resource_configurations.get(&resource.id) else {
+                continue;
+            };
             if self.persistent(entry) {
                 protected.push(resource.id.clone());
             }

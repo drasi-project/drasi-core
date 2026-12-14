@@ -1710,6 +1710,7 @@ dependencies = [
  "drasi-index-garnet",
  "drasi-index-rocksdb",
  "drasi-lib",
+ "drasi-middleware",
  "drasi-network-common",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",

@@ -7,9 +7,11 @@
 mod support;
 
 mod aggregate_snapshot_e2e;
+mod builder_entries;
 mod memory_query_provider_isolation;
 mod mutation_integrity;
 mod pipeline_assembly;
+mod plugin_set;
 mod producer_provenance;
 mod queries;
 mod query_codec;

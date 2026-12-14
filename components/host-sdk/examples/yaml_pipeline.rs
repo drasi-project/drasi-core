@@ -58,14 +58,12 @@ async fn main() -> Result<()> {
         "the configuration store already holds a definition"
     );
 
-    let mut builder = DrasiLib::builder()
+    let instance = DrasiLib::builder()
         .with_id(INSTANCE)
-        .with_component_factories(plugins.factory_registry()?)
-        .with_configuration_store(Arc::new(store));
-    if let Some(queries) = plugins.query_factory()? {
-        builder = builder.with_query_factory(queries);
-    }
-    let instance = builder.build().await?;
+        .with_plugins(&plugins)
+        .with_configuration_store(Arc::new(store))
+        .build()
+        .await?;
 
     let run: Result<()> = async {
         instance.start().await?;

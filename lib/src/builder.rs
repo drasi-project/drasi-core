@@ -22,7 +22,12 @@
 //! Sources, continuous models and reactions are graph components: built-in
 //! [`crate::application`] components, plugin components loaded through the
 //! Host SDK, or components assembled in process with [`crate::graph`].
-//! Add them with [`DrasiLibBuilder::with_components`] or
+//! Declare them by kind in the graph definition, from YAML
+//! ([`DrasiLibBuilder::with_definition_yaml`]) or one by one in code
+//! ([`DrasiLibBuilder::with_source`],
+//! [`DrasiLibBuilder::with_continuous_model`],
+//! [`DrasiLibBuilder::with_reaction`]), or add assembled components with
+//! [`DrasiLibBuilder::with_components`] or
 //! [`DrasiLibBuilder::with_component_batch_factory`]. DrasiLib assigns
 //! component UUIDs unless the instance opts into external IDs with
 //! [`DrasiLibBuilder::with_allow_external_component_ids`]; that immutable
@@ -90,6 +95,12 @@ use crate::{ComponentId, ComponentName};
 use drasi_contracts::PortId;
 use drasi_core::models::SourceMiddlewareConfig;
 
+mod entries;
+mod plugins;
+
+pub use entries::Entry;
+pub use plugins::PluginSet;
+
 // ============================================================================
 // DrasiLibBuilder
 // ============================================================================
@@ -112,8 +123,15 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// setting (the last call wins), whatever the order of the other calls. For
 /// example, the factory registry, configuration store and management
 /// resources are three settings. `with_components` and
-/// `with_component_batch_factory` add to the instance instead, and
-/// `with_index_provider` adds or replaces the provider of one name.
+/// `with_component_batch_factory` add to the instance instead,
+/// [`with_source`](Self::with_source),
+/// [`with_continuous_model`](Self::with_continuous_model) and
+/// [`with_reaction`](Self::with_reaction) add entries to the graph
+/// definition, and `with_index_provider` adds or replaces the provider of
+/// one name.
+/// [`with_plugins`](Self::with_plugins) supplies the factory registry,
+/// provider registry and management resources, each only where its own
+/// method is not called, and the query factory with the factory registry.
 ///
 /// # Queries
 ///
@@ -123,7 +141,8 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// [`with_component_factories`](Self::with_component_factories). A query
 /// [`DrasiLib::add_continuous_model`] declares requires the plugin's query factory
 /// ([`with_query_factory`](Self::with_query_factory)), normally loaded
-/// through the Host SDK.
+/// through the Host SDK. [`with_plugins`](Self::with_plugins) sets both from
+/// a host's plugin registry.
 ///
 /// # Results
 ///
@@ -199,6 +218,14 @@ pub struct DrasiLibBuilder {
     predictable_component_ids: bool,
     applications: crate::application::ApplicationComponents,
     provider_registry: Option<crate::definition::ProviderRegistry>,
+    /// What `with_plugins` derived, or its failure, returned by `build`.
+    plugins: Option<Result<plugins::PluginParts>>,
+    /// Whether `with_component_factories` was called.
+    explicit_factories: bool,
+    /// Whether `with_management_resources` was called.
+    explicit_resources: bool,
+    /// The components `with_source` and the other role methods added.
+    added: entries::Added,
 }
 
 /// A graph definition given to the builder, read at `build`.
@@ -278,6 +305,77 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Adds the source `name` to the graph definition the instance is
+    /// seeded from, as its `sources` entry.
+    ///
+    /// The entry joins the definition given with [`Self::with_definition`]
+    /// (or its YAML and file forms), whichever is called first, or makes one
+    /// when none is given; it then seeds the instance as the definition does
+    /// (with a durable store, only when the store holds no configuration),
+    /// and is stored and exported like a written entry. `build` refuses it
+    /// with the rest of the definition: for example a kind no registered
+    /// factory provides (register its plugin, for example with
+    /// [`Self::with_plugins`]), a kind of another role, settings its schema
+    /// refuses, an input naming no component, or a name the definition or
+    /// another call already has (names are unique across all sections).
+    ///
+    /// ```no_run
+    /// use drasi_lib::{DrasiLib, Entry};
+    /// use serde_json::json;
+    ///
+    /// # async fn example(plugins: &dyn drasi_lib::PluginSet) -> Result<(), Box<dyn std::error::Error>> {
+    /// // `plugins` registers the HTTP source, query and log reaction plugins.
+    /// let core = DrasiLib::builder()
+    ///     .with_plugins(plugins)
+    ///     .with_source(
+    ///         "sensors",
+    ///         Entry::kind("drasi.network/http-source").config(json!({"port": 9000})),
+    ///     )
+    ///     .with_continuous_model(
+    ///         "hot",
+    ///         Entry::kind("drasi.query/indexed")
+    ///             .input("sensors")
+    ///             .config(json!({"query": "MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id AS id"})),
+    ///     )
+    ///     .with_reaction("log", Entry::kind("drasi.standard/log").input("hot"))
+    ///     .build()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_source(self, name: impl Into<String>, source: impl Into<Entry>) -> Self {
+        self.add(crate::definition::RoleSection::Sources, name, source)
+    }
+
+    /// Adds the continuous model `name` (a query is a continuous model of
+    /// the query plugin's kind, `drasi.query/indexed`) to the graph
+    /// definition the instance is seeded from, as its `continuousModels`
+    /// entry. Otherwise as [`Self::with_source`].
+    pub fn with_continuous_model(self, name: impl Into<String>, model: impl Into<Entry>) -> Self {
+        self.add(
+            crate::definition::RoleSection::ContinuousModels,
+            name,
+            model,
+        )
+    }
+
+    /// Adds the reaction `name` to the graph definition the instance is
+    /// seeded from, as its `reactions` entry. Otherwise as
+    /// [`Self::with_source`].
+    pub fn with_reaction(self, name: impl Into<String>, reaction: impl Into<Entry>) -> Self {
+        self.add(crate::definition::RoleSection::Reactions, name, reaction)
+    }
+
+    fn add(
+        mut self,
+        section: crate::definition::RoleSection,
+        name: impl Into<String>,
+        entry: impl Into<Entry>,
+    ) -> Self {
+        self.added.push((section, name.into(), entry.into()));
+        self
+    }
+
     /// Sets where this instance may create temporary content: a new
     /// subdirectory for each `temporary: true` store. The directory is not
     /// stored, and is required only when the configuration has a temporary
@@ -348,6 +446,55 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Supplies what a host's registered plugins provide: the component
+    /// factories, the provider registry, the management resources and, when
+    /// a registered plugin provides one, the query factory.
+    ///
+    /// Each applies only where its own method
+    /// ([`with_component_factories`](Self::with_component_factories),
+    /// [`with_provider_registry`](Self::with_provider_registry),
+    /// [`with_management_resources`](Self::with_management_resources),
+    /// [`with_query_factory`](Self::with_query_factory)) is not called,
+    /// before or after this one; a host with resources of its own sets them
+    /// with that method. The query factory is one of the component factories,
+    /// so it is supplied only with them. Everything is derived from the
+    /// plugins registered now. A failure to derive it is returned by
+    /// [`build`](Self::build). Calling this again replaces what the earlier
+    /// call supplied.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
+    /// use drasi_lib::DrasiLib;
+    ///
+    /// # async fn example() -> anyhow::Result<()> {
+    /// let mut plugins = PluginRegistry::new();
+    /// plugins.register_plugin(PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?)?;
+    /// let core = DrasiLib::builder()
+    ///     .with_plugins(&plugins)
+    ///     .with_definition_yaml(
+    ///         r#"
+    /// version: 1
+    /// sources:
+    ///   events: {kind: application}
+    /// continuousModels:
+    ///   my-query:
+    ///     kind: drasi.query/indexed
+    ///     inputs: [events]
+    ///     config: {query: "MATCH (n:Person) RETURN n"}
+    /// "#,
+    ///     )
+    ///     .build()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_plugins(mut self, plugins: &(impl PluginSet + ?Sized)) -> Self {
+        self.plugins = Some(plugins::PluginParts::derive(plugins));
+        self
+    }
+
     /// Sets the factory registry that constructs managed component definitions.
     ///
     /// Default: [`crate::graph::FactoryRegistry::standard`].
@@ -355,6 +502,7 @@ impl DrasiLibBuilder {
         self.management
             .get_or_insert_with(Default::default)
             .factories = factories;
+        self.explicit_factories = true;
         self
     }
 
@@ -384,6 +532,7 @@ impl DrasiLibBuilder {
         self.management
             .get_or_insert_with(Default::default)
             .resources = resources;
+        self.explicit_resources = true;
         self
     }
 
@@ -481,6 +630,10 @@ impl DrasiLibBuilder {
             predictable_component_ids: false,
             applications: Default::default(),
             provider_registry: None,
+            plugins: None,
+            explicit_factories: false,
+            explicit_resources: false,
+            added: Vec::new(),
         }
     }
 
@@ -722,6 +875,7 @@ impl DrasiLibBuilder {
     ///   components fails.
     pub async fn build(self) -> Result<DrasiLib> {
         let mut builder = self;
+        let plugins = builder.plugins.take().transpose()?;
         let management = builder.management.take().unwrap_or_default();
         if management.store.as_ref().is_some_and(|store| {
             crate::management::StoreFacts::of(&store.capabilities()).requires_reconstructible
@@ -733,12 +887,29 @@ impl DrasiLibBuilder {
             ));
         }
         let mut management = management;
+        // What the plugins supply fills each setting not set by its own method.
+        if let Some(parts) = plugins {
+            // The query factory is one of the plugins' component factories,
+            // so it comes only with them.
+            if !builder.explicit_factories {
+                management.factories = parts.factories;
+                if builder.query_factory.is_none() {
+                    builder.query_factory = parts.query_factory;
+                }
+            }
+            if !builder.explicit_resources {
+                management.resources = parts.resources;
+            }
+            builder.provider_registry.get_or_insert(parts.providers);
+        }
         management.predictable_component_ids = builder.predictable_component_ids;
         let definition = builder
             .definition
             .take()
             .map(DefinitionSource::load)
             .transpose()?;
+        let definition = entries::merge(definition, std::mem::take(&mut builder.added))
+            .map_err(definition_error)?;
         let id = builder
             .server_id
             .clone()

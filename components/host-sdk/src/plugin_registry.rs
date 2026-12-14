@@ -351,6 +351,36 @@ impl Default for PluginRegistry {
     }
 }
 
+/// The registered plugins, for [`drasi_lib::DrasiLibBuilder::with_plugins`]:
+/// their factories, their providers, [`HostManagementResources`] with the
+/// middleware kinds this build links
+/// ([`linked_middleware_registry`](crate::management::linked_middleware_registry)),
+/// and their query factory.
+///
+/// [`HostManagementResources`]: crate::management::HostManagementResources
+impl drasi_lib::PluginSet for PluginRegistry {
+    fn component_factories(&self) -> anyhow::Result<drasi_lib::graph::FactoryRegistry> {
+        self.factory_registry()
+    }
+
+    fn provider_factories(&self) -> anyhow::Result<drasi_lib::definition::ProviderRegistry> {
+        self.provider_registry()?.definition_registry()
+    }
+
+    fn management_resources(
+        &self,
+    ) -> anyhow::Result<Arc<dyn drasi_lib::management::ManagementResourceResolver>> {
+        Ok(Arc::new(crate::management::HostManagementResources::new(
+            self,
+            crate::management::linked_middleware_registry(),
+        )?))
+    }
+
+    fn query_factory(&self) -> anyhow::Result<Option<Arc<dyn drasi_lib::graph::ComponentFactory>>> {
+        PluginRegistry::query_factory(self)
+    }
+}
+
 impl std::fmt::Debug for PluginRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginRegistry")
@@ -363,6 +393,44 @@ impl std::fmt::Debug for PluginRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linked_middleware_matches_the_statically_linked_query_plugin() {
+        let linked = crate::management::linked_middleware_registry();
+        let plugin = drasi_continuous_query::default_middleware_registry();
+        let mut kinds = linked.kinds();
+        kinds.sort_unstable();
+        let mut expected = plugin.kinds();
+        expected.sort_unstable();
+        assert!(
+            !kinds.is_empty(),
+            "the query plugin enables middleware kinds"
+        );
+        assert_eq!(kinds, expected);
+    }
+
+    #[test]
+    fn the_plugin_set_derives_from_the_registered_plugins() -> anyhow::Result<()> {
+        use drasi_lib::PluginSet;
+
+        let mut registry = PluginRegistry::new();
+        assert!(PluginSet::query_factory(&registry)?.is_none());
+        registry.register_plugin(crate::plugins::PluginLibrary::from_definition(
+            drasi_continuous_query::plugin()?,
+        )?)?;
+        let factory = PluginSet::query_factory(&registry)?.expect("the query plugin's factory");
+        assert_eq!(
+            factory.descriptor().implementation.name.to_string(),
+            drasi_continuous_query::QUERY_INDEXED
+        );
+        assert!(registry
+            .component_factories()?
+            .get_by_name(drasi_continuous_query::QUERY_INDEXED, None)
+            .is_ok());
+        registry.provider_factories()?;
+        registry.management_resources()?;
+        Ok(())
+    }
 
     #[test]
     fn test_new_registry_is_empty() {

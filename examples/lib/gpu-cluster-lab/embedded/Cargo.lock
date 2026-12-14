@@ -1390,6 +1390,7 @@ dependencies = [
  "drasi-core",
  "drasi-core-types",
  "drasi-lib",
+ "drasi-middleware",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",
  "drasi-query-common",

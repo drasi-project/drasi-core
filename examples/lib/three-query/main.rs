@@ -47,7 +47,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{graph::*, DrasiLib, Query};
 use drasi_reaction_log::STANDARD_LOG;
@@ -114,10 +114,17 @@ async fn main() -> Result<()> {
     // Step 1: Register the plugins
     // =========================================================================
 
-    let mut factories = FactoryRegistry::standard();
-    for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
-        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
+    // The query plugin also supplies the factory for continuous queries.
+
+    let mut plugins = PluginRegistry::new();
+    for plugin in [
+        drasi_source_http::plugin()?,
+        drasi_reaction_log::plugin()?,
+        drasi_continuous_query::plugin()?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
+    let factories = plugins.factory_registry()?;
 
     // =========================================================================
     // Step 2: Declare the HTTP Source
@@ -155,11 +162,7 @@ async fn main() -> Result<()> {
         DrasiLib::builder()
             .with_id("stock-monitor")
             .with_allow_external_component_ids(true)
-            .with_component_factories(factories.clone())
-            .with_query_factory(
-                PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
-                    .query_factory()?,
-            )
+            .with_plugins(&plugins)
             .with_components(
                 ComponentBatch::builder()
                     .component(

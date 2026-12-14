@@ -382,6 +382,14 @@ pub use builder::DrasiLibBuilder;
 /// The builder of a [`QueryConfig`].
 pub use builder::Query;
 
+/// One component of a graph definition, written in code for
+/// [`DrasiLibBuilder::with_source`] and the other role methods.
+pub use builder::Entry;
+
+/// What a host's registered plugins supply, set at once with
+/// [`DrasiLibBuilder::with_plugins`].
+pub use builder::PluginSet;
+
 /// Waits for a component to reach a status, without polling.
 pub use component_graph::{wait_for_status_by_id, wait_for_status_by_name};
 /// Read-only component inspection types derived from the graph's registry publications.

@@ -11,7 +11,7 @@
 
 use anyhow::{ensure, Context, Result};
 use axum::{routing::get, Json, Router};
-use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary};
+use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
 use drasi_server::{instance_registry::InstanceRegistry, InstanceHost, PluginRegistry};
@@ -58,12 +58,7 @@ fn plugins() -> Result<PluginRegistry> {
 /// The builder of the instance that runs `definition` with `plugins`.
 fn builder(plugins: &PluginRegistry, definition: GraphDefinition) -> Result<DrasiLibBuilder> {
     Ok(DrasiLib::builder()
-        .with_component_factories(plugins.factory_registry()?)
-        .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
-        .with_management_resources(Arc::new(HostManagementResources::new(
-            plugins,
-            drasi_continuous_query::default_middleware_registry(),
-        )?))
+        .with_plugins(plugins)
         // The source's replication slot and the relay's store are found
         // again after a restart by the components' IDs.
         .with_predictable_component_ids(true)

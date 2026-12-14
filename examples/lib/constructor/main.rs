@@ -54,7 +54,7 @@ use drasi_contracts::{OutputAlias, OutputAliases};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{graph::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage};
 use drasi_reaction_log::{
@@ -82,22 +82,23 @@ async fn main() -> Result<()> {
     // =========================================================================
     // Step 1: Create DrasiLib Instance (Empty)
     // =========================================================================
-    // Create a minimal DrasiLib instance that knows the plugin factories.
-    // Components will be added dynamically.
+    // Create a minimal DrasiLib instance that knows the registered plugins,
+    // including the query plugin. Components will be added dynamically.
 
-    let mut factories = FactoryRegistry::standard();
-    for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
-        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
+    let mut plugins = PluginRegistry::new();
+    for plugin in [
+        drasi_source_http::plugin()?,
+        drasi_reaction_log::plugin()?,
+        drasi_continuous_query::plugin()?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
+    let factories = plugins.factory_registry()?;
     let core = Arc::new(
         DrasiLib::builder()
             .with_id("http-source-api-example")
             .with_allow_external_component_ids(true)
-            .with_component_factories(factories.clone())
-            .with_query_factory(
-                PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
-                    .query_factory()?,
-            )
+            .with_plugins(&plugins)
             .build()
             .await?,
     );

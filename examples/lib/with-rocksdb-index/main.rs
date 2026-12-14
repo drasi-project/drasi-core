@@ -58,6 +58,7 @@ use drasi_core::models::{
 use drasi_host_sdk::plugins::{
     IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
 };
+use drasi_host_sdk::PluginRegistry;
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{graph::*, DrasiLib};
 use drasi_reaction_log::STANDARD_LOG;
@@ -141,13 +142,23 @@ async fn main() -> Result<()> {
     // Step 3: Register the plugins and declare the components
     // =========================================================================
 
-    let mut factories = FactoryRegistry::standard();
-    for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
-        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
+    let mut plugins = PluginRegistry::new();
+    for plugin in [
+        drasi_source_http::plugin()?,
+        drasi_reaction_log::plugin()?,
+        drasi_continuous_query::plugin()?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let query_factory =
-        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?;
-    let batch = components(&factories, query_factory.clone(), &indexes, &journal)?;
+    let query_factory = plugins
+        .query_factory()?
+        .context("the query plugin supplies the query factory")?;
+    let batch = components(
+        &plugins.factory_registry()?,
+        query_factory,
+        &indexes,
+        &journal,
+    )?;
 
     // =========================================================================
     // Step 4: Build DrasiLib
@@ -157,8 +168,7 @@ async fn main() -> Result<()> {
         DrasiLib::builder()
             .with_id(INSTANCE)
             .with_allow_external_component_ids(true)
-            .with_component_factories(factories)
-            .with_query_factory(query_factory)
+            .with_plugins(&plugins)
             .with_components(batch)
             .build()
             .await?,

@@ -9,7 +9,7 @@ use std::{path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
 use drasi_config_store_redb::RedbConfigurationStore;
-use drasi_host_sdk::{management::HostManagementResources, plugins, PluginRegistry};
+use drasi_host_sdk::{plugins, PluginRegistry};
 use drasi_lib::{management::DesiredInstance, DrasiLib};
 
 #[tokio::main(flavor = "current_thread")]
@@ -25,14 +25,9 @@ async fn main() -> Result<()> {
     let store = Arc::new(RedbConfigurationStore::new(&args[2], key)?);
     let mut plugins = PluginRegistry::new();
     plugins.register_plugin(plugins::load(Path::new(&args[1]))?)?;
-    let resources = Arc::new(HostManagementResources::new(
-        &plugins,
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-    )?);
     let instance = DrasiLib::builder()
         .with_id(&args[4])
-        .with_component_factories(plugins.factory_registry()?)
-        .with_management_resources(resources)
+        .with_plugins(&plugins)
         .with_configuration_store(store)
         .build()
         .await?;
