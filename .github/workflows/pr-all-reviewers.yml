@@ -2,10 +2,11 @@ name: pr-all-reviewers
 
 # Orchestrator for the `review:all` label.
 #
-# Each reviewer is a reusable workflow (declares `on: workflow_call`).
-# This file chains them as jobs that `uses:` the reviewer's compiled
-# `.lock.yml`, with `needs:` ensuring sequential execution. No polling,
-# no extra GitHub App permissions, native pass/fail propagation.
+# Each reviewer is a shared reusable workflow (declares `on: workflow_call`)
+# hosted in drasi-project/.github. This file chains them as jobs that `uses:`
+# the reviewer's compiled `.lock.yml` there, with `needs:` ensuring sequential
+# execution. No polling, no extra GitHub App permissions, native pass/fail
+# propagation. The reviewers run with this repository's secrets/vars.
 
 on:
   pull_request_target:
@@ -46,10 +47,11 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "Sequential review chain target: $PR_URL"
 
-  # Each reviewer runs only after the previous one finishes. `if: always()`
+  # Each reviewer runs only after the previous one finishes. `if: !cancelled()`
   # ensures a failed reviewer does NOT abort the chain — subsequent
-  # reviewers still run. We still gate on `resolve` succeeding so the
-  # chain stops if PR-URL resolution itself failed.
+  # reviewers still run — while cancelling the run still stops the chain
+  # (`always()` would keep starting reviewers after a cancel). We still gate
+  # on `resolve` succeeding so the chain stops if PR-URL resolution itself failed.
   # NOTE: A unique `aw_context` value is passed to each reusable reviewer workflow.
   # The gh-aw `compute_artifact_prefix.sh` script derives the artifact name prefix by
   # hashing `toJSON(inputs) + GITHUB_RUN_ATTEMPT`. When the calling workflow invokes
@@ -61,7 +63,7 @@ jobs:
   correctness:
     needs: resolve
     if: ${{ needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-correctness-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-correctness-reviewer.lock.yml@main
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -69,8 +71,8 @@ jobs:
 
   security:
     needs: [resolve, correctness]
-    if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-security-reviewer.lock.yml
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    uses: drasi-project/.github/.github/workflows/pr-security-reviewer.lock.yml@main
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -78,8 +80,8 @@ jobs:
 
   design:
     needs: [resolve, security]
-    if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-design-reviewer.lock.yml
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    uses: drasi-project/.github/.github/workflows/pr-design-reviewer.lock.yml@main
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -87,8 +89,8 @@ jobs:
 
   testing:
     needs: [resolve, design]
-    if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-testing-reviewer.lock.yml
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    uses: drasi-project/.github/.github/workflows/pr-testing-reviewer.lock.yml@main
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -96,8 +98,8 @@ jobs:
 
   docs:
     needs: [resolve, testing]
-    if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-docs-reviewer.lock.yml
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    uses: drasi-project/.github/.github/workflows/pr-docs-reviewer.lock.yml@main
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -105,8 +107,8 @@ jobs:
 
   prior_art:
     needs: [resolve, docs]
-    if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-prior-art-reviewer.lock.yml
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    uses: drasi-project/.github/.github/workflows/pr-prior-art-reviewer.lock.yml@main
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
