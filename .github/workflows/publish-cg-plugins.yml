@@ -1,0 +1,25 @@
+name: Publish Component Graph Plugins
+
+on:
+  push:
+    branches:
+      - agentofreality-parallel-computation-graph-recovery
+      - cg-crates-and-plugins
+
+permissions:
+  contents: read
+
+jobs:
+  publish-plugins:
+    if: ${{ github.repository == 'drasi-project/drasi-core' && !github.event.deleted }}
+    permissions:
+      contents: read
+      packages: write
+      # Required by the reusable workflow even when signing is disabled.
+      id-token: write
+    uses: ./.github/workflows/publish-plugins.yml
+    with:
+      ref: ${{ github.sha }}
+      tag: ${{ github.sha }}-drasi-cg
+      sign: false
+      skip_visibility: true
