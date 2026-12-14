@@ -62,7 +62,7 @@ impl Component for Capture {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Capture {
+impl Reaction for Capture {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -172,7 +172,7 @@ impl Component for InputSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for InputSource {
+impl Source for InputSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.receive.recv().await.map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -209,7 +209,7 @@ impl Component for AdmissionOnly {
 }
 
 #[async_trait]
-impl EnvelopeSource for AdmissionOnly {
+impl Source for AdmissionOnly {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.admission.clone())
     }

@@ -6,7 +6,7 @@
 use super::*;
 
 #[async_trait]
-impl EnvelopeSource for PluginComponentProxy {
+impl Source for PluginComponentProxy {
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
         self.bindings
             .progress
@@ -193,7 +193,7 @@ impl ContinuousModel for PluginComponentProxy {
     }
 }
 #[async_trait]
-impl EnvelopeReaction for PluginComponentProxy {
+impl Reaction for PluginComponentProxy {
     fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
         let Some(extension) = &self.batching else {
             return Ok(None);

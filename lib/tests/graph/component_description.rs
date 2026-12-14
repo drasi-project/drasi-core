@@ -84,7 +84,7 @@ impl Component for Producer {
 }
 
 #[async_trait]
-impl EnvelopeSource for Producer {
+impl Source for Producer {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -110,7 +110,7 @@ impl Component for Subscriber {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Subscriber {
+impl Reaction for Subscriber {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

@@ -7,13 +7,13 @@ use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_mysql_common::capture::{
     declaration,
-    source::{Activation, MySqlBinlogCapture as Source},
+    source::{Activation, MySqlBinlogCapture},
     MySqlConfig, MySqlProgress,
 };
 use std::sync::Arc;
 
 pub struct MySqlSource {
-    inner: Source,
+    inner: MySqlBinlogCapture,
     progress: Option<SourceProgressReader>,
     stream: StreamId,
     snapshot: Option<Arc<MySqlSnapshot>>,
@@ -36,7 +36,7 @@ impl MySqlSource {
         config: MySqlConfig,
         progress: Option<SourceProgressReader>,
     ) -> Result<Self> {
-        let inner = Source::new(
+        let inner = MySqlBinlogCapture::new(
             id,
             stream.clone(),
             config,
@@ -80,7 +80,7 @@ impl MySqlSource {
     ) -> Result<Self> {
         let progress = progress.into();
         snapshot.validate_source(&id, &stream, &config, &progress)?;
-        let inner = Source::with_snapshot(
+        let inner = MySqlBinlogCapture::with_snapshot(
             id,
             stream.clone(),
             config,
@@ -112,14 +112,16 @@ impl MySqlSource {
         )?));
         let config = self.inner.config().clone();
         self.inner = match &self.snapshot {
-            Some(snapshot) => Source::with_snapshot(
+            Some(snapshot) => MySqlBinlogCapture::with_snapshot(
                 id,
                 self.stream.clone(),
                 config,
                 view.read_only(),
                 snapshot.inner.clone(),
             )?,
-            None => Source::new(id, self.stream.clone(), config, Some(view.read_only()))?,
+            None => {
+                MySqlBinlogCapture::new(id, self.stream.clone(), config, Some(view.read_only()))?
+            }
         };
         self.progress = Some(view);
         Ok(self)
@@ -198,7 +200,7 @@ impl Component for MySqlSource {
     }
 }
 #[async_trait]
-impl EnvelopeSource for MySqlSource {
+impl Source for MySqlSource {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.progress.clone()
     }

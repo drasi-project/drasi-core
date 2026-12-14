@@ -166,7 +166,7 @@ impl Component for View {
 }
 
 #[async_trait]
-impl EnvelopeReaction for View {
+impl Reaction for View {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Accepted
     }

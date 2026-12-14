@@ -442,7 +442,7 @@ impl crate::graph::Component for Member {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Member {
+impl Reaction for Member {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -592,7 +592,7 @@ impl crate::graph::Component for Observer {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Observer {
+impl Reaction for Observer {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

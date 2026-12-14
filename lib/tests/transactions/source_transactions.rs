@@ -148,7 +148,7 @@ impl Component for GatedFeed {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for GatedFeed {
+impl Source for GatedFeed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if let Some(release) = self.release.take() {
             let _ = release.await;
@@ -238,7 +238,7 @@ async fn run(
     .expect("plugin query")
     .reaction(
         ComponentName::try_new("reaction").unwrap(),
-        Box::new(Reaction {
+        Box::new(TestReaction {
             descriptor: ComponentDescriptor::try_new(
                 reaction.clone(),
                 vec![PortDescriptor::new(
@@ -780,13 +780,13 @@ async fn transaction_replay_advances_transport_without_reapplying_committed_logi
     assert_eq!(reopened.after.as_deref(), Some(&["final".to_owned()][..]));
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     results: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -797,7 +797,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

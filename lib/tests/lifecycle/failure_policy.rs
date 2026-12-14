@@ -30,14 +30,14 @@ enum Event {
     Data(OutputEnvelope),
     Fail,
 }
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     input: mpsc::Receiver<Event>,
     control: Arc<Mutex<Option<ComponentControl>>>,
     starts: Arc<AtomicUsize>,
 }
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -65,7 +65,7 @@ impl Component for Source {
     }
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.input.recv().await {
             Some(Event::Data(value)) => Ok(Some(value)),
@@ -90,13 +90,13 @@ impl ControlHandler for Handler {
         Ok(())
     }
 }
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<ChangeEnvelope>,
     handler: Arc<Handler>,
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -109,7 +109,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -155,7 +155,7 @@ async fn scenario(invalid_emission: bool) {
         builder = builder
             .source(
                 ComponentName::try_new(name).unwrap(),
-                Box::new(Source {
+                Box::new(TestSource {
                     descriptor: descriptor(&name_id, &[], &["out"]),
                     input: receiver,
                     control: sender.clone(),
@@ -164,7 +164,7 @@ async fn scenario(invalid_emission: bool) {
             )
             .reaction(
                 ComponentName::try_new(target).unwrap(),
-                Box::new(Reaction {
+                Box::new(TestReaction {
                     descriptor: descriptor(&target_id, &["in"], &[]),
                     output,
                     handler: handler.clone(),

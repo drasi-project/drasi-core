@@ -157,7 +157,7 @@ impl Component for ItemLogSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ItemLogSource {
+impl Source for ItemLogSource {
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
         self.progress.clone()
     }
@@ -393,7 +393,7 @@ impl Component for RecordingReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for RecordingReaction {
+impl Reaction for RecordingReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

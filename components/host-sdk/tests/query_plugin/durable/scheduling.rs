@@ -242,7 +242,7 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: ComponentDescriptor::try_new(
                     source,
                     vec![port("out", PortDirection::Output)?],
@@ -259,7 +259,7 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
         .reaction(
             drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     reaction.clone(),
                     vec![port("in", PortDirection::Input)?],

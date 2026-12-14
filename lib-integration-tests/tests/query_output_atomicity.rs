@@ -236,7 +236,7 @@ impl drasi_lib::graph::Component for Feed {
 }
 
 #[async_trait]
-impl drasi_lib::graph::EnvelopeSource for Feed {
+impl drasi_lib::graph::Source for Feed {
     async fn next(&mut self) -> Result<Option<drasi_lib::graph::OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);

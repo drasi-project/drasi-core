@@ -17,9 +17,9 @@
 use super::*;
 
 pub(super) enum NodeObject {
-    Source(Box<dyn EnvelopeSource>),
+    Source(Box<dyn Source>),
     ContinuousModel(Box<dyn ContinuousModel>),
-    Reaction(Box<dyn EnvelopeReaction>),
+    Reaction(Box<dyn Reaction>),
     Service(Box<dyn super::super::Service>),
     BootstrapProvider(Box<dyn super::super::BootstrapProvider>),
     Deferred {

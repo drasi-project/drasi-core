@@ -3292,7 +3292,7 @@ rather than reaching a replacement's storage.
 
 Snapshot consumption is an optional per-input capability. A reaction returns a
 `SnapshotReader` (required method `replace_snapshot`) from
-`EnvelopeReaction::snapshot_reader(port)` (`PluginReaction::snapshot_reader`
+`Reaction::snapshot_reader(port)` (`PluginReaction::snapshot_reader`
 for a plugin) only for an input whose handler replaces
 state; its presence is fixed at construction and involves no I/O. For a
 plugin, factory metadata `snapshot_inputs` must list exactly the ports that
@@ -3996,9 +3996,9 @@ stopped declarations keep their names until their removal completes.
 
 | Execution role | Ports | Processing method |
 |---|---|---|
-| Source | One or more data outputs; optional bootstrap input and output | `EnvelopeSource::next` |
+| Source | One or more data outputs; optional bootstrap input and output | `Source::next` |
 | Continuous model | One or more data inputs and outputs; optional bootstrap input and output | `ContinuousModel::transform` |
-| Reaction | One or more data inputs; optional bootstrap input | `EnvelopeReaction::handle`, or `handle_batch` when it batches |
+| Reaction | One or more data inputs; optional bootstrap input | `Reaction::handle`, or `handle_batch` when it batches |
 | Service | None | `Service::run` |
 | Bootstrap provider | One or more bootstrap outputs | Serves the sessions requested over the control plane |
 

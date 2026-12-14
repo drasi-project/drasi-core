@@ -69,7 +69,7 @@ impl Component for Ingress {
 }
 
 #[async_trait]
-impl EnvelopeSource for Ingress {
+impl Source for Ingress {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.0.clone())
     }
@@ -78,14 +78,14 @@ impl EnvelopeSource for Ingress {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     received: Received,
     hold: Arc<AtomicBool>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -96,7 +96,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -182,7 +182,7 @@ impl Fixture {
             )
             .reaction(
                 ComponentName::try_new("reaction").expect("reaction name"),
-                Box::new(Reaction {
+                Box::new(TestReaction {
                     descriptor: descriptor(&reaction, &["in"], &[]),
                     received: received.clone(),
                     hold: hold.clone(),

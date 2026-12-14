@@ -49,13 +49,13 @@ fn edge(from: &str, to: &str) -> EdgeDefinition {
     graph_support::edge(&component(from), &component(to))
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     inputs: VecDeque<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -66,7 +66,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self
             .inputs
@@ -75,7 +75,7 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     completion: ReactionCompletion,
     entered: Arc<Notify>,
@@ -85,7 +85,7 @@ struct Reaction {
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -96,7 +96,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         self.completion
     }
@@ -197,14 +197,14 @@ fn options(metrics: &RecordingMetrics, enabled: bool, excluded: bool) -> Telemet
 }
 
 type Gate = (Arc<Notify>, Arc<Semaphore>, Arc<Notify>);
-fn reaction(id: &str, completion: ReactionCompletion, fail: bool) -> (Reaction, Gate) {
+fn reaction(id: &str, completion: ReactionCompletion, fail: bool) -> (TestReaction, Gate) {
     let gate = (
         Arc::new(Notify::new()),
         Arc::new(Semaphore::new(0)),
         Arc::new(Notify::new()),
     );
     (
-        Reaction {
+        TestReaction {
             descriptor: descriptor(
                 id,
                 PortDirection::Input,
@@ -229,7 +229,7 @@ async fn exact_fan_out_duration_is_per_envelope_and_reaction_without_tracing() {
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(
                     "source",
                     PortDirection::Output,
@@ -314,7 +314,7 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
             .with_telemetry(options(&metrics, enabled, excluded))
             .source(
                 name("source"),
-                Box::new(Source {
+                Box::new(TestSource {
                     descriptor: descriptor(
                         "source",
                         PortDirection::Output,
@@ -373,7 +373,7 @@ async fn failed_handler_never_records_success_latency() {
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(
                     "source",
                     PortDirection::Output,
@@ -426,7 +426,7 @@ pub(crate) async fn continuous_model_pipeline(
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(
                     "source",
                     PortDirection::Output,
@@ -517,7 +517,7 @@ impl Component for DrivenSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for DrivenSource {
+impl Source for DrivenSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self
             .receive
@@ -526,7 +526,7 @@ impl EnvelopeSource for DrivenSource {
             .map(|input| OutputEnvelope::new(port("out"), input)))
     }
 }
-struct BatchReaction(Reaction);
+struct BatchReaction(TestReaction);
 #[async_trait]
 impl Component for BatchReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -538,7 +538,7 @@ impl Component for BatchReaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for BatchReaction {
+impl Reaction for BatchReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

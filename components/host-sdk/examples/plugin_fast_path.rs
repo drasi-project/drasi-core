@@ -82,7 +82,7 @@ impl Component for Input {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for Input {
+impl Source for Input {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(value) = self.values.recv().await else {
             return Ok(None);
@@ -125,7 +125,7 @@ impl Component for Output {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Output {
+impl Reaction for Output {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

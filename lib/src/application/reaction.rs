@@ -30,9 +30,9 @@ use std::{
 
 use crate::graph::{
     BootstrapPorts, Component, ComponentControl, ComponentDescriptor, ComponentId, ComponentPanic,
-    ComponentSemanticKind, Endpoint, EnvelopeReaction, InputBinding, InputEnvelope,
-    ObserverDelivery, OutputCursor, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    PortKind, ReactionCompletion, SchemaDescriptor, StartContext, StopContext, StreamId,
+    ComponentSemanticKind, Endpoint, InputBinding, InputEnvelope, ObserverDelivery, OutputCursor,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind, Reaction,
+    ReactionCompletion, SchemaDescriptor, StartContext, StopContext, StreamId,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -477,7 +477,7 @@ impl Component for ApplicationReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for ApplicationReaction {
+impl Reaction for ApplicationReaction {
     fn completion(&self) -> ReactionCompletion {
         match &self.delivery {
             Delivery::Channel(..) => ReactionCompletion::Accepted,

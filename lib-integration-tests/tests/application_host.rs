@@ -903,7 +903,7 @@ impl Component for PrimaryApplicationSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for PrimaryApplicationSource {
+impl Source for PrimaryApplicationSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.inner.next().await?.map(|mut output| {
             output.port = PortId::try_new("data").expect("primary port");

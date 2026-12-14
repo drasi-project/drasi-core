@@ -364,9 +364,9 @@ pub use bootstrap::composite::{
 pub use component::contract::{
     BootstrapProvider, Component, ComponentManagement, ComponentUpdateData,
     ComponentUpdateDirective, ComponentUpdateMode, ComponentUpdatePlan, ContinuousModel,
-    EnvelopeMessage, EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, LiveAnswer,
-    LiveAssessor, ObserverDelivery, OutputEnvelope, ReactionBatching, ReactionCompletion, Service,
-    SnapshotReader, SourceSchemaReader, WakeupSource, WorkerFailures,
+    EnvelopeMessage, ExecutionContext, InputEnvelope, LiveAnswer, LiveAssessor, ObserverDelivery,
+    OutputEnvelope, Reaction, ReactionBatching, ReactionCompletion, Service, SnapshotReader,
+    Source, SourceSchemaReader, WakeupSource, WorkerFailures,
 };
 pub use component::hooks::{
     failure_kind, unsupported, ApplyContext, ApplyError, Assessment, CancellationToken,

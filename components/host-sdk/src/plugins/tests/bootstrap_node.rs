@@ -70,12 +70,12 @@ fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new(graph_id(), ComponentId::try_new(QUERY).unwrap()).unwrap())
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -86,7 +86,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -95,8 +95,8 @@ impl EnvelopeReaction for Reaction {
     }
 }
 
-fn reaction() -> anyhow::Result<Reaction> {
-    Ok(Reaction {
+fn reaction() -> anyhow::Result<TestReaction> {
+    Ok(TestReaction {
         descriptor: ComponentDescriptor::try_new(
             ComponentId::try_new(REACTION)?,
             vec![PortDescriptor::new(
@@ -136,7 +136,7 @@ impl Component for Idle {
 }
 
 #[async_trait]
-impl EnvelopeSource for Idle {
+impl Source for Idle {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

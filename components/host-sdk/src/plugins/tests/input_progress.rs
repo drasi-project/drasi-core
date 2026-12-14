@@ -382,7 +382,7 @@ mod graph_inputs {
         drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
     }
     #[async_trait]
-    impl EnvelopeSource for Input {
+    impl Source for Input {
         async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
             Ok(self.receiver.recv().await.map(|envelope| OutputEnvelope {
                 execution_context: Default::default(),
@@ -608,7 +608,7 @@ mod graph_inputs {
         drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
     }
     #[async_trait]
-    impl EnvelopeReaction for Capture {
+    impl Reaction for Capture {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }

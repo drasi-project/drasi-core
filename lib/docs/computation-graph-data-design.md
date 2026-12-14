@@ -1854,7 +1854,7 @@ A subscriber must not identify a snapshot simply by seeing many additions, or a
 skip by seeing an empty batch. The markers and recovery decision establish the
 meaning.
 
-Snapshot consumption is optional and **per input port**. An `EnvelopeReaction`
+Snapshot consumption is optional and **per input port**. A `Reaction`
 returns a `SnapshotReader` (whose required method is `replace_snapshot`) from
 `snapshot_reader(port)` for each input that can really replace its state, and
 returns `None` for the others; a snapshot sent to a port without one is rejected,

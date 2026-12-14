@@ -294,7 +294,7 @@ impl ReactionBatchState {
             self.completion_context = first.input.execution_context.clone();
             // A reaction with observer-only deliveries is not waited on when it
             // quiesces: its unfinished call is abandoned and the input stays
-            // retained and unconfirmed (EnvelopeReaction::observer_delivery).
+            // retained and unconfirmed (Reaction::observer_delivery).
             let interruptible = reaction.observer_delivery().is_some();
             let (operation, result) = if use_batch {
                 let batch: Vec<_> = self

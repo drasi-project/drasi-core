@@ -74,7 +74,7 @@ impl Component for Feed {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for Feed {
+impl Source for Feed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.events.pop_front() {
             Some(envelope) => Ok(Some(OutputEnvelope {

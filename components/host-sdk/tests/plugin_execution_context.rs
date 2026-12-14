@@ -138,7 +138,7 @@ impl Component for Collector {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Collector {
+impl Reaction for Collector {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -304,7 +304,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSource for BatchSource {
+    impl Source for BatchSource {
         async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
             Ok(self.outputs.pop_front())
         }

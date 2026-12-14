@@ -12,9 +12,8 @@ use crate::{
     abi,
     metadata::{FactoryMetadata, PluginMetadata},
     wire::CreateRequest,
-    ControlSender, PluginComponent, PluginContinuousModel as ContinuousModel, PluginControlHandler,
-    PluginReaction as EnvelopeReaction, PluginService, PluginSource as EnvelopeSource,
-    TransactionalComponent,
+    ControlSender, PluginComponent, PluginContinuousModel, PluginControlHandler, PluginReaction,
+    PluginService, PluginSource, TransactionalComponent,
 };
 use drasi_contracts::{PluginIdentity, Schema};
 
@@ -264,13 +263,13 @@ impl ServiceBindings {
 /// A constructed component, by kind.
 pub enum Component {
     /// A source.
-    Source(Box<dyn EnvelopeSource>),
+    Source(Box<dyn PluginSource>),
     /// A continuous model.
-    ContinuousModel(Box<dyn ContinuousModel>),
+    ContinuousModel(Box<dyn PluginContinuousModel>),
     /// A continuous model that commits its effects with its input's transaction.
     Transactional(Box<dyn TransactionalComponent>),
     /// A reaction.
-    Reaction(Box<dyn EnvelopeReaction>),
+    Reaction(Box<dyn PluginReaction>),
     /// A reaction that reports delivery of each input.
     DeliveryReaction(Box<dyn crate::PluginDeliveryReaction>),
     /// A delivery reaction that commits its effects with its input's
@@ -302,14 +301,16 @@ impl Component {
             Self::Service(value) => value.as_mut(),
         }
     }
-    pub(crate) fn continuous_model(&self) -> Option<&dyn ContinuousModel> {
+    pub(crate) fn continuous_model(&self) -> Option<&dyn PluginContinuousModel> {
         match self {
             Self::ContinuousModel(value) => Some(value.as_ref()),
             Self::Transactional(value) => Some(value.as_ref()),
             _ => None,
         }
     }
-    pub(crate) fn continuous_model_mut(&mut self) -> anyhow::Result<&mut dyn ContinuousModel> {
+    pub(crate) fn continuous_model_mut(
+        &mut self,
+    ) -> anyhow::Result<&mut dyn PluginContinuousModel> {
         match self {
             Self::ContinuousModel(value) => Ok(value.as_mut()),
             Self::Transactional(value) => Ok(value.as_mut()),

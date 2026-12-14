@@ -76,14 +76,14 @@ component_impl!(FormatSource);
 component_impl!(FormatReaction);
 
 #[async_trait]
-impl EnvelopeSource for FormatSource {
+impl Source for FormatSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.output.take())
     }
 }
 
 #[async_trait]
-impl EnvelopeReaction for FormatReaction {
+impl Reaction for FormatReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

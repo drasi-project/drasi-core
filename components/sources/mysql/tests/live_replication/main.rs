@@ -12,7 +12,7 @@
 use anyhow::{Context, Result};
 use drasi_core::models::SourceChange;
 use drasi_lib::graph::{
-    Component, ComponentId, EnvelopeSource, GraphChangeCodec, SourceTransactionCodec,
+    Component, ComponentId, GraphChangeCodec, Source, SourceTransactionCodec,
     SourceTransactionLimits, StreamId,
 };
 use drasi_mysql_common::capture::{

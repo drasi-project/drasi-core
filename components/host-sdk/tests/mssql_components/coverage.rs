@@ -45,7 +45,7 @@ impl Component for Drain {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Drain {
+impl Reaction for Drain {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

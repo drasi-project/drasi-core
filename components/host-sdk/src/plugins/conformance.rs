@@ -35,8 +35,8 @@ use drasi_contracts::component::lifecycle::{
 };
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};
 use drasi_lib::graph::{
-    Component, DisposeContext, EnvelopeReaction, EnvelopeSource, InitializeContext, PauseContext,
-    ResumeContext, StartContext, StopContext,
+    Component, DisposeContext, InitializeContext, PauseContext, Reaction, ResumeContext, Source,
+    StartContext, StopContext,
 };
 use drasi_plugin_sdk::{
     config::PublishedDetails,
@@ -196,13 +196,13 @@ impl LifecycleSubject for Loaded {
 #[async_trait]
 impl SourceSubject for Loaded {
     async fn next(&mut self) -> Result<bool> {
-        Ok(EnvelopeSource::next(&mut self.0).await?.is_some())
+        Ok(Source::next(&mut self.0).await?.is_some())
     }
 }
 
 #[async_trait]
 impl ReactionSubject for Loaded {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        EnvelopeReaction::handle(&mut self.0, input).await
+        Reaction::handle(&mut self.0, input).await
     }
 }

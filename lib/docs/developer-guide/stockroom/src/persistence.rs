@@ -267,7 +267,7 @@ impl Component for DurableAlerts {
 }
 
 #[async_trait]
-impl EnvelopeReaction for DurableAlerts {
+impl Reaction for DurableAlerts {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

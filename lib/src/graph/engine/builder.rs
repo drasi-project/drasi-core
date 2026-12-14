@@ -187,7 +187,7 @@ impl GraphBuilder {
         Ok(self)
     }
 
-    pub fn source(mut self, name: ComponentName, source: Box<dyn EnvelopeSource>) -> Self {
+    pub fn source(mut self, name: ComponentName, source: Box<dyn Source>) -> Self {
         self.components.push((name, NodeObject::Source(source)));
         self
     }
@@ -202,7 +202,7 @@ impl GraphBuilder {
         self
     }
 
-    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn EnvelopeReaction>) -> Self {
+    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn Reaction>) -> Self {
         self.components.push((name, NodeObject::Reaction(reaction)));
         self
     }

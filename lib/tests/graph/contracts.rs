@@ -927,7 +927,7 @@ struct CustomSource {
 component_lifecycle!(CustomSource);
 
 #[async_trait]
-impl EnvelopeSource for CustomSource {
+impl Source for CustomSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.lifecycle.require_running()?;
         let port = PortId::try_new("out")?;
@@ -984,7 +984,7 @@ struct CustomReaction {
 component_lifecycle!(CustomReaction);
 
 #[async_trait]
-impl EnvelopeReaction for CustomReaction {
+impl Reaction for CustomReaction {
     fn completion(&self) -> ReactionCompletion {
         self.completion
     }
@@ -999,7 +999,7 @@ impl EnvelopeReaction for CustomReaction {
 fn custom_reaction(
     completion: ReactionCompletion,
     observed: Arc<AtomicUsize>,
-) -> Box<dyn EnvelopeReaction> {
+) -> Box<dyn Reaction> {
     Box::new(CustomReaction {
         lifecycle: Lifecycle::new(
             fixture_support::component_id(3),
@@ -1012,7 +1012,7 @@ fn custom_reaction(
 
 #[tokio::test]
 async fn external_stateful_components_are_object_safe_and_support_zero_one_many_outputs() {
-    let mut source: Box<dyn EnvelopeSource> = Box::new(CustomSource {
+    let mut source: Box<dyn Source> = Box::new(CustomSource {
         lifecycle: Lifecycle::new(
             fixture_support::component_id(1),
             vec![port("out", PortDirection::Output, PipeRequirements::default())],
@@ -1328,8 +1328,8 @@ fn public_data_and_trait_objects_are_send_and_sync() {
     assert_send_sync::<ProcessingContext>();
     assert_send_sync::<dyn RecordValidator>();
     assert_send_sync::<dyn ContinuousModel>();
-    assert_send_sync::<dyn EnvelopeSource>();
-    assert_send_sync::<dyn EnvelopeReaction>();
+    assert_send_sync::<dyn Source>();
+    assert_send_sync::<dyn Reaction>();
     assert_send_sync::<dyn Pipe>();
     assert_send_sync::<dyn EnvelopeSender>();
     assert_send_sync::<dyn EnvelopeReceiver>();

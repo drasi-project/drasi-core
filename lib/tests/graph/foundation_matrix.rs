@@ -122,7 +122,7 @@ impl Component for Stage {
 }
 
 #[async_trait]
-impl EnvelopeSource for Stage {
+impl Source for Stage {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         assert!(self.running);
         self.sequence += 1;
@@ -156,7 +156,7 @@ impl ContinuousModel for Stage {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Stage {
+impl Reaction for Stage {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

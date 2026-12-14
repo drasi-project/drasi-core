@@ -445,7 +445,7 @@ impl Component for AcceptanceOnlyReaction {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for AcceptanceOnlyReaction {
+impl Reaction for AcceptanceOnlyReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Accepted
     }

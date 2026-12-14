@@ -118,7 +118,7 @@ impl Service for Fixture {
 }
 
 #[async_trait]
-impl EnvelopeSource for Fixture {
+impl Source for Fixture {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self
             .input
@@ -130,7 +130,7 @@ impl EnvelopeSource for Fixture {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Fixture {
+impl Reaction for Fixture {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

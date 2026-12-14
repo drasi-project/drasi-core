@@ -87,7 +87,7 @@ fn element(change: &SourceChange) -> Result<&Element> {
 }
 
 async fn next(source: &mut plugins::PluginComponentProxy) -> Result<OutputEnvelope> {
-    tokio::time::timeout(Duration::from_secs(10), EnvelopeSource::next(source))
+    tokio::time::timeout(Duration::from_secs(10), Source::next(source))
         .await
         .context("next timed out")??
         .context("the mock source is unbounded")

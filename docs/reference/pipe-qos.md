@@ -625,7 +625,7 @@ pruning worker.
 ### Graph-owned source binding
 
 Construct `SourceAdmission::new(channel.clone(), output_port).await` after
-enabling admission, and return the same handle from `EnvelopeSource::admission`.
+enabling admission, and return the same handle from `Source::admission`.
 The graph drives this source's admission requests instead of calling `next`.
 The component must not maintain a second queue or emit accepted inputs again.
 

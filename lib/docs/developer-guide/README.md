@@ -1171,9 +1171,7 @@ updates the view, and completes directly in the graph's owned task.
 
 <!-- excerpt: stockroom/src/main.rs#application-callback -->
 ```rust
-fn application_callback(
-    view: watch::Sender<ResultView>,
-) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
+fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<dyn Reaction>> {
     use drasi_lib::application::ApplicationReaction;
     let reaction = ApplicationReaction::callback(
         component_id(759),
@@ -1268,7 +1266,7 @@ trait:
 <!-- excerpt: stockroom/src/main.rs#alert-reaction -->
 ```rust
 #[async_trait]
-impl EnvelopeReaction for Alerts {
+impl Reaction for Alerts {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -1835,9 +1833,9 @@ The graph supports five kinds of work, the five execution roles of
 
 | Role | Processing contract |
 |---|---|
-| Source | `EnvelopeSource` produces envelopes |
+| Source | `Source` produces envelopes |
 | Continuous model | `ContinuousModel` consumes an envelope and produces zero or more outputs |
-| Reaction | `EnvelopeReaction` accepts or handles input without data outputs |
+| Reaction | `Reaction` accepts or handles input without data outputs |
 | Service | `Service` runs an activity with no data ports |
 | Bootstrap provider | `BootstrapProvider` serves snapshots on bootstrap outputs and has no data ports; see [Chapter 11](#connect-a-bootstrap-provider) |
 
@@ -5267,7 +5265,7 @@ replay receipts identify the immediate persistent producer's output. A channel
 has one recovery mode, `Admission`, `Replay` or `Disabled` (the default), and
 must be reopened with the same mode.
 
-A source exposing this service returns it from `EnvelopeSource::admission`.
+A source exposing this service returns it from `Source::admission`.
 The graph services its bounded mailbox; it does not also call `next` to publish
 the same data. All source outputs must use the configured QoS channel.
 Scope, schema, identity, and sequence validation precede its single admission

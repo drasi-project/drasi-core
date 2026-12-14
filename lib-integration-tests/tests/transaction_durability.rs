@@ -299,7 +299,7 @@ impl Component for ReplaySource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ReplaySource {
+impl Source for ReplaySource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         self.sequence += 1;
         if self.sequence > 3 {
@@ -331,7 +331,7 @@ impl Component for CrashReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for CrashReaction {
+impl Reaction for CrashReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

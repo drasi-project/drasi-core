@@ -46,7 +46,7 @@ impl Component for GatedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for GatedSource {
+impl Source for GatedSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(envelope) = self.envelope.take() else {
             return Ok(None);
@@ -180,7 +180,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
         )
         .reaction(
             ComponentName::try_new("reaction")?,
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     reaction.clone(),
                     vec![port("in", PortDirection::Input)?],

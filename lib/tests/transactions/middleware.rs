@@ -981,7 +981,7 @@ lifecycle!(GraphSource);
 lifecycle!(GraphCollector);
 
 #[async_trait]
-impl EnvelopeSource for GraphSource {
+impl Source for GraphSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         assert!(self.started);
         Ok(self.events.pop_front().map(|envelope| OutputEnvelope {
@@ -993,7 +993,7 @@ impl EnvelopeSource for GraphSource {
 }
 
 #[async_trait]
-impl EnvelopeReaction for GraphCollector {
+impl Reaction for GraphCollector {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

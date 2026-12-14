@@ -351,7 +351,7 @@ component_impl!(PluginTransform);
 component_impl!(CollectReaction);
 
 #[async_trait]
-impl EnvelopeSource for FiniteSource {
+impl Source for FiniteSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.outputs.pop_front())
     }
@@ -366,7 +366,7 @@ impl ContinuousModel for PluginTransform {
 }
 
 #[async_trait]
-impl EnvelopeReaction for CollectReaction {
+impl Reaction for CollectReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

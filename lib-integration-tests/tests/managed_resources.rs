@@ -1342,7 +1342,7 @@ impl Component for TrafficNode {
 }
 
 #[async_trait]
-impl EnvelopeSource for TrafficNode {
+impl Source for TrafficNode {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let next = self.probe.receive.lock().await.recv().await;
         next.map(|envelope| {
@@ -1358,7 +1358,7 @@ impl EnvelopeSource for TrafficNode {
 }
 
 #[async_trait]
-impl EnvelopeReaction for TrafficNode {
+impl Reaction for TrafficNode {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

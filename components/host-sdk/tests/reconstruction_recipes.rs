@@ -267,7 +267,7 @@ impl Component for TestComponent {
 }
 
 #[async_trait]
-impl EnvelopeSource for TestComponent {
+impl Source for TestComponent {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self
             .fixtures
@@ -285,7 +285,7 @@ impl EnvelopeSource for TestComponent {
 }
 
 #[async_trait]
-impl EnvelopeReaction for TestComponent {
+impl Reaction for TestComponent {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

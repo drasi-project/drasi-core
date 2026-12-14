@@ -4,11 +4,11 @@
 use super::*;
 use crate::graph::{
     ChangeEnvelope, ChangeOperation, ChangeSet, Component, ComponentDescriptor, EdgeDefinition,
-    Endpoint, EnvelopeReaction, EnvelopeSource, FailurePhase, Graph, GraphChangeCodec, GraphError,
-    GraphProducerIdentity, GraphProducerProgress, GraphState, OutputEnvelope, PipeRequirements,
-    PortDescriptor, PortDirection, QosChannel, QosChannelDefinition, ReactionCompletion,
-    ResourceCleanup, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification,
-    RetentionPolicy, SubscriptionStart,
+    Endpoint, FailurePhase, Graph, GraphChangeCodec, GraphError, GraphProducerIdentity,
+    GraphProducerProgress, GraphState, OutputEnvelope, PipeRequirements, PortDescriptor,
+    PortDirection, QosChannel, QosChannelDefinition, Reaction, ReactionCompletion, ResourceCleanup,
+    ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification, RetentionPolicy, Source,
+    SubscriptionStart,
 };
 use drasi_contracts::DeliveryPosition;
 use drasi_core::{
@@ -695,13 +695,13 @@ async fn scope_and_damaged_progress_reject_before_destination_handling() -> anyh
     Ok(())
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     batch: Option<InputEnvelope>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -712,7 +712,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.batch.take().map(|input| OutputEnvelope {
             execution_context: Default::default(),
@@ -722,14 +722,14 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     delivery: DeliveryRunner,
     handler: Arc<tokio::sync::Mutex<Handler>>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -747,7 +747,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -782,8 +782,8 @@ fn descriptor(
 async fn external_reaction(
     path: &Path,
     handler: Arc<tokio::sync::Mutex<Handler>>,
-) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
-    Ok(Box::new(Reaction {
+) -> anyhow::Result<Box<dyn Reaction>> {
+    Ok(Box::new(TestReaction {
         descriptor: descriptor("reaction", "in", PortDirection::Input)?,
         delivery: runner(path).await,
         handler,
@@ -793,7 +793,7 @@ async fn external_reaction(
 async fn graph(
     path: &Path,
     batch: Option<InputEnvelope>,
-    reaction: Box<dyn EnvelopeReaction>,
+    reaction: Box<dyn Reaction>,
 ) -> anyhow::Result<(Graph, Arc<QosChannel>)> {
     let definition = QosChannelDefinition {
         stream: StreamId::try_new("out")?,
@@ -822,7 +822,7 @@ async fn graph(
         .provide_resource(resource.clone(), channel.resource())?
         .source(
             super::super::ComponentName::try_new("producer")?,
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor("producer", "out", PortDirection::Output)?,
                 batch,
             }),

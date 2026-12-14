@@ -9,10 +9,10 @@
 use super::*;
 use crate::graph::{
     ComponentAddition, ComponentDescriptor, ComponentGeneration, ConstructedComponent,
-    EdgeDefinition, Endpoint, EnvelopeReaction, Graph, GraphChangeCodec, GraphControl,
-    GraphSelection, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QosChannel, QosChannelDefinition, ReactionCompletion, RelationshipPolicy, ResourceOwnership,
-    ResourceSpecification, StreamId, SubscriptionStart,
+    EdgeDefinition, Endpoint, Graph, GraphChangeCodec, GraphControl, GraphSelection, InputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, QosChannel, QosChannelDefinition,
+    Reaction, ReactionCompletion, RelationshipPolicy, ResourceOwnership, ResourceSpecification,
+    StreamId, SubscriptionStart,
 };
 use crate::test_fixtures::eventually;
 use crate::test_fixtures::replayable_source::{position_value, ReplayLog, ReplayableSource};
@@ -125,7 +125,7 @@ impl crate::graph::Component for Collect {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Collect {
+impl Reaction for Collect {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

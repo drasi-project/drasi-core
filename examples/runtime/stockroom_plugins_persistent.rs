@@ -111,7 +111,7 @@ impl Component for Inventory {
 }
 
 #[async_trait]
-impl EnvelopeSource for Inventory {
+impl Source for Inventory {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.admission.clone())
     }
@@ -198,7 +198,7 @@ impl Component for Alerts {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Alerts {
+impl Reaction for Alerts {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

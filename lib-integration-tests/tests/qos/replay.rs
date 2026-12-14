@@ -673,7 +673,7 @@ impl Component for BindingSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for BindingSource {
+impl Source for BindingSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.events.pop_front().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -710,7 +710,7 @@ impl Component for BindingReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for BindingReaction {
+impl Reaction for BindingReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

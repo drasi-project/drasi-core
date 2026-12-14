@@ -3,10 +3,10 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, ContinuousModel, EdgeDefinition, Endpoint,
-    EnvelopeReaction, Graph, GraphChangeCodec, GraphControl, GraphError, GraphSelection,
-    InputEnvelope, InputPositionComparator, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, ReactionCompletion, RelationshipPolicy, SourceProgressKey, StreamId,
+    ComponentDescriptor, ComponentRecovery, ContinuousModel, EdgeDefinition, Endpoint, Graph,
+    GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
+    InputPositionComparator, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
+    PortId, Reaction, ReactionCompletion, RelationshipPolicy, SourceProgressKey, StreamId,
     SystemMetadata,
 };
 use crate::test_fixtures::eventually;
@@ -495,7 +495,7 @@ impl crate::graph::Component for Collect {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Collect {
+impl Reaction for Collect {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

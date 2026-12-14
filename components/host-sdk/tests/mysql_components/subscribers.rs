@@ -267,7 +267,7 @@ fn op(kind: &str, record: &Record, deleted: bool) -> Result<Op> {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Recorder {
+impl Reaction for Recorder {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

@@ -41,13 +41,13 @@ fn name(value: &str) -> drasi_lib::ComponentName {
     drasi_lib::ComponentName::try_new(value).expect("component name")
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     inputs: VecDeque<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -58,7 +58,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self
             .inputs
@@ -67,7 +67,7 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
     expected: usize,
@@ -75,7 +75,7 @@ struct Reaction {
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -86,7 +86,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -212,7 +212,7 @@ async fn run(
         )
         .source(
             name("source"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: ComponentDescriptor::try_new(
                     id("source"),
                     vec![PortDescriptor::new(
@@ -228,7 +228,7 @@ async fn run(
         )
         .reaction(
             name("reaction"),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     id("reaction"),
                     vec![PortDescriptor::new(

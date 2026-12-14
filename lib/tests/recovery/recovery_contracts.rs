@@ -34,7 +34,7 @@ fn named_component(name: &str) -> ComponentId {
     })
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     contract: ComponentRecovery,
     calls: Arc<Calls>,
@@ -48,7 +48,7 @@ struct Calls {
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -77,20 +77,20 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.calls.reads.fetch_add(1, Ordering::SeqCst);
         std::future::pending().await
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     completion: ReactionCompletion,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -101,7 +101,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         self.completion
     }
@@ -122,11 +122,8 @@ fn request(
     }
 }
 
-fn source(
-    id: &drasi_core_types::ComponentId,
-    contract: ComponentRecovery,
-) -> Box<dyn EnvelopeSource> {
-    Box::new(Source {
+fn source(id: &drasi_core_types::ComponentId, contract: ComponentRecovery) -> Box<dyn Source> {
+    Box::new(TestSource {
         descriptor: descriptor(id, &[], &["out"]),
         contract,
         calls: Arc::new(Calls::default()),
@@ -134,8 +131,8 @@ fn source(
     })
 }
 
-fn reaction(id: &drasi_core_types::ComponentId, inputs: &[&str]) -> Box<dyn EnvelopeReaction> {
-    Box::new(Reaction {
+fn reaction(id: &drasi_core_types::ComponentId, inputs: &[&str]) -> Box<dyn Reaction> {
+    Box::new(TestReaction {
         descriptor: descriptor(id, inputs, &[]),
         completion: ReactionCompletion::Handled,
     })
@@ -577,7 +574,7 @@ fn a_retained_pipe_does_not_upgrade_an_acceptance_only_reaction() -> GraphResult
                     .expect("fixture UUID"),
                 memory_source(),
             ))
-            .fixture_reaction(Box::new(Reaction {
+            .fixture_reaction(Box::new(TestReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -1109,7 +1106,7 @@ impl ComponentFactory for SourceFactory {
             .ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing supported setting"))
             })?;
-        Ok(ConstructedComponent::source(Box::new(Source {
+        Ok(ConstructedComponent::source(Box::new(TestSource {
             descriptor: context.specification.descriptor.clone(),
             contract: if supported {
                 memory_source()
@@ -1269,7 +1266,7 @@ async fn activation_cannot_change_a_validated_contract_before_processing() {
     );
     let mut graph = retained(
         Graph::builder("changing-contract")
-            .fixture_source(Box::new(Source {
+            .fixture_source(Box::new(TestSource {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                         .expect("fixture UUID"),

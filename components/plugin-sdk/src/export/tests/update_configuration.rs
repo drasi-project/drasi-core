@@ -177,7 +177,7 @@ impl PluginManagement for ParsedCounter {
 }
 
 #[async_trait]
-impl EnvelopeSource for ParsedCounter {
+impl PluginSource for ParsedCounter {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(None)
     }

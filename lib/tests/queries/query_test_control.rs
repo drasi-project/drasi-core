@@ -14,8 +14,8 @@ use drasi_core::models::{
 use drasi_lib::{
     graph::{
         Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
-        ComponentLifecycle, ComponentSemanticKind, Endpoint, EnvelopeSource, GraphChangeCodec,
-        OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
+        ComponentLifecycle, ComponentSemanticKind, Endpoint, GraphChangeCodec, OutputEnvelope,
+        PipeRequirements, PortDescriptor, PortDirection, PortId, Source, StreamId,
     },
     DrasiLib, Query,
 };
@@ -71,7 +71,7 @@ impl Component for Feed {
 }
 
 #[async_trait]
-impl EnvelopeSource for Feed {
+impl Source for Feed {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);

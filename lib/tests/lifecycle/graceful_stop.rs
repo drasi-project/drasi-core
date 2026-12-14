@@ -22,12 +22,12 @@ use std::{
 };
 use tokio::sync::{mpsc, Notify};
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     input: mpsc::Receiver<OutputEnvelope>,
 }
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -37,7 +37,7 @@ impl Component for Source {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.input.recv().await)
     }
@@ -58,13 +58,13 @@ impl Drop for Pending {
         }
     }
 }
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     gate: Arc<Gate>,
     output: mpsc::Sender<u64>,
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -86,7 +86,7 @@ impl Component for Reaction {
     }
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -108,7 +108,7 @@ async fn in_flight_stop(single: bool) {
     let batch = ComponentBatch::builder()
         .source(
             ComponentName::try_new("source").unwrap(),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                         .expect("fixture UUID"),
@@ -120,7 +120,7 @@ async fn in_flight_stop(single: bool) {
         )
         .reaction(
             ComponentName::try_new("reaction").unwrap(),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -242,7 +242,7 @@ async fn graceful_deadline_refuses_stop_without_aborting_the_in_flight_handler()
     let (output, mut received) = mpsc::channel(2);
     let mut graph = Graph::builder("stop-timeout")
         .cleanup_timeout(Duration::from_millis(50))
-        .fixture_source(Box::new(Source {
+        .fixture_source(Box::new(TestSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -251,7 +251,7 @@ async fn graceful_deadline_refuses_stop_without_aborting_the_in_flight_handler()
             ),
             input: events,
         }))
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -424,7 +424,7 @@ mod durable {
         let (sender, events) = mpsc::channel(2);
         sender.send(output_event(1)).await.unwrap();
         let mut graph = Graph::builder("durable-drain")
-            .fixture_source(Box::new(Source {
+            .fixture_source(Box::new(TestSource {
                 descriptor: descriptor(&component(77), &[], &["out"]),
                 input: events,
             }))

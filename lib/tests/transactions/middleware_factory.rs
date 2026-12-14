@@ -116,13 +116,13 @@ fn port_descriptor(id: u128, port: &str, direction: PortDirection) -> ComponentD
     .expect("descriptor")
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     output: Option<OutputEnvelope>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -133,19 +133,19 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.output.take())
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -156,7 +156,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -224,7 +224,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
                 ),
             )
             .expect("resource")
-            .fixture_source(Box::new(Source {
+            .fixture_source(Box::new(TestSource {
                 descriptor: port_descriptor(77, "out", PortDirection::Output),
                 output: Some(OutputEnvelope {
                     execution_context: Default::default(),
@@ -237,7 +237,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
                 definition.specification(resource).expect("specification"),
                 factory,
             )
-            .fixture_reaction(Box::new(Reaction {
+            .fixture_reaction(Box::new(TestReaction {
                 descriptor: port_descriptor(101, "in", PortDirection::Input),
                 received: received.clone(),
             }))
@@ -455,7 +455,7 @@ impl Component for QueuedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for QueuedSource {
+impl Source for QueuedSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.inputs.pop_front() {
             Some(envelope) => Ok(Some(OutputEnvelope::new(
@@ -484,7 +484,7 @@ impl Component for ForwardReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for ForwardReaction {
+impl Reaction for ForwardReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

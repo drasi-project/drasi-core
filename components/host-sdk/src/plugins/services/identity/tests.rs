@@ -685,7 +685,7 @@ impl Component for PendingSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for PendingSource {
+impl Source for PendingSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

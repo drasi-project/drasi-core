@@ -259,7 +259,7 @@ enum Event {
     AbiPanic,
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     input: mpsc::Receiver<Event>,
     control: Arc<Mutex<Option<ComponentControl>>>,
@@ -267,7 +267,7 @@ struct Source {
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -293,7 +293,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.input.recv().await {
             Some(Event::Output(output)) => Ok(Some(output)),
@@ -308,7 +308,7 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<ChangeEnvelope>,
     gate: Option<Arc<Gate>>,
@@ -327,7 +327,7 @@ impl ControlHandler for PanickingHandler {
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -342,7 +342,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -371,13 +371,13 @@ async fn panic_is_local_and_retained() {
             let control = Arc::new(Mutex::new(None));
             let started = Arc::new(AtomicUsize::new(0));
             builder = builder
-                .fixture_source(Box::new(Source {
+                .fixture_source(Box::new(TestSource {
                     descriptor: descriptor(&source_id, &[], &["out"]),
                     input: events,
                     control: control.clone(),
                     starts: started.clone(),
                 }))
-                .fixture_reaction(Box::new(Reaction {
+                .fixture_reaction(Box::new(TestReaction {
                     descriptor: descriptor(&reaction_id, &["in"], &[]),
                     output,
                     gate: (control_panic && source == "bad").then(|| gate.clone()),
@@ -557,7 +557,7 @@ async fn independent_graceful_drain() {
     let (output_tx, mut output_rx) = mpsc::channel(4);
     let gate = Arc::new(Gate::default());
     let mut graph = Graph::builder("independent-drain")
-        .fixture_source(Box::new(Source {
+        .fixture_source(Box::new(TestSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -568,7 +568,7 @@ async fn independent_graceful_drain() {
             control: Arc::default(),
             starts: Arc::default(),
         }))
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -672,13 +672,13 @@ async fn paused_reaction_settles_in_flight_handling_and_receives_nothing_until_r
     let (output_tx, mut output_rx) = mpsc::channel(4);
     let gate = Arc::new(Gate::default());
     let mut graph = Graph::builder("paused-reaction")
-        .fixture_source(Box::new(Source {
+        .fixture_source(Box::new(TestSource {
             descriptor: descriptor(&source_id, &[], &["out"]),
             input: events,
             control: Arc::default(),
             starts: Arc::default(),
         }))
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: descriptor(&reaction_id, &["in"], &[]),
             output: output_tx,
             gate: Some(gate.clone()),
@@ -776,7 +776,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
     );
     let healthy_starts = healthy.starts.clone();
     let mut graph = Graph::builder("scoped-force")
-        .fixture_source(Box::new(Source {
+        .fixture_source(Box::new(TestSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -787,7 +787,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
             control: Arc::default(),
             starts: Arc::default(),
         }))
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -976,7 +976,7 @@ async fn reverse_registration_empty_pipeline_drains() {
     let (_input, events) = mpsc::channel(1);
     let (output, _received) = mpsc::channel(1);
     let mut graph = Graph::builder("reverse-registration")
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -987,7 +987,7 @@ async fn reverse_registration_empty_pipeline_drains() {
             gate: None,
             panic_control: false,
         }))
-        .fixture_source(Box::new(Source {
+        .fixture_source(Box::new(TestSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),

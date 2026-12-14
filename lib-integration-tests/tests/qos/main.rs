@@ -656,7 +656,7 @@ impl Component for FiniteSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for FiniteSource {
+impl Source for FiniteSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         if self.sequence == 5 {
             return Ok(None);
@@ -685,7 +685,7 @@ impl Component for RecordingReaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for RecordingReaction {
+impl Reaction for RecordingReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -2206,7 +2206,7 @@ impl Component for JournalIngress {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for JournalIngress {
+impl Source for JournalIngress {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.admission.clone())
     }

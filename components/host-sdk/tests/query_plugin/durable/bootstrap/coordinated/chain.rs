@@ -140,7 +140,7 @@ impl Child {
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("downstream-results")
                         .expect("fixture component name"),
-                    ConstructedComponent::reaction(Box::new(Reaction {
+                    ConstructedComponent::reaction(Box::new(TestReaction {
                         descriptor: ComponentDescriptor::try_new(
                             ComponentId::try_new("6f9b567b-37a1-5cf5-ba29-fa86ef698e32")?,
                             vec![port_descriptor("in", PortDirection::Input)?],

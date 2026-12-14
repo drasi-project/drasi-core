@@ -100,7 +100,7 @@ impl Component for GatedFeed {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for GatedFeed {
+impl Source for GatedFeed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if let Some(release) = self.release.take() {
             let _ = release.await;

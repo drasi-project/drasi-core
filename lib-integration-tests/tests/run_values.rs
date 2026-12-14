@@ -51,12 +51,12 @@ continuousModels:
 
 /// A source whose `label` setting nothing reads, and whose factory plans no
 /// update, so that any change to it is refused.
-struct Source {
+struct TestSourceFactory {
     descriptor: FactoryDescriptor,
     handles: Mutex<Vec<ApplicationSourceHandle>>,
 }
 
-impl Source {
+impl TestSourceFactory {
     fn new() -> Arc<Self> {
         let field = |constraint: Option<Value>| ConfigurationField {
             value_type: ConfigurationType::String,
@@ -90,7 +90,7 @@ impl Source {
 }
 
 #[async_trait]
-impl ComponentFactory for Source {
+impl ComponentFactory for TestSourceFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
@@ -175,7 +175,7 @@ impl ComponentFactory for Source {
     }
 }
 
-fn factories(source: Arc<Source>) -> anyhow::Result<FactoryRegistry> {
+fn factories(source: Arc<TestSourceFactory>) -> anyhow::Result<FactoryRegistry> {
     let mut factories = FactoryRegistry::standard();
     drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
         .register_factories(&mut factories)?;
@@ -291,7 +291,7 @@ async fn memory_instance() -> anyhow::Result<()> {
     let prefix = "DRASI_RUN_VALUES_MEMORY";
     std::env::set_var(format!("{prefix}_CAPACITY"), "8");
     let text = definition(prefix);
-    let factories = factories(Source::new())?;
+    let factories = factories(TestSourceFactory::new())?;
     let parameters = BTreeMap::new();
     let core = builder(factories.clone(), &parameters)?.build().await?;
     core.start().await?;
@@ -364,7 +364,7 @@ async fn durable_instance() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("configuration.redb");
     let text = definition(prefix);
-    let factories = factories(Source::new())?;
+    let factories = factories(TestSourceFactory::new())?;
     let none = BTreeMap::new();
     let sites = {
         let core = open(&path, &factories, &none).await?;
@@ -381,7 +381,7 @@ async fn durable_instance() -> anyhow::Result<()> {
     // its own environment and parameter values.
     std::env::set_var(format!("{prefix}_CAPACITY"), "16");
     let parameters = BTreeMap::from([("THRESHOLD".to_owned(), json!(9))]);
-    let factories = self::factories(Source::new())?;
+    let factories = self::factories(TestSourceFactory::new())?;
     let core = open(&path, &factories, &parameters).await?;
     core.start().await?;
     started(&core).await?;
@@ -400,7 +400,7 @@ async fn durable_instance() -> anyhow::Result<()> {
         ("THRESHOLD".to_owned(), json!(9)),
         ("LABEL".to_owned(), json!("second")),
     ]);
-    let factories = self::factories(Source::new())?;
+    let factories = self::factories(TestSourceFactory::new())?;
     let core = open(&path, &factories, &parameters).await?;
     refused(
         core.start()

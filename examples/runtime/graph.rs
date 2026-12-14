@@ -199,7 +199,7 @@ impl Component for FiniteReadings {
 }
 
 #[async_trait]
-impl EnvelopeSource for FiniteReadings {
+impl Source for FiniteReadings {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let Some(value) = self.values.get(self.cursor).copied() else {
             return Ok(None);
@@ -308,7 +308,7 @@ impl Component for CollectReadings {
 }
 
 #[async_trait]
-impl EnvelopeReaction for CollectReadings {
+impl Reaction for CollectReadings {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

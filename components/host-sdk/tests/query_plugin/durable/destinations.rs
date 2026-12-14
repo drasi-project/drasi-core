@@ -225,7 +225,7 @@ impl Fixture {
             .source(
                 drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
-                Box::new(Source {
+                Box::new(TestSource {
                     descriptor: ComponentDescriptor::try_new(
                         ComponentId::try_new("5c0e81d4-0199-5f29-8c30-6e624342a539")?,
                         vec![port("out", PortDirection::Output)?],
@@ -278,7 +278,7 @@ impl Fixture {
                 .provide_resource(resource.clone(), channels[index].resource())?
                 .reaction(
                     ComponentName::try_new(*name)?,
-                    Box::new(Reaction {
+                    Box::new(TestReaction {
                         descriptor: ComponentDescriptor::try_new(
                             owner.clone(),
                             vec![port("in", PortDirection::Input)?],

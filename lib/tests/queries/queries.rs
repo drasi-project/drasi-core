@@ -35,7 +35,7 @@ use drasi_core::{
 };
 use drasi_lib::{channels::ResultDiff, graph::*};
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     events: VecDeque<OutputEnvelope>,
     positions: Option<Arc<InputPositionPolicy>>,
@@ -50,7 +50,7 @@ struct SourceLifecycle {
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     /// The test numbers its changes the same way in every process, so a
     /// subscriber that kept its position restarts from it (M1.a).
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
@@ -91,7 +91,7 @@ impl Component for Source {
     }
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if self.keep_alive && self.events.is_empty() {
             std::future::pending::<()>().await;
@@ -100,12 +100,12 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -115,7 +115,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -300,14 +300,14 @@ async fn derived_aggregate_correction_is_not_dropped_for_an_older_business_time(
     room_totals_chain(1000).await;
 }
 
-fn source(changes: Vec<SourceChange>) -> Source {
+fn source(changes: Vec<SourceChange>) -> TestSource {
     timed_source(changes.into_iter().map(|change| (change, 0)).collect())
 }
 
 /// A source emitting `changes` on `source/out`, each at its business time in
 /// milliseconds (none for zero).
-fn timed_source(changes: Vec<(SourceChange, u64)>) -> Source {
-    Source {
+fn timed_source(changes: Vec<(SourceChange, u64)>) -> TestSource {
+    TestSource {
         positions: None,
         keep_alive: false,
         lifecycle: Arc::new(SourceLifecycle::default()),
@@ -341,8 +341,8 @@ fn timed_source(changes: Vec<(SourceChange, u64)>) -> Source {
     }
 }
 
-fn reaction(name: &str, events: Arc<Mutex<Vec<ChangeEnvelope>>>) -> Reaction {
-    Reaction {
+fn reaction(name: &str, events: Arc<Mutex<Vec<ChangeEnvelope>>>) -> TestReaction {
+    TestReaction {
         descriptor: ComponentDescriptor::try_new(
             id(name),
             vec![PortDescriptor::new(
@@ -1365,7 +1365,7 @@ async fn result_label_names_published_nodes_without_changing_the_output_schema()
             bindings,
         )
         .unwrap()
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: ComponentDescriptor::try_new(
                 id("reaction"),
                 vec![PortDescriptor::new(

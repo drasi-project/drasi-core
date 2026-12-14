@@ -23,9 +23,9 @@ use async_trait::async_trait;
 use drasi_lib::application::{ApplicationContext, ApplicationSource};
 use drasi_lib::graph::{
     Component, ComponentBatch, ComponentDescriptor, ConstructedComponent, Endpoint,
-    EnvelopeReaction, EnvelopeSource, GraphChangeCodec, InputEnvelope, OutputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion, StartContext,
-    StopContext, StreamId,
+    GraphChangeCodec, InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor,
+    PortDirection, PortId, Reaction, ReactionCompletion, Source, StartContext, StopContext,
+    StreamId,
 };
 use drasi_lib::{ComponentStatus, LogLevel};
 use std::num::NonZeroUsize;
@@ -112,7 +112,7 @@ impl Component for TestSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for TestSource {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -158,7 +158,7 @@ impl Component for TestReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for TestReaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

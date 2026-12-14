@@ -389,9 +389,9 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
     Ok(())
 }
 
-struct Reaction(ComponentDescriptor);
+struct TestReaction(ComponentDescriptor);
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -401,7 +401,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -409,8 +409,8 @@ impl EnvelopeReaction for Reaction {
         Ok(())
     }
 }
-fn reaction(name: &str, schema: Arc<Schema>) -> Result<Reaction> {
-    Ok(Reaction(ComponentDescriptor::try_new(
+fn reaction(name: &str, schema: Arc<Schema>) -> Result<TestReaction> {
+    Ok(TestReaction(ComponentDescriptor::try_new(
         named_id(name),
         vec![PortDescriptor::new(
             PortId::try_new("in")?,

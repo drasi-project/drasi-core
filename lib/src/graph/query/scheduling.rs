@@ -240,7 +240,7 @@ impl Component for QueryScheduledSource {
     crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
-impl EnvelopeSource for QueryScheduledSource {
+impl Source for QueryScheduledSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.next_with_clock(|| chrono::Utc::now().timestamp_millis())
             .await

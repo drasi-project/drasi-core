@@ -21,7 +21,7 @@ impl Component for Feed {
 }
 
 #[async_trait]
-impl EnvelopeSource for Feed {
+impl Source for Feed {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let port = PortId::try_new("out")?;
         Ok(self.1.recv().await.map(|input| OutputEnvelope {

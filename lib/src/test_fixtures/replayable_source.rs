@@ -33,10 +33,10 @@ use drasi_core::models::{
 use crate::graph::{
     BootstrapPreparation, BootstrapProviderComponent, BootstrapProviderFactory, BootstrapRelay,
     BootstrapRequest, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentDescription,
-    ComponentDescriptor, ComponentId, ComponentRecovery, EnvelopeSource, GraphChangeCodec,
-    InputPositionComparator, InputPositionPolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, QuerySourceProgress, SourceCatchUp, SourceProgressKey,
-    SourceProgressSnapshot, StreamId, SubscriberBootstrapProvider,
+    ComponentDescriptor, ComponentId, ComponentRecovery, GraphChangeCodec, InputPositionComparator,
+    InputPositionPolicy, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    QuerySourceProgress, Source, SourceCatchUp, SourceProgressKey, SourceProgressSnapshot,
+    StreamId, SubscriberBootstrapProvider,
 };
 use drasi_contracts::graph::exchange::{SourceEvent, SourceEventWrapper};
 
@@ -459,7 +459,7 @@ impl crate::graph::Component for ReplayableSource {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for ReplayableSource {
+impl Source for ReplayableSource {
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
         self.port.clone()
     }

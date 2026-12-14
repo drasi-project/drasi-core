@@ -16,9 +16,9 @@ use super::super::*;
 use crate::graph::{
     Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentRecovery,
     ComponentRole, ComponentSpecification, ConfigurationSchema, ConstructedComponent,
-    ConstructionContext, EnvelopeSource, FactoryDescriptor, GraphChangeCodec,
-    ImplementationIdentity, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
-    RecoveryGuarantee, RecoveryRequirement, RecoveryScope, Service, TopologyBindings,
+    ConstructionContext, FactoryDescriptor, GraphChangeCodec, ImplementationIdentity,
+    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, RecoveryGuarantee,
+    RecoveryRequirement, RecoveryScope, Service, Source, TopologyBindings,
 };
 
 #[tokio::test]
@@ -132,7 +132,7 @@ impl Component for AdmittedSource {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for AdmittedSource {
+impl Source for AdmittedSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

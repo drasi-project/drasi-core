@@ -427,7 +427,7 @@ impl crate::graph::Component for Durable {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Durable {
+impl Reaction for Durable {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

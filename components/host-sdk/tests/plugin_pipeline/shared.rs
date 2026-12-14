@@ -132,7 +132,7 @@ impl Component for ReleasedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ReleasedSource {
+impl Source for ReleasedSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         if let Some(release) = self.release.take() {
             release.notified().await;
@@ -149,7 +149,7 @@ fn graph(
     release: Option<Arc<Notify>>,
     seen: Arc<Mutex<Vec<ChangeEnvelope>>>,
 ) -> Result<Graph> {
-    let [left, right] = ["left", "right"].map(|name| -> Result<Box<dyn EnvelopeReaction>> {
+    let [left, right] = ["left", "right"].map(|name| -> Result<Box<dyn Reaction>> {
         let mut capture = HostCapture::new(seen.clone(), Arc::new(AtomicBool::new(false)));
         capture.descriptor = ComponentDescriptor::try_new(
             id(name),
@@ -179,7 +179,7 @@ fn graph_with_reactions(
     channels: &[Arc<QosChannel>; 2],
     input: ChangeEnvelope,
     release: Option<Arc<Notify>>,
-    reactions: [Box<dyn EnvelopeReaction>; 2],
+    reactions: [Box<dyn Reaction>; 2],
     shared: bool,
 ) -> Result<Graph> {
     let indexes = ResourceId::try_new("shared")?;
@@ -441,7 +441,7 @@ async fn subscribers_resume_partial_fanout_with_shared_and_separate_journals() -
             for (generation, fail) in [(1, true), (2, false)] {
                 let (storage, channels) =
                     delivery_channels(&root.join("processing"), shared).await?;
-                let mut reactions: Vec<Box<dyn EnvelopeReaction>> = Vec::new();
+                let mut reactions: Vec<Box<dyn Reaction>> = Vec::new();
                 for name in ["left", "right"] {
                     let configuration = json!({
                         "mode": if name == "left" && fail { "fail-second" } else { "normal" },

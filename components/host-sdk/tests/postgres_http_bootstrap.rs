@@ -212,7 +212,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSource for TablePort {
+    impl Source for TablePort {
         async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
             std::future::pending().await
         }

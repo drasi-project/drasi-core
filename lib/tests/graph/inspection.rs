@@ -252,7 +252,7 @@ impl Component for RowReaction {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for RowReaction {
+impl Reaction for RowReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

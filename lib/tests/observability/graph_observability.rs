@@ -37,9 +37,9 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
         graph::InMemoryIndexProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
-    struct Source(ComponentDescriptor, Option<OutputEnvelope>);
+    struct TestSource(ComponentDescriptor, Option<OutputEnvelope>);
     #[async_trait]
-    impl Component for Source {
+    impl Component for TestSource {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -49,14 +49,14 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSource for Source {
+    impl Source for TestSource {
         async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
             Ok(self.1.take())
         }
     }
-    struct Reaction(ComponentDescriptor);
+    struct TestReaction(ComponentDescriptor);
     #[async_trait]
-    impl Component for Reaction {
+    impl Component for TestReaction {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -66,7 +66,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeReaction for Reaction {
+    impl Reaction for TestReaction {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }
@@ -108,7 +108,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .source(
                 name("source"),
-                Box::new(Source(
+                Box::new(TestSource(
                     ComponentDescriptor::try_new(
                         id("source"),
                         vec![PortDescriptor::new(
@@ -124,7 +124,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             )
             .reaction(
                 name("reaction"),
-                Box::new(Reaction(
+                Box::new(TestReaction(
                     ComponentDescriptor::try_new(
                         id("reaction"),
                         vec![PortDescriptor::new(
@@ -574,7 +574,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSource for Admitted {
+    impl Source for Admitted {
         fn admission(&self) -> Option<Arc<SourceAdmission>> {
             Some(self.admission.clone())
         }
@@ -1176,7 +1176,7 @@ impl Component for IdleSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for IdleSource {
+impl Source for IdleSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

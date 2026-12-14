@@ -1182,7 +1182,7 @@ impl Component for NotifyingReaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for NotifyingReaction {
+impl Reaction for NotifyingReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

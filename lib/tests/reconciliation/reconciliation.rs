@@ -59,14 +59,14 @@ struct Gate {
     release: Notify,
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     calls: Arc<Calls>,
     events: mpsc::Receiver<OutputEnvelope>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -96,13 +96,13 @@ impl Component for Source {
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.events.recv().await)
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     calls: Arc<Calls>,
     received: mpsc::Sender<(String, u64)>,
@@ -111,7 +111,7 @@ struct Reaction {
     start_gate: Option<Arc<Gate>>,
     accepted: bool,
 }
-impl Drop for Reaction {
+impl Drop for TestReaction {
     fn drop(&mut self) {
         self.calls.drops.fetch_add(1, Ordering::SeqCst);
         assert!(
@@ -121,7 +121,7 @@ impl Drop for Reaction {
     }
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -219,7 +219,7 @@ impl drasi_lib::graph::LiveAssessor for Strategy {
 }
 
 #[async_trait]
-impl drasi_lib::graph::ComponentManagement for Reaction {
+impl drasi_lib::graph::ComponentManagement for TestReaction {
     fn assess(
         &self,
         current: &ComponentSpecification,
@@ -263,7 +263,7 @@ impl drasi_lib::graph::ComponentManagement for Reaction {
     }
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         if self.accepted {
             ReactionCompletion::Accepted
@@ -283,10 +283,10 @@ impl EnvelopeReaction for Reaction {
     }
 }
 
-fn source(calls: Arc<Calls>) -> (Box<dyn EnvelopeSource>, mpsc::Sender<OutputEnvelope>) {
+fn source(calls: Arc<Calls>) -> (Box<dyn Source>, mpsc::Sender<OutputEnvelope>) {
     let (sender, events) = mpsc::channel(16);
     (
-        Box::new(Source {
+        Box::new(TestSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -304,8 +304,8 @@ fn reaction(
     label: &str,
     calls: Arc<Calls>,
     received: mpsc::Sender<(String, u64)>,
-) -> Reaction {
-    Reaction {
+) -> TestReaction {
+    TestReaction {
         descriptor: descriptor(id, &["in"], &[]),
         calls,
         received,
@@ -336,7 +336,7 @@ fn relationship(to: &ComponentId) -> DesiredRelationship {
         pipe: DesiredPipe::Bounded { capacity: 1 },
     }
 }
-fn bind_reaction(definition: &DesiredComponent, reaction: Reaction) -> TopologyBindings {
+fn bind_reaction(definition: &DesiredComponent, reaction: TestReaction) -> TopologyBindings {
     assert_eq!(definition.descriptor.id(), reaction.descriptor.id());
     let ComponentConstruction::External { binding } = &definition.construction else {
         panic!("external reaction fixture requires an explicit binding token");
@@ -3342,14 +3342,14 @@ impl ComponentFactory for ProducerFactory {
         let recipe = self
             .recipe(&context.specification)
             .map_err(ComponentCreationError::terminal)?;
-        let source: Box<dyn EnvelopeSource> = match &recipe.construction {
+        let source: Box<dyn Source> = match &recipe.construction {
             ProducerConstruction::Finite => Box::new(FiniteSource {
                 descriptor: context.specification.descriptor.clone(),
                 calls: recipe.calls.clone(),
                 sequence: 0,
                 emit: false,
             }),
-            ProducerConstruction::Channel(receiver) => Box::new(Source {
+            ProducerConstruction::Channel(receiver) => Box::new(TestSource {
                 descriptor: context.specification.descriptor.clone(),
                 calls: recipe.calls.clone(),
                 events: receiver.lock().unwrap().take().ok_or_else(|| {
@@ -3395,7 +3395,7 @@ impl Component for FiniteSource {
     }
 }
 #[async_trait]
-impl EnvelopeSource for FiniteSource {
+impl Source for FiniteSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if !std::mem::take(&mut self.emit) {
             return Ok(None);

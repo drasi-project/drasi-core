@@ -25,9 +25,8 @@
 
 use async_trait::async_trait;
 use drasi_lib::graph::{
-    Component, ComponentBatch, ComponentDescriptor, EnvelopeSource, GraphChangeCodec,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StartContext,
-    StreamId,
+    Component, ComponentBatch, ComponentDescriptor, GraphChangeCodec, OutputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, Source, StartContext, StreamId,
 };
 use drasi_lib::{ComponentStatus, DrasiLib, LogLevel};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -150,7 +149,7 @@ impl Component for LogSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for LogSource {
+impl Source for LogSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

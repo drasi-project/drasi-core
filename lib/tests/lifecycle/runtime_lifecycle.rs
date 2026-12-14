@@ -261,7 +261,7 @@ impl Component for Fixture {
 }
 
 #[async_trait]
-impl EnvelopeSource for Fixture {
+impl Source for Fixture {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.processing().await?;
         self.signals.produced.fetch_add(1, Ordering::SeqCst);
@@ -274,7 +274,7 @@ impl EnvelopeSource for Fixture {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Fixture {
+impl Reaction for Fixture {
     fn completion(&self) -> ReactionCompletion {
         self.completion
     }

@@ -829,7 +829,7 @@ impl Component for ForwardReaction {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for ForwardReaction {
+impl Reaction for ForwardReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -856,7 +856,7 @@ impl Component for QuietSource {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for QuietSource {
+impl Source for QuietSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.outputs.pop_front() {
             Some(output) => Ok(Some(output)),
@@ -882,7 +882,7 @@ impl Component for BlockedReaction {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for BlockedReaction {
+impl Reaction for BlockedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

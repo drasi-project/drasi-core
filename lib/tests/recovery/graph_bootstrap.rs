@@ -228,7 +228,7 @@ impl Component for RelaySource {
 }
 
 #[async_trait]
-impl EnvelopeSource for RelaySource {
+impl Source for RelaySource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.relay.relay.live_released().await;
         let Some(change) = self.live.recv().await else {
@@ -337,12 +337,12 @@ fn provider(
     )
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -353,7 +353,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -362,8 +362,8 @@ impl EnvelopeReaction for Reaction {
     }
 }
 
-fn reaction(name: &str) -> Reaction {
-    Reaction {
+fn reaction(name: &str) -> TestReaction {
+    TestReaction {
         descriptor: ComponentDescriptor::try_new(
             id(name),
             vec![PortDescriptor::new(
@@ -1258,7 +1258,7 @@ async fn bootstrap_nodes_and_edges_are_inspectable_like_other_components() {
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
-        .fixture_reaction(Box::new(Reaction {
+        .fixture_reaction(Box::new(TestReaction {
             descriptor: ComponentDescriptor::try_new(
                 id("left-reaction"),
                 vec![graph_change_port("in", PortDirection::Input, false)],
@@ -1362,7 +1362,7 @@ impl Component for Probe {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Probe {
+impl Reaction for Probe {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -1616,7 +1616,7 @@ impl Component for DurableProbe {
 }
 
 #[async_trait]
-impl EnvelopeReaction for DurableProbe {
+impl Reaction for DurableProbe {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

@@ -83,7 +83,7 @@ impl sdk::Factory for Factory {
     ) -> Result<sdk::CreatedComponent> {
         let admission = services.admission;
         *captured().lock().expect("capture lock") = admission.clone();
-        Ok(sdk::Component::Source(Box::new(Source {
+        Ok(sdk::Component::Source(Box::new(TestSource {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             admission,
         }))
@@ -91,12 +91,12 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     admission: Option<sdk::HostAdmission>,
 }
 #[async_trait]
-impl sdk::PluginComponent for Source {
+impl sdk::PluginComponent for TestSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -106,7 +106,7 @@ impl sdk::PluginComponent for Source {
     drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::PluginSource for Source {
+impl sdk::PluginSource for TestSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         assert!(
             self.admission.is_none(),
@@ -126,12 +126,12 @@ fn plugin(admission: bool) -> Result<Arc<PluginLibrary>> {
     .map_err(anyhow::Error::from)
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     seen: Arc<Mutex<Vec<u64>>>,
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -141,7 +141,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -247,7 +247,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
         .reaction(
             drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     reaction.clone(),
                     vec![PortDescriptor::new(

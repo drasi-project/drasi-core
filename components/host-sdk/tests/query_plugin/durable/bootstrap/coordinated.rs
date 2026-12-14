@@ -224,7 +224,7 @@ impl Graph {
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("sqlite")
                         .expect("fixture component name"),
-                    ConstructedComponent::reaction(Box::new(Reaction {
+                    ConstructedComponent::reaction(Box::new(TestReaction {
                         descriptor: ComponentDescriptor::try_new(
                             ComponentId::try_new("53381860-79f7-547a-bec1-33cf704cf05a")?,
                             vec![port_descriptor("in", PortDirection::Input)?],

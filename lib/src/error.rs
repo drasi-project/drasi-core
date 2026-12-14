@@ -27,7 +27,7 @@
 //! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`: component, query and inspection operations |
 //! | **Graph control** | [`crate::graph::GraphError`] | [`crate::graph::GraphControl`], [`crate::graph::Graph`] and component handles |
 //! | **Internal modules** | `anyhow::Result<T>` | Runtime internals — use `.context()` for rich chains |
-//! | **Component traits** | `anyhow::Result<T>` | `ContinuousModel`, `EnvelopeReaction`, `SubscriberBootstrapProvider` methods |
+//! | **Component traits** | `anyhow::Result<T>` | `ContinuousModel`, `Reaction`, `SubscriberBootstrapProvider` methods |
 //!
 //! ## Bridge: Internal → Public
 //!

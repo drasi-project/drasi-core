@@ -159,7 +159,7 @@ impl sdk::Factory for Factory {
             "fixture claim is rejected before construction"
         );
         Ok(sdk::CreatedComponent {
-            component: sdk::Component::Reaction(Box::new(Reaction {
+            component: sdk::Component::Reaction(Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     request.id.clone(),
                     sdk::Factory::metadata(self).ports,
@@ -173,13 +173,13 @@ impl sdk::Factory for Factory {
 }
 
 /// Snapshot replacement is registered on input `a` only.
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     snapshots: u64,
     handled: u64,
 }
 #[async_trait]
-impl sdk::PluginComponent for Reaction {
+impl sdk::PluginComponent for TestReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -189,7 +189,7 @@ impl sdk::PluginComponent for Reaction {
     drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::PluginReaction for Reaction {
+impl sdk::PluginReaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -204,7 +204,7 @@ impl sdk::PluginReaction for Reaction {
     }
 }
 #[async_trait]
-impl SnapshotReader for Reaction {
+impl SnapshotReader for TestReaction {
     async fn replace_snapshot(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         self.snapshots += 1;
         Ok(())

@@ -69,7 +69,7 @@ impl Component for Restartable {
 }
 
 #[async_trait]
-impl EnvelopeSource for Restartable {
+impl Source for Restartable {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some((sequence, name)) = self.receiver.recv().await else {
             return Ok(None);

@@ -369,7 +369,7 @@ impl<T: FileRow> Component for FileSource<T> {
 }
 
 #[async_trait]
-impl<T: FileRow> EnvelopeSource for FileSource<T> {
+impl<T: FileRow> Source for FileSource<T> {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         loop {
             // ANCHOR: source-publication
@@ -663,7 +663,7 @@ impl ComponentManagement for Alerts {
 
 // ANCHOR: alert-reaction
 #[async_trait]
-impl EnvelopeReaction for Alerts {
+impl Reaction for Alerts {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -795,9 +795,7 @@ async fn finish<T>(core: &DrasiLib, work: anyhow::Result<T>) -> anyhow::Result<T
 
 #[cfg(feature = "callbacks")]
 // ANCHOR: application-callback
-fn application_callback(
-    view: watch::Sender<ResultView>,
-) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
+fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<dyn Reaction>> {
     use drasi_lib::application::ApplicationReaction;
     let reaction = ApplicationReaction::callback(
         component_id(759),
@@ -1013,7 +1011,7 @@ impl Component for LiveResults {
 }
 
 #[async_trait]
-impl EnvelopeReaction for LiveResults {
+impl Reaction for LiveResults {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -1052,7 +1050,7 @@ async fn build_application(
     let audit = matches!(scenario, Scenario::Audit);
     let (query_name, query_text) = scenario.query();
     let (view, reader) = watch::channel(ResultView::default());
-    let alerts: Box<dyn EnvelopeReaction> = if scenario == Scenario::Callback {
+    let alerts: Box<dyn Reaction> = if scenario == Scenario::Callback {
         #[cfg(feature = "callbacks")]
         {
             application_callback(view)?
@@ -1914,7 +1912,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl EnvelopeReaction for FlakyReaction {
+    impl Reaction for FlakyReaction {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }

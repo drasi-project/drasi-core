@@ -526,12 +526,12 @@ impl IndexProvider for ObservedProvider {
     }
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     envelope: Option<ChangeEnvelope>,
 }
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -541,7 +541,7 @@ impl Component for Source {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.envelope.take().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -565,7 +565,7 @@ impl Component for Capture {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Capture {
+impl Reaction for Capture {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -625,7 +625,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
         )?
         .source(
             ComponentName::try_new("source")?,
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: ComponentDescriptor::try_new(
                     source.clone(),
                     vec![port("out", PortDirection::Output)?],

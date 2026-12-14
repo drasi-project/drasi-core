@@ -1325,7 +1325,7 @@ impl Component for JournalSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for JournalSource {
+impl Source for JournalSource {
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
         Some(self.progress.clone())
     }
@@ -1882,7 +1882,7 @@ impl Component for FiniteSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for FiniteSource {
+impl Source for FiniteSource {
     async fn next(&mut self) -> TestResult<Option<OutputEnvelope>> {
         Ok(self.inputs.pop_front().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -1906,7 +1906,7 @@ impl Component for Collector {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Collector {
+impl Reaction for Collector {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -2710,7 +2710,7 @@ impl Component for QueuedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for QueuedSource {
+impl Source for QueuedSource {
     async fn next(&mut self) -> TestResult<Option<OutputEnvelope>> {
         match self.inputs.pop_front() {
             Some(envelope) => Ok(Some(OutputEnvelope::new(port("out"), envelope))),
@@ -2736,7 +2736,7 @@ impl Component for ForwardReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for ForwardReaction {
+impl Reaction for ForwardReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

@@ -257,7 +257,7 @@ impl Component for Recorder {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Recorder {
+impl Reaction for Recorder {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

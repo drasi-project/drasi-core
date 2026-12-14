@@ -185,7 +185,7 @@ impl Component for PluginInput {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for PluginInput {
+impl Source for PluginInput {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.receiver.recv().await)
     }
@@ -208,7 +208,7 @@ impl Component for PluginOutput {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for PluginOutput {
+impl Reaction for PluginOutput {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

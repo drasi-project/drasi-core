@@ -117,7 +117,7 @@ impl Component for Upstream {
 }
 
 #[async_trait]
-impl EnvelopeSource for Upstream {
+impl Source for Upstream {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(sequence) = self.inputs.recv().await else {
             return Ok(None);

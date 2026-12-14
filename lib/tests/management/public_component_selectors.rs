@@ -49,7 +49,7 @@ impl drasi_lib::graph::Component for GatedSource {
 }
 
 #[async_trait]
-impl drasi_lib::graph::EnvelopeSource for GatedSource {
+impl drasi_lib::graph::Source for GatedSource {
     async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::graph::OutputEnvelope>> {
         std::future::pending().await
     }

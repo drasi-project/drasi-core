@@ -81,7 +81,7 @@ pub(super) fn validate_position_policy(
 /// constructed reaction registered a handler. Reading a handler performs no I/O.
 pub(super) fn validate_snapshot_inputs(
     metadata: &FactoryMetadata,
-    reaction: &mut dyn EnvelopeReaction,
+    reaction: &mut dyn PluginReaction,
 ) -> anyhow::Result<()> {
     let mut declared = std::collections::BTreeSet::new();
     for port in &metadata.capabilities.snapshot_inputs {

@@ -464,7 +464,7 @@ component!(PluginSource);
 component!(PluginReaction);
 
 #[async_trait]
-impl EnvelopeSource for PluginSource {
+impl Source for PluginSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);
@@ -484,7 +484,7 @@ impl EnvelopeSource for PluginSource {
 }
 
 #[async_trait]
-impl EnvelopeReaction for PluginReaction {
+impl Reaction for PluginReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Accepted
     }

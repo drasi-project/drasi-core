@@ -651,7 +651,7 @@ impl Component for TopologySource {
     crate::passive_component_lifecycle!(initialize, pause, resume, stop, dispose);
 }
 #[async_trait]
-impl EnvelopeSource for TopologySource {
+impl Source for TopologySource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         loop {
             if let Some((id, element)) = self.pending.pop_front() {

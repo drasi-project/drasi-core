@@ -208,7 +208,7 @@ impl crate::PluginDurableOutput for ShapedModel {
 }
 
 #[async_trait]
-impl ContinuousModel for ShapedModel {
+impl PluginContinuousModel for ShapedModel {
     fn durable_output(&mut self) -> Option<&mut dyn crate::PluginDurableOutput> {
         self.durable_handler
             .then_some(self as &mut dyn crate::PluginDurableOutput)

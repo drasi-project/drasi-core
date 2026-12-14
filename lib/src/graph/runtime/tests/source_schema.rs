@@ -86,17 +86,17 @@ impl Component for PluginSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for PluginSource {
+impl Source for PluginSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.probe.next_entered.notify_one();
         std::future::pending().await
     }
 }
 
-struct Reaction(ComponentDescriptor);
+struct TestReaction(ComponentDescriptor);
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -107,7 +107,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -217,7 +217,7 @@ async fn fixture() -> Fixture {
         .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("reaction").unwrap(),
-                ConstructedComponent::reaction(Box::new(Reaction(descriptor(
+                ConstructedComponent::reaction(Box::new(TestReaction(descriptor(
                     crate::test_fixtures::component_id(100),
                     false,
                 )))),
@@ -614,7 +614,7 @@ async fn complete_schema_probe_creation(
         .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("schema-policy-reaction")?,
-                ConstructedComponent::reaction(Box::new(Reaction(descriptor(
+                ConstructedComponent::reaction(Box::new(TestReaction(descriptor(
                     crate::test_fixtures::component_id(100),
                     false,
                 )))),
@@ -1238,7 +1238,7 @@ async fn fresh_schema_initial_creation_capture() {
                     .add_component(
                         ComponentAddition::new(
                             ComponentName::try_new("schema-seam-reaction")?,
-                            ConstructedComponent::reaction(Box::new(Reaction(descriptor(
+                            ConstructedComponent::reaction(Box::new(TestReaction(descriptor(
                                 crate::test_fixtures::component_id(100),
                                 false,
                             )))),

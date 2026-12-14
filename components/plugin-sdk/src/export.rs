@@ -7,12 +7,11 @@
 use anyhow::Context as _;
 
 use crate::definition::{Component, CreatedComponent, PluginDefinition, ServiceBindings};
-use crate::PluginReaction as EnvelopeReaction;
+use crate::PluginReaction;
 // The export tests construct definitions from the authoring API.
 #[cfg(test)]
 use crate::{
-    definition::Factory, PluginComponent, PluginContinuousModel as ContinuousModel, PluginService,
-    PluginSource as EnvelopeSource,
+    definition::Factory, PluginComponent, PluginContinuousModel, PluginService, PluginSource,
 };
 #[cfg(test)]
 use drasi_contracts::PluginIdentity;

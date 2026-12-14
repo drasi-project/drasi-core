@@ -183,14 +183,14 @@ mod snapshot_tests {
     }
 
     #[async_trait::async_trait]
-    impl crate::graph::EnvelopeSource for ConfiguredComponent {
+    impl crate::graph::Source for ConfiguredComponent {
         async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
             std::future::pending().await
         }
     }
 
     #[async_trait::async_trait]
-    impl crate::graph::EnvelopeReaction for ConfiguredComponent {
+    impl crate::graph::Reaction for ConfiguredComponent {
         fn completion(&self) -> crate::graph::ReactionCompletion {
             crate::graph::ReactionCompletion::Accepted
         }

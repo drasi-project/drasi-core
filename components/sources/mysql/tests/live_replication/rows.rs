@@ -31,13 +31,13 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
     Endpoint::new(id(value), PortId::try_new(port).expect("port"))
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     outputs: mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -47,7 +47,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -141,7 +141,7 @@ async fn myisam_rows() -> Result<()> {
             )
             .reaction(
                 drasi_lib::graph::ComponentName::try_new(reaction).expect("fixture component name"),
-                Box::new(Reaction {
+                Box::new(TestReaction {
                     descriptor: ComponentDescriptor::try_new(
                         id(reaction),
                         vec![PortDescriptor::new(

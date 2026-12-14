@@ -14,9 +14,8 @@ use drasi_core::interface::StorageDurability;
 use drasi_lib::graph::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, Component,
     ComponentDescription, ComponentDescriptor, ComponentId, ComponentRecovery, DisposeContext,
-    EnvelopeSource, InitializeContext, OutputEnvelope, PauseContext, QuerySourceProgress,
-    ResumeContext, SourceProgressReader, StartContext, StopContext, StreamId,
-    SubscriberBootstrapProvider,
+    InitializeContext, OutputEnvelope, PauseContext, QuerySourceProgress, ResumeContext, Source,
+    SourceProgressReader, StartContext, StopContext, StreamId, SubscriberBootstrapProvider,
 };
 use drasi_plugin_sdk::{
     lifecycle as plugin_lifecycle, DurableBootstrapProvider, PluginComponent, PluginSource,
@@ -192,7 +191,7 @@ impl Component for DirectSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for DirectSource {
+impl Source for DirectSource {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         Some(
             self.view

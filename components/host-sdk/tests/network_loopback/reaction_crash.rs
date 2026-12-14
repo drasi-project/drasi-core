@@ -85,7 +85,7 @@ impl Component for Silent {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeSource for Silent {
+impl Source for Silent {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

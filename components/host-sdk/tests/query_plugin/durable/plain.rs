@@ -33,7 +33,7 @@ impl Component for LiveSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for LiveSource {
+impl Source for LiveSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.incoming.lock().await.recv().await)
     }

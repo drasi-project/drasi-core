@@ -244,7 +244,7 @@ impl Component for ReplaySource {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for ReplaySource {
+impl Source for ReplaySource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.outputs.pop_front().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -271,7 +271,7 @@ impl Component for ReplayReaction {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for ReplayReaction {
+impl Reaction for ReplayReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

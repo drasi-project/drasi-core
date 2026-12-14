@@ -638,13 +638,13 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
     Ok(())
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     envelope: Option<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     /// The test numbers its changes the same way in every process, so a
     /// subscriber that kept its position restarts from it (M1.a).
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
@@ -665,7 +665,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.envelope.take().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -675,14 +675,14 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
     notification: Arc<Notify>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -693,7 +693,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -802,7 +802,7 @@ async fn graph_query(
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: ComponentDescriptor::try_new(
                     source,
                     vec![port("out", PortDirection::Output)?],
@@ -827,7 +827,7 @@ async fn graph_query(
         .reaction(
             drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     reaction,
                     vec![port("in", PortDirection::Input)?],

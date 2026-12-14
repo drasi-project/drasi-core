@@ -105,13 +105,13 @@ async fn open_channel(path: &Path, capacity: usize) -> Arc<QosChannel> {
     .expect("persistent admission channel")
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     admission: Arc<SourceAdmission>,
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -122,7 +122,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.admission.clone())
     }
@@ -140,7 +140,7 @@ enum Event {
     FeedbackAttempt,
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     admission: Arc<SourceAdmission>,
     session: ProducerSession,
@@ -234,7 +234,7 @@ impl Component for AcknowledgingReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for AcknowledgingReaction {
+impl Reaction for AcknowledgingReaction {
     fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
         Ok(self.batched.then_some(ReactionBatching {
             max_inputs: 4,
@@ -263,7 +263,7 @@ impl EnvelopeReaction for AcknowledgingReaction {
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -274,7 +274,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -345,14 +345,14 @@ async fn scenario(
     let batch = ComponentBatch::builder()
         .source(
             ComponentName::try_new("source").expect("source name"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(SOURCE, PortDirection::Output),
                 admission: admission.clone(),
             }),
         )
         .reaction(
             ComponentName::try_new("reaction").expect("reaction name"),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: descriptor(REACTION, PortDirection::Input),
                 admission: admission.clone(),
                 session: session.clone(),
@@ -723,14 +723,14 @@ async fn full_journal_with_independent_subscriber(batched: bool) {
         )
         .source(
             ComponentName::try_new("target").expect("name"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(SOURCE, PortDirection::Output),
                 admission: target.clone(),
             }),
         )
         .source(
             ComponentName::try_new("other").expect("name"),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(OTHER_SOURCE, PortDirection::Output),
                 admission: other.clone(),
             }),
@@ -746,7 +746,7 @@ async fn full_journal_with_independent_subscriber(batched: bool) {
         )
         .reaction(
             ComponentName::try_new("callback").expect("name"),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: descriptor(OTHER_REACTION, PortDirection::Input),
                 admission: target.clone(),
                 session: target_session.clone(),

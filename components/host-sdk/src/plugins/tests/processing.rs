@@ -1072,7 +1072,7 @@ impl Component for OneSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for OneSource {
+impl Source for OneSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.envelope.take().map(|envelope| OutputEnvelope {
             port: PortId::try_new("out").expect("fixture port"),
@@ -1099,7 +1099,7 @@ impl Component for OneReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for OneReaction {
+impl Reaction for OneReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

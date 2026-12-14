@@ -81,7 +81,7 @@ fn output(
 
 /// A source relaying its subscribers' sessions, with the given offer and
 /// identities.
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     description: ComponentDescription,
 }
@@ -89,7 +89,7 @@ struct Source {
 fn source(
     coordination: Option<BootstrapCoordination>,
     element_identity: Option<ElementIdentity>,
-) -> Source {
+) -> TestSource {
     let descriptor = ComponentDescriptor::try_new(
         id(SOURCE),
         vec![
@@ -106,14 +106,14 @@ fn source(
     );
     description.coordination = coordination;
     description.element_identity = element_identity;
-    Source {
+    TestSource {
         descriptor,
         description,
     }
 }
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> ComponentDescription {
         self.description.clone()
     }
@@ -124,7 +124,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -168,7 +168,7 @@ impl Component for Subscriber {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Subscriber {
+impl Reaction for Subscriber {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -224,7 +224,7 @@ async fn shared_cut_refuses_independent_reads_but_not_an_unused_or_live_only_inp
             )
             .unwrap();
             builder = builder
-                .fixture_source(Box::new(Source {
+                .fixture_source(Box::new(TestSource {
                     description: ComponentDescription::undeclared().with_bootstrap_ports(
                         &desc,
                         BootstrapInputDescription::SOURCE_RELAY,
@@ -286,7 +286,7 @@ async fn observe(mut graph: Graph, check: impl FnOnce(&ObservedGraph)) {
 
 fn provider_and_source(
     provider_output: BootstrapOutputDescription,
-    source_component: Source,
+    source_component: TestSource,
 ) -> Graph {
     Graph::builder("bootstrap-binding")
         .bootstrap_provider(

@@ -110,7 +110,7 @@ mod traces {
     }
 
     #[async_trait]
-    impl EnvelopeSource for EmptySource {
+    impl Source for EmptySource {
         async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
             Ok(None)
         }
@@ -130,7 +130,7 @@ mod traces {
     }
 
     #[async_trait]
-    impl EnvelopeReaction for DrainReaction {
+    impl Reaction for DrainReaction {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }

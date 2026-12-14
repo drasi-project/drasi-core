@@ -69,7 +69,7 @@ impl Service for TestService {
 }
 
 #[async_trait]
-impl EnvelopeSource for TestService {
+impl Source for TestService {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.run().await?;
         Ok(None)
@@ -77,7 +77,7 @@ impl EnvelopeSource for TestService {
 }
 
 #[async_trait]
-impl EnvelopeReaction for TestService {
+impl Reaction for TestService {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

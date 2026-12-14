@@ -38,9 +38,8 @@ use crate::graph::{
     Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentId,
     ComponentRole, ComponentSpecification, ConfigurationField, ConfigurationSchema,
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
-    EnvelopeSource, FactoryDescriptor, GraphChangeCodec, ImplementationIdentity, OutputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, ResourceRequirement, ResourceRole,
-    StreamId,
+    FactoryDescriptor, GraphChangeCodec, ImplementationIdentity, OutputEnvelope, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, ResourceRequirement, ResourceRole, Source, StreamId,
 };
 
 /// The kind of the configuration-changes source.
@@ -347,7 +346,7 @@ impl Component for ConfigurationChangesSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ConfigurationChangesSource {
+impl Source for ConfigurationChangesSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         loop {
             if let Some(change) = self.pending.pop_front() {

@@ -449,7 +449,7 @@ impl ComponentManagement for PluginDeliveryReactionProxy {
     }
 }
 #[async_trait]
-impl EnvelopeReaction for PluginDeliveryReactionProxy {
+impl Reaction for PluginDeliveryReactionProxy {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

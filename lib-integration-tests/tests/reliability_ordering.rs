@@ -28,7 +28,7 @@ impl Component for Burst {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for Burst {
+impl Source for Burst {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         match self.pending.pop_front() {
             Some(envelope) => Ok(Some(OutputEnvelope {
@@ -59,7 +59,7 @@ impl Component for Capture {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Capture {
+impl Reaction for Capture {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

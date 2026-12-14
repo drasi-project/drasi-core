@@ -625,7 +625,7 @@ impl Component for ChannelSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeSource for ChannelSource {
+impl Source for ChannelSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.1.lock().await.recv().await)
     }
@@ -896,7 +896,7 @@ mod traces {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait::async_trait]
-    impl EnvelopeSource for InputSource {
+    impl Source for InputSource {
         async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
             Ok(self.1.take())
         }
@@ -913,7 +913,7 @@ mod traces {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait::async_trait]
-    impl EnvelopeReaction for OutputReaction {
+    impl Reaction for OutputReaction {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }

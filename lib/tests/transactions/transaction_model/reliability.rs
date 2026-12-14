@@ -75,13 +75,13 @@ impl ComponentFactory for IdenticalRecipeFactory {
     }
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     input: tokio::sync::mpsc::Receiver<ChangeEnvelope>,
     transport: u64,
 }
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     /// The test numbers its changes the same way in every process, so a
     /// subscriber that kept its position restarts from it (M1.a).
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
@@ -98,7 +98,7 @@ impl Component for Source {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> TestResult<Option<OutputEnvelope>> {
         let Some(original) = self.input.recv().await else {
             return Ok(None);
@@ -259,7 +259,7 @@ async fn draining_replacement() -> TestResult<()> {
                     Arc::new(RetainedStoreResource(store.clone())),
                 ),
             )?
-            .fixture_source(Box::new(Source {
+            .fixture_source(Box::new(TestSource {
                 descriptor: ComponentDescriptor::try_new(
                     id("source"),
                     vec![PortDescriptor::new(

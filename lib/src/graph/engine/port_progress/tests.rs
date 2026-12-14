@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeReaction, Graph,
-    GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
-    InputPositionComparator, PipeRequirements, PortDescriptor, PortDirection, ReactionCompletion,
+    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, Graph, GraphChangeCodec,
+    GraphControl, GraphError, GraphSelection, InputEnvelope, InputPositionComparator,
+    PipeRequirements, PortDescriptor, PortDirection, Reaction, ReactionCompletion,
 };
 use crate::test_fixtures::eventually;
 use crate::test_fixtures::replayable_source::{
@@ -722,7 +722,7 @@ impl crate::graph::Component for Collect {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeReaction for Collect {
+impl Reaction for Collect {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

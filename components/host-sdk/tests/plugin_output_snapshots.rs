@@ -219,7 +219,7 @@ impl Component for FixtureSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for FixtureSource {
+impl Source for FixtureSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -265,7 +265,7 @@ impl Component for FixtureReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for FixtureReaction {
+impl Reaction for FixtureReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

@@ -681,7 +681,7 @@ impl drasi_lib::graph::Component for IdleFeed {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for IdleFeed {
+impl Source for IdleFeed {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

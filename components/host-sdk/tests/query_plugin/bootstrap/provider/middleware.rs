@@ -129,7 +129,7 @@ async fn transformed_bootstrap(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new("results")
                     .expect("fixture component name"),
-                ConstructedComponent::reaction(Box::new(Reaction {
+                ConstructedComponent::reaction(Box::new(TestReaction {
                     descriptor: ComponentDescriptor::try_new(
                         ComponentId::try_new("cd9658eb-e648-5819-9e9a-42744e0894f0")?,
                         vec![super::super::super::port("in", PortDirection::Input)?],

@@ -42,7 +42,7 @@ impl Component for BindingSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for BindingSource {
+impl Source for BindingSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.receiver.recv().await.map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -67,7 +67,7 @@ fn event(stream_name: &str, sequence: u64) -> Result<ChangeEnvelope> {
     .map_err(Into::into)
 }
 
-fn capture(name: &str) -> Result<Box<dyn EnvelopeReaction>> {
+fn capture(name: &str) -> Result<Box<dyn Reaction>> {
     let mut reaction = HostCapture::new(
         Arc::new(Mutex::new(Vec::new())),
         Arc::new(AtomicBool::new(false)),

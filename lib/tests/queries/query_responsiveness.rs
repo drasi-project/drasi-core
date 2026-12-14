@@ -119,7 +119,7 @@ impl Component for ReadySource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for ReadySource {
+impl Source for ReadySource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let sequence = self.produced.fetch_add(1, Ordering::Relaxed) + 1;
         Ok(Some(OutputEnvelope {
@@ -146,7 +146,7 @@ impl Component for Counter {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Counter {
+impl Reaction for Counter {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -187,7 +187,7 @@ impl Component for BurstSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for BurstSource {
+impl Source for BurstSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         match self.events.pop_front() {
             Some(envelope) => Ok(Some(OutputEnvelope {

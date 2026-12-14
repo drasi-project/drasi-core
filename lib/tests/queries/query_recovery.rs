@@ -152,7 +152,7 @@ impl Component for Feed {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for Feed {
+impl Source for Feed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.events.pop_front() {
             Some(envelope) => Ok(Some(OutputEnvelope {
@@ -180,7 +180,7 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Collect {
+impl Reaction for Collect {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -467,7 +467,7 @@ impl Component for LateBindingSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for LateBindingSource {
+impl Source for LateBindingSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.receiver.recv().await.map(|envelope| OutputEnvelope {
             execution_context: Default::default(),
@@ -494,7 +494,7 @@ impl Component for LateBindingReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for LateBindingReaction {
+impl Reaction for LateBindingReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Accepted
     }

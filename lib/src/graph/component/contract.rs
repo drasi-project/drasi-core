@@ -274,7 +274,7 @@ pub trait BootstrapProvider: Component {}
 
 /// A producer. Its descriptor has output ports only.
 #[async_trait]
-pub trait EnvelopeSource: Component {
+pub trait Source: Component {
     /// Read capability used by this source. External readers are not evidence
     /// of a local owner; the host adapter must retain its actual bound resource.
     fn recovery_reader(&self) -> Option<crate::graph::SourceProgressReader> {
@@ -370,7 +370,7 @@ pub trait ContinuousModel: Component {
 
 /// A subscriber. Its descriptor has input ports only.
 #[async_trait]
-pub trait EnvelopeReaction: Component {
+pub trait Reaction: Component {
     /// Administrative/forwarding outlets can complete their local contract
     /// without performing terminal effect work. Their success must not produce
     /// source-to-handled latency or be mistaken for the downstream worker.
@@ -442,7 +442,7 @@ pub trait WorkerFailures: Send + Sync {
 /// observer without capacity reports itself [`Self::stalled`]: the graph then
 /// does not wait for that reader, and interrupts the delivery when the reaction
 /// stops, keeping its input unconfirmed (see
-/// [`EnvelopeReaction::observer_delivery`]). The graph reclaims them when
+/// [`Reaction::observer_delivery`]). The graph reclaims them when
 /// the stop is withdrawn or the component starts again.
 pub trait ObserverDelivery: Send + Sync {
     /// A stop was requested: stop waiting for observers without capacity.

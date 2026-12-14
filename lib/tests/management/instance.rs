@@ -64,13 +64,13 @@ impl ResourceCleanup for Calls {
     }
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     input: mpsc::Receiver<OutputEnvelope>,
     calls: Arc<Calls>,
 }
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -101,17 +101,17 @@ impl Component for Source {
     }
 }
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.input.recv().await)
     }
 }
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<ChangeEnvelope>,
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -121,7 +121,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -155,7 +155,7 @@ fn components(
         .expect("resource")
         .source(
             ComponentName::try_new("plugin-source").unwrap(),
-            Box::new(Source {
+            Box::new(TestSource {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b1")
                         .expect("fixture UUID"),
@@ -168,7 +168,7 @@ fn components(
         )
         .reaction(
             ComponentName::try_new("plugin-reaction").unwrap(),
-            Box::new(Reaction {
+            Box::new(TestReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b2")
                         .expect("fixture UUID"),
@@ -341,7 +341,7 @@ impl Component for RoleLogger {
 }
 
 #[async_trait]
-impl EnvelopeSource for RoleLogger {
+impl Source for RoleLogger {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -355,7 +355,7 @@ impl ContinuousModel for RoleLogger {
 }
 
 #[async_trait]
-impl EnvelopeReaction for RoleLogger {
+impl Reaction for RoleLogger {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

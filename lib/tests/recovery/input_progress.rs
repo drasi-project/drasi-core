@@ -75,7 +75,7 @@ impl<T: Component> Component for Tracked<T> {
 }
 
 #[async_trait]
-impl<T: EnvelopeSource> EnvelopeSource for Tracked<T> {
+impl<T: Source> Source for Tracked<T> {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         self.inner.next().await
     }
@@ -101,7 +101,7 @@ impl<T: ContinuousModel> ContinuousModel for Tracked<T> {
 }
 
 #[async_trait]
-impl<T: EnvelopeReaction> EnvelopeReaction for Tracked<T> {
+impl<T: Reaction> Reaction for Tracked<T> {
     fn completion(&self) -> ReactionCompletion {
         self.inner.completion()
     }
@@ -170,7 +170,7 @@ impl Component for BatchReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for BatchReaction {
+impl Reaction for BatchReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -621,7 +621,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
             }
         }
         #[async_trait]
-        impl EnvelopeReaction for InvalidReaction {
+        impl Reaction for InvalidReaction {
             fn completion(&self) -> ReactionCompletion {
                 if self.accepted {
                     ReactionCompletion::Accepted
@@ -707,7 +707,7 @@ impl Component for InterruptedReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for InterruptedReaction {
+impl Reaction for InterruptedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -845,7 +845,7 @@ mod query_row_provenance {
         )
         .expect("query row descriptor")
     }
-    struct Source {
+    struct TestSource {
         descriptor: ComponentDescriptor,
         outputs: std::collections::VecDeque<OutputEnvelope>,
     }
@@ -855,7 +855,7 @@ mod query_row_provenance {
         /// Declare an ordering rule over its own output positions.
         positions: Option<Arc<InputPositionPolicy>>,
     }
-    struct Reaction {
+    struct TestReaction {
         descriptor: ComponentDescriptor,
         received: Received,
         batching: bool,
@@ -874,8 +874,8 @@ mod query_row_provenance {
             }
         };
     }
-    lifecycle!(Source);
-    lifecycle!(Reaction);
+    lifecycle!(TestSource);
+    lifecycle!(TestReaction);
     #[async_trait]
     impl Component for Expand {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
@@ -904,7 +904,7 @@ mod query_row_provenance {
         Arc::new(InputPositionPolicy::new(key, Arc::new(Ordinal)))
     }
     #[async_trait]
-    impl EnvelopeSource for Source {
+    impl Source for TestSource {
         async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
             Ok(self.outputs.pop_front())
         }
@@ -931,7 +931,7 @@ mod query_row_provenance {
         }
     }
     #[async_trait]
-    impl EnvelopeReaction for Reaction {
+    impl Reaction for TestReaction {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }
@@ -972,7 +972,7 @@ mod query_row_provenance {
         )?;
         let received = Received::default();
         let builder = Graph::builder(GRAPH)
-            .fixture_source(Box::new(Source {
+            .fixture_source(Box::new(TestSource {
                 descriptor: ComponentDescriptor::try_new(
                     component(45),
                     vec![PortDescriptor::new(
@@ -984,7 +984,7 @@ mod query_row_provenance {
                 )?,
                 outputs: vec![output(input)].into(),
             }))
-            .fixture_reaction(Box::new(Reaction {
+            .fixture_reaction(Box::new(TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     component(47),
                     vec![PortDescriptor::new(
@@ -1050,7 +1050,7 @@ mod query_row_provenance {
             let received = Received::default();
             let owner = progress("reaction");
             let mut builder = Graph::builder(GRAPH)
-                .fixture_source(Box::new(Source {
+                .fixture_source(Box::new(TestSource {
                     descriptor: descriptor("source", false, true),
                     outputs: if expand {
                         outputs.clone().into()
@@ -1059,7 +1059,7 @@ mod query_row_provenance {
                     },
                 }))
                 .fixture_reaction(Box::new(Tracked {
-                    inner: Reaction {
+                    inner: TestReaction {
                         descriptor: descriptor("reaction", true, false),
                         received: received.clone(),
                         batching,
@@ -1164,7 +1164,7 @@ mod query_row_provenance {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSource for PositionedSource {
+    impl Source for PositionedSource {
         async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
             Ok(self.outputs.pop_front())
         }
@@ -1263,7 +1263,7 @@ mod query_row_provenance {
                     sequence: 0,
                 }))
                 .fixture_reaction(Box::new(Tracked {
-                    inner: Reaction {
+                    inner: TestReaction {
                         descriptor: graph_descriptor("reaction", true, false),
                         received: received.clone(),
                         batching,

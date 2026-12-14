@@ -9,7 +9,7 @@ use crate::graph::{
 };
 use async_trait::async_trait;
 
-struct Source(ComponentDescriptor);
+struct TestSource(ComponentDescriptor);
 
 #[derive(Default)]
 struct RemovalAcquisition {
@@ -295,7 +295,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
     }
 }
 #[async_trait]
-impl crate::graph::Component for Source {
+impl crate::graph::Component for TestSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -305,14 +305,14 @@ impl crate::graph::Component for Source {
     crate::passive_component_lifecycle!();
 }
 #[async_trait]
-impl crate::graph::EnvelopeSource for Source {
+impl crate::graph::Source for TestSource {
     async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
         std::future::pending().await
     }
 }
-struct Reaction(ComponentDescriptor);
+struct TestReaction(ComponentDescriptor);
 #[async_trait]
-impl crate::graph::Component for Reaction {
+impl crate::graph::Component for TestReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -322,7 +322,7 @@ impl crate::graph::Component for Reaction {
     crate::passive_component_lifecycle!();
 }
 #[async_trait]
-impl crate::graph::EnvelopeReaction for Reaction {
+impl crate::graph::Reaction for TestReaction {
     fn completion(&self) -> crate::graph::ReactionCompletion {
         crate::graph::ReactionCompletion::Handled
     }
@@ -386,7 +386,7 @@ impl ComponentFactory for ReactionFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::reaction(Box::new(Reaction(
+        Ok(ConstructedComponent::reaction(Box::new(TestReaction(
             context.specification.descriptor.clone(),
         ))))
     }
@@ -802,7 +802,7 @@ async fn all_declaration_paths_reject_invalid_streams_and_subscription_cycles() 
     for port in ["out", "undeclared"] {
         let mut addition = super::super::super::addition::ComponentAddition::new(
             ComponentName::try_new("duplicate").unwrap(),
-            ConstructedComponent::source(Box::new(Source(descriptor(5, true)))),
+            ConstructedComponent::source(Box::new(TestSource(descriptor(5, true)))),
         );
         addition.definition.streams.insert(
             crate::graph::PortId::try_new(port).unwrap(),
@@ -1015,7 +1015,7 @@ impl crate::graph::Component for StartupBindingSource {
 }
 
 #[async_trait]
-impl crate::graph::EnvelopeSource for StartupBindingSource {
+impl crate::graph::Source for StartupBindingSource {
     async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
         std::future::pending().await
     }
@@ -1808,7 +1808,7 @@ async fn fixture() -> (
     let mut graph = Graph::builder("commit-faults")
         .source(
             ComponentName::try_new("source").unwrap(),
-            Box::new(Source(descriptor(1, true))),
+            Box::new(TestSource(descriptor(1, true))),
         )
         .component(
             ComponentName::try_new("reaction").unwrap(),

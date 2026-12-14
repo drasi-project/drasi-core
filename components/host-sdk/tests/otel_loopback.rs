@@ -334,7 +334,7 @@ mod durable {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeReaction for Capture {
+    impl Reaction for Capture {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }

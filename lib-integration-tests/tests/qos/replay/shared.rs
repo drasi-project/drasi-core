@@ -481,7 +481,7 @@ impl Component for SharedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for SharedSource {
+impl Source for SharedSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         if let Some(hold) = self.release.take() {
             hold.resume.notified().await;
@@ -507,7 +507,7 @@ impl Component for SharedReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for SharedReaction {
+impl Reaction for SharedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

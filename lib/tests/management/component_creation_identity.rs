@@ -187,7 +187,7 @@ impl Component for PluginFeed {
 }
 
 #[async_trait]
-impl EnvelopeSource for PluginFeed {
+impl Source for PluginFeed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

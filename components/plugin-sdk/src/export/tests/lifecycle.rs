@@ -354,7 +354,7 @@ impl PluginManagement for Defaults {
 }
 
 #[async_trait]
-impl EnvelopeSource for Defaults {
+impl PluginSource for Defaults {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(None)
     }
@@ -523,7 +523,7 @@ impl PluginManagement for Probe {
 }
 
 #[async_trait]
-impl EnvelopeSource for Probe {
+impl PluginSource for Probe {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         self.options
             .reads
@@ -536,7 +536,7 @@ impl EnvelopeSource for Probe {
 }
 
 #[async_trait]
-impl ContinuousModel for Probe {
+impl PluginContinuousModel for Probe {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         self.options
             .wakeups
@@ -573,7 +573,7 @@ impl crate::TransactionalComponent for Probe {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Probe {
+impl PluginReaction for Probe {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

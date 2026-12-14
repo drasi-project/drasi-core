@@ -43,7 +43,7 @@ impl Component for UnavailableSource {
     }
 }
 #[async_trait]
-impl EnvelopeSource for UnavailableSource {
+impl Source for UnavailableSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

@@ -87,7 +87,7 @@ impl Component for OneEvent {
 }
 
 #[async_trait]
-impl EnvelopeSource for OneEvent {
+impl Source for OneEvent {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if let Some(ready) = self.ready.as_mut() {
             ready.await?;

@@ -177,7 +177,7 @@ pub(crate) trait CoreFixtures {
         name: &str,
         queries: &[&str],
         auto_start: bool,
-        reaction: Box<dyn crate::graph::EnvelopeReaction>,
+        reaction: Box<dyn crate::graph::Reaction>,
         input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle>;
     /// Remove the referenced source, erasing what it holds, and add
@@ -249,7 +249,7 @@ impl CoreFixtures for DrasiLib {
         name: &str,
         queries: &[&str],
         auto_start: bool,
-        reaction: Box<dyn crate::graph::EnvelopeReaction>,
+        reaction: Box<dyn crate::graph::Reaction>,
         input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle> {
         use crate::graph::{

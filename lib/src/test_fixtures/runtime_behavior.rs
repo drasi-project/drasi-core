@@ -383,9 +383,8 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
 #[tokio::test]
 async fn partially_started_instance_can_stop_its_successful_components() {
     use crate::graph::{
-        Component, ComponentBatch, ComponentDescriptor, EnvelopeSource, GraphChangeCodec,
-        LifecyclePolicy, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-        StreamId,
+        Component, ComponentBatch, ComponentDescriptor, GraphChangeCodec, LifecyclePolicy,
+        OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, Source, StreamId,
     };
     struct FailingSource(ComponentDescriptor);
     #[async_trait::async_trait]
@@ -406,7 +405,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         crate::passive_component_lifecycle!(@hook dispose, DisposeContext);
     }
     #[async_trait::async_trait]
-    impl EnvelopeSource for FailingSource {
+    impl Source for FailingSource {
         async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
             std::future::pending().await
         }

@@ -56,7 +56,7 @@ fn descriptor(name: &str, direction: PortDirection) -> ComponentDescriptor {
     .expect("descriptor")
 }
 
-struct Source {
+struct TestSource {
     descriptor: ComponentDescriptor,
     admission: Arc<SourceAdmission>,
     fail_start: bool,
@@ -67,7 +67,7 @@ struct Source {
 struct StartFailure;
 
 #[async_trait]
-impl Component for Source {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -92,7 +92,7 @@ impl Component for Source {
 }
 
 #[async_trait]
-impl EnvelopeSource for Source {
+impl Source for TestSource {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.admission.clone())
     }
@@ -101,14 +101,14 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     received: mpsc::UnboundedSender<InputEnvelope>,
     handled: Arc<Semaphore>,
 }
 
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -119,7 +119,7 @@ impl Component for Reaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -187,7 +187,7 @@ impl Fixture {
         let batch = ComponentBatch::builder()
             .source(
                 name("source"),
-                Box::new(Source {
+                Box::new(TestSource {
                     descriptor: descriptor("source", PortDirection::Output),
                     admission: admission.clone(),
                     fail_start,
@@ -195,7 +195,7 @@ impl Fixture {
             )
             .reaction(
                 name("reaction"),
-                Box::new(Reaction {
+                Box::new(TestReaction {
                     descriptor: descriptor("reaction", PortDirection::Input),
                     received,
                     handled: handled.clone(),

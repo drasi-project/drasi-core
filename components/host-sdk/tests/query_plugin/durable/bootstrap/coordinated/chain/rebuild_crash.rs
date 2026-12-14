@@ -146,7 +146,7 @@ async fn branches(
             .add_component(
                 ComponentAddition::new(
                     ComponentName::try_new(name.clone())?,
-                    ConstructedComponent::reaction(Box::new(Reaction {
+                    ConstructedComponent::reaction(Box::new(TestReaction {
                         descriptor: ComponentDescriptor::try_new(
                             id.clone(),
                             vec![port_descriptor("in", PortDirection::Input)?],

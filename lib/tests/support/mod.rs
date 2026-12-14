@@ -21,7 +21,7 @@ use drasi_lib::{
     config::{ComponentId, ComponentName},
     graph::{
         ComponentBatchBuilder, ComponentFactory, ComponentSpecification, ContinuousModel,
-        EnvelopeReaction, EnvelopeSource, GraphBuilder, Service,
+        GraphBuilder, Reaction, Service, Source,
     },
     DrasiLib,
 };
@@ -61,9 +61,9 @@ pub trait FixtureGraphBuilderExt: Sized {
         specification: ComponentSpecification,
         factory: std::sync::Arc<dyn ComponentFactory>,
     ) -> Self;
-    fn fixture_source(self, source: Box<dyn EnvelopeSource>) -> Self;
+    fn fixture_source(self, source: Box<dyn Source>) -> Self;
     fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self;
-    fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self;
+    fn fixture_reaction(self, reaction: Box<dyn Reaction>) -> Self;
     fn fixture_service(self, service: Box<dyn Service>) -> Self;
 }
 
@@ -77,7 +77,7 @@ impl FixtureGraphBuilderExt for GraphBuilder {
         self.component(name, specification, factory)
     }
 
-    fn fixture_source(self, source: Box<dyn EnvelopeSource>) -> Self {
+    fn fixture_source(self, source: Box<dyn Source>) -> Self {
         let name = component_name();
         self.source(name, source)
     }
@@ -87,7 +87,7 @@ impl FixtureGraphBuilderExt for GraphBuilder {
         self.continuous_model(name, model)
     }
 
-    fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self {
+    fn fixture_reaction(self, reaction: Box<dyn Reaction>) -> Self {
         let name = component_name();
         self.reaction(name, reaction)
     }
@@ -108,7 +108,7 @@ impl FixtureGraphBuilderExt for ComponentBatchBuilder {
         self.component(name, specification, factory)
     }
 
-    fn fixture_source(self, source: Box<dyn EnvelopeSource>) -> Self {
+    fn fixture_source(self, source: Box<dyn Source>) -> Self {
         let name = component_name();
         self.source(name, source)
     }
@@ -118,7 +118,7 @@ impl FixtureGraphBuilderExt for ComponentBatchBuilder {
         self.continuous_model(name, model)
     }
 
-    fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self {
+    fn fixture_reaction(self, reaction: Box<dyn Reaction>) -> Self {
         let name = component_name();
         self.reaction(name, reaction)
     }

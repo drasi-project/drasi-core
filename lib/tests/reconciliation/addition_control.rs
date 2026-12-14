@@ -355,7 +355,7 @@ impl Component for InputSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for InputSource {
+impl Source for InputSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let result = self.input.recv().await;
         if result.is_some() {
@@ -387,7 +387,7 @@ impl Component for BlockedReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for BlockedReaction {
+impl Reaction for BlockedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -608,7 +608,7 @@ impl Component for CountingReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for CountingReaction {
+impl Reaction for CountingReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

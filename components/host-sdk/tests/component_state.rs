@@ -76,7 +76,7 @@ impl sdk::Factory for Factory {
         _: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> Result<sdk::CreatedComponent> {
-        Ok(sdk::Component::Reaction(Box::new(Reaction {
+        Ok(sdk::Component::Reaction(Box::new(TestReaction {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             state: services.state.context("component state is bound")?,
         }))
@@ -84,12 +84,12 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     state: sdk::ComponentStateService,
 }
 #[async_trait]
-impl sdk::PluginComponent for Reaction {
+impl sdk::PluginComponent for TestReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -99,7 +99,7 @@ impl sdk::PluginComponent for Reaction {
     sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::PluginReaction for Reaction {
+impl sdk::PluginReaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

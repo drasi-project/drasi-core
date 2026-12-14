@@ -7,8 +7,8 @@ use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
 use crate::graph::{
     Component, ComponentDescriptor, ComponentId, ComponentRecovery, ComponentSemanticKind,
-    DisposeContext, Endpoint, EnvelopeSource, GraphChangeCodec, GraphProducerIdentity,
-    GraphProducerProgress, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    DisposeContext, Endpoint, GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress,
+    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, Source,
     SourceAdmission, StartContext, StopContext, StreamId,
 };
 use anyhow::{Context, Result};
@@ -282,7 +282,7 @@ impl Component for ApplicationSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ApplicationSource {
+impl Source for ApplicationSource {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         match &self.input {
             Input::Channel(_) => None,

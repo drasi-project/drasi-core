@@ -156,7 +156,7 @@ impl Component for UnboundPluginSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for UnboundPluginSource {
+impl Source for UnboundPluginSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -1110,7 +1110,7 @@ impl Component for ControlledSource {
     }
 }
 #[async_trait]
-impl EnvelopeSource for ControlledSource {
+impl Source for ControlledSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

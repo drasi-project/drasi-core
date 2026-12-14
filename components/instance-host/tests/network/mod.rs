@@ -295,7 +295,7 @@ impl Component for AdmissionInput {
 }
 
 #[async_trait]
-impl EnvelopeSource for AdmissionInput {
+impl Source for AdmissionInput {
     fn admission(&self) -> Option<Arc<SourceAdmission>> {
         Some(self.admission.clone())
     }

@@ -183,12 +183,12 @@ async fn total(query: &Query) -> Result<i64> {
     }
 }
 
-struct Reaction {
+struct TestReaction {
     descriptor: ComponentDescriptor,
     journal: PathBuf,
 }
 #[async_trait]
-impl Component for Reaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -198,7 +198,7 @@ impl Component for Reaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for Reaction {
+impl Reaction for TestReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -224,8 +224,8 @@ impl EnvelopeReaction for Reaction {
     }
 }
 
-async fn reaction(root: &Path, name: &str, id: &ComponentId) -> Result<Reaction> {
-    let mut reaction = Reaction {
+async fn reaction(root: &Path, name: &str, id: &ComponentId) -> Result<TestReaction> {
+    let mut reaction = TestReaction {
         descriptor: ComponentDescriptor::try_new(
             id.clone(),
             vec![PortDescriptor::new(
@@ -241,7 +241,7 @@ async fn reaction(root: &Path, name: &str, id: &ComponentId) -> Result<Reaction>
     Ok(reaction)
 }
 
-async fn consume(receiver: &mut dyn EnvelopeReceiver, reaction: &mut Reaction) -> Result<()> {
+async fn consume(receiver: &mut dyn EnvelopeReceiver, reaction: &mut TestReaction) -> Result<()> {
     let delivery = tokio::time::timeout(Duration::from_secs(3), receiver.receive())
         .await??
         .context("expected output delivery")?;

@@ -1302,9 +1302,9 @@ impl Component for ClaimingSource {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for ClaimingSource {
+impl Source for ClaimingSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        EnvelopeSource::next(&mut self.inner).await
+        Source::next(&mut self.inner).await
     }
 }
 

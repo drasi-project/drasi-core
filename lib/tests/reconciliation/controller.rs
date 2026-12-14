@@ -91,7 +91,7 @@ impl Component for ControlledSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ControlledSource {
+impl Source for ControlledSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if let Some(event) = self.events.pop_front() {
             Ok(Some(event))
@@ -134,7 +134,7 @@ impl Component for ControlledReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for ControlledReaction {
+impl Reaction for ControlledReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -154,7 +154,7 @@ fn source(
     id: &drasi_core_types::ComponentId,
     calls: Arc<Calls>,
     events: Vec<OutputEnvelope>,
-) -> Box<dyn EnvelopeSource> {
+) -> Box<dyn Source> {
     Box::new(ControlledSource {
         descriptor: descriptor(id, &[], &["out"]),
         calls,
@@ -166,7 +166,7 @@ fn reaction(
     id: &drasi_core_types::ComponentId,
     calls: Arc<Calls>,
     received: mpsc::Sender<ChangeEnvelope>,
-) -> Box<dyn EnvelopeReaction> {
+) -> Box<dyn Reaction> {
     Box::new(ControlledReaction {
         descriptor: descriptor(id, &["in"], &[]),
         calls,
@@ -346,7 +346,7 @@ impl Component for ReadySource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ReadySource {
+impl Source for ReadySource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let sequence = self.produced.load(Ordering::SeqCst);
         if sequence == self.limit {
@@ -380,7 +380,7 @@ impl Component for ProgressReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for ProgressReaction {
+impl Reaction for ProgressReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -1403,7 +1403,7 @@ impl Component for PendingStartSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for PendingStartSource {
+impl Source for PendingStartSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         anyhow::bail!("processing cannot begin before a successful start")
     }
@@ -1824,7 +1824,7 @@ async fn explicit_creation_dependency_blocks_when_its_required_instance_is_unrea
 async fn failed_optional_binding_never_becomes_available_idle_or_exhausted() {
     for finite in [false, true] {
         let (received, _receiver) = mpsc::channel(2);
-        let source: Box<dyn EnvelopeSource> = if finite {
+        let source: Box<dyn Source> = if finite {
             Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),

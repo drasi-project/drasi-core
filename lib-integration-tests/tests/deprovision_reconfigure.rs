@@ -97,14 +97,14 @@ impl Component for ProbeComponent {
 }
 
 #[async_trait]
-impl EnvelopeSource for ProbeComponent {
+impl Source for ProbeComponent {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
 }
 
 #[async_trait]
-impl EnvelopeReaction for ProbeComponent {
+impl Reaction for ProbeComponent {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

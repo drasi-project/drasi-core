@@ -53,7 +53,7 @@ impl Component for DrainingProgressProducer {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for DrainingProgressProducer {
+impl Source for DrainingProgressProducer {
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
         Some(self.progress.clone())
     }
@@ -74,7 +74,7 @@ impl Component for ProgressResultsReaction {
     crate::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeReaction for ProgressResultsReaction {
+impl Reaction for ProgressResultsReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

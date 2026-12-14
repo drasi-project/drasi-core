@@ -322,7 +322,7 @@ impl PluginManagement for QueryComponent {
 }
 
 #[async_trait]
-impl ContinuousModel for QueryComponent {
+impl PluginContinuousModel for QueryComponent {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(vec![self.reader.append_progress()?])
     }

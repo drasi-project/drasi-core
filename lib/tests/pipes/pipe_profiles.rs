@@ -338,7 +338,7 @@ impl Component for DrainingSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for DrainingSource {
+impl Source for DrainingSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let next = self.inner.next().await?;
         if next.is_none() {
@@ -387,7 +387,7 @@ impl Component for PrimedReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for PrimedReaction {
+impl Reaction for PrimedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

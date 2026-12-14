@@ -15,8 +15,8 @@ use drasi_core::models::{
 };
 use drasi_lib::graph::{
     Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
-    ComponentSemanticKind, Endpoint, EnvelopeSource, GraphChangeCodec, OutputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
+    ComponentSemanticKind, Endpoint, GraphChangeCodec, OutputEnvelope, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, Source, StreamId,
 };
 
 struct Feed {
@@ -53,7 +53,7 @@ impl Component for Feed {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for Feed {
+impl Source for Feed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);
@@ -132,7 +132,7 @@ impl FeedHandle {
 /// source kind declares (a volatile output identity) but marks no changes.
 pub fn feed_for(
     context: &drasi_lib::application::ApplicationContext,
-) -> anyhow::Result<(Box<dyn EnvelopeSource>, FeedHandle)> {
+) -> anyhow::Result<(Box<dyn Source>, FeedHandle)> {
     let stream = context
         .stream("out")
         .ok_or_else(|| anyhow::anyhow!("an application source has the output port `out`"))?

@@ -426,12 +426,12 @@ fn captured(path: &Path) -> Result<Vec<ChangeEnvelope>> {
 async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recipes() -> Result<()> {
     use drasi_config_store_redb::RedbConfigurationStore;
     use drasi_lib::{management::*, DrasiLib};
-    struct Reaction {
+    struct TestReaction {
         descriptor: ComponentDescriptor,
         values: Arc<Mutex<Vec<Value>>>,
     }
     #[async_trait]
-    impl Component for Reaction {
+    impl Component for TestReaction {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -444,7 +444,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeReaction for Reaction {
+    impl Reaction for TestReaction {
         fn completion(&self) -> ReactionCompletion {
             ReactionCompletion::Handled
         }
@@ -486,7 +486,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
             &self,
             context: ConstructionContext,
         ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-            Ok(ConstructedComponent::reaction(Box::new(Reaction {
+            Ok(ConstructedComponent::reaction(Box::new(TestReaction {
                 descriptor: context.specification.descriptor.clone(),
                 values: self.values.clone(),
             })))
@@ -842,7 +842,7 @@ impl Component for HostCapture {
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
-impl EnvelopeReaction for HostCapture {
+impl Reaction for HostCapture {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -1678,7 +1678,7 @@ impl Component for StableSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for StableSource {
+impl Source for StableSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.input.take().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),

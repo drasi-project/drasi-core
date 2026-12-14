@@ -14,13 +14,13 @@ Each implementation has version `"1"` and configuration version `1`.
 
 | Factory | Role | Port/schema |
 |---|---|---|
-| `drasi.network/http-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
-| `drasi.network/grpc-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/http-source` | `Source` | `out`, `GraphChangeCodec::schema()` |
+| `drasi.network/grpc-source` | `Source` | `out`, `GraphChangeCodec::schema()` |
+| `drasi.network/http-reaction` | `Reaction` | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/grpc-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/grpc-reaction` | `Reaction` | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/sse-reaction` | `EnvelopeReaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/sse-reaction` | `Reaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
 
 HTTP webhook/auth/mapping, REST bootstrap, HTTP/gRPC rendering and protocol

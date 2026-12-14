@@ -59,7 +59,7 @@ impl Component for FedInput {
 }
 
 #[async_trait]
-impl EnvelopeSource for FedInput {
+impl Source for FedInput {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(value) = self.receiver.recv().await else {
             return Ok(None);

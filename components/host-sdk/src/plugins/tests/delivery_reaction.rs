@@ -80,7 +80,7 @@ impl Component for BatchSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for BatchSource {
+impl Source for BatchSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.input.take().map(|envelope| OutputEnvelope {
             execution_context: Default::default(),

@@ -23,8 +23,8 @@ use async_trait::async_trait;
 use super::{ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult, NodeObject};
 use crate::graph::{
     validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, ComponentName,
-    ContinuousModel, EnvelopeReaction, EnvelopeSource, FailureDisposition, OutputEndpoint,
-    ReactionCompletion, ResourceId, StreamId,
+    ContinuousModel, FailureDisposition, OutputEndpoint, Reaction, ReactionCompletion, ResourceId,
+    Source, StreamId,
 };
 
 pub use drasi_contracts::{
@@ -884,13 +884,13 @@ impl ConstructedComponent {
         self.0.descriptor()
     }
 
-    pub fn source(source: Box<dyn EnvelopeSource>) -> Self {
+    pub fn source(source: Box<dyn Source>) -> Self {
         Self(NodeObject::Source(source))
     }
     pub fn continuous_model(model: Box<dyn ContinuousModel>) -> Self {
         Self(NodeObject::ContinuousModel(model))
     }
-    pub fn reaction(reaction: Box<dyn EnvelopeReaction>) -> Self {
+    pub fn reaction(reaction: Box<dyn Reaction>) -> Self {
         Self(NodeObject::Reaction(reaction))
     }
     pub fn service(service: Box<dyn crate::graph::Service>) -> Self {

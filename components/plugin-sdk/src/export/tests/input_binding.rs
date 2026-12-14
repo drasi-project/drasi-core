@@ -109,7 +109,7 @@ impl crate::PluginInputBindings for TestModel {
 }
 
 #[async_trait]
-impl ContinuousModel for TestModel {
+impl PluginContinuousModel for TestModel {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }

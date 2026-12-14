@@ -281,7 +281,7 @@ impl Component for Inventory {
 }
 
 #[async_trait]
-impl EnvelopeSource for Inventory {
+impl Source for Inventory {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);
@@ -357,7 +357,7 @@ impl Component for Alerts {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Alerts {
+impl Reaction for Alerts {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Accepted
     }

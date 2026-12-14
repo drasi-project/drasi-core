@@ -42,7 +42,7 @@ pub struct ComponentBatchBuilder {
 }
 
 impl ComponentBatchBuilder {
-    pub fn source(mut self, name: ComponentName, source: Box<dyn EnvelopeSource>) -> Self {
+    pub fn source(mut self, name: ComponentName, source: Box<dyn Source>) -> Self {
         self.inner = self.inner.source(name, source);
         self
     }
@@ -56,7 +56,7 @@ impl ComponentBatchBuilder {
         self
     }
 
-    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn EnvelopeReaction>) -> Self {
+    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn Reaction>) -> Self {
         self.inner = self.inner.reaction(name, reaction);
         self
     }

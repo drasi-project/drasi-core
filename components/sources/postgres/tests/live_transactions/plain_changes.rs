@@ -32,7 +32,7 @@ impl Component for Ingress {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeSource for Ingress {
+impl Source for Ingress {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.receiver.recv().await)
     }

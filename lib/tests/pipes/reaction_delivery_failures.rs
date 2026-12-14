@@ -48,7 +48,7 @@ impl Component for ChannelSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ChannelSource {
+impl Source for ChannelSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self
             .input
@@ -94,7 +94,7 @@ impl Component for ScriptedReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for ScriptedReaction {
+impl Reaction for ScriptedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

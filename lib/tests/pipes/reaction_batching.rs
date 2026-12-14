@@ -391,7 +391,7 @@ impl Component for BatchReaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for BatchReaction {
+impl Reaction for BatchReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -547,7 +547,7 @@ impl Component for ManualSource {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSource for ManualSource {
+impl Source for ManualSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self.receiver.recv().await)
     }
@@ -573,7 +573,7 @@ impl Component for GatedReaction {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeReaction for GatedReaction {
+impl Reaction for GatedReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }

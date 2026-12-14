@@ -115,7 +115,7 @@ configuration remains unavailable.
 
 ### Delivery modes
 
-`ApplicationReaction` implements `Component` and `EnvelopeReaction`
+`ApplicationReaction` implements `Component` and `Reaction`
 directly. It has one `in` port with an explicit schema and no processor task,
 subscription forwarder, Reaction trait adapter, journal, or automatic recovery service.
 Connect it to any output with the same full schema.

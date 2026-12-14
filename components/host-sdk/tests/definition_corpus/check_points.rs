@@ -182,7 +182,7 @@ impl Component for Quiet {
 }
 
 #[async_trait]
-impl EnvelopeSource for Quiet {
+impl Source for Quiet {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(None)
     }
@@ -384,7 +384,7 @@ impl Component for Declared {
 }
 
 #[async_trait]
-impl EnvelopeReaction for Declared {
+impl Reaction for Declared {
     fn completion(&self) -> ReactionCompletion {
         self.completion
     }

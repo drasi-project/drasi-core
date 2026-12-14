@@ -447,7 +447,7 @@ impl Component for StatefulReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for StatefulReaction {
+impl Reaction for StatefulReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -461,7 +461,7 @@ impl EnvelopeReaction for StatefulReaction {
 async fn stateful_reaction(
     path: &Path,
     handler: Arc<Stateful>,
-) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
+) -> anyhow::Result<Box<dyn Reaction>> {
     Ok(Box::new(StatefulReaction {
         descriptor: descriptor("reaction", "in", PortDirection::Input)?,
         delivery: state_runner(path).await?,

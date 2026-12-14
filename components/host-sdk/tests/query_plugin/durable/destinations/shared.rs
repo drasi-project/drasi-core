@@ -7,7 +7,7 @@ const SHARED_ROOT: &str = "DRASI_QUERY_PLUGIN_SHARED_ROOT";
 const SHARED_PHASE: &str = "DRASI_QUERY_PLUGIN_SHARED_PHASE";
 
 struct ReleasedSource {
-    source: Source,
+    source: TestSource,
     release: Option<Arc<Notify>>,
     finish: Option<Arc<Notify>>,
     extra: std::collections::VecDeque<ChangeEnvelope>,
@@ -41,7 +41,7 @@ impl Component for ReleasedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for ReleasedSource {
+impl Source for ReleasedSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         if let Some(release) = self.release.take() {
             release.notified().await;
@@ -68,7 +68,7 @@ struct FlowGate {
 }
 
 struct HeldReaction {
-    reaction: Reaction,
+    reaction: TestReaction,
     entered: Arc<Notify>,
     release: Option<Arc<Notify>>,
 }
@@ -91,7 +91,7 @@ impl Component for HeldReaction {
 }
 
 #[async_trait]
-impl EnvelopeReaction for HeldReaction {
+impl Reaction for HeldReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -176,7 +176,7 @@ impl SharedFixture {
                 drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
                 Box::new(ReleasedSource {
-                    source: Source {
+                    source: TestSource {
                         descriptor: ComponentDescriptor::try_new(
                             ComponentId::try_new("a3b1f1e3-d04c-56d4-be7f-cba6b8b9e186")?,
                             vec![port("out", PortDirection::Output)?],
@@ -245,7 +245,7 @@ impl SharedFixture {
                     "00000000-0000-0000-0000-0000000001d1",
                 ][index],
             )?;
-            let reaction = Reaction {
+            let reaction = TestReaction {
                 descriptor: ComponentDescriptor::try_new(
                     owner.clone(),
                     vec![port("in", PortDirection::Input)?],
@@ -253,7 +253,7 @@ impl SharedFixture {
                 received: seen[index].clone(),
                 notification: Arc::new(Notify::new()),
             };
-            let reaction: Box<dyn EnvelopeReaction> = match &flow {
+            let reaction: Box<dyn Reaction> = match &flow {
                 Some(flow) => Box::new(HeldReaction {
                     reaction,
                     entered: flow.entered[index].clone(),
