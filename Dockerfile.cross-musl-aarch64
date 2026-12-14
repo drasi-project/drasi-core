@@ -14,9 +14,17 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl ca-certificates gcc libc6-dev \
     perl make autoconf automake libtool cmake \
-    protobuf-compiler libprotobuf-dev \
+    unzip \
     libclang-dev \
     && rm -rf /var/lib/apt/lists/*
+
+# Pinned protoc (ci/scripts/install-protoc.sh): the distribution's compiler is
+# too old for proto3 `optional` fields.
+COPY ci/scripts/install-protoc.sh /tmp/install-protoc.sh
+RUN bash /tmp/install-protoc.sh && rm /tmp/install-protoc.sh
+ENV PROTOC=/opt/protoc/bin/protoc
+ENV PROTOC_INCLUDE=/opt/protoc/include
+ENV PATH="/opt/protoc/bin:${PATH}"
 
 # Build OpenSSL from source for aarch64-musl
 ENV OPENSSL_VERSION=3.3.1

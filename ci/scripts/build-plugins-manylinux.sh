@@ -27,8 +27,13 @@ dnf install -y \
   make \
   perl \
   pkgconf-pkg-config \
-  protobuf-compiler \
-  protobuf-devel
+  unzip
+
+# Pinned protoc: the distribution's compiler is too old for proto3 `optional` fields.
+bash ci/scripts/install-protoc.sh
+export PROTOC=/opt/protoc/bin/protoc
+export PROTOC_INCLUDE=/opt/protoc/include
+export PATH="/opt/protoc/bin:${PATH}"
 
 rustup_version="1.27.1"
 case "${target}" in
