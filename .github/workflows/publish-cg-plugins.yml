@@ -8,18 +8,32 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   publish-plugins:
     if: ${{ github.repository == 'drasi-project/drasi-core' && !github.event.deleted }}
-    permissions:
-      contents: read
-      packages: write
-      # Required by the reusable workflow even when signing is disabled.
-      id-token: write
-    uses: ./.github/workflows/publish-plugins.yml
-    with:
-      ref: ${{ github.sha }}
-      tag: ${{ github.sha }}-drasi-cg
-      sign: false
-      skip_visibility: true
+    runs-on: macos-latest
+    env:
+      TARGET: darwin-arm64
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          brew install jq protobuf cmake
+          echo "JQ_LIB_DIR=$(brew --prefix jq)/lib" >> "$GITHUB_ENV"
+          rustup target add "$TARGET"
+
+      - name: Build Apple Silicon plugins
+        run: cargo run --locked -p xtask -- build-plugins --release --target "$TARGET"
+
+      - name: Publish plugins to GHCR
+        env:
+          OCI_REGISTRY_USERNAME: ${{ github.actor }}
+          OCI_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cargo run --locked -p xtask -- publish-plugins --release --target "$TARGET" \
+            --registry ghcr.io/drasi-project --tag "${GITHUB_SHA}-drasi-cg" --arch-suffix darwin-arm64
