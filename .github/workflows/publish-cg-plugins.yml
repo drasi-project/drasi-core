@@ -10,6 +10,11 @@ permissions:
   contents: read
   packages: write
 
+# Every run overwrites the same drasi-cg tags, so only the newest push may publish.
+concurrency:
+  group: publish-cg-plugins
+  cancel-in-progress: true
+
 jobs:
   publish-plugins:
     if: ${{ github.repository == 'drasi-project/drasi-core' && !github.event.deleted }}
@@ -36,4 +41,4 @@ jobs:
           OCI_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cargo run --locked -p xtask -- publish-plugins --release --target "$TARGET" \
-            --registry ghcr.io/drasi-project --tag "${GITHUB_SHA}-drasi-cg" --arch-suffix darwin-arm64
+            --registry ghcr.io/drasi-project --tag drasi-cg --arch-suffix darwin-arm64
