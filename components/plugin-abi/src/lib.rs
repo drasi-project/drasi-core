@@ -117,6 +117,10 @@ pub const ABI_VERSION_MARKER: [u8; ABI_VERSION_MARKER_LEN] = {
 ///
 /// Returns a description when the binary does not carry exactly one
 /// non-empty, NUL-terminated UTF-8 marker.
+// Inline, so an unused copy is not compiled into the plugin libraries that
+// link this crate: MinGW exports every public symbol of a DLL and keeps the
+// reader's search string, which the reader would then count as a second marker.
+#[inline]
 pub fn read_abi_version_marker(binary: &[u8]) -> Result<&str, &'static str> {
     let prefix = ABI_VERSION_MARKER_PREFIX;
     let mut version = None;
