@@ -31,10 +31,10 @@ after the Continuous Model rename):
 | **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
 | **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
-| **Medium** | [CW-171](#cw-171) a store whose `declare` refuses its configuration is accepted; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
+| **Medium** | [CW-172](#cw-172) `main`'s changes not yet on this branch (High before this branch replaces `main`); [CW-171](#cw-171) a store whose `declare` refuses its configuration is accepted; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
 | **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
 | **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and the [plugin and component taxonomy](#cw-161) (on hold). |
-| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) to [CW-164](#cw-164), plus the decisions recorded inside entries ([Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
+| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) to [CW-164](#cw-164), plus the decisions recorded inside entries (the three `main`-only plugins in [CW-44](#cw-44), the cargo-bylaw checks in [CW-172](#cw-172), [Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
 
 **How to read it:**
 
@@ -77,7 +77,7 @@ listed under [Closed entries](#closed-entries).
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
 | Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [controller split and management code](#cw-34) |
 | Codebase health | [Cleanup pass](#cleanup-pass), [dependencies](#cw-126), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133), [rustdoc errors](#cw-152), [one place for each compatibility rule](#cw-153), [review-4 duplicates](#cw-154), [compatibility leftovers](#cw-155), [typed causes](#cw-156), [tags and names](#cw-157), [file size and layering](#cw-158) |
-| Public API, dependencies and release | [API curation](#cw-69), [mitigated dependencies](#cw-66), [capabilities and delegation](#cw-72), [release documentation](#cw-73) |
+| Public API, dependencies and release | [Changes from `main`](#cw-172), [API curation](#cw-69), [mitigated dependencies](#cw-66), [capabilities and delegation](#cw-72), [release documentation](#cw-73) |
 | Optional capabilities | [Store housekeeping](#cw-71), [pipe policies](#cw-74), [isolated hosts](#cw-75), [mixed scheduling proof](#cw-82), [secret changes in fingerprints](#cw-165), [extensible capabilities and policy hook](#cw-166) (deferred) |
 | Test quality and CI | [Remaining intermittent tests](#cw-124), [credential-provider tests](#cw-83), [CI gates](#cw-85), [asynchronous tests](#cw-37), [build and fixture cost](#cw-87) |
 | Behavior coverage | [Backend conformance](#cw-89), [loaded query plugin](#cw-77), [status and results](#cw-10), [query matching](#cw-13), [grouped results](#cw-12) |
@@ -1621,8 +1621,20 @@ it is ported.
 
 `noop` needs no port. `here-traffic` and `open511` were never published.
 
+Three plugins were added on `main` after this branch diverged and are not on
+this branch at all, not even under `components/legacy/`: the Salesforce source
+(`main` #993, `7a870e98a`, with durable recovery and a getting-started
+example), the Temporal reaction (#992, `59064d800`, with an order lifecycle
+demo) and the Durable Task Scheduler reaction (#994, `7b081d8d1`, with .NET
+integration tests). They are written for `main`'s plugin SDK, so each needs a
+port to the plugin model. Merging this branch into `main` as it is removes
+them. **User decision**, before this branch replaces `main`: port each one, or
+leave it out of the release.
+
 **What remains:**
 
+- Decide for the three `main`-only plugins above, and port the ones kept as
+  described below.
 - Decide, per family (decision Source D-14, and [Reaction D-7](#reaction-d-7) for
   reactions), whether it is ported or retired, starting with the families a
   Drasi Server deployment or tutorial requires (Kafka and Kubernetes).
@@ -2917,6 +2929,78 @@ definition is accepted and Stockroom stops with
 **Done when:** a refusal from a store's `declare` refuses the definition at
 `storage.<name>.config.<setting>`, with a test; the guide's Chapter 24 then
 shows the refusal.
+
+<a id="cw-172"></a>
+
+### Bring across `main`'s changes this branch lacks (CW-172)
+
+**Kind:** Integration. **Area:** Core, Server, test-infra,
+learning-drasi-server. **Priority:** High before this branch replaces `main`;
+Medium until then. **Effort:** Medium.
+
+On 13 December 2026 `main` had 24 commits that this branch lacks: drasi-core 15
+since the merge base `207ef6f3c`, Drasi Server 4, test-infra 4 and
+learning-drasi-server 1 (docs none). Merging this branch into `main` as it is
+reverts every one not yet carried across.
+
+**Carried across:**
+
+| `main` | Change | On this branch |
+|---|---|---|
+| #1000 `a0d1343dd` | RocksDB upgrade for Ubuntu 26.04 toolchains | `b07056615` |
+| #1003 `f9dc1cf97` | `previousValue` and `previousDistinctValue` keep every value type | `393e58943`, `4a2fd634b` |
+| #1024 `5ec0ed68c` | Negative and reversed list slice bounds | `2c70cbe74` |
+| #987, #991, #996, #997 | Release and registry ABI checks, bootstrap recovery, runtime release at shutdown | Their test intents, met by this branch's own code (`5e5bef3d3`); the rest of #987 is below |
+| #1013 `127d7b96e` | The ABI marker reader is inline, so a MinGW plugin DLL carries one marker | `4f17bf1e2`, with `components/plugin-abi/tests/abi_reader_codegen.rs` |
+| #1007 `6beda7e49` | The release build containers install a pinned `protoc` | `e86e39985` ([CW-67](#cw-67)) |
+| Server #225, test-infra #102 and #105 | Version bumps change only `drasi-server`; the Azure workflow's VM size and network cleanup | [SW-64](../../../drasi-server/docs/remaining-work.md#sw-64) |
+
+**Still to bring across in drasi-core:**
+
+- **Release hardening (#987, `1f59acf7e`).** `main` publishes from one
+  prepared, hashed candidate (`.github/scripts/release-candidate.py` and its
+  tests, with `nightly.yml`, `publish-plugins.yml`, `publish-crate.yml` and
+  `release-plz.yml`), builds plugins with `--locked`, embeds the candidate's
+  source commit in plugin metadata (`DRASI_BUILD_GIT_SHA`, passed through
+  `Cross.toml` and the manylinux build) and keeps the reviewed dependency
+  baseline (`release-plz.toml`: `dependencies_update = false`). This branch has
+  none of it: there is no `release-candidate.py`, and `release-plz.toml:24` sets
+  `dependencies_update = true`. Port it onto this branch's workflows and xtask
+  before releasing from this branch; it touches the same files as
+  [CW-85](#cw-85) and the [publishing](#phase-2-publishing) decisions.
+- **Architecture checks with cargo-bylaw (#1001, `9469f3e01`). Decision.**
+  `main` checks crate dependency rules with `bylaw.toml` and
+  `.github/workflows/architecture.yml`. Its rules name `main`'s crates and
+  layout, so adopting it here means writing them again for this branch (which
+  checks its plugin rule with `ci/check_plugin_dependencies.py`); the
+  alternative is to leave it out.
+- **Three plugins (#993, #992, #994). User decision:** see [CW-44](#cw-44).
+- **Handlebars templates on musl (Server #227). Latent.** `main`'s Server
+  documents that Pest 2.9.3 refuses to parse a template when less than 64 KiB
+  of stack is left, and that on musl the main thread can report less than
+  that at startup; `main` validates templates on a temporary larger stack
+  (`stacker::maybe_grow`). On this branch the Server parses no templates: the
+  reactions compile them through `template-common`
+  (`components/reactions/{http,sse,grpc}/src/render.rs`), and `Cargo.lock`
+  holds Pest 2.9.1, so nothing fails yet. Before Pest 2.9.3 or later enters
+  the lock, compile templates with enough stack and add a low-stack test like
+  `main`'s `test_hello_world_templates_pass_with_low_stack`.
+
+**Still to bring across elsewhere:** the Server's nightly release rehearsal
+(#230) and Trading setup before connecting (#219), and test-infra's nightly
+E2E run (#93) and stock-market workflows with their harness fixes (#101), in
+[SW-64](../../../drasi-server/docs/remaining-work.md#sw-64).
+
+**Not applicable:** #990 (`1ed505dc3`) isolates `main`'s plugin SDK 0.12
+compatibility release, which this branch's plugin ABI 0.1.0 replaces; #969
+(`f40c2c517`) is a release-plz release commit, and versions and changelogs are
+generated; learning-drasi-server #36 (`b0ef657`) fixes the OpenTelemetry
+tutorial for released plugins, and this branch's tutorial was rewritten for
+the plugin model (`ecc0f30`).
+
+**Done when:** each item above is on this branch or has a recorded decision to
+leave it out, and `git log $(git merge-base HEAD origin/main)..origin/main`
+finds nothing else in any of the five repositories.
 
 <a id="cw-165"></a>
 
@@ -6853,7 +6937,8 @@ Found since (10 to 13 December 2026; each needs a reproduction under
 - `migration_crash_recovers_without_loss_or_duplication`
   (`components/host-sdk/tests/migration/crash.rs`): the worker process
   segfaults on its deliberate exit, about 1 run in 6; it predates the
-  compatibility work. A crash on exit may be a product defect (a plugin
+  compatibility work. On 13 December 2026 it failed 6 of 6 runs at
+  `9682b3cbf` and 5 of 6 at `fb08e93d0` (macOS). A crash on exit may be a product defect (a plugin
   library or runtime torn down while threads run); find out before treating
   it as a test problem.
 - `a_rebuild_in_the_parent_cascades_into_a_child`
@@ -6985,7 +7070,7 @@ developer book check runs in `test.yml`. The gaps are elsewhere.
 
 | Repository | Suite not run in CI | Evidence |
 |---|---|---|
-| Core | Python tests for CI tooling: `ci/test_plugin_dependencies.py`, `ci/test_install_protoc.py`. Node test `xtask/src/bin/runtime-architecture/report.test.cjs`. | No workflow or Makefile target references them (`grep` of `drasi-core/.github/workflows`, `Makefile`). |
+| Core | Node test `xtask/src/bin/runtime-architecture/report.test.cjs`. (The Python tests of the CI tooling do run: `ci/test_plugin_dependencies.py` in `make check-plugin-dependencies`, `ci/test_install_protoc.py` in the setup-protoc action.) | Nothing references it (`grep` of `drasi-core/.github`, `Makefile`, `xtask`). |
 | Core | SQL Server plugin tests and cross-OS network peers. They need explicit credentials or prebuilt peers, so the integration-matrix discovery deliberately skips files that read `DRASI_MSSQL_TEST_MODE` or `DRASI_NETWORK_CONTAINER`. | `drasi-core/xtask/src/integration_matrix.rs:59-70`; `make test-mssql-plugins` at `drasi-core/Makefile:90-92`. Needs a declared environment job (scheduled or manual) that reports "not run" rather than passing. |
 | Core | Container tests whose source text does not name their fixture. Discovery searches for `#[ignore` together with `testcontainers`, `shared_tests::databases`, `redis_helpers`, `k3s_helpers` or `"podman"`. The 243 ignore reasons use more than 12 phrasings, and 4 give none. Start every reason with a tag (`container:<image>`, `plugins:<build>`, `network:<service>`, `manual:<why>`), build the matrix from the tags, and add a test that every `#[ignore]` has a known tag. | `drasi-core/xtask/src/integration_matrix.rs:225-237`. Wave D's shared fixtures briefly dropped the PostgreSQL and MySQL live suites from discovery (fixed in `54a4c0ef`). |
 | Core | Generated files. `lib/docs/runtime-architecture.{md,html,json}` and `runtime-dependencies.csv` (13.4 MB) are committed but checked only by hand (`runtime-architecture -- --check`); `typespec/core-types.tsp` is maintained by hand beside the `openapi` schemas. Add the check to CI or generate the files there; generate the TypeSpec file from the schemas, or drop it. | Two gates in a row found the artifacts stale. |
@@ -6997,10 +7082,11 @@ developer book check runs in `test.yml`. The gaps are elsewhere.
 **Before merging this branch to `main`:**
 
 - `drasi-core/.github/workflows/ci-lint.yml:10-11` adds a TEMPORARY trigger
-  for the recovery branch, and its clippy command drops the
-  `drasi-source-salesforce/dynamic-plugin` feature that `main` checks. Remove
-  the trigger and restore the feature (keeping `--locked`), then fix any
-  clippy findings in that feature.
+  for the recovery branch; remove it. Its clippy command lacks the
+  `drasi-source-salesforce/dynamic-plugin` feature that `main` checks, because
+  this branch has no Salesforce source: add the feature back (keeping
+  `--locked`) only with a port of that source ([CW-44](#cw-44)).
+- Bring across `main`'s changes that this branch lacks ([CW-172](#cw-172)).
 - PR #1034 was merged while its Rust Lint checks failed; lint is not a
   required check. Formatting and clippy now pass locally on the branch head.
   **Unverified:** the FFI (Linux, macOS, Windows) and unit-test workflow
@@ -8043,15 +8129,17 @@ skipped database case does not count as a passing run.
 
 <a id="cw-67"></a>
 
-#### Qualify the pinned CI Protocol Buffers compiler (CW-67)
+#### Qualify the pinned Protocol Buffers compiler in CI and release builds (CW-67)
 
-**Kind:** CI qualification. **Area:** Core plugin/coverage workflows.
+**Kind:** CI qualification. **Area:** Core plugin/coverage workflows and the
+plugin release builds.
 **Priority:** Medium. **Effort:** Small to medium.
 
-CI now installs a pinned, checksum-verified `protoc`, but the setup has only been
-exercised locally (macOS and Linux ARM64). It has not run on GitHub-hosted
-runners, and never on Windows, so it is unknown whether the FFI and coverage
-workflows actually build with it.
+CI and the plugin release builds install a pinned, checksum-verified `protoc`,
+but the setup has only been exercised locally (macOS and Linux ARM64). It has
+not run on GitHub-hosted runners, never on Windows, and the release build
+containers have not been built with it, so it is unknown whether the FFI,
+coverage and release workflows actually build with it.
 
 **Current setup:** `drasi-core/.github/actions/setup-protoc/action.yml` first runs
 `ci/test_install_protoc.py` (corrupt archive, wrong version, unsupported platform,
@@ -8061,9 +8149,22 @@ existing directory) and then `ci/install_protoc.py`, which installs protoc 36.2
 (Linux x86_64, macOS arm64, Windows x86_64 matrix at `:28-41`),
 `coverage.yaml` (both jobs) and `test-integration.yml`.
 
+The release builds of `publish-plugins.yml` install the same compiler with
+`ci/scripts/install-protoc.sh` (Linux x86_64 and aarch64; `main`'s #1007,
+ported in `e86e39985` with this branch's version and checksums) instead of the
+distribution's `protoc`, which is too old for the proto3 `optional` fields in
+`components/sources/grpc/proto/admission.proto`. The five `Dockerfile.cross-*`
+images run it and set `PROTOC`, `PROTOC_INCLUDE` and `PATH`;
+`ci/scripts/build-plugins-manylinux.sh` runs it in the manylinux containers.
+`ci/test_install_protoc.py` runs the script against stand-in commands and
+checks that its version and checksums are those of `ci/install_protoc.py`.
+
 **What remains:** Run those workflows on their real runners and fix any failures.
 `test-ffi.yml` runs on pull requests to `main`, `feature/*` and `release/*` or on
-`workflow_dispatch`; this branch has no recorded workflow runs. Remaining CI
+`workflow_dispatch`; this branch has no recorded workflow runs. Build the five
+cross images and run the manylinux build (`publish-plugins.yml`, or `cross
+build` and the manylinux script locally with Docker), and check that the gRPC
+source builds in each. Remaining CI
 supply-chain points from the
 [PR #988 review](https://github.com/drasi-project/drasi-core/pull/988#pullrequestreview-5591475780)
 should be checked against the result.
@@ -8072,8 +8173,9 @@ should be checked against the result.
 `libprotoc 36.2` in the setup step on all three runners and a green FFI build.
 
 **Done when:** CI logs record the expected compiler version on Linux, macOS and
-Windows, the installer's negative tests pass in CI, and the cross-platform
-native build/wire checks pass.
+Windows, the installer's negative tests pass in CI, the cross-platform
+native build/wire checks pass, and every release target's plugin build reports
+`libprotoc 36.2` and builds the gRPC source.
 
 <a id="cw-91"></a>
 
