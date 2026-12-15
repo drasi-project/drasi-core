@@ -38,6 +38,8 @@ enum Wake {
     Shutdown,
     Event(ServerEvent),
     Keepalive,
+    /// A channel the host refused earlier is due for another subscribe.
+    Retry,
 }
 
 async fn dispatch(base: &SourceBase, source_id: &str, changes: Vec<ElementChange>) {
@@ -158,6 +160,7 @@ pub(crate) async fn run(
         let failure = loop {
             // Only cancellation-safe futures race here: receiving an event
             // never loses it. Applying it runs to completion below.
+            let retry_at = session.next_retry_at();
             let wake = tokio::select! {
                 biased;
                 _ = &mut shutdown => Wake::Shutdown,
@@ -168,6 +171,12 @@ pub(crate) async fn run(
                         None => std::future::pending::<()>().await,
                     }
                 } => Wake::Keepalive,
+                _ = async {
+                    match retry_at {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => Wake::Retry,
             };
             match wake {
                 Wake::Shutdown => {
@@ -200,6 +209,25 @@ pub(crate) async fn run(
                     if let Err(e) = pinged {
                         session.close();
                         break e;
+                    }
+                }
+                Wake::Retry => {
+                    let Some(retried) =
+                        or_shutdown(session.retry_unavailable(), &mut shutdown).await
+                    else {
+                        session.close();
+                        return;
+                    };
+                    match retried {
+                        Ok(scopes) => {
+                            let mut projection = projection.lock().await;
+                            let changes = projection.refresh_scopes(session.mirror(), &scopes);
+                            dispatch(&base, &source_id, changes).await;
+                        }
+                        Err(e) => {
+                            session.close();
+                            break e;
+                        }
                     }
                 }
             }

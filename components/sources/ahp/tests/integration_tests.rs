@@ -659,23 +659,32 @@ async fn stop_after_cancelled_start_cleans_up() -> Result<()> {
     .await
 }
 
-/// Subscription failures fail open() (no partial snapshot) and the bootstrap
-/// provider; a session that no longer exists is skipped.
+/// A session the host refuses to open (for example VS Code's "Provider
+/// copilotcli is not ready to open …") is skipped, not fatal: open() and the
+/// bootstrap provider succeed with the rest of the host. A session that no
+/// longer exists is skipped too.
 #[tokio::test(flavor = "multi_thread")]
-async fn subscription_failures_are_not_swallowed() -> Result<()> {
+async fn refused_and_missing_sessions_are_skipped() -> Result<()> {
     use drasi_ahp_common::ahp_types::errors::ahp_error_codes::SESSION_NOT_FOUND;
     use drasi_lib::bootstrap::{BootstrapContext, BootstrapProvider, BootstrapRequest};
     let host = start_host().await?;
 
     host.fail_session_subscribes(Some(-32603));
-    assert!(drasi_ahp_common::AhpSession::open(client_config(&host))
-        .await
-        .is_err());
-    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    let session = drasi_ahp_common::AhpSession::open(client_config(&host)).await?;
+    assert!(session
+        .subscriptions()
+        .iter()
+        .all(|s| !s.starts_with("ahp-session:")));
+    assert!(
+        session.next_retry_at().is_some(),
+        "refused sessions are retried"
+    );
+    assert_eq!(session.mirror().sessions().len(), 2, "summaries still load");
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
     let bootstrap = AhpBootstrapProvider::builder()
         .with_url(host.url())
         .build()?;
-    let result = bootstrap
+    bootstrap
         .bootstrap(
             BootstrapRequest {
                 query_id: "q".into(),
@@ -687,8 +696,8 @@ async fn subscription_failures_are_not_swallowed() -> Result<()> {
             tx,
             None,
         )
-        .await;
-    assert!(result.is_err());
+        .await?;
+    assert!(rx.recv().await.is_some(), "bootstrap returns the summaries");
 
     host.fail_session_subscribes(Some(SESSION_NOT_FOUND));
     let session = drasi_ahp_common::AhpSession::open(client_config(&host)).await?;
@@ -696,29 +705,42 @@ async fn subscription_failures_are_not_swallowed() -> Result<()> {
         .subscriptions()
         .iter()
         .all(|s| !s.starts_with("ahp-session:")));
+    assert!(
+        session.next_retry_at().is_none(),
+        "missing sessions are not retried"
+    );
     Ok(())
 }
 
-/// A failed subscription while streaming forces a reconnect, and the
-/// resynchronisation retries it until it succeeds.
+/// A session refused while streaming is projected from its summary without
+/// reconnecting, and subscribed once a later retry succeeds.
 #[tokio::test(flavor = "multi_thread")]
-async fn failed_streaming_subscription_is_retried() -> Result<()> {
+async fn refused_streaming_subscription_is_retried_without_reconnecting() -> Result<()> {
     let host = start_host().await?;
     let core = build_core(&host, &[("chats", CHATS_QUERY)]).await?;
     wait_for(&core, "chats", |r| r.len() == 2).await?;
+    let connections = host.request_count("initialize");
 
     host.fail_session_subscribes(Some(-32603));
-    let before = host.request_count("subscribe");
     host.add_session("ahp-session:/s3", session_state("Refactor", 1));
-    // Keep failing until the streaming subscription failed, forced a
-    // reconnect, and the resynchronisation failed as well.
-    host.wait_until(Duration::from_secs(20), |h| {
-        h.subscribe_count("ahp-session:/s3") >= 1 && h.request_count("subscribe") >= before + 2
-    })
-    .await?;
-    host.fail_session_subscribes(None);
     let results = wait_for(&core, "chats", |r| r.len() == 3).await?;
     assert!(results.iter().any(|r| r["id"] == json!("s3")));
+    host.wait_until(Duration::from_secs(20), |h| {
+        h.subscribe_count("ahp-session:/s3") >= 1
+    })
+    .await?;
+    assert!(!host.is_subscribed("ahp-session:/s3"));
+
+    host.fail_session_subscribes(None);
+    host.wait_until(Duration::from_secs(20), |h| {
+        h.is_subscribed("ahp-session:/s3")
+    })
+    .await?;
+    assert_eq!(
+        host.request_count("initialize"),
+        connections,
+        "a refused channel must not force a reconnect"
+    );
     core.stop().await?;
     Ok(())
 }
@@ -1211,9 +1233,9 @@ async fn chat_subscriptions_can_be_disabled() -> Result<()> {
     Ok(())
 }
 
-/// A failed chat subscription forces a resynchronisation that retries it.
+/// A chat the host refuses to open is retried later without reconnecting.
 #[tokio::test(flavor = "multi_thread")]
-async fn failed_chat_subscription_is_retried() -> Result<()> {
+async fn refused_chat_subscription_is_retried() -> Result<()> {
     let host = start_manual_host().await?;
     host.fail_chat_subscribes(Some(-32603));
     let core = build_core_with(
@@ -1222,13 +1244,15 @@ async fn failed_chat_subscription_is_retried() -> Result<()> {
         |b| b.with_startup_sync_timeout(Duration::ZERO),
     )
     .await?;
-    host.wait_until(Duration::from_secs(10), |h| {
+    host.wait_until(Duration::from_secs(20), |h| {
         h.subscribe_count(PARENT_CHAT) >= 2
     })
     .await?;
+    let connections = host.request_count("initialize");
     host.fail_chat_subscribes(None);
-    host.wait_until(Duration::from_secs(10), |h| h.is_subscribed(PARENT_CHAT))
+    host.wait_until(Duration::from_secs(20), |h| h.is_subscribed(PARENT_CHAT))
         .await?;
+    assert_eq!(host.request_count("initialize"), connections);
     start_turn(&host, PARENT_CHAT, "t1")?;
     wait_for(&core, "turns", |r| r.len() == 1).await?;
     core.stop().await?;

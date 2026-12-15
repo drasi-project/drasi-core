@@ -215,9 +215,13 @@ correctness: if the host is not reachable in time (or the timeout is `0`),
 the source keeps retrying in the background and queries receive the initial
 graph as inserts once it synchronises.
 
-A session or chat subscription that fails (other than because the channel
-no longer exists) forces a reconnect and resynchronisation, so a partial
-snapshot is never used.
+A session or chat the host refuses to open (it answers `subscribe` with an
+error, for example VS Code's "Provider copilotcli is not ready to open …")
+is projected from its summary and retried with backoff (5 s, doubling up
+to 5 minutes), while the rest of the host keeps syncing. A channel that no
+longer exists is skipped. Transport failures during a subscription (the
+connection closing or a request timing out) force a reconnect and
+resynchronisation.
 
 ## Replay, durability, and delivery
 

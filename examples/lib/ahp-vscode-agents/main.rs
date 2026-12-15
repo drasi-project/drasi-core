@@ -367,6 +367,9 @@ async fn main() -> Result<()> {
         scratch.display()
     );
     println!("Dashboard: http://localhost:{port}");
+    println!(
+        "Watching the agent host: the first sync can take a minute on hosts with many sessions"
+    );
     println!("\nOpen psql in another terminal and follow the README:");
     println!("  docker compose exec postgres psql -U drasi -d tasks");
     println!("\nPress Ctrl+C to stop");

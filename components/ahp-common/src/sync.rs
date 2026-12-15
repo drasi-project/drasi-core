@@ -18,6 +18,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use crate::client::{AhpConnection, EventDelivery, RequestError, ServerEvent, ServerEvents};
 use crate::mirror::{AhpMirror, Scope};
 use crate::model::{
@@ -179,6 +181,29 @@ fn is_gone(error: &RequestError) -> bool {
     matches!(error, RequestError::Rpc(e) if e.code == SESSION_NOT_FOUND || e.code == NOT_FOUND)
 }
 
+/// First delay before re-subscribing a channel the host refused.
+const UNAVAILABLE_INITIAL_RETRY: Duration = Duration::from_secs(5);
+/// Longest delay between re-subscribe attempts for a refused channel.
+const UNAVAILABLE_MAX_RETRY: Duration = Duration::from_secs(300);
+
+/// A channel the host refused to open; it is retried with backoff.
+#[derive(Debug, Clone, Copy)]
+struct Unavailable {
+    retry_at: Instant,
+    backoff: Duration,
+}
+
+/// Outcome of subscribing one channel.
+enum Subscribed {
+    Ok(Vec<Scope>),
+    /// The channel no longer exists; its removal notification follows.
+    Gone,
+    /// The host answered with an error for this channel only (for example
+    /// VS Code's "Provider copilotcli is not ready to open …"). The rest of
+    /// the host stays in sync; the channel is retried later.
+    Refused,
+}
+
 fn protocol_versions() -> Vec<String> {
     let mut versions = vec![PROTOCOL_VERSION.to_string()];
     for v in SUPPORTED_PROTOCOL_VERSIONS {
@@ -198,6 +223,8 @@ pub struct AhpSession {
     subscribed: HashSet<String>,
     /// Chat channels we track (subscribed or found gone), by owning session.
     chat_owner: HashMap<String, String>,
+    /// Session and chat channels the host refused to open, with retry times.
+    unavailable: HashMap<String, Unavailable>,
 }
 
 impl AhpSession {
@@ -207,8 +234,10 @@ impl AhpSession {
     /// loading are queued; receive them with [`AhpSession::next_event`] and
     /// apply them with [`AhpSession::apply`].
     ///
-    /// Any subscription failure other than "channel no longer exists" fails
-    /// the call, so a returned session never holds a partial snapshot.
+    /// Any subscription failure other than "channel no longer exists" or a
+    /// per-channel error from the host fails the call. A channel the host
+    /// refuses to open is projected from its summary and retried later (see
+    /// [`AhpSession::next_retry_at`]).
     pub async fn open(config: AhpClientConfig) -> Result<Self> {
         let delivery = EventDelivery::Bounded(config.event_buffer_capacity);
         Self::open_with(config, delivery).await
@@ -243,6 +272,7 @@ impl AhpSession {
             config,
             subscribed: HashSet::new(),
             chat_owner: HashMap::new(),
+            unavailable: HashMap::new(),
         };
         session.load().await?;
         Ok(session)
@@ -396,24 +426,127 @@ impl AhpSession {
         }
     }
 
+    /// Subscribe a session or chat channel, classifying failures: transport
+    /// errors (closed, timeout, codec) are returned so the caller reconnects;
+    /// a per-channel host error marks the channel unavailable for retry.
+    async fn subscribe_channel(&mut self, uri: &str) -> Result<Subscribed> {
+        if self
+            .unavailable
+            .get(uri)
+            .is_some_and(|u| u.retry_at > Instant::now())
+        {
+            return Ok(Subscribed::Refused);
+        }
+        match self.subscribe(uri).await {
+            Ok(scopes) => {
+                if self.unavailable.remove(uri).is_some() {
+                    info!("AHP channel '{uri}' is available again");
+                }
+                Ok(Subscribed::Ok(scopes))
+            }
+            Err(e) if is_gone(&e) => {
+                self.unavailable.remove(uri);
+                debug!("AHP channel '{uri}' is gone: {e}");
+                Ok(Subscribed::Gone)
+            }
+            Err(RequestError::Rpc(e)) => {
+                let backoff = match self.unavailable.get(uri) {
+                    Some(u) => (u.backoff * 2).min(UNAVAILABLE_MAX_RETRY),
+                    None => {
+                        warn!(
+                            "AHP host refused to open '{uri}' ({}: {}); continuing without it and retrying later",
+                            e.code, e.message
+                        );
+                        UNAVAILABLE_INITIAL_RETRY
+                    }
+                };
+                self.unavailable.insert(
+                    uri.to_string(),
+                    Unavailable {
+                        retry_at: Instant::now() + backoff,
+                        backoff,
+                    },
+                );
+                Ok(Subscribed::Refused)
+            }
+            Err(e) => Err(anyhow!("AHP subscribe to '{uri}' failed: {e}")),
+        }
+    }
+
+    /// When the next refused channel is due for a retry, if any.
+    pub fn next_retry_at(&self) -> Option<Instant> {
+        self.unavailable.values().map(|u| u.retry_at).min()
+    }
+
+    /// Retry every refused channel whose retry time has passed. Like
+    /// [`AhpSession::apply`], this issues requests and is NOT
+    /// cancellation-safe; an error means the caller must reconnect.
+    pub async fn retry_unavailable(&mut self) -> Result<Vec<Scope>> {
+        let now = Instant::now();
+        let due: Vec<String> = self
+            .unavailable
+            .iter()
+            .filter(|(_, u)| u.retry_at <= now)
+            .map(|(uri, _)| uri.clone())
+            .collect();
+        let mut scopes = Vec::new();
+        let mut sessions = HashSet::new();
+        for uri in due {
+            let session = if self.mirror.sessions().contains_key(&uri) {
+                Some(uri.clone())
+            } else {
+                self.unavailable_chat_owner(&uri)
+            };
+            match session {
+                Some(session) => {
+                    sessions.insert(session);
+                }
+                // Neither a known session nor a chat any session still lists.
+                None => {
+                    self.unavailable.remove(&uri);
+                }
+            }
+        }
+        for session in sessions {
+            scopes.extend(self.reconcile_subscription(&session).await?);
+        }
+        Ok(scopes)
+    }
+
+    /// The session that lists `chat`, for a refused chat channel.
+    fn unavailable_chat_owner(&self, chat: &str) -> Option<String> {
+        self.mirror
+            .sessions()
+            .keys()
+            .find(|session| {
+                self.mirror
+                    .session_chat_uris(session)
+                    .iter()
+                    .any(|c| c == chat)
+            })
+            .cloned()
+    }
+
     /// Subscribe to or unsubscribe from a session channel (and its chats) so
     /// the set of subscriptions tracks the filter. A channel that no longer
-    /// exists is skipped (its removal notification follows); any other
-    /// subscription failure is returned so the caller can reconnect and
-    /// resynchronise. Returns the scopes whose projection may have changed.
+    /// exists is skipped (its removal notification follows), and one the
+    /// host refuses is retried later; any other subscription failure is
+    /// returned so the caller can reconnect and resynchronise. Returns the
+    /// scopes whose projection may have changed.
     async fn reconcile_subscription(&mut self, uri: &str) -> Result<Vec<Scope>> {
         let want = self.config.subscribe_sessions && self.mirror.is_session_included(uri);
         let have = self.subscribed.contains(uri);
         let mut scopes = Vec::new();
         if want && !have {
-            match self.subscribe(uri).await {
-                Ok(s) => scopes.extend(s),
-                Err(e) if is_gone(&e) => debug!("AHP session '{uri}' is gone: {e}"),
-                Err(e) => return Err(anyhow!("AHP subscribe to session '{uri}' failed: {e}")),
+            if let Subscribed::Ok(s) = self.subscribe_channel(uri).await? {
+                scopes.extend(s);
             }
         } else if !want && have {
             self.unsubscribe(uri);
             scopes.extend(self.mirror.clear_session_state(uri));
+        }
+        if !want {
+            self.unavailable.remove(uri);
         }
         scopes.extend(self.reconcile_chats(uri).await?);
         Ok(scopes)
@@ -440,6 +573,7 @@ impl AhpSession {
             .collect();
         for chat in stale {
             self.chat_owner.remove(&chat);
+            self.unavailable.remove(&chat);
             self.unsubscribe(&chat);
             scopes.extend(self.mirror.remove_chat(&chat));
         }
@@ -447,15 +581,17 @@ impl AhpSession {
             if self.chat_owner.contains_key(&chat) {
                 continue;
             }
-            self.chat_owner.insert(chat.clone(), session.to_string());
-            match self.subscribe(&chat).await {
-                Ok(s) => scopes.extend(s),
-                // Stays tracked so it is not retried until the session drops it.
-                Err(e) if is_gone(&e) => debug!("AHP chat '{chat}' is gone: {e}"),
-                Err(e) => {
-                    self.chat_owner.remove(&chat);
-                    return Err(anyhow!("AHP subscribe to chat '{chat}' failed: {e}"));
+            match self.subscribe_channel(&chat).await? {
+                Subscribed::Ok(s) => {
+                    self.chat_owner.insert(chat.clone(), session.to_string());
+                    scopes.extend(s);
                 }
+                // Stays tracked so it is not retried until the session drops it.
+                Subscribed::Gone => {
+                    self.chat_owner.insert(chat.clone(), session.to_string());
+                }
+                // Untracked, so the next reconciliation retries it once due.
+                Subscribed::Refused => {}
             }
         }
         Ok(scopes)
@@ -474,6 +610,9 @@ impl AhpSession {
             self.chat_owner.remove(&chat);
             self.unsubscribe(&chat);
         }
+        let refused_chats = self.mirror.session_chat_uris(uri);
+        self.unavailable
+            .retain(|channel, _| channel != uri && !refused_chats.contains(channel));
         self.mirror.remove_session(uri)
     }
     /// The mirrored state.
