@@ -129,7 +129,7 @@ fn descriptor_roundtrips_revalidate_all_schema_and_component_fields() {
         version: Arc::from("1"),
     })
     .expect("identity")
-    .as_continuous_query();
+    .with_continuous_query();
     let value = serde_json::to_value(&original).expect("serialized descriptor");
     let restored: ComponentDescriptor = serde_json::from_value(value.clone()).expect("roundtrip");
     assert_eq!(restored, original);

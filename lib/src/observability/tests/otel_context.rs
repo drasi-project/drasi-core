@@ -46,7 +46,7 @@ async fn record_filtered(
                 crate::test_fixtures::named_component_id("query"),
                 ComponentRole::ContinuousModel,
             )
-            .as_continuous_query(),
+            .with_continuous_query(),
             1,
         )
         .unwrap();
@@ -59,7 +59,7 @@ async fn record_filtered(
                         crate::test_fixtures::named_component_id("query"),
                         ComponentRole::ContinuousModel,
                     )
-                    .as_continuous_query(),
+                    .with_continuous_query(),
                 1,
             )
             .with_adapter(config.context_adapter().cloned());

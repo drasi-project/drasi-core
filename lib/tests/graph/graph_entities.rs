@@ -185,7 +185,7 @@ fn runtime_specification(
         ..specification(id, None)
     };
     if continuous_query {
-        spec.descriptor = spec.descriptor.as_continuous_query();
+        spec.descriptor = spec.descriptor.with_continuous_query();
     }
     spec
 }
@@ -481,7 +481,7 @@ fn descriptor_provenance_round_trips_without_weakening_validation() {
     let identity = plugin("plugin:/雪", "1.2.3");
     let descriptor = plain
         .clone()
-        .as_continuous_query()
+        .with_continuous_query()
         .with_plugin_identity(identity.clone())
         .expect("provenance");
     assert_eq!(descriptor.plugin_identity(), Some(&identity));
@@ -577,7 +577,7 @@ fn descriptor_continuous_query_flag_is_optional_and_part_of_descriptor_equality(
                 .expect("explicitly unset flag"),
             original
         );
-        let annotated = original.clone().as_continuous_query();
+        let annotated = original.clone().with_continuous_query();
         assert!(annotated.is_continuous_query());
         assert_eq!(annotated.plugin_identity(), original.plugin_identity());
         assert!(!original.is_continuous_query());
@@ -600,7 +600,7 @@ fn descriptor_continuous_query_flag_is_optional_and_part_of_descriptor_equality(
             assert!(serde_json::from_value::<ComponentDescriptor>(invalid_json).is_err());
         }
     }
-    assert_ne!(plain.clone().as_continuous_query(), plain);
+    assert_ne!(plain.clone().with_continuous_query(), plain);
 }
 
 #[test]
@@ -613,8 +613,8 @@ fn continuous_query_declaration_is_independent_of_construction_and_survives_impo
         let mut instance = service(&external_id, None);
         let mut spec = specification(&factory_id, None);
         if continuous_query {
-            instance.descriptor = instance.descriptor.clone().as_continuous_query();
-            spec.descriptor = spec.descriptor.as_continuous_query();
+            instance.descriptor = instance.descriptor.clone().with_continuous_query();
+            spec.descriptor = spec.descriptor.with_continuous_query();
         }
         spec.configuration.insert(
             Arc::from("kind"),
@@ -1615,7 +1615,7 @@ fn roles_and_continuous_query_declarations_are_reported_as_declared() {
                     .expect("fixture UUID"),
                 |_| Ok(vec![]),
             )
-            .as_continuous_query()
+            .with_continuous_query()
             .with_output_progress(OutputProgress::Origin),
         ))
         .fixture_reaction(Box::new(CollectReaction::new(

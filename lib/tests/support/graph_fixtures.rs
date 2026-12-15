@@ -276,10 +276,8 @@ impl PluginTransform {
         }
     }
 
-    // Named after `ComponentDescriptor::as_continuous_query`, which it calls.
-    #[allow(clippy::wrong_self_convention)]
-    pub fn as_continuous_query(mut self) -> Self {
-        self.descriptor = self.descriptor.as_continuous_query();
+    pub fn with_continuous_query(mut self) -> Self {
+        self.descriptor = self.descriptor.with_continuous_query();
         self
     }
 

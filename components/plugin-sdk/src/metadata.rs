@@ -735,7 +735,7 @@ impl FactoryMetadata {
     ) -> anyhow::Result<ComponentDescriptor> {
         let mut descriptor = ComponentDescriptor::try_new(id, ports)?;
         if self.capabilities.continuous_query {
-            descriptor = descriptor.as_continuous_query();
+            descriptor = descriptor.with_continuous_query();
         }
         if let Some(progress) = self.capabilities.output_progress {
             descriptor = descriptor.with_output_progress(progress);

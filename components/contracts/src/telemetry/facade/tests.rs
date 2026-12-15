@@ -86,7 +86,7 @@ fn scope(instance: &str) -> TelemetryScope {
             ComponentRole::ContinuousModel,
         )
         .with_kind("drasi.continuous-model/query")
-        .as_continuous_query()
+        .with_continuous_query()
 }
 
 fn scoped(

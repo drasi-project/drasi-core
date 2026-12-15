@@ -861,7 +861,7 @@ mod tests {
                 crate::graph::ComponentDescriptor::try_new(ComponentId::generate(), Vec::new())
                     .unwrap();
             if continuous_query {
-                descriptor = descriptor.as_continuous_query();
+                descriptor = descriptor.with_continuous_query();
             }
             if let Some(progress) = progress {
                 descriptor = descriptor.with_output_progress(progress);

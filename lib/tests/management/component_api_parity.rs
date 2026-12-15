@@ -109,7 +109,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
                             ),
                         ],
                     )?
-                    .as_continuous_query(),
+                    .with_continuous_query(),
                     entered: entered.clone(),
                     stops: stops.clone(),
                 }),

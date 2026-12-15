@@ -399,7 +399,7 @@ async fn role_logs(instance_id: &str) {
                     &["in"],
                     &["out"],
                 )
-                .as_continuous_query(),
+                .with_continuous_query(),
             )),
         )
         .reaction(

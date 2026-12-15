@@ -286,7 +286,7 @@ impl<'de> serde::Deserialize<'de> for ComponentDescriptor {
                 .map_err(serde::de::Error::custom)?;
         }
         if value.continuous_query {
-            descriptor = descriptor.as_continuous_query();
+            descriptor = descriptor.with_continuous_query();
         }
         if let Some(progress) = value.output_progress {
             descriptor = descriptor.with_output_progress(progress);
@@ -374,7 +374,7 @@ impl ComponentDescriptor {
 
     /// Declares the component a Continuous Query. Only a continuous model's
     /// descriptor carries it.
-    pub fn as_continuous_query(mut self) -> Self {
+    pub fn with_continuous_query(mut self) -> Self {
         self.continuous_query = true;
         self
     }

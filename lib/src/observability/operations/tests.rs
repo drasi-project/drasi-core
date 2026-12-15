@@ -12,7 +12,7 @@ use drasi_contracts::ComponentRole;
 fn scoped(name: &str, role: ComponentRole, continuous_query: bool) -> ScopedComponent {
     let component = ScopedComponent::new(crate::test_fixtures::named_component_id(name), role);
     if continuous_query {
-        component.as_continuous_query()
+        component.with_continuous_query()
     } else {
         component
     }

@@ -624,7 +624,7 @@ impl ScopedComponent {
     }
 
     /// Returns the component as a Continuous Query.
-    pub fn as_continuous_query(mut self) -> Self {
+    pub fn with_continuous_query(mut self) -> Self {
         self.continuous_query = true;
         self
     }
@@ -682,7 +682,7 @@ impl TelemetryScope {
 
     /// Returns this scope narrowed to a component of `role`. Add its kind
     /// with [`Self::with_kind`] and mark a Continuous Query with
-    /// [`Self::as_continuous_query`].
+    /// [`Self::with_continuous_query`].
     pub fn component(&self, id: ComponentId, role: ComponentRole) -> Self {
         self.scoped(ScopedComponent::new(id, role))
     }
@@ -707,7 +707,7 @@ impl TelemetryScope {
 
     /// Returns a component scope with the component marked a Continuous
     /// Query; a graph scope is returned unchanged.
-    pub fn as_continuous_query(mut self) -> Self {
+    pub fn with_continuous_query(mut self) -> Self {
         if let Some(component) = &mut self.component {
             component.continuous_query = true;
         }

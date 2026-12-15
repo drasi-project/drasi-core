@@ -754,7 +754,7 @@
       "type": "object"
     },
     "ComponentRole": {
-      "description": "A component's execution role: its port shape and lifecycle contract.\n\nA Continuous Query is a [`ComponentRole::ContinuousModel`] whose\ndescriptor says so ([`crate::ComponentDescriptor::as_continuous_query`]).",
+      "description": "A component's execution role: its port shape and lifecycle contract.\n\nA Continuous Query is a [`ComponentRole::ContinuousModel`] whose\ndescriptor says so ([`crate::ComponentDescriptor::with_continuous_query`]).",
       "oneOf": [
         {
           "const": "source",

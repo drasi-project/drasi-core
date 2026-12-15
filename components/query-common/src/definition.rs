@@ -120,6 +120,6 @@ pub fn query_descriptor(id: ComponentId) -> ComponentDescriptor {
         ],
     )
     .expect("typed query descriptor")
-    .as_continuous_query()
+    .with_continuous_query()
     .with_output_progress(OutputProgress::Origin)
 }

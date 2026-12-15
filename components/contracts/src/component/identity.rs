@@ -85,7 +85,7 @@ impl ImplementationIdentity {
 /// A component's execution role: its port shape and lifecycle contract.
 ///
 /// A Continuous Query is a [`ComponentRole::ContinuousModel`] whose
-/// descriptor says so ([`crate::ComponentDescriptor::as_continuous_query`]).
+/// descriptor says so ([`crate::ComponentDescriptor::with_continuous_query`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

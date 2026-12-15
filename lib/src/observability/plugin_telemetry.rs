@@ -328,7 +328,7 @@ mod tests {
                 let mut component =
                     crate::observability::ScopedComponent::new(id, ComponentRole::ContinuousModel);
                 if continuous_query {
-                    component = component.as_continuous_query();
+                    component = component.with_continuous_query();
                 }
                 let owner = graph.observations(component.clone(), 1).unwrap();
                 let binding = bind(

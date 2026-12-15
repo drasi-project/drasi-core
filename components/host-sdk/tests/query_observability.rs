@@ -103,7 +103,7 @@ fn binding(graph: &Graph, instance: &str) -> Result<ExecutionScope> {
             ComponentId::try_new(QUERY_ID)?,
             ComponentRole::ContinuousModel,
         )
-        .as_continuous_query();
+        .with_continuous_query();
     let telemetry = graph
         .telemetry()
         .plugin_binding(scope.clone(), 1, "query", None)?;

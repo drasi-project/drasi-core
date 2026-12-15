@@ -75,7 +75,7 @@ fn setup_settings(settings: TelemetrySettings) -> anyhow::Result<(Graph, Executi
                 ComponentId::try_new("d5bd71eb-52ae-4abb-a435-f707c5376509")?,
                 ComponentRole::ContinuousModel,
             )
-            .as_continuous_query(),
+            .with_continuous_query(),
         7,
         "query",
         None,
