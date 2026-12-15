@@ -11,7 +11,7 @@ RUSTFLAGS := -Dwarnings
        observability-demo-incoming-trace \
        build-telemetry-fixtures test-plugin-telemetry test-query-observability \
        test-network-plugins test-mysql-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
-       test-mssql-plugins check-code-names \
+       test-mssql-plugins test-salesforce-ffi check-code-names \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
        publish-all publish-all-dry-run \
@@ -26,6 +26,7 @@ help:
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
 	@echo "  test-host-sdk             - Build test plugins and run host-sdk tests with cargo-nextest"
+	@echo "  test-salesforce-ffi       - Build the Salesforce plugin and run its FFI integration tests"
 	@echo "  test-dynamic-plugins      - Run each plugin's unit tests with its dynamic-plugin exports"
 	@echo "  test-plugin-context       - Build SDK-only context fixtures and qualify the plugin context ABI"
 	@echo "  test-plugin-telemetry     - Build real SDK libraries and qualify shared telemetry"
@@ -62,12 +63,15 @@ help:
 # We avoid --all-features because bundled-jq triggers a flaky jq source build.
 # The jq feature (system libjq) covers the same Rust code.
 CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-query/middleware-jq
+ifneq ($(strip $(filter main,$(GITHUB_BASE_REF)) $(filter refs/heads/main,$(GITHUB_REF)) $(wildcard components/sources/salesforce/Cargo.toml)),)
+CLIPPY_FEATURES := $(CLIPPY_FEATURES),drasi-source-salesforce/dynamic-plugin
+endif
 
 clippy:
-	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)"
+	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)"
 
 clippy-fix:
-	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix
+	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix
 
 # Build the cdylib plugins required by host-sdk integration tests.
 # Plugins are built individually to avoid feature unification issues.
@@ -135,6 +139,11 @@ test-host-sdk: build-test-plugins
 	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
 	cargo test --locked --profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
 	@echo "=== host-sdk integration tests passed ==="
+
+test-salesforce-ffi:
+	cargo build --locked --lib -p drasi-source-salesforce --features drasi-source-salesforce/dynamic-plugin
+	cargo test --locked -p drasi-source-salesforce --features drasi-source-salesforce/dynamic-plugin \
+		--test ffi -- --test-threads=1
 
 # Run each plugin's unit tests with its dynamic-library exports enabled. One
 # package per invocation: two exporting plugins must never be linked together.

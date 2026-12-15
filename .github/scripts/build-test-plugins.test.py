@@ -25,7 +25,7 @@ with (root / "calls").open("a") as out:
 assert "--locked" in args
 if args[0] == "metadata":
     print(json.dumps({
-        "target_directory": str(root / "custom target"),
+        "target_directory": os.environ["CARGO_TARGET_DIR"],
         "packages": [] if os.environ.get("TEST_NO_PLUGINS") else [{
             "name": name,
             "metadata": {"drasi-plugin": {"abi-version": "0.1.0", "name": "fixture"}},
@@ -41,9 +41,10 @@ if package is not None and package == os.environ.get("TEST_FAIL"):
     sys.exit(17)
 prefix, ext = os.environ["TEST_PREFIX"], os.environ["TEST_EXT"]
 profile = args[args.index("--profile") + 1] if "--profile" in args else "dev"
-output = root / "custom target" / ("debug" if profile == "dev" else profile)
+target = pathlib.Path(os.environ["CARGO_TARGET_DIR"])
+output = target / ("debug" if profile == "dev" else profile)
 # Later builds can replace plain Cargo outputs in any profile folder.
-for previous in (root / "custom target").glob(f"*/*{ext}"):
+for previous in target.glob(f"*/*{ext}"):
     previous.write_text("rebuilt without plugin exports")
 def artifact(name, example=False):
     if name == os.environ.get("TEST_MISSING"):
@@ -83,13 +84,16 @@ class BuildTestPlugins(unittest.TestCase):
         cargo.write_text(FAKE_CARGO)
         cargo.chmod(0o755)
         staged = root / "custom target/debug/plugins"
-        staged.mkdir(parents=True)
+        (staged / "examples").mkdir(parents=True)
         (staged / f"{prefix}drasi_source_counter.{ext}").write_text("stale")
+        for fixture in ("recovery_fixture", "instance_host_fixture"):
+            (staged / "examples" / f"{prefix}{fixture}.{ext}").write_text("stale")
         env = os.environ.copy()
         for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_PLUGINS"):
             env.pop(key, None)
         env.update(
             PATH=f"{binary}{os.pathsep}{env['PATH']}",
+            CARGO_TARGET_DIR=str(root / "custom target"),
             TEST_ROOT=str(root), TEST_PREFIX=prefix, TEST_EXT=ext, **extra,
         )
         result = subprocess.run(
@@ -113,7 +117,7 @@ class BuildTestPlugins(unittest.TestCase):
                     {p.name for p in (staged / "examples").iterdir()},
                     {f"{prefix}{name}.{ext}" for name in FIXTURES},
                 )
-                self.assertTrue(all(p.read_text() == "fresh" for p in staged.glob(f"*.{ext}")))
+                self.assertTrue(all(p.read_text() == "fresh" for p in staged.rglob(f"*.{ext}")))
 
     def test_missing_artifact_fails_instead_of_accepting_stale_staged_file(self):
         root, result = self.run_script(TEST_MISSING="drasi_source_counter")
@@ -124,10 +128,15 @@ class BuildTestPlugins(unittest.TestCase):
         staged = root / "custom target/debug/plugins/libdrasi_source_counter.so"
         self.assertEqual(staged.read_text(), "stale")
 
-    def test_missing_fixture_fails(self):
-        _, result = self.run_script(TEST_MISSING="recovery_fixture")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("recovery_fixture", result.stderr)
+    def test_missing_fixture_fails_despite_stale_staged_copy(self):
+        for fixture in ("recovery_fixture", "instance_host_fixture"):
+            with self.subTest(fixture=fixture):
+                root, result = self.run_script(TEST_MISSING=fixture)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Expected plugin not found or empty:", result.stderr)
+                self.assertIn(f"lib{fixture}.so", result.stderr)
+                staged = root / "custom target/debug/plugins/examples" / f"lib{fixture}.so"
+                self.assertEqual(staged.read_text(), "stale")
 
     def test_cargo_failure_stops_the_build(self):
         root, result = self.run_script(TEST_FAIL="drasi-source-counter")
