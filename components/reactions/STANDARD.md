@@ -1,37 +1,41 @@
 # Reaction standard
 
 This guide states what a production reaction (`PluginComponent` +
-`PluginReaction`, or a `DeliveryHandler` delivery reaction) must do beyond compiling against
-the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
-and log reactions are the reference implementations. The general rules in the
-[source standard](../sources/STANDARD.md) for management,
-configuration, errors and documentation apply unchanged. This guide records
-what is different for reactions.
+`PluginReaction`, or a `DeliveryHandler` delivery reaction) must do beyond
+compiling against the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies
+to every crate in this directory. The HTTP, gRPC, SSE and log reactions are the
+reference implementations. The general rules in the
+[source standard](../sources/STANDARD.md) for management, configuration, errors
+and documentation apply unchanged. This guide records what is different for
+reactions. A reaction's kind is written `<publisher>.reaction/<name>`, for
+example `drasi.reaction/http`, and the SDK refuses a kind whose role segment is
+not `reaction`.
 
 ## Lifecycle hooks
 
 | Hook | Required behaviour |
 |---|---|
-| `initialize` | Compile every template and validator, check that credentials are present, and resolve routes against the bound outputs. Open no connections, bind no listeners, start no workers. |
-| `start` | Observe `ctx.cancellation()` and `ctx.deadline()` across every connect, retry and readiness wait. A connection loop must not outlive the start budget. Prefer lazy connection: a destination that is down is a delivery failure, not a start failure, unless the configuration explicitly requires a connection at start. A cancelled start leaves nothing running and the object startable. |
-| `pause` | **Host-driven reactions** (no worker of their own: HTTP, gRPC, log) may succeed and need no gate. The host calls no `handle` while paused and lets the in-flight one settle before Pause returns. **Reactions with workers** (the SSE server, a profiler reporter, driver keepalives) must gate them with the SDK's `ActivationScope` and `PauseGate` (see the source guide), or return `lifecycle::unsupported(...)`. Never return success while a worker keeps serving or reporting. |
+| `initialize` | Open no connections, bind no listeners, start no workers. Compile every template and validator and resolve routes against the bound inputs at construction (`Factory::create`), and check the same in `Factory::declare`, so a bad configuration is refused before the object exists. A reaction with nothing to initialize uses `passive_lifecycle!(initialize)`. |
+| `start` | Observe `ctx.cancellation()` and `ctx.deadline()` across every connect, retry and readiness wait. A connection loop must not outlive the start budget. Connect lazily: a destination that is down is a delivery failure, not a start failure, unless the configuration explicitly requires a connection at start. A cancelled start leaves nothing running and the object startable. |
+| `pause` | **A Host-driven reaction** (no worker of its own) succeeds without a gate: the host calls no `handle` while paused and lets the in-flight one settle before Pause returns. **A reaction with workers** gates them or returns `lifecycle::unsupported(...)`. A worker takes a `PauseGate`, from the SDK's `ActivationScope` or from `pause::PauseControl` (see the source standard), and waits on it where it holds no open unit of work. A listener uses `drasi_network_common::gate::RequestGate`: it refuses new subscriptions and snapshot reads and lets reads in flight settle before Pause returns, while connected subscribers stay connected and receive only keep-alive comments. Never return success while a worker still delivers data. |
 | `resume` | Reopen exactly what Pause closed. |
 | `stop` | `Drain`: let the in-flight delivery or connection finish within `ctx.deadline()`, then close. `Abort`: cancel promptly. On expiry, return a retryable error and keep ownership (`join_owned_worker_gracefully` for servers). Never report an earlier delivery failure, or a worker panic already reported through the SDK, as a Stop failure. |
-| `dispose` | Implement both intents. Under `Erase`, remove exactly the destination-side state the reaction owns (cursor rows, sender ledgers), idempotently, and declare `erases_owned_state`. Every deletion requests `Erase`; a reaction that owns nothing completes it as a no-op. |
+| `dispose` | Implement both intents. Under `Erase`, remove exactly the destination-side state the reaction owns (cursor rows, sender ledgers), idempotently, and declare `erases_owned_state`. Every deletion requests `Erase`; a reaction that owns nothing declares nothing and completes it as a no-op. |
 | `handle` / `handle_batch` | Return `Ok` only when the declared completion is met (see below). A failure must leave the reaction able to retry the same input without Stop and Start; never latch an "interrupted" flag. A handler holds no state outside its future, because the host cancels an in-flight handle by dropping it. |
 
 ## Declared services
 
 A reaction declares its Host services once, in `Capabilities::services`:
 `delivery_reaction` (the `External` or `Transactional` mode below),
-`sink_batching` (Host-collected batches), `output_snapshot_reads`,
-`activation_credentials` (with `Factory::activation_credentials`) and
-`component_state` (durable key-value state kept by the Host in a `state`
-state-store resource, erased by the Host on an erasing disposal; use it for
-application data such as remote task IDs, not for delivery progress, which
-the Host owns). Every bound
-service reaches `Factory::create` together in `ServiceBindings`. A delivery reaction
-cannot also declare Host-owned batching; any other combination may be
+`reaction_batching` (Host-collected batches), `output_snapshot_reads`,
+`activation_credentials` (with `Factory::activation_credentials`),
+`credentials` (credentials on request during an activation, through
+`ServiceBindings::credentials`) and `component_state` (durable key-value state
+kept by the Host in the state store bound to the reaction's `state` slot,
+erased by the Host on an erasing disposal; use it for application data such as
+remote task IDs, not for delivery progress, which the Host owns). Every bound
+service reaches `Factory::create` together in `ServiceBindings`. A delivery
+reaction cannot also declare Host-owned batching; any other combination may be
 declared and bound together.
 
 ## Capabilities and change classes
@@ -54,30 +58,32 @@ refusal naming its setting:
 - An instance with a bound identity requires `identity`. Secret references
   and the common fields (`delivery`, `initialState`, ...) are DrasiLib's to
   declare.
+- Never declare a storage service. The Host states the one it uses of each
+  slot it serves a Host service from: `keyValueState` of `delivery`, `state`
+  and `input_progress`, while the slot is bound.
 
 Every published field carries its change class (`Field::change`): `live` only
 when the reaction applies the change in place (its planner's Pause boundary),
 `runtime` when it is rebuilt with its state kept, `state` when its stored state
 no longer applies. Each crate checks its kinds with the shared test support in
 [`testing/declaration.rs`](testing/declaration.rs): the lists, the claims per
-configuration, every refusal's setting, and that each field's class moves the
-fingerprints as it says and agrees with the update planner.
+configuration, every refusal's setting, and that each field has an explicit
+class that moves the fingerprints as it says, with a `live` class only in a
+kind whose live component applies changes in place.
 
 ## Starting state
 
-A reaction that keeps its inputs' current results (a view, a cache) lists
-those inputs in `Capabilities::snapshot_inputs` and returns a
-`SnapshotReader` for each from `PluginReaction::snapshot_reader`. The graph
-then connects each such input to its producers' current contents like a
-continuous model's bootstrap: at each start the Host hands the handler that
-starting state and ends it (`complete_starting_state`, also when the
-producers gave none), then the changes after it, with no gap and no
-duplicate. A
-reaction that declares none receives changes only, and may read current
-output on demand through the `output_snapshot_reads` service. The
-`drasi.reaction/test-results-view` test reaction (`components/testing`) and the bridge
-reaction, which carries its producer's contents to another instance, are
-examples.
+A reaction that keeps its inputs' current results (a view, a cache) lists those
+inputs in `Capabilities::snapshot_inputs` and returns a `SnapshotReader` for
+each from `PluginReaction::snapshot_reader`. The graph then connects each such
+input to its producers' current contents like a continuous model's bootstrap:
+at each start the Host hands the handler that starting state and ends it
+(`complete_starting_state`, also when the producers gave none), then the
+changes after it, with no gap and no duplicate. A reaction that declares none
+receives changes only, and may read current output on demand through the
+`output_snapshot_reads` service. The `drasi.reaction/test-results-view` test
+reaction (`components/testing`) and the volatile bridge reaction, which
+carries its producer's contents to another instance, are examples.
 
 ## Delivery profile
 
@@ -88,7 +94,8 @@ loss windows in `DESIGN.md`, and tests it:
 |---|---|
 | `Accepted` | Accepted into a local volatile buffer (SSE). Nothing is retained for subscribers that are not connected. |
 | `Handled` | The destination completed the effect before `handle` returned. A crash before the host records completion can repeat the input, and a multi-change input can repeat its completed changes. |
-| `DeliveryReactionMode::External` | The host `DeliveryRunner` records the input first and advances only the completed operation prefix. Only the operation in flight can repeat. |
+| `DeliveryReactionMode::External` | For an exactly-once input the host `DeliveryRunner` records the input first and advances only the completed operation prefix, so only the operation in flight can repeat. For an at-least-once input the host keeps no ledger: it hands over the operations in order, and the reaction's destination cursor deduplicates a redelivery. |
+| `DeliveryReactionMode::Transactional` | The handler's business state and one operation's completion commit in one host transaction, with no external effects. It supports only `stall` and cannot declare control or readiness. |
 
 Never report completion on a weaker signal than the profile states. For
 example, an HTTP `202 Accepted` is not completion unless it is configured as
@@ -109,13 +116,14 @@ ABI with the error.
 | `DeliveryFailure::transient(e)` | The same input may be delivered later. | Connection refused, timeouts, HTTP 5xx/408/409/425/429, gRPC `UNAVAILABLE`/`RESOURCE_EXHAUSTED`/`ABORTED`, database deadlocks and lost connections. |
 | `DeliveryFailure::transient_after(e, delay)` | As above, not before `delay`. | HTTP `Retry-After`, gRPC `grpc-retry-pushback-ms`. |
 | `DeliveryFailure::permanent(e)` | This input can never be delivered. | Other HTTP 4xx, gRPC `INVALID_ARGUMENT` and other non-retryable codes, gRPC `success=false`, a template that fails to render (strictly), a change larger than the request limit, a procedure or cursor rejection. |
-| `DeliveryFailure::skipped(e)` | This operation can never be delivered and the delivery reaction, declaring `skip`, has already recorded the skip with its own progress, atomically. | Only delivery reactions whose progress the host's `DeliveryRunner` owns (see below). |
+| `DeliveryFailure::skipped(e)` | This operation can never be delivered and the delivery reaction, declaring `skip`, has already recorded the skip with its own progress, atomically. | Only delivery reactions (see below). |
 
 An error without a `DeliveryFailure` is transient. Classify by status code,
 `tonic::Code`, SQLSTATE or error kind, never by message text. A reaction whose
-activation cannot deliver again until it is restarted (for example a delivery reaction
-with an uncertain transaction) returns a terminal `LifecycleError` instead;
-the graph then fails the node.
+activation cannot deliver again until it is restarted (for example a sender
+whose link state is lost or conflicts with the receiver's) returns
+a terminal `LifecycleError` instead; the graph then fails the node. The host
+does the same for a delivery reaction whose delivery was cancelled mid-batch.
 
 **Transient: retried in place.** The graph keeps the input, does not
 acknowledge it, and delivers the same input again with bounded exponential
@@ -129,7 +137,7 @@ when the input is delivered. Reconciliation does not restart a node that is
 retrying in place.
 
 **Permanent: the declared policy.** Every reaction has the same setting,
-`onPermanentFailure` (`ConfigOption::on_permanent_failure()` publishes it), and
+`onPermanentFailure` (`Field::on_permanent_failure()` publishes it), and
 declares the parsed value in its declaration
 (`DeclareRequest::unkeyed_reaction(policy)` /
 `DeclareRequest::delivery_reaction(guarantee, policy)` /
@@ -141,27 +149,28 @@ description the graph captured at construction, a change to it is a `Replace`.
 | `stall` (default) | The node records a terminal `Processing` failure and delivers nothing more until an operator acts (fix the destination or configuration, then Stop/Start or Retry, or change `onPermanentFailure`). |
 | `skip` | The graph logs the input, acknowledges it, counts it in `ObservedComponent::skipped_inputs` and continues with the next input. |
 
-When a multi-input batch fails permanently, the graph delivers those inputs
-one at a time, so only the input that can never be delivered is stalled on or
+When a multi-input batch fails permanently, the graph delivers those inputs one
+at a time, so only the input that can never be delivered is stalled on or
 skipped. A network reaction that delivers each change of an input as its own
-request uses `retry::InputOutcome`: under `skip` it still delivers the input's
-other changes and then reports the input as permanently failed.
+request uses `drasi_network_common::outcome::InputOutcome`: under `skip` it
+still delivers the input's other changes and then reports the input as
+permanently failed.
 
-A delivery reaction whose progress the host's `DeliveryRunner` owns (the
-stored-procedure reactions, `http-delivery`, `grpc-delivery`) settles a skip
-itself, because the graph cannot advance that progress: under `skip` it
-records the undeliverable operation with its destination progress in one
-atomic step (the stored-procedure reactions write a dead-letter row in the same
-transaction that advances the destination cursor; `http-delivery` and
-`grpc-delivery` have only the runner's ledger)
-and returns `DeliveryFailure::skipped`. The runner then records the operation
-as completed, delivers the input's other operations, and reports the input as
-permanently failed (`DeliveryError::Skipped`), so the graph acknowledges it
-and counts the skip; a replay repeats nothing. The host enforces the
-declaration: a settled skip from a delivery reaction that declares `stall`, or an
-unsettled permanent failure of an operation under `skip` (for example a
-destination cursor rejection), fails the node instead. A transactional
-delivery reaction supports only `stall`.
+A delivery reaction (the stored-procedure reactions, `http-delivery`,
+`grpc-delivery`) settles a skip itself, because the graph cannot advance its
+delivery progress (the runner's ledger, or under `atLeastOnce` the destination
+cursor alone): under `skip` it records the undeliverable operation with its
+destination progress in one atomic step (the stored-procedure reactions write a
+dead-letter row in the same transaction that advances the destination cursor;
+`http-delivery` and `grpc-delivery` have only the runner's ledger) and returns
+`DeliveryFailure::skipped`. The host (the runner, or the proxy for an
+at-least-once input) then passes the operation as completed, delivers the
+input's other operations, and reports the input as permanently failed
+(`DeliveryError::Skipped`), so the graph acknowledges it and counts the skip; a
+replay repeats nothing. The host enforces the declaration: a settled skip from
+a delivery reaction that declares `stall`, or an unsettled permanent failure of
+an operation under `skip` (for example a destination cursor rejection), fails
+the node instead. A transactional delivery reaction supports only `stall`.
 
 If the runner's own storage fails a commit (its outcome then unknown), the
 runner is fenced and the delivery fails transiently, so the graph keeps the
@@ -170,27 +179,29 @@ storage, which reloads the committed ledger and resolves the uncertainty; the
 retry resumes at the completed prefix once storage works again, in the same
 activation. A delivery cancelled mid-batch still needs a restart.
 
-**Retries inside a reaction.** A reaction may make bounded fast retries of one request
-before it returns (`drasi_network_common::retry`: exponential
-backoff with full jitter, `Retry-After`, a total budget `retryBudgetMs` that
-bounds how long a Drain stop waits). What remains after that budget is
-returned classified, and the graph's backoff takes over.
+**One attempt per request.** A reaction makes one delivery attempt for each
+request and returns the failure classified; it never retries a request
+itself, because the graph owns retries. A transient failure carries the delay
+the destination asked for (`Retry-After`, read with
+`drasi_plugin_sdk::contracts::runtime::reconnect::parse_retry_after`). Opening
+a new connection once, because a reused idle one was already closed before the
+request began, is not a retry.
 
 **Idempotency.** Send a stable delivery identity with every remote request:
 `x-drasi-delivery-id`, built by `config::delivery_id`. It is made from the
-producer's logical sequence and change ordinal, so retries, in-place retries
-and replays carry the same identity and a receiver can deduplicate. It
-contains no transport or configuration identity. A delivery reaction sends
-the identity the host `DeliveryRunner` gives it instead: the batch identity
-(`http-delivery`) or the operation's `DeliveryItem::id` (`grpc-delivery`),
-which also stays the same across a producer's output generations. A template that fails to
-render never falls back silently to another body.
+producer's output, its incarnation, its logical sequence and the change
+ordinal, so retries and replays carry the same identity and a receiver can
+deduplicate. It contains no transport or configuration identity. A delivery
+reaction sends the identity the host gives it instead: the batch identity
+(`DeliveryItem::batch_identity`) with a request that carries a whole batch, or
+the operation's `DeliveryItem::id` with a request that carries one operation.
+A template that fails to render never falls back silently to another body.
 
 **Templates.** A reaction that renders templates uses
 `drasi-template-common` ([semantics](../template-common/README.md)),
 never its own Handlebars registry: `Templates` for text and
-`ParameterTemplate` for parameter-bound SQL, compiled in `initialize` or at
-construction, with the shared helper set, strict rendering, no escaping and the
+`ParameterTemplate` for parameter-bound SQL, compiled at construction, with
+the shared helper set, strict rendering, no escaping and the
 `change_context` of the change. Only routing and the response to a render
 failure belong to the reaction.
 
@@ -207,9 +218,8 @@ never blocks the async runtime.
 
 ## Server-style reactions
 
-A reaction that serves clients (SSE today; dashboard and MCP when ported) uses the
-shared listener `drasi_network_common::server` with the listener
-security settings:
+A reaction that serves clients uses the shared listener
+`drasi_network_common::server` with the listener security settings:
 
 - bind `127.0.0.1` by default;
 - refuse a non-loopback address without a bearer token unless
@@ -217,31 +227,38 @@ security settings:
 - configurable CORS origins (none by default);
 - a connection cap, a subscriber cap and a header-read timeout;
 - optional TLS and mutual TLS;
-- a real pause gate.
+- a pause gate (`drasi_network_common::gate::RequestGate`).
 
 ## Configuration
 
 As for sources: lowerCamelCase keys at every level, `deny_unknown_fields` on
-every nested type, published defaults equal to serde defaults, a schema
-generated from the parsed types, and secrets marked on each secret field.
+every nested type, each published default taken from the parser's own
+default function (`configuration_round_trip` checks that they agree), and
+secrets marked on each secret field.
 
 ## Management
 
 As for sources. Reaction-specific classification:
 
 - **Pause (in place):** anything read per delivery: templates, routes,
-  headers or metadata, credentials sent per request, timeouts, retry policy,
-  log level.
+  headers or metadata, credentials sent per request, timeouts, log level, and
+  batching bounds (the host reads `batching()` before every collection).
 - **Stop (restart):** endpoint, listener address, TLS material, connection
-  settings, batching bounds the host reads at start.
-- **Replace:** output aliases, a change to the bound inputs
-  (`update::inputs_changed`; live rebinding is CW-94), a delivery-profile
-  change, `onPermanentFailure`.
+  settings.
+- **Replace:** output aliases, a delivery-profile change,
+  `onPermanentFailure`, and a change to the bound inputs of a reaction that
+  binds them at construction (`Capabilities::binds_inputs`;
+  `update_planning::inputs_changed`). A reaction that declares
+  `input_binding_updates` receives the current bindings through
+  `PluginInputBindings::bind_inputs` instead.
+- **Unsupported:** a setting that says where the reaction's destination-side
+  state lives (the stored-procedure reactions' `host`, `port`, `database` and
+  `progressTable`). Remove the reaction and add a new one.
 
 ## Tests
 
-Every reaction runs the shared conformance suite from
-`drasi-plugin-sdk` (feature `test-support`):
+Every reaction built as a plain `PluginReaction` must run the shared
+conformance suite from `drasi-plugin-sdk` (feature `test-support`):
 
 ```rust
 use drasi_plugin_sdk::testing::{ReactionConformance, ReactionProbe};
@@ -257,19 +274,22 @@ impl ReactionProbe for Probe {
 let suite = ReactionConformance::new(&MyFactory, "<component uuid>", inputs)?;
 suite.lifecycle(config.clone(), &Probe).await?;           // start, pause, Drain/Abort, restart, dispose
 suite.retry_after_failure(config.clone(), &Probe).await?; // a failed input retries without a restart
-suite.erase(config.clone()).await?;                       // erase twice succeeds
-suite.dispose_matrix(config.clone()).await?;              // every DisposeReason, with Erase when declared
+suite.erase(config.clone()).await?;                       // with erases_owned_state declared: erase twice succeeds
+suite.dispose_matrix(config.clone()).await?;              // every DisposeReason with Preserve, and Removal with Erase
 suite.dispose_after_failed_initialize(bad).await?;        // dispose ends a failed initialization
 suite.configuration_round_trip(&[config.clone()])?;       // configuration() == constructed
-suite.change_matrix(&config, &cases)?;                    // every field's change class
+suite.change_matrix(&config, &cases)?;                    // the change class of each case
 suite.apply(current, proposed, &Probe).await?;            // live in-place and restart updates
 ```
 
 Run the suite on both Tokio flavours, linked and against the built dynamic
 library through the Host SDK's `LoadedTarget` with
-`ReactionConformance::with_target` (see the source guide; a loaded repeated Start is
-acknowledged rather than refused). Also test the destination protocol, the
-security boundaries and the delivery profile's duplicate behaviour.
+`ReactionConformance::with_target` (see the source standard; a loaded
+repeated Start is acknowledged rather than refused). The suite constructs only
+a plain reaction: a delivery reaction runs `change_matrix` from it and tests
+its lifecycle and delivery through the Host. Also test the destination
+protocol, the security boundaries and the delivery profile's duplicate
+behaviour.
 
 ## Documentation
 
@@ -287,5 +307,4 @@ The reaction `CONFIGURATION.md` also covers:
 
 - the template reference (context keys, helpers, routing, render-failure
   policy);
-- the receiver protocol;
-- a mapping from the legacy reaction's configuration.
+- the receiver protocol.
