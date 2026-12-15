@@ -32,6 +32,7 @@ mod component;
 pub mod config;
 mod output;
 mod render;
+pub mod settings;
 
 use drasi_plugin_sdk::contracts::{
     ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs,

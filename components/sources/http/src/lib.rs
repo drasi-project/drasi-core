@@ -35,6 +35,7 @@ mod component;
 pub mod config;
 mod durable_http;
 mod schema;
+pub mod settings;
 mod webhook;
 
 use drasi_network_common::{durable, ingress, server, wire};

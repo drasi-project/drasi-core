@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
+use drasi_continuous_query::settings::QueryIndexed;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ResultDiff;
@@ -67,7 +68,9 @@ async fn refusal(builder: DrasiLibBuilder) -> String {
     }
 }
 
-async fn run_entries() -> anyhow::Result<()> {
+/// Runs `sensors`, the query `hot` and `alerts`, and checks that a hot
+/// sensor reaches the reaction.
+async fn run_entries(hot: impl Into<Entry>) -> anyhow::Result<()> {
     let plugins = query_plugins()?;
     let application = Application::default();
     let core = with_application(
@@ -75,7 +78,7 @@ async fn run_entries() -> anyhow::Result<()> {
         DrasiLib::builder()
             .with_plugins(&plugins)
             .with_source("sensors", sensors())
-            .with_continuous_model("hot", hot())
+            .with_continuous_model("hot", hot)
             .with_reaction("alerts", alerts()),
     )
     .build()
@@ -124,9 +127,40 @@ async fn run_entries() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn components_added_in_code_run_end_to_end() -> anyhow::Result<()> {
-    tokio::time::timeout(Duration::from_secs(60), run_entries())
+    tokio::time::timeout(Duration::from_secs(60), run_entries(hot()))
         .await
         .context("the components did not produce their row in time")?
+}
+
+#[tokio::test]
+async fn a_plugins_settings_struct_runs_end_to_end() -> anyhow::Result<()> {
+    let hot = QueryIndexed::new(QUERY).input("sensors");
+    tokio::time::timeout(Duration::from_secs(60), run_entries(hot))
+        .await
+        .context("the components did not produce their row in time")?
+}
+
+#[tokio::test]
+async fn a_setting_the_schema_refuses_fails_the_build_of_a_settings_struct() -> anyhow::Result<()> {
+    let plugins = query_plugins()?;
+    let application = Application::default();
+    let message = refusal(with_application(
+        &application,
+        DrasiLib::builder()
+            .with_plugins(&plugins)
+            .with_source("sensors", sensors())
+            .with_continuous_model(
+                "hot",
+                QueryIndexed::new(QUERY)
+                    .input("sensors")
+                    .setting("outboxCapacity", "many"),
+            )
+            .with_reaction("alerts", alerts()),
+    ))
+    .await;
+    assert!(message.contains("continuousModels.hot"), "{message}");
+    assert!(message.contains("outboxCapacity"), "{message}");
+    Ok(())
 }
 
 #[tokio::test]

@@ -161,3 +161,87 @@ async fn regenerate_the_yaml_pipeline_seed() -> anyhow::Result<()> {
     std::fs::write(seed_path(), text)?;
     Ok(())
 }
+
+/// The pipeline of [`DEFINITION`] written with the plugins' settings
+/// structs, as `examples/settings_structs.rs` writes it.
+fn with_settings_structs(builder: drasi_lib::DrasiLibBuilder) -> drasi_lib::DrasiLibBuilder {
+    use drasi_continuous_query::settings::QueryIndexed;
+    use drasi_reaction_log::settings::{StandardLog, StandardLogFormat, StandardLogOutput};
+    use drasi_source_counter::settings::StandardCounter;
+    builder
+        .with_source(
+            "numbers",
+            StandardCounter {
+                count: 10,
+                start: 1,
+                interval_ms: 500,
+                ..Default::default()
+            },
+        )
+        .with_continuous_model(
+            "evens",
+            QueryIndexed::new("MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value")
+                .input("numbers"),
+        )
+        .with_reaction(
+            "printer",
+            StandardLog {
+                format: StandardLogFormat::Compact,
+                output: StandardLogOutput::Stdout,
+                ..Default::default()
+            }
+            .input("evens"),
+        )
+}
+
+#[tokio::test]
+async fn settings_structs_seed_what_the_written_definition_seeds() -> anyhow::Result<()> {
+    // A settings struct writes no `bootstrap`; the query's default reads its
+    // input's starting state instead. It also leaves out a setting that has
+    // its default, as `count: 10` has, so that the plugin's default applies.
+    let written = DEFINITION.replace("    bootstrap: none\n", "");
+    anyhow::ensure!(written != DEFINITION, "DEFINITION no longer sets bootstrap");
+    let explicit = written.clone();
+    let written = written.replace("count: 10, ", "");
+    anyhow::ensure!(written != explicit, "DEFINITION no longer sets count");
+    let plugins = plugins()?;
+    let mut desired = Vec::new();
+    for structs in [false, true] {
+        let builder = DrasiLib::builder()
+            .with_id(INSTANCE)
+            .with_plugins(&plugins)
+            .with_predictable_component_ids(true);
+        let builder = if structs {
+            with_settings_structs(builder)
+        } else {
+            builder.with_definition_yaml(written.clone())
+        };
+        let instance = builder.build().await?;
+        let stored = instance
+            .desired_configuration()
+            .map(|stored| stored.desired);
+        instance.shutdown().await?;
+        desired.push(stored?);
+    }
+    anyhow::ensure!(
+        desired[0] == desired[1],
+        "the settings structs seed a different configuration"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_settings_structs_pipeline_runs() -> anyhow::Result<()> {
+    let instance = with_settings_structs(DrasiLib::builder().with_plugins(&plugins()?))
+        .build()
+        .await?;
+    let run = async {
+        instance.start().await?;
+        converged(&instance).await
+    }
+    .await;
+    let stopped = instance.shutdown().await;
+    run?;
+    stopped?;
+    Ok(())
+}

@@ -92,6 +92,11 @@
         clippy::print_stderr
     )
 )]
+// The generated settings structs name the SDK by its crate name; the tests
+// compile one (`settings/tests/sample.rs`).
+#[cfg(test)]
+extern crate self as drasi_plugin_sdk;
+
 /// The shared contracts every plugin uses: envelopes, codecs, identities,
 /// descriptions, delivery and the worker primitives, re-exported so a
 /// plugin depends on this SDK alone.
@@ -148,6 +153,7 @@ pub mod prelude;
 mod providers;
 pub mod query_telemetry;
 mod services;
+pub mod settings;
 /// Shared scoped telemetry APIs for static and components.
 pub mod telemetry;
 // Test support: a failed expectation is an assertion that fails the test.

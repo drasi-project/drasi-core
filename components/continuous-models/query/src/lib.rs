@@ -28,6 +28,7 @@
 mod component;
 mod indexed;
 mod observations;
+pub mod settings;
 #[cfg(test)]
 mod tests;
 mod update;

@@ -26,10 +26,12 @@ mod schema;
 mod setting;
 #[cfg(test)]
 mod tests;
+mod written;
 
 pub use entries::*;
 pub use markers::*;
 pub use setting::*;
+pub use written::*;
 
 /// The format version this release reads and writes.
 pub const GRAPH_DEFINITION_VERSION: u32 = 1;

@@ -8,125 +8,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::definition::{
-    ComponentEntry, DefinitionError, GraphDefinition, InputEntry, RoleSection,
-};
+use crate::definition::{ComponentEntry, DefinitionError, GraphDefinition, RoleSection};
 
-/// One component of a graph definition, written in code: what
-/// [`with_source`](crate::DrasiLibBuilder::with_source),
-/// [`with_continuous_model`](crate::DrasiLibBuilder::with_continuous_model)
-/// and [`with_reaction`](crate::DrasiLibBuilder::with_reaction) take.
-///
-/// It is the definition's [`ComponentEntry`]; a complete entry converts into
-/// it. `build` reports its problems, with those of the rest of the
-/// definition: for example a kind no registered factory provides, a kind of
-/// another role, settings the kind's schema refuses, or an input naming no
-/// component.
-///
-/// ```
-/// use drasi_lib::Entry;
-/// use serde_json::json;
-///
-/// let reaction = Entry::kind("drasi.standard/log")
-///     .input("hot-sensors")
-///     .config(json!({"format": "compact"}));
-/// # let _ = reaction;
-/// ```
-#[derive(Debug, Clone)]
-pub struct Entry {
-    entry: ComponentEntry,
-    /// The first problem a setter found, reported by `build`.
-    problem: Option<String>,
-}
-
-impl Entry {
-    /// A component of the registered factory kind `kind` (for example a
-    /// plugin's kind constant), or `application` for one the program
-    /// constructs ([`with_application_component`]).
-    ///
-    /// [`with_application_component`]: crate::DrasiLibBuilder::with_application_component
-    pub fn kind(kind: impl Into<String>) -> Self {
-        Self {
-            entry: ComponentEntry {
-                kind: kind.into(),
-                ..ComponentEntry::default()
-            },
-            problem: None,
-        }
-    }
-
-    /// Sets the factory's implementation version, needed only when more
-    /// than one version of the kind is registered.
-    pub fn version(mut self, version: impl Into<String>) -> Self {
-        self.entry.version = Some(version.into());
-        self
-    }
-
-    /// Sets the plugin's settings: any value that serializes to a map, such
-    /// as `json!({...})` or the plugin's own configuration type. They are
-    /// checked against the kind's published schema at `build`. A later call
-    /// replaces them.
-    pub fn config(mut self, config: impl serde::Serialize) -> Self {
-        match serde_json::to_value(config) {
-            Ok(serde_json::Value::Object(settings)) => self.entry.config = Some(settings),
-            Ok(other) => self.note(format!(
-                "`config` must be a map of settings, not {}",
-                value_kind(&other)
-            )),
-            Err(error) => self.note(format!("`config` does not serialize: {error}")),
-        }
-        self
-    }
-
-    /// Adds an input: a producer's name, or `name.port`. Inputs are read in
-    /// the order they are added.
-    pub fn input(mut self, producer: impl Into<String>) -> Self {
-        self.entry.inputs.push(InputEntry::Name(producer.into()));
-        self
-    }
-
-    /// Sets the store for the component's state. Default: the definition's
-    /// `defaults.storage`, else `memory`.
-    pub fn storage(mut self, store: impl Into<String>) -> Self {
-        self.entry.storage = Some(store.into());
-        self
-    }
-
-    /// Sets whether the component starts with the instance. Default: the
-    /// definition's `defaults.autoStart`, else `true`.
-    pub fn auto_start(mut self, auto_start: bool) -> Self {
-        self.entry.auto_start = Some(auto_start);
-        self
-    }
-
-    /// Keeps the first problem, which `build` reports.
-    fn note(&mut self, problem: String) {
-        self.problem.get_or_insert(problem);
-    }
-}
-
-impl From<ComponentEntry> for Entry {
-    fn from(entry: ComponentEntry) -> Self {
-        Self {
-            entry,
-            problem: None,
-        }
-    }
-}
-
-fn value_kind(value: &serde_json::Value) -> &'static str {
-    match value {
-        serde_json::Value::Null => "nothing",
-        serde_json::Value::Bool(_) => "a boolean",
-        serde_json::Value::Number(_) => "a number",
-        serde_json::Value::String(_) => "a string",
-        serde_json::Value::Array(_) => "a list",
-        serde_json::Value::Object(_) => "a map",
-    }
-}
-
-/// The components the builder's role methods added, in call order.
-pub(super) type Added = Vec<(RoleSection, String, Entry)>;
+/// The components the builder's role methods added, in call order: each
+/// entry, or the problem found while it was written.
+pub(super) type Added = Vec<(RoleSection, String, Result<ComponentEntry, String>)>;
 
 /// Adds `added` to `definition`, or to an empty definition when there is
 /// none. Names are unique across every section, so a name the definition or
@@ -147,9 +33,7 @@ pub(super) fn merge(
     let mut names = BTreeSet::new();
     for (section, name, entry) in added {
         let location = format!("{}.{name}", section.key());
-        if let Some(problem) = entry.problem {
-            return Err(DefinitionError::single(location, problem));
-        }
+        let entry = entry.map_err(|problem| DefinitionError::single(location.clone(), problem))?;
         if !names.insert(name.clone()) {
             return Err(DefinitionError::single(
                 location,
@@ -168,7 +52,7 @@ pub(super) fn merge(
                 ),
             ));
         }
-        definition.section_mut(section).insert(name, entry.entry);
+        definition.section_mut(section).insert(name, entry);
     }
     Ok(Some(definition))
 }
@@ -176,12 +60,13 @@ pub(super) fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::definition::{Entry, InputEntry};
     use serde_json::json;
 
     fn added(entries: impl IntoIterator<Item = (RoleSection, &'static str, Entry)>) -> Added {
         entries
             .into_iter()
-            .map(|(section, name, entry)| (section, name.to_owned(), entry))
+            .map(|(section, name, entry)| (section, name.to_owned(), entry.into_component_entry()))
             .collect()
     }
 

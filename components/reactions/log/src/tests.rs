@@ -1039,3 +1039,11 @@ async fn a_blocked_stream_never_blocks_the_runtime() -> Result<()> {
     assert_eq!(WRITTEN.lock().unwrap().as_slice(), b"first\nsecond\n");
     Ok(())
 }
+
+#[test]
+fn the_settings_structs_are_current() -> anyhow::Result<()> {
+    drasi_plugin_sdk::settings::check(
+        &plugin()?,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings.rs"),
+    )
+}

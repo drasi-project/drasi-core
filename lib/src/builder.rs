@@ -98,7 +98,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 mod entries;
 mod plugins;
 
-pub use entries::Entry;
+pub use crate::definition::Entry;
 pub use plugins::PluginSet;
 
 // ============================================================================
@@ -308,7 +308,12 @@ impl DrasiLibBuilder {
     /// Adds the source `name` to the graph definition the instance is
     /// seeded from, as its `sources` entry.
     ///
-    /// The entry joins the definition given with [`Self::with_definition`]
+    /// `source` is a plugin's settings struct for its kind, generated from
+    /// the kind's schema (such as the counter plugin's
+    /// `StandardCounter { count: 10, ..Default::default() }`), an [`Entry`]
+    /// for any kind, or a whole
+    /// [`ComponentEntry`](crate::definition::ComponentEntry). The entry
+    /// joins the definition given with [`Self::with_definition`]
     /// (or its YAML and file forms), whichever is called first, or makes one
     /// when none is given; it then seeds the instance as the definition does
     /// (with a durable store, only when the store holds no configuration),
@@ -372,7 +377,8 @@ impl DrasiLibBuilder {
         name: impl Into<String>,
         entry: impl Into<Entry>,
     ) -> Self {
-        self.added.push((section, name.into(), entry.into()));
+        self.added
+            .push((section, name.into(), entry.into().into_component_entry()));
         self
     }
 

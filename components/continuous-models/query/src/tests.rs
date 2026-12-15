@@ -166,3 +166,11 @@ fn each_refusal_lands_at_its_setting() {
         bound,
     );
 }
+
+#[test]
+fn the_settings_structs_are_current() -> anyhow::Result<()> {
+    drasi_plugin_sdk::settings::check(
+        &plugin()?,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings.rs"),
+    )
+}

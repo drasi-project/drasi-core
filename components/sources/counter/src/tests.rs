@@ -99,3 +99,11 @@ fn refusals_name_their_setting() {
         );
     }
 }
+
+#[test]
+fn the_settings_structs_are_current() -> anyhow::Result<()> {
+    drasi_plugin_sdk::settings::check(
+        &plugin()?,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings.rs"),
+    )
+}

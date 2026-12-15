@@ -27,6 +27,7 @@
 )]
 mod component;
 mod config;
+pub mod settings;
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
