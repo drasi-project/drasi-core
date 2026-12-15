@@ -1,12 +1,15 @@
 # Reaction standard
 
 This guide states what a production reaction (`PluginComponent` +
-`PluginReaction`, or a `DeliveryHandler` delivery reaction) must do beyond compiling against
-the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
-and log reactions are the reference implementations. The general rules in the
-[source standard](../sources/STANDARD.md) for management,
-configuration, errors and documentation apply unchanged. This guide records
-what is different for reactions.
+`PluginReaction`, or a `DeliveryHandler` delivery reaction) must do beyond
+compiling against the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies
+to every crate in this directory. The HTTP, gRPC, SSE and log reactions are the
+reference implementations. The general rules in the
+[source standard](../sources/STANDARD.md) for management, configuration, errors
+and documentation apply unchanged. This guide records what is different for
+reactions. A reaction's kind is written `<publisher>.reaction/<name>`, for
+example `drasi.reaction/http`, and the SDK refuses a kind whose role segment is
+not `reaction`.
 
 ## Lifecycle hooks
 
@@ -24,15 +27,14 @@ what is different for reactions.
 
 A reaction declares its Host services once, in `Capabilities::services`:
 `delivery_reaction` (the `External` or `Transactional` mode below),
-`sink_batching` (Host-collected batches), `output_snapshot_reads`,
+`reaction_batching` (Host-collected batches), `output_snapshot_reads`,
 `activation_credentials` (with `Factory::activation_credentials`) and
-`component_state` (durable key-value state kept by the Host in a `state`
-index-provider resource, erased by the Host on an erasing disposal; use it for
-application data such as remote task IDs, not for delivery progress, which
-the Host owns). Every bound
-service reaches `Factory::create` together in `ServiceBindings`. A delivery reaction
-cannot also declare Host-owned batching; any other combination may be
-declared and bound together.
+`component_state` (durable key-value state kept by the Host in the state store
+bound to the reaction's `state` slot, erased by the Host on an erasing
+disposal; use it for application data such as remote task IDs, not for delivery
+progress, which the Host owns). Every bound service reaches `Factory::create`
+together in `ServiceBindings`. A delivery reaction cannot also declare
+Host-owned batching; any other combination may be declared and bound together.
 
 ## Capabilities and change classes
 
@@ -54,6 +56,9 @@ refusal naming its setting:
 - An instance with a bound identity requires `identity`. Secret references
   and the common fields (`delivery`, `initialState`, ...) are DrasiLib's to
   declare.
+- Never declare a storage service. The Host states the one it uses of each
+  slot it serves a Host service from: `keyValueState` of `delivery`, `state`
+  and `input_progress`, while the slot is bound.
 
 Every published field carries its change class (`Field::change`): `live` only
 when the reaction applies the change in place (its planner's Pause boundary),
@@ -65,19 +70,17 @@ fingerprints as it says and agrees with the update planner.
 
 ## Starting state
 
-A reaction that keeps its inputs' current results (a view, a cache) lists
-those inputs in `Capabilities::snapshot_inputs` and returns a
-`SnapshotReader` for each from `PluginReaction::snapshot_reader`. The graph
-then connects each such input to its producers' current contents like a
-continuous model's bootstrap: at each start the Host hands the handler that
-starting state and ends it (`complete_starting_state`, also when the
-producers gave none), then the changes after it, with no gap and no
-duplicate. A
-reaction that declares none receives changes only, and may read current
-output on demand through the `output_snapshot_reads` service. The
-`drasi.test/results-view` test reaction (`components/testing`) and the bridge
-reaction, which carries its producer's contents to another instance, are
-examples.
+A reaction that keeps its inputs' current results (a view, a cache) lists those
+inputs in `Capabilities::snapshot_inputs` and returns a `SnapshotReader` for
+each from `PluginReaction::snapshot_reader`. The graph then connects each such
+input to its producers' current contents like a continuous model's bootstrap:
+at each start the Host hands the handler that starting state and ends it
+(`complete_starting_state`, also when the producers gave none), then the
+changes after it, with no gap and no duplicate. A reaction that declares none
+receives changes only, and may read current output on demand through the
+`output_snapshot_reads` service. The `drasi.reaction/test-results-view` test
+reaction (`components/testing`) and the bridge reaction, which carries its
+producer's contents to another instance, are examples.
 
 ## Delivery profile
 
@@ -129,7 +132,7 @@ when the input is delivered. Reconciliation does not restart a node that is
 retrying in place.
 
 **Permanent: the declared policy.** Every reaction has the same setting,
-`onPermanentFailure` (`ConfigOption::on_permanent_failure()` publishes it), and
+`onPermanentFailure` (`Field::on_permanent_failure()` publishes it), and
 declares the parsed value in its declaration
 (`DeclareRequest::unkeyed_reaction(policy)` /
 `DeclareRequest::delivery_reaction(guarantee, policy)` /
@@ -141,11 +144,12 @@ description the graph captured at construction, a change to it is a `Replace`.
 | `stall` (default) | The node records a terminal `Processing` failure and delivers nothing more until an operator acts (fix the destination or configuration, then Stop/Start or Retry, or change `onPermanentFailure`). |
 | `skip` | The graph logs the input, acknowledges it, counts it in `ObservedComponent::skipped_inputs` and continues with the next input. |
 
-When a multi-input batch fails permanently, the graph delivers those inputs
-one at a time, so only the input that can never be delivered is stalled on or
+When a multi-input batch fails permanently, the graph delivers those inputs one
+at a time, so only the input that can never be delivered is stalled on or
 skipped. A network reaction that delivers each change of an input as its own
-request uses `retry::InputOutcome`: under `skip` it still delivers the input's
-other changes and then reports the input as permanently failed.
+request uses `drasi_network_common::outcome::InputOutcome`: under `skip` it
+still delivers the input's other changes and then reports the input as
+permanently failed.
 
 A delivery reaction whose progress the host's `DeliveryRunner` owns (the
 stored-procedure reactions, `http-delivery`, `grpc-delivery`) settles a skip
@@ -170,21 +174,22 @@ storage, which reloads the committed ledger and resolves the uncertainty; the
 retry resumes at the completed prefix once storage works again, in the same
 activation. A delivery cancelled mid-batch still needs a restart.
 
-**Retries inside a reaction.** A reaction may make bounded fast retries of one request
-before it returns (`drasi_network_common::retry`: exponential
-backoff with full jitter, `Retry-After`, a total budget `retryBudgetMs` that
-bounds how long a Drain stop waits). What remains after that budget is
-returned classified, and the graph's backoff takes over.
+**One attempt per request.** A reaction makes one delivery attempt for each
+request and returns the failure classified; it never retries a request
+itself, because the graph owns retries. A transient failure carries the delay
+the destination asked for (`Retry-After`, read with
+`drasi_plugin_sdk::contracts::runtime::reconnect::parse_retry_after`).
 
 **Idempotency.** Send a stable delivery identity with every remote request:
 `x-drasi-delivery-id`, built by `config::delivery_id`. It is made from the
-producer's logical sequence and change ordinal, so retries, in-place retries
-and replays carry the same identity and a receiver can deduplicate. It
-contains no transport or configuration identity. A delivery reaction sends
-the identity the host `DeliveryRunner` gives it instead: the batch identity
-(`http-delivery`) or the operation's `DeliveryItem::id` (`grpc-delivery`),
-which also stays the same across a producer's output generations. A template that fails to
-render never falls back silently to another body.
+producer's output, its incarnation, its logical sequence and the change
+ordinal, so retries and replays carry the same identity and a receiver can
+deduplicate. It contains no transport or configuration identity. A delivery
+reaction sends the identity the host `DeliveryRunner` gives it instead: the
+batch identity (`http-delivery`) or the operation's `DeliveryItem::id`
+(`grpc-delivery`), which also stays the same across a producer's output
+generations. A template that fails to render never falls back silently to
+another body.
 
 **Templates.** A reaction that renders templates uses
 `drasi-template-common` ([semantics](../template-common/README.md)),
@@ -230,12 +235,12 @@ generated from the parsed types, and secrets marked on each secret field.
 As for sources. Reaction-specific classification:
 
 - **Pause (in place):** anything read per delivery: templates, routes,
-  headers or metadata, credentials sent per request, timeouts, retry policy,
-  log level.
+  headers or metadata, credentials sent per request, timeouts, log level.
 - **Stop (restart):** endpoint, listener address, TLS material, connection
   settings, batching bounds the host reads at start.
 - **Replace:** output aliases, a change to the bound inputs
-  (`update::inputs_changed`; live rebinding is CW-94), a delivery-profile
+  (`update_planning::inputs_changed`; a reaction's inputs are not rebound
+  while it lives), a delivery-profile
   change, `onPermanentFailure`.
 
 ## Tests

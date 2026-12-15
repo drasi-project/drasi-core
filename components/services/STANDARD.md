@@ -3,10 +3,10 @@
 This guide states what a service (a `Factory` whose components implement
 `PluginService`) must do beyond compiling against the plugin SDK. Services have
 rules of their own, about `run` and the work it owns, so they have their own
-standard; what a component shares with sources, continuous models and
-reactions applies as the [source standard](../sources/STANDARD.md) states it.
-No production service plugin exists in this repository; Stockroom's
-`stockroom/reorder-summary` is the teaching example
+standard; what a component shares with sources, continuous models and reactions
+applies as the [source standard](../sources/STANDARD.md) states it. No
+production service plugin exists in this repository; Stockroom's reorder
+summary service is the teaching example
 ([Write services and providers](../../lib/docs/developer-guide/README.md#run-a-service-beside-the-graph)).
 
 A service is a graph component with no data ports. It reads no input and
@@ -18,8 +18,11 @@ it under `services`, with no `inputs`, and no component can read it.
 - The metadata declares `ComponentRole::Service` and no ports. The SDK has
   constructors for the data roles only, so build the metadata from one and
   replace its role and ports:
-  `FactoryMetadata { role: ComponentRole::Service, ports: Vec::new(), ..FactoryMetadata::source(name, &schema) }`.
+  `FactoryMetadata { role: ComponentRole::Service, ports: Vec::new(), ..FactoryMetadata::source(kind, &schema) }`.
   The SDK refuses a service with a data port.
+- The kind is written `<publisher>.service/<name>`, for example
+  `acme.service/reorder-summary`. The SDK refuses a kind whose role segment
+  is not `service`.
 - `Factory::declare` is pure and parses the whole configuration, so a bad
   value is refused when the definition is compiled. A service that keeps no
   state and publishes nothing claims nothing (`request.declaration()`).

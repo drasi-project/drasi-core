@@ -1196,7 +1196,10 @@ do not follow the proposal yet.
   `drasi-continuous-<x>` becomes `drasi-continuous-model-<x>`,
   `drasi-identity-<x>` becomes `drasi-identity-provider-<x>` and
   `drasi-index-<x>` becomes `drasi-state-store-<x>`. The mock plugin's
-  folder becomes `components/mock`.
+  folder becomes `components/mock`. `components/identity/STANDARD.md` and
+  `components/indexes/STANDARD.md` say which packages keep their earlier
+  names, and `components/AGENTS.md` lists the package names by folder; both
+  change with the rename.
 - **The metadata `name` value** of each plugin: the package name without
   `drasi-`.
 - **Each plugin's own type and constant names.** The state stores still say
@@ -1205,9 +1208,7 @@ do not follow the proposal yet.
   `components/indexes/common`). Kernel tests and examples that name them
   change with them.
 - **Each plugin's own documents:** `README.md`, `CONFIGURATION.md`,
-  `DESIGN.md`, the `STANDARD.md` files and `components/PLUGINS.md`.
-  `components/indexes/STANDARD.md` still names `provider_dependency`, which
-  is now `state_store_dependency`.
+  `DESIGN.md` and `components/PLUGINS.md`.
 - **Publish every plugin again.** A published plugin's `metadata.json` now
   has `package` and `name`, and its annotation is `io.drasi.plugin.name`. A
   host built from this branch does not read a plugin published before that.
@@ -1249,6 +1250,11 @@ No document was changed with the kernel.
 - Documents that name `as_continuous_query` say `with_continuous_query`, and
   the plugin publication reference shows `package`, `name` and
   `io.drasi.plugin.name`.
+- The standards (`components/*/STANDARD.md`) follow the taxonomy, but four of
+  them link the developer guide by its present headings ("Write services and
+  providers", `#write-an-index-provider`, `#write-an-identity-provider`,
+  `#write-a-secret-store`, `#run-a-service-beside-the-graph`). Change the
+  links when the headings change.
 
 **Done when:** `check_book.py` passes against the kernel, and no document
 uses "type" for a role, "family", "index provider", or "provider" alone for
@@ -2948,7 +2954,6 @@ specification, outside any repository users see.
   `qos`, the data model); errors and refusals; telemetry; the plugin interface
   (ABI and wire format, host services, SDK traits by role); rustdoc entry
   points. `lib/README.md` shrinks to an overview and a quick start.
-- **Standards:** rename the four `*-GUIDE.md` standards to `STANDARD.md`.
 - **Later:** how-to guides and an operations guide (deployment, sizing,
   backup and restore of stores, security hardening, troubleshooting).
 - **Telemetry declared but never recorded:** `drasi.reaction.dedup_skips`,
@@ -6568,8 +6573,7 @@ graph-definition work (review 4).
   coordinator's `docs/graph-definition/*.md`, where "7.2" names a different
   section in each document): about 336 references in `lib/src` and 234 in
   `components/` ("(5.5)", "(spec 7.3)", "decided 10 December 2026"), in
-  comments, crate READMEs, guides (`components/sources/STANDARD.md`,
-  `components/continuous-models/STANDARD.md`), `lib/AGENTS.md` and the corpus README. Find
+  comments, crate READMEs, `lib/AGENTS.md` and the corpus README. Find
   them with `rg '\(spec [0-9]|\([0-9]\.[0-9]+[,)]|decided [0-9]+ December'`.
   Keep the rule in words. Rule IDs in comments go too ([CW-147](#cw-147)
   covers messages).
@@ -6590,10 +6594,7 @@ graph-definition work (review 4).
   `docs/reference/managed-configuration.md:474` names
   `resource_construction_timeout_secs` (the setting is
   `resourceConstructionTimeoutMs`), and `:408` and `:569` are history;
-  `components/PLUGINS.md` omits `drasi.test/results-view`;
-  `components/plugin-architecture.md:127` and
-  `continuous-models/STANDARD.md:14` link
-  `bootstrap/STANDARD.md` (the folder is `bootstrap/`);
+  `components/PLUGINS.md` omits `drasi.reaction/test-results-view`;
   the definition corpus documents carry history and false claims
   (`components/host-sdk/tests/definition_corpus/documents/README.md`
   "the seeds predate the specification…", "sink objects" in the
@@ -6673,12 +6674,10 @@ developer guide is current: its starter and compiled examples pass
   `anyhow::Error` becomes a terminal failure" (now the shared retry rule);
   `spawn_owned_worker` (now crate-private; plugins use
   `spawn_owned_component_worker` or `spawn_owned_scoped_worker`);
-  `ProfilingConfig`; `drasi_network_common::diag!` and
-  `drasi_network_common::update::BoundaryPlanner` in `components/sources/STANDARD.md`;
+  `ProfilingConfig`;
   links to `src/computation/v1/query_{recovery,delivery}.rs` (now
   `query_fixture/`) and `src/queries/output_state.rs` (now
-  `src/query_results.rs`); the extension
-  plumbing in `components/bootstrap/STANDARD.md`; and the DrasiLib integration
+  `src/query_results.rs`); and the DrasiLib integration
   test file names (now `lib/tests/<area>/main.rs`).
 - Known stale statements after review 3 (the Wave N, O and P reports in the
   coordinator's `docs/review-3/` list every line; line numbers are as of
@@ -6688,9 +6687,6 @@ developer guide is current: its starter and compiled examples pass
     seconds between attempts"). The delivery runner has no retry policy now:
     each delivery is one attempt and the graph retries with backoff
     (decision 1).
-  - `components/reactions/STANDARD.md:101,127-128`:
-    `drasi_network_common::retry` and in-reaction retries with
-    `retryBudgetMs` (now `outcome::InputOutcome` and one attempt).
   - `docs/reference/middleware-model.md` and
     `transaction-model.md`: snake_case middleware keys and the
     `parse_json` kind.
@@ -6708,7 +6704,7 @@ developer guide is current: its starter and compiled examples pass
     `DescriptionError` for `ComponentDescription::validate`;
     `own_component_blocking_worker`, `StopRequest::aborted`,
     `SnapshotWorker::cleanup_retries` and `reconnect::Pacing` in the worker
-    sections of the developer guide and `components/sources/STANDARD.md`.
+    sections of the developer guide.
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
   `computation-graph-` prefix. Delete `componentgraph-vs-computationgraph.md`

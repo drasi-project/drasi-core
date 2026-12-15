@@ -1,8 +1,11 @@
 # Source standard
 
 This guide states what a production source (`PluginComponent` +
-`PluginSource`) must do beyond compiling against the ABI 0.1 SDK. It applies to
-every crate in this directory. The HTTP and gRPC sources are the reference
+`PluginSource`) must do beyond compiling against the plugin SDK
+(`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this
+directory. A source's kind is written `<publisher>.source/<name>`, for example
+`drasi.source/http`, and the SDK refuses a kind whose role segment is not
+`source`. The HTTP and gRPC sources are the reference
 implementations. For the SDK contracts themselves, see the
 [plugin SDK guide](../plugin-sdk/README.md).
 
@@ -17,8 +20,8 @@ implementations. For the SDK contracts themselves, see the
 | `stop` | `Drain`: finish the in-flight unit (request, frame, transaction) within `ctx.deadline()`, then close gracefully. `Abort`: cancel promptly. On expiry, return a retryable error and keep ownership of unfinished work, so a later Stop completes it. Report an earlier processing failure once, through `next()` or status, not as a Stop failure; a worker panic is already reported by the SDK when it happens (register workers with `workers::spawn_owned_worker` inside an operation), so a joined `WorkerCleanupError::Join` is not a Stop failure either. |
 | `dispose` | Implement both intents. Under `Erase`, remove exactly the state the component owns (replication slots, journal tables, producer registrations), never borrowed or shared state. Make it idempotent: "already gone" is success, and a retry repeats safely. Declare `erases_owned_state` whenever removal with erase should succeed. A component that owns nothing declares it with a documented no-op. |
 
-Own independent workers with the SDK's `ActivationScope` (re-exported from
-`drasi_plugin_sdk::lifecycle`), created in `start`:
+Own independent workers with the SDK's `ActivationScope`
+(`drasi_plugin_sdk::lifecycle`), created in `start`:
 
 - Every worker that reads, admits or emits on its own takes a `PauseGate` from
   `scope.gate()` and calls `gate.wait_running().await` at points where it holds
@@ -33,6 +36,25 @@ Own independent workers with the SDK's `ActivationScope` (re-exported from
 
 A source whose only work is network admission refuses new input while paused
 (for example, HTTP `503`, bridge `Busy`); it needs no worker gate.
+
+The database sources hold one long-lived connection and own their worker with
+the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
+
+- `workers::own_component_worker` owns the worker, and
+  `workers::own_component_blocking_worker` owns long-lived blocking work such
+  as a blocking database client. Both keep the worker's logs attributed to
+  the component. `workers::join_owned_worker` joins it in `stop`.
+- `workers::StopSignal` carries the stop mode: `start` arms it and hands the
+  worker a `StopRequest`. `StopRequest::requested` returns how the component
+  asked the worker to stop, and `StopRequest::aborted` waits for an abort,
+  including one that follows a drain.
+- `pause::PauseControl` and its `PauseGate` gate the worker as the scope's do.
+- `reconnect::reconnect_loop` reconnects a worker that implements `Reconnect`
+  after a transient failure, with jittered backoff inside the configured
+  budget (`reconnectBudgetMs`). It acknowledges a Pause while it waits. It
+  logs the outage, each attempt and the reconnection, so `Reconnect::report`
+  reports status and never logs. A retry loop without a budget, such as an
+  accept loop after accept errors, paces itself with `reconnect::Pacing`.
 
 ## Declared services
 
@@ -52,8 +74,9 @@ A source whose only work is network admission refuses new input while paused
   `commit` within the bounds of `component_state`). With durable admission
   the state lives with the admission journal; commit it with the input it
   describes (`HostAdmission::admit_with_state`/`admit_wait_with_state`), so
-  state and input never diverge after a crash. Without admission, bind a
-  `state` index-provider resource. Restore state at Start. The Host erases it
+  state and input never diverge after a crash. Without admission the state
+  is kept in the state store the source names with `stateStore` (its `state`
+  slot). Restore state at Start. The Host erases it
   on an erasing disposal; Stop and restart keep it. Replay positions belong in
   committed source progress (`source_progress`), not in component state.
 - `source_progress` is the source's own port view: the oldest position its
@@ -82,29 +105,29 @@ A source whose only work is network admission refuses new input while paused
   [CDC cleanup retention](mssql/CONFIGURATION.md).
 - A returning subscriber catches up in one of two ways. A coordinator that
   declares `BootstrapCoordination::catch_up` (and `catches_up()`) answers
-  `open_catch_up` with a provider whose snapshot is the source's own changes
-  after the subscriber's position, in the source's order, completing with the
-  position it read up to; its `prepare` returns `ResetRequired` when that
-  history is gone. A source that declares `ComponentDescription::rereads`
+  `open_catch_up` with a bootstrap provider whose snapshot is the source's own
+  changes after the subscriber's position, in the source's order, completing
+  with the position it read up to; its `prepare` returns `ResetRequired` when
+  that history is gone. A source that declares `ComponentDescription::rereads`
   instead re-reads its live stream from the view's confirmed position whenever
-  the view's `reread_generation` increases. It also declares the
-  `reread_check` capability and returns a `SourceRereadCheck` from
+  the view's `reread_generation` increases. It also declares the `reread_check`
+  capability and returns a `SourceRereadCheck` from
   `PluginSource::reread_check`: when a subscriber returns, its relay asks
   `can_reread(after)` first, and `false` resets or fails only that subscriber
   at its start, as its recovery policy says. The check runs independently of
   `next`, so it must not wait on the source's processing. It is also asked
-  while the source is starting (returning subscribers are served from the
-  start of an activation), before the source's live state exists; answer
-  from what the source has stored. A subscriber that
-  commits its progress (and does not declare it volatile) is refused when its
-  edge binds (`CatchUpUnavailable`) if it can use neither way: the source
-  declares neither, or it declares history only and the subscriber's
-  bootstrap lane does not reach a paired provider (the subscriber has a seed
-  of its own or declines initial state on that edge). Declare whichever way
-  the source can serve. A source that takes no snapshot for a new subscriber
-  can still catch returning ones up: its coordinator's `open` returns
-  `LiveStartProvider`, whose session completes at once with nothing, and the
-  offer does not require the provider (`required: false`).
+  while the source is starting (returning subscribers are served from the start
+  of an activation), before the source's live state exists; answer from what
+  the source has stored. A subscriber that commits its progress (and does not
+  declare it volatile) is refused when its edge binds (`CatchUpUnavailable`) if
+  it can use neither way: the source declares neither, or it declares history
+  only and the subscriber's bootstrap lane does not reach a paired bootstrap
+  provider (the subscriber has a seed of its own or declines initial state on
+  that edge). Declare whichever way the source can serve. A source that takes
+  no snapshot for a new subscriber can still catch returning ones up: its
+  coordinator's `open` returns `LiveStartProvider`, whose session completes at
+  once with nothing, and the offer does not require the bootstrap provider
+  (`required: false`).
 
 ## Declared claims and fingerprints
 
@@ -121,15 +144,18 @@ A source whose only work is network admission refuses new input while paused
 - External state named after the component's ID (a replication slot, journal
   tables, markers) requires `stableComponentIds`. DrasiLib derives the
   requirements of the fields every kind shares (`identity`, secret
-  references, `admission`, `storage`), so do not claim them.
+  references, `admission`, `stateStore`), so do not claim them.
+- Never declare a storage service. The Host states the one it uses of each
+  slot it serves a Host service from: `keyValueState` of `state` and of
+  `source_progress`, while the slot is bound.
 - Declare `startsAfterSubscribers` when the source starts only after its
-  subscribers: it requires its paired provider's handover, or its progress view
-  is on no persistent store.
+  subscribers: it requires its paired bootstrap provider's handover, or its
+  progress view is on no persistent state store.
 - Mark every configuration field with what a change means
   (`Field::change`): `state` (unmarked) when stored state or the data the
   source emits no longer applies, `runtime` when the field is bound at start,
   `live` when the live object applies it in place. The marks give the
-  fingerprints, and so the plan of every change (spec 7.3); test them from one
+  fingerprints, and so the plan of every change; test them from one
   table of fields with `change_matrix`.
 
 ## Management
@@ -141,8 +167,8 @@ A source whose only work is network admission refuses new input while paused
   `Restart`; `Recreate` is always possible and is not listed). Its `assess`
   may only lower the boundary within the change's class.
 - Classify every configuration field by the weakest safe boundary, and take the
-  strongest boundary among the changed fields. `drasi_network_common::update::BoundaryPlanner`
-  does this for the network sources.
+  strongest boundary among the changed fields.
+  `drasi_plugin_sdk::update_planning::BoundaryPlanner` does this.
   - **Pause (in place):** values read per request or per poll.
   - **Stop (restart):** values bound when the component starts.
   - **Replace:** anything that changes identity, output streams or recovery
@@ -163,16 +189,16 @@ A source whose only work is network admission refuses new input while paused
 - Keys are lowerCamelCase at every level (`intervalMs`, `tlsCaPem`); database
   plugins name their connection `host`, `port`, `database`, `user`, `password`.
   No snake_case aliases. The conformance kit's `configuration_round_trip`
-  checks the published keys (`testing::ensure_camel_case_configuration`).
+  checks the published keys (`config::ensure_camel_case`).
 - `#[serde(deny_unknown_fields)]` on every configuration struct, including
-  nested ones. Generate the published schema from the same types or option
-  list the parser uses; a provider that shares a source's settings publishes
-  the source's options (from the shared `*-common` `definition` module), never
-  a hand-maintained copy or a name-to-type match.
+  nested ones. Generate the published schema from the same types or option list
+  the parser uses; a bootstrap provider that shares a source's settings
+  publishes the source's options (from the shared `*-common` `definition`
+  module), never a hand-maintained copy or a name-to-type match.
 - Publish `configuration_details` (required): describe every schema field;
   `PluginDefinition::new` refuses an undescribed field. Every published default
   must equal the serde default. A computed default uses `default_description` instead of a literal.
-- Mark secrets with `ConfigOption::secret()`. The host resolves references at
+- Mark secrets with `Field::secret()`. The host resolves references at
   any depth, and a secret field accepts only a secret reference. Mark each
   secret field, never a whole nested object.
 - `Debug` must never print a secret. Use a redacting wrapper such as
@@ -186,8 +212,9 @@ A source whose only work is network admission refuses new input while paused
   kinds), not bare strings. Keep causes.
 - Retry transient upstream failures with bounded backoff, aware of cancellation
   and Stop. Never silently fall back to a different position.
-- Log through the `log` facade, with the stderr fallback for a dynamically
-  loaded library (see `drasi_network_common::diag!`). Log
+- Log through the `log` facade (`drasi_plugin_sdk::log`). A dynamically
+  loaded library receives the Host's logger through the ABI's logging
+  extension, so never install a logger or write diagnostics to stderr. Log
   per-request rejections at debug level.
 - Never use `unwrap` or `expect` on a path reachable from FFI, except on
   constants that a unit test proves valid.
@@ -221,9 +248,9 @@ Run the suite on both Tokio flavours. Run the same scenarios against the built
 dynamic library through the Host SDK (feature `test-support`):
 
 ```rust
-use drasi_host_sdk::computation::conformance::LoadedTarget;
+use drasi_host_sdk::plugins::conformance::LoadedTarget;
 
-let target = LoadedTarget::load("target/debug/plugins/libmy_source.dylib", "acme.example/my-source")?;
+let target = LoadedTarget::load("target/debug/plugins/libmy_source.dylib", "acme.source/my-source")?;
 let suite = SourceConformance::with_target(target, "<component uuid>")?;
 suite.lifecycle(config.clone(), &Probe).await?;
 ```

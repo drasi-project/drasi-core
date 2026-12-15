@@ -311,11 +311,11 @@ Each plugin crate already builds and passes its tests against the new kernel. I 
 - **Package and folder names** (proposal decisions 5 and 7). Role words are written in full: `drasi-bootstrap-<x>` becomes `drasi-bootstrap-provider-<x>`, `drasi-continuous-<x>` becomes `drasi-continuous-model-<x>`, `drasi-identity-<x>` becomes `drasi-identity-provider-<x>`, `drasi-index-<x>` becomes `drasi-state-store-<x>`. The mock plugin's folder becomes `components/mock`. Until a package is renamed, the new check reads no role from its name, so it passes.
 - **The metadata `name` value** follows the package: it is the package name without `drasi-`.
 - **The plugin's own type and constant names.** The state stores still say index provider: `RocksDbIndexProvider`, `RocksDbGraphIndexProvider`, `RocksDbIndexesFactory`, `ROCKSDB_INDEXES`, `GarnetIndexProvider`, `GarnetGraphIndexProvider`, `GarnetIndexesFactory`, `GARNET_INDEXES`, and `components/indexes/common`. Kernel tests and doc examples in `lib` and `components/host-sdk` name `RocksDbGraphIndexProvider`, so they change with it. The Continuous Query plugin and the PostgreSQL source also mention index providers.
-- **Each plugin's own documents**: `README.md`, `CONFIGURATION.md`, `DESIGN.md`, the `STANDARD.md` files and `components/PLUGINS.md`.
+- **Each plugin's own documents**: `README.md`, `CONFIGURATION.md`, `DESIGN.md` and `components/PLUGINS.md`. The eight `components/*/STANDARD.md` files follow the taxonomy and the current SDK; two of them say which packages keep their earlier names until the rename.
 
 ## Left for the documentation agents
 
-Tracked as CW-174. I did not edit the developer guide, `docs/reference`, the glossary, the identifier grammar or any plugin's documents.
+Tracked as CW-174. I did not edit the developer guide, `docs/reference`, the glossary, the identifier grammar or any plugin's documents, except the eight `components/*/STANDARD.md` files.
 
 - Every table above is a change the documents do not yet show.
 - `lib/docs/developer-guide/stockroom` is a separate workspace and was not changed. Its `check_book.py` will fail against the new kernel.
