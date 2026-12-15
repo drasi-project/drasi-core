@@ -19,7 +19,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "bootstrap-postgres"
+name = "bootstrap-postgres"
 
 [dependencies]
 drasi-plugin-sdk.workspace = true

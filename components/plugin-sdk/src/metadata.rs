@@ -490,6 +490,7 @@ impl ProviderFactoryMetadata {
             self.implementation.plugin.as_ref() == Some(plugin),
             "provider factory plugin provenance mismatch"
         );
+        drasi_contracts::check_package_role(&plugin.id, &self.implementation.name, self.role)?;
         anyhow::ensure!(
             self.protocol_version == provider_protocol_version(self.role),
             "provider factory {} implements {} protocol {} but this SDK supports {}",
@@ -924,6 +925,7 @@ impl FactoryMetadata {
             self.implementation.plugin.as_ref() == Some(plugin),
             "factory plugin provenance does not match its manifest"
         );
+        drasi_contracts::check_package_role(&plugin.id, &self.implementation.name, self.role)?;
         anyhow::ensure!(
             self.configuration_version > 0,
             "invalid configuration version"
@@ -1323,6 +1325,85 @@ mod tests {
         metadata.implementation.plugin = Some(plugin.clone());
         assert!(!metadata.is_continuous_query());
         metadata.validate(&plugin, &[schema.descriptor().clone()])?;
+        Ok(())
+    }
+
+    /// A package named for a role provides kinds of that role only, whichever
+    /// kind of factory declares them; a package that carries no role provides
+    /// kinds of any role.
+    #[test]
+    fn a_factory_is_refused_in_a_package_named_for_another_role() -> anyhow::Result<()> {
+        let identity = |package: &str| PluginIdentity {
+            id: package.into(),
+            version: "1".into(),
+        };
+        let schema = drasi_contracts::GraphChangeCodec::schema();
+        let component = |package: &str| {
+            let plugin = identity(package);
+            let mut metadata = FactoryMetadata {
+                implementation: implementation("test.source/feed"),
+                role: ComponentRole::Source,
+                configuration_version: 1,
+                configuration: PublishedSchema::from_fields([]),
+                ports: vec![graph_change_port(PortId::output(), PortDirection::Output)],
+                completion: None,
+                capabilities: Capabilities::default(),
+                kind_capabilities: Default::default(),
+                fingerprint_version: 1,
+            };
+            metadata.implementation.plugin = Some(plugin.clone());
+            metadata.validate(&plugin, &[schema.descriptor().clone()])
+        };
+        let provider = |package: &str| {
+            let plugin = identity(package);
+            let mut metadata = ProviderFactoryMetadata::new(
+                implementation("test.secret-store/vault"),
+                ResourceRole::SecretStore,
+                1,
+                &crate::config::Schema::new([]),
+            );
+            metadata.implementation.plugin = Some(plugin.clone());
+            metadata.validate(&plugin)
+        };
+        let bootstrap = |package: &str| {
+            let plugin = identity(package);
+            let mut metadata = crate::bootstrap::BootstrapFactoryMetadata::new(
+                "test.bootstrap-provider/snapshot",
+                &crate::config::Schema::new([]),
+            );
+            metadata.implementation.plugin = Some(plugin.clone());
+            metadata.validate(&plugin)
+        };
+        // Named for the kind's own role, or for none.
+        for package in ["drasi-source-feed", "drasi-feed", "feed-test"] {
+            component(package)?;
+        }
+        for package in ["drasi-secret-store-vault", "drasi-vault"] {
+            provider(package)?;
+        }
+        for package in ["drasi-bootstrap-provider-snapshot", "drasi-snapshot"] {
+            bootstrap(package)?;
+        }
+        // Named for another role.
+        for (refused, named, role) in [
+            (component("drasi-reaction-feed"), "reaction", "source"),
+            (provider("drasi-source-vault"), "source", "secret store"),
+            (
+                bootstrap("drasi-source-snapshot"),
+                "source",
+                "bootstrap provider",
+            ),
+        ] {
+            let message = match refused {
+                Ok(()) => anyhow::bail!("a {role} kind is accepted in a {named} package"),
+                Err(error) => error.to_string(),
+            };
+            assert!(
+                message.contains(&format!("is named for the {named} role"))
+                    && message.contains(&format!("provides the {role} kind")),
+                "{message}"
+            );
+        }
         Ok(())
     }
 

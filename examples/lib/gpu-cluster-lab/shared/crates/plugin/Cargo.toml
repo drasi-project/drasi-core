@@ -22,7 +22,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "continuous-telemetry-simulator"
+name = "continuous-telemetry-simulator"
 
 [dependencies]
 drasi-plugin-sdk = { path = "../../../../../../components/plugin-sdk" }

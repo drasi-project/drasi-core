@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "reaction-profiler"
+name = "reaction-profiler"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

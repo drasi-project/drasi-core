@@ -1711,6 +1711,7 @@ dependencies = [
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-middleware",
+ "drasi-mock",
  "drasi-network-common",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",
@@ -1730,7 +1731,6 @@ dependencies = [
  "drasi-source-counter",
  "drasi-source-grpc",
  "drasi-source-http",
- "drasi-source-mock",
  "drasi-source-mssql",
  "drasi-source-mysql",
  "drasi-source-otel",
@@ -1999,6 +1999,22 @@ dependencies = [
  "drasi-core-types",
  "drasi-middleware",
  "drasi-plugin-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-mock"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "drasi-plugin-sdk",
+ "futures",
+ "ordered-float",
+ "rand 0.8.8",
+ "serde",
  "serde_json",
  "tokio",
 ]
@@ -2477,22 +2493,6 @@ dependencies = [
  "tokio",
  "tower-http",
  "url",
-]
-
-[[package]]
-name = "drasi-source-mock"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "drasi-plugin-sdk",
- "futures",
- "ordered-float",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "reaction-capture"
+name = "reaction-capture"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

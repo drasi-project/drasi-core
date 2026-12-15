@@ -18,7 +18,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "bootstrap-http"
+name = "bootstrap-http"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

@@ -17,7 +17,7 @@ delivery-receiver = ["dep:drasi-lib", "dep:tokio-util"]
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "reaction-http"
+name = "reaction-http"
 
 [dependencies]
 drasi-template-common = { workspace = true }

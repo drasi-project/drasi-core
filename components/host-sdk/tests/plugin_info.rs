@@ -125,7 +125,7 @@ fn staged(package: &str) -> Result<PathBuf> {
 
 #[test]
 fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
-    let path = staged("drasi-source-mock")?;
+    let path = staged("drasi-mock")?;
     let summary = drasi_host_sdk::scan_plugin_metadata(&path).expect("metadata summary");
     assert!(!summary.git_commit.is_empty(), "{summary:?}");
     assert!(!summary.build_timestamp.is_empty(), "{summary:?}");

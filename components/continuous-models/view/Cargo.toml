@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "continuous-view"
+name = "continuous-view"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

@@ -138,6 +138,11 @@ impl BootstrapFactoryMetadata {
             self.implementation.plugin.as_ref() == Some(plugin),
             "bootstrap factory plugin provenance mismatch"
         );
+        drasi_contracts::check_package_role(
+            &plugin.id,
+            &self.implementation.name,
+            drasi_contracts::Role::BootstrapProvider,
+        )?;
         anyhow::ensure!(
             self.configuration_version > 0,
             "invalid bootstrap configuration version"

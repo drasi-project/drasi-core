@@ -17,7 +17,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "test-components"
+name = "test-components"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

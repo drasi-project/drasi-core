@@ -17,7 +17,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "identity-test-fixture"
+name = "identity-test-fixture"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

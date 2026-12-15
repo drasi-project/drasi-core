@@ -327,6 +327,59 @@ pub enum KindError {
         /// The role it was used as, in words.
         used: &'static str,
     },
+    /// A plugin package named for one role provides a kind of another.
+    #[error("plugin package `{package}` is named for the {named} role and provides the {role} kind `{kind}`: a package that provides kinds of several roles carries no role in its name")]
+    PackageRole {
+        /// The plugin package.
+        package: String,
+        /// The role in the package's name, in words.
+        named: &'static str,
+        /// The refused kind.
+        kind: String,
+        /// The kind's role, in words.
+        role: &'static str,
+    },
+}
+
+/// The prefix of every plugin package name: `drasi-<name>`.
+pub const PACKAGE_PREFIX: &str = "drasi-";
+
+/// The role a plugin package is named for: `drasi-<role>-<name>` is named
+/// for `<role>`, written as in a kind (`drasi-bootstrap-provider-postgres`).
+/// Any other package name carries no role.
+pub fn package_role(package: &str) -> Option<Role> {
+    let name = package.strip_prefix(PACKAGE_PREFIX)?;
+    Role::ALL.into_iter().find(|role| {
+        name.strip_prefix(role.kebab())
+            .is_some_and(|rest| rest.starts_with('-'))
+    })
+}
+
+/// Checks a kind against the name of the plugin package that provides it. A
+/// package named for a role provides kinds of that role only; a package that
+/// provides kinds of several roles carries no role in its name
+/// (`drasi-mock`). Nothing reads a kind's role from a package name: this is
+/// the one check of the name.
+///
+/// # Errors
+///
+/// Returns [`KindError::PackageRole`] when `package` is named for a role
+/// other than `role`.
+pub fn check_package_role(
+    package: &str,
+    kind: &str,
+    role: impl Into<Role>,
+) -> Result<(), KindError> {
+    let role = role.into();
+    match package_role(package) {
+        Some(named) if named != role => Err(KindError::PackageRole {
+            package: package.to_owned(),
+            named: named.words(),
+            kind: kind.to_owned(),
+            role: role.words(),
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// A parsed kind: `<publisher>.<role>/<name>`.
@@ -474,6 +527,50 @@ mod tests {
         assert_eq!(kind.publisher(), "acme");
         assert_eq!(kind.role(), Role::BootstrapProvider);
         Ok(())
+    }
+
+    #[test]
+    fn a_package_named_for_a_role_provides_kinds_of_that_role_only() {
+        for role in Role::ALL {
+            let package = format!("drasi-{}-fixture", role.kebab());
+            assert_eq!(package_role(&package), Some(role), "{package}");
+            for other in Role::ALL {
+                let checked = check_package_role(&package, other.application_kind(), other);
+                assert_eq!(checked.is_ok(), other == role, "{package} {other}");
+            }
+        }
+        // A package that carries no role provides kinds of any role. A role
+        // is the whole word after `drasi-`, written as in a kind.
+        for package in [
+            "drasi-mock",
+            "drasi-kafka",
+            "drasi-source",
+            "drasi-sourcery-kit",
+            "drasi-bootstrap-postgres",
+            "drasi-continuous-query",
+            "drasi-identity-azure",
+            "acme-source-kafka",
+        ] {
+            assert_eq!(package_role(package), None, "{package}");
+            for role in Role::ALL {
+                assert_eq!(
+                    check_package_role(package, role.application_kind(), role),
+                    Ok(())
+                );
+            }
+        }
+        let refused = check_package_role(
+            "drasi-source-mock",
+            "drasi.bootstrap-provider/mock",
+            Role::BootstrapProvider,
+        )
+        .unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "plugin package `drasi-source-mock` is named for the source role and provides the \
+             bootstrap provider kind `drasi.bootstrap-provider/mock`: a package that provides \
+             kinds of several roles carries no role in its name"
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "source-otel"
+name = "source-otel"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

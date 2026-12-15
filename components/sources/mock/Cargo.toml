@@ -1,6 +1,6 @@
 [package]
 rust-version.workspace = true
-name = "drasi-source-mock"
+name = "drasi-mock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,7 +19,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "source-mock"
+name = "mock"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

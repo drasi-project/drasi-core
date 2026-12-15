@@ -72,7 +72,8 @@ struct DiscoveryResult {
 struct PluginInfo {
     package: Package,
     plugin_type: String,
-    kind: String,
+    /// The published plugin name: the declaration's `name`.
+    published_name: String,
     /// Declared ABI version; the built binary must agree with it.
     abi_version: String,
 }
@@ -81,6 +82,7 @@ struct PluginInfo {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PluginArtifactMetadata {
     name: String,
+    /// The published plugin name, which the artifact format calls `kind`.
     kind: String,
     #[serde(rename = "type")]
     plugin_type: String,
@@ -104,7 +106,7 @@ struct PluginArtifactMetadata {
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct PluginDeclaration {
     abi_version: String,
-    kind: String,
+    name: String,
 }
 
 fn dynamic_plugin_info(package: Package) -> Result<Option<PluginInfo>, String> {
@@ -121,18 +123,18 @@ fn dynamic_plugin_info(package: Package) -> Result<Option<PluginInfo>, String> {
                 package.name
             ));
         }
-        if declaration.kind.is_empty()
+        if declaration.name.is_empty()
             || !declaration
-                .kind
+                .name
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         {
-            return Err(format!("{}: invalid plugin kind", package.name));
+            return Err(format!("{}: invalid plugin name", package.name));
         }
         return Ok(Some(PluginInfo {
             package,
             plugin_type: PLUGIN_TYPE.into(),
-            kind: declaration.kind,
+            published_name: declaration.name,
             abi_version: declaration.abi_version,
         }));
     }
@@ -499,7 +501,7 @@ fn list_plugins() {
         println!(
             "  {}/{} v{} ({})",
             p.plugin_type,
-            p.kind,
+            p.published_name,
             p.package.version,
             p.package.manifest_path.display()
         );
@@ -817,7 +819,7 @@ fn build_plugins(args: &[String]) {
         // Generate metadata.json alongside the plugin binary
         let metadata = PluginArtifactMetadata {
             name: name.clone(),
-            kind: info.kind.clone(),
+            kind: info.published_name.clone(),
             plugin_type: info.plugin_type.clone(),
             version: info.package.version.clone(),
             sdk_version: result
@@ -1958,11 +1960,11 @@ mod tests {
         let mut custom = package("drasi-custom-plugin-fixture", false, vec![]);
         custom.features.insert("dynamic-plugin".into(), vec![]);
         custom.metadata = serde_json::json!({
-            "drasi-plugin": {"abi-version":"1.0.0", "kind":"fixture"}
+            "drasi-plugin": {"abi-version":"1.0.0", "name":"fixture"}
         });
         let info = dynamic_plugin_info(custom).unwrap().expect("plugin");
         assert_eq!(info.plugin_type, PLUGIN_TYPE);
-        assert_eq!(info.kind, "fixture");
+        assert_eq!(info.published_name, "fixture");
         assert_eq!(info.abi_version, "1.0.0");
     }
 
@@ -1976,10 +1978,12 @@ mod tests {
     #[test]
     fn invalid_declarations_are_errors_not_silently_skipped_packages() {
         for metadata in [
-            serde_json::json!({"abi-family":"computation", "abi-version":"1.0.0", "kind":"fixture"}),
-            serde_json::json!({"abi-version":"bad", "kind":"fixture"}),
-            serde_json::json!({"abi-version":"1.0.0", "kind":"../fixture"}),
-            serde_json::json!({"kind":"fixture"}),
+            serde_json::json!({"abi-family":"computation", "abi-version":"1.0.0", "name":"fixture"}),
+            serde_json::json!({"abi-version":"bad", "name":"fixture"}),
+            serde_json::json!({"abi-version":"1.0.0", "name":"../fixture"}),
+            serde_json::json!({"name":"fixture"}),
+            // The key was `kind` before; it is refused, not read.
+            serde_json::json!({"abi-version":"1.0.0", "kind":"fixture"}),
         ] {
             let mut custom = package("drasi-custom-plugin-fixture", false, vec![]);
             custom.features.insert("dynamic-plugin".into(), vec![]);

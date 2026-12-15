@@ -56,7 +56,7 @@ pub fn host() -> &'static Host {
             drasi_source_counter::plugin(),
             drasi_source_grpc::plugin(),
             drasi_source_http::plugin(),
-            drasi_source_mock::plugin(),
+            drasi_mock::plugin(),
             drasi_source_mssql::plugin(),
             drasi_source_mysql::plugin(),
             drasi_source_otel::plugin(),

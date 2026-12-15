@@ -23,7 +23,7 @@ middleware-jq = ["drasi-middleware/jq"]
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "continuous-query"
+name = "continuous-query"
 
 [dependencies]
 anyhow = "1"

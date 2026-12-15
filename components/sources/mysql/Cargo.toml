@@ -19,7 +19,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "source-mysql"
+name = "source-mysql"
 
 [dependencies]
 drasi-plugin-sdk.workspace = true

@@ -21,7 +21,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "reaction-storedproc-mssql"
+name = "reaction-storedproc-mssql"
 
 [dependencies]
 drasi-plugin-sdk.workspace = true

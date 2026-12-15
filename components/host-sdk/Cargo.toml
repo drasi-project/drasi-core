@@ -130,7 +130,7 @@ drasi-reaction-profiler = { path = "../reactions/profiler" }
 drasi-reaction-storedproc-postgres = { workspace = true }
 drasi-source-bridge = { workspace = true }
 drasi-source-counter = { path = "../sources/counter" }
-drasi-source-mock = { path = "../sources/mock" }
+drasi-mock = { path = "../sources/mock" }
 drasi-continuous-arithmetic = { path = "../continuous-models/arithmetic" }
 drasi-continuous-geometry = { path = "../continuous-models/geometry" }
 drasi-continuous-middleware = { path = "../continuous-models/middleware" }
