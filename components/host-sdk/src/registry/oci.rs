@@ -337,10 +337,10 @@ impl OciRegistryClient {
     /// Search for plugins matching a query.
     ///
     /// Discovers available plugins by scanning the `drasi-plugin-directory` package
-    /// in the registry. Each tag in that package represents a plugin (e.g., "source.postgres").
+    /// in the registry. Each tag in that package represents a plugin (e.g., "plugin.source-postgres").
     ///
-    /// - If query contains `/` (e.g., "source/postgres"), searches for an exact match.
-    /// - If query is a bare name (e.g., "postgres"), matches any plugin whose kind contains it.
+    /// - If query contains `/` (e.g., "plugin/source-postgres"), searches for an exact match.
+    /// - If query is a bare name (e.g., "postgres"), matches any plugin whose name contains it.
     /// - If query is `*` or empty, lists all plugins.
     ///
     /// For each matched plugin, fetches available versions and groups by platform suffix.
@@ -363,33 +363,33 @@ impl OciRegistryClient {
                 .await
                 .context("failed to list plugin directory — directory package may not exist yet")?;
 
-            // Parse directory tags into (type, kind) pairs
-            // Tags are formatted as "type.kind" (e.g., "source.postgres", "reaction.storedproc-mssql")
+            // Parse directory tags into (type, name) pairs
+            // Tags are formatted as "type.name" (e.g., "plugin.source-postgres")
             let mut candidates: Vec<(String, String)> = Vec::new();
             for tag in &dir_tags {
-                if let Some((ptype, kind)) = tag.split_once('.') {
-                    let plugin_ref = format!("{ptype}/{kind}");
+                if let Some((ptype, name)) = tag.split_once('.') {
+                    let plugin_ref = format!("{ptype}/{name}");
 
                     let matches = if query.is_empty() || query == "*" {
                         true
                     } else if query.contains('/') {
-                        // Exact type/kind match
+                        // Exact type/name match
                         plugin_ref == query
                     } else {
-                        // Bare name — match if kind contains the query
-                        kind.contains(query)
+                        // Bare name: match if the name contains the query
+                        name.contains(query)
                     };
 
                     if matches {
-                        candidates.push((ptype.to_string(), kind.to_string()));
+                        candidates.push((ptype.to_string(), name.to_string()));
                     }
                 }
             }
 
             // For each matched plugin, fetch versions
             let mut results = Vec::new();
-            for (ptype, kind) in &candidates {
-                let plugin_ref = format!("{ptype}/{kind}");
+            for (ptype, name) in &candidates {
+                let plugin_ref = format!("{ptype}/{name}");
                 match self.list_tags(&plugin_ref).await {
                     Ok(tags) => {
                         // Group tags by version, collecting platform suffixes
@@ -467,8 +467,8 @@ mod abi_tests {
 
     fn metadata(abi: Option<&str>) -> PluginMetadataJson {
         PluginMetadataJson {
-            name: "drasi-source-mock".into(),
-            kind: "mock-source".into(),
+            package: "drasi-mock".into(),
+            name: "mock".into(),
             plugin_type: "plugin".into(),
             version: "0.1.0".into(),
             sdk_version: "0.11.3".into(),

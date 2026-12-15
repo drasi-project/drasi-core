@@ -54,7 +54,7 @@ fn plugin_annotations(abi: &str) -> BTreeMap<String, String> {
     [
         (annotations::ABI_VERSION, abi),
         (annotations::PLUGIN_TYPE, "plugin"),
-        (annotations::PLUGIN_KIND, "counter"),
+        (annotations::PLUGIN_NAME, "counter"),
         (annotations::TARGET_TRIPLE, TARGET),
         (annotations::FILENAME, "libdrasi_source_counter.dylib"),
         // Rust package versions are irrelevant to the plugin ABI.

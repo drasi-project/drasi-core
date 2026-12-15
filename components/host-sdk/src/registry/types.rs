@@ -91,10 +91,11 @@ pub struct ResolvedPlugin {
 /// Plugin metadata as stored in the OCI metadata layer (metadata.json).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginMetadataJson {
-    /// Crate name (e.g., "drasi-source-postgres").
+    /// Cargo package name (e.g., "drasi-source-postgres").
+    pub package: String,
+    /// The plugin's published name (e.g., "source-postgres"): the last
+    /// segment of its repository, `<registry>/plugin/<name>`.
     pub name: String,
-    /// Plugin kind (e.g., "postgres").
-    pub kind: String,
     /// Repository namespace of every Drasi plugin artifact (`plugin`).
     #[serde(rename = "type")]
     pub plugin_type: String,
@@ -277,7 +278,7 @@ impl PluginSourceKind {
 
 /// OCI annotation keys used for Drasi plugin metadata.
 pub mod annotations {
-    pub const PLUGIN_KIND: &str = "io.drasi.plugin.kind";
+    pub const PLUGIN_NAME: &str = "io.drasi.plugin.name";
     pub const PLUGIN_TYPE: &str = "io.drasi.plugin.type";
     pub const SDK_VERSION: &str = "io.drasi.plugin.sdk-version";
     pub const ABI_VERSION: &str = "io.drasi.plugin.abi-version";
@@ -301,8 +302,8 @@ mod tests {
     #[test]
     fn metadata_without_an_abi_is_inspectable_without_inventing_one() {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
-            "name": "drasi-source-mock",
-            "kind": "mock-source",
+            "package": "drasi-mock",
+            "name": "mock",
             "type": "plugin",
             "version": "0.1.0",
             "sdk_version": "0.11.3",
@@ -320,8 +321,8 @@ mod tests {
     #[test]
     fn metadata_keeps_package_and_abi_versions_separate() {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
-            "name": "drasi-source-mock",
-            "kind": "mock-source",
+            "package": "drasi-mock",
+            "name": "mock",
             "type": "plugin",
             "version": "0.1.0",
             "sdk_version": "0.11.3",

@@ -81,9 +81,10 @@ struct PluginInfo {
 /// Metadata JSON written alongside each built plugin binary for OCI publishing.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PluginArtifactMetadata {
+    /// The Cargo package name.
+    package: String,
+    /// The published plugin name: the declaration's `name`.
     name: String,
-    /// The published plugin name, which the artifact format calls `kind`.
-    kind: String,
     #[serde(rename = "type")]
     plugin_type: String,
     version: String,
@@ -575,7 +576,7 @@ struct PluginBuildOptions<'a> {
 }
 
 /// The OCI repository namespace of every plugin artifact
-/// (`<registry>/plugin/<kind>`) and its plugin-directory entries.
+/// (`<registry>/plugin/<name>`) and its plugin-directory entries.
 const PLUGIN_TYPE: &str = "plugin";
 
 /// Reads the ABI that `binary` itself declares, without loading it. The binary
@@ -818,8 +819,8 @@ fn build_plugins(args: &[String]) {
 
         // Generate metadata.json alongside the plugin binary
         let metadata = PluginArtifactMetadata {
-            name: name.clone(),
-            kind: info.published_name.clone(),
+            package: name.clone(),
+            name: info.published_name.clone(),
             plugin_type: info.plugin_type.clone(),
             version: info.package.version.clone(),
             sdk_version: result
@@ -1011,7 +1012,7 @@ fn discover_publishable_plugins(plugins_dir: &Path) -> Vec<PublishablePlugin> {
         }
     }
 
-    plugins.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
+    plugins.sort_by(|a, b| a.metadata.package.cmp(&b.metadata.package));
     plugins
 }
 
@@ -1092,12 +1093,12 @@ fn publish_plugins(args: &[String]) {
         );
         let reference = format!(
             "{}/{}/{}:{}",
-            registry, p.metadata.plugin_type, p.metadata.kind, tag
+            registry, p.metadata.plugin_type, p.metadata.name, tag
         );
         println!(
             "  {}/{} v{} ({}) → {}",
             p.metadata.plugin_type,
-            p.metadata.kind,
+            p.metadata.name,
             p.metadata.version,
             p.metadata.target_triple,
             reference
@@ -1228,10 +1229,10 @@ where
                     sign && !matches!(&signature_error, Some(SignatureFailure::Signing(_)));
                 let verified = sign && signature_error.is_none();
                 artifacts.push(serde_json::json!({
+                    "package": plugin.metadata.package,
                     "name": plugin.metadata.name,
                     "version": plugin.metadata.version,
                     "type": plugin.metadata.plugin_type,
-                    "kind": plugin.metadata.kind,
                     "target": plugin.metadata.target_triple,
                     "sdk_version": plugin.metadata.sdk_version,
                     "abi_version": plugin.metadata.abi_version,
@@ -1254,10 +1255,10 @@ where
         println!("\n=== Updating plugin directory ===");
         let entries: BTreeSet<_> = publications
             .iter()
-            .map(|(plugin, _)| (&plugin.metadata.plugin_type, &plugin.metadata.kind))
+            .map(|(plugin, _)| (&plugin.metadata.plugin_type, &plugin.metadata.name))
             .collect();
-        for (ptype, kind) in entries {
-            let reference = format!("{registry}/drasi-plugin-directory:{ptype}.{kind}");
+        for (ptype, name) in entries {
+            let reference = format!("{registry}/drasi-plugin-directory:{ptype}.{name}");
             let outcome = update_catalog(reference.clone()).await;
             result.record_catalog_result(&reference, outcome);
         }
@@ -1708,7 +1709,7 @@ async fn publish_single_plugin(
 
     println!(
         "    Pushed {} ({:.1} MB)",
-        plugin.metadata.name,
+        plugin.metadata.package,
         binary_size as f64 / 1_048_576.0
     );
 
@@ -1717,9 +1718,9 @@ async fn publish_single_plugin(
 
 fn plugin_annotations(metadata: &PluginArtifactMetadata) -> BTreeMap<String, String> {
     let mut annotations: BTreeMap<String, String> = [
-        ("org.opencontainers.image.title", &metadata.name),
+        ("org.opencontainers.image.title", &metadata.package),
         ("org.opencontainers.image.version", &metadata.version),
-        ("io.drasi.plugin.kind", &metadata.kind),
+        ("io.drasi.plugin.name", &metadata.name),
         ("io.drasi.plugin.type", &metadata.plugin_type),
         ("io.drasi.plugin.sdk-version", &metadata.sdk_version),
         ("io.drasi.plugin.abi-version", &metadata.abi_version),
@@ -2577,8 +2578,8 @@ exit 2
 
     fn artifact_metadata() -> PluginArtifactMetadata {
         PluginArtifactMetadata {
-            name: "drasi-source-counter".to_string(),
-            kind: "counter".to_string(),
+            package: "drasi-source-counter".to_string(),
+            name: "counter".to_string(),
             plugin_type: PLUGIN_TYPE.to_string(),
             version: "0.1.0".to_string(),
             sdk_version: "0.11.3".to_string(),
@@ -2892,8 +2893,8 @@ exit 2
             .iter()
             .map(|ptype| PublishablePlugin {
                 metadata: PluginArtifactMetadata {
-                    name: format!("drasi-{ptype}-http"),
-                    kind: "http".into(),
+                    package: format!("drasi-{ptype}-http"),
+                    name: "http".into(),
                     plugin_type: (*ptype).into(),
                     version: "1.0.0".into(),
                     sdk_version: "1.0.0".into(),
