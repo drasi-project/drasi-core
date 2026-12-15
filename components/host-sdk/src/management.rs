@@ -578,7 +578,15 @@ impl HostManagementResources {
                 // A temporary store is removed at shutdown: whatever its
                 // provider provides, it does not provide `persistence`.
                 return Ok(if own_location {
-                    handle.with_claims(Vec::new())
+                    let claims: Vec<_> = handle
+                        .claims()
+                        .iter()
+                        .filter(|claim| {
+                            claim.capability != drasi_lib::graph::Capability::Persistence
+                        })
+                        .cloned()
+                        .collect();
+                    handle.with_claims(claims)
                 } else {
                     handle
                 });

@@ -727,16 +727,17 @@ impl StateStore for DeclaredStore {
 }
 
 /// Every binding of a provider carries what the provider provides: a
-/// secret store `secrets`, an identity provider `identity`, a store
-/// `persistence` exactly when its data survives a process restart (not when
-/// temporary, not when its durability is unknown), whether a factory or the
-/// program built it.
+/// secret store `secrets`, an identity provider `identity`, a store its two
+/// storage services, and `persistence` exactly when its data survives a
+/// process restart (not when temporary, not when its durability is
+/// unknown), whether a factory or the program built it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let secrets = secrets_file(directory.path(), "secrets.json", json!({"user": "u"}))?;
     let temporary = directory.path().join("temporary");
-    let persistence = vec![Claim::component(Capability::Persistence)];
+    let services = drasi_contracts::state_services().to_vec();
+    let persistence = drasi_contracts::state_store_claims(StorageDurability::LOCAL_PROCESS_RESTART);
     let secret_claims = vec![Claim::component(Capability::Secrets)];
     let identity_claims = vec![Claim::component(Capability::Identity)];
     let resolver = HostManagementResources::new(&registry(false)?, middleware())?
@@ -824,12 +825,12 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         (
             ResourcePurpose::StateStore,
             rocksdb(temporary.to_string_lossy().as_ref(), true),
-            Vec::new(),
+            services.clone(),
         ),
         (
             ResourcePurpose::StateStore,
             json!({"kind":"stateStore","provider":"program-memory"}),
-            Vec::new(),
+            services.clone(),
         ),
         (
             ResourcePurpose::StateStore,
@@ -839,7 +840,7 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         (
             ResourcePurpose::StateStore,
             json!({"kind":"stateStore","provider":"program-unknown"}),
-            Vec::new(),
+            services,
         ),
         (
             ResourcePurpose::StateStore,

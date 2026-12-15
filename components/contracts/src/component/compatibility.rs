@@ -36,7 +36,8 @@ pub enum Rule {
     M1F,
     /// `exactlyOnceDelivery` of a reaction under `recovery: externalEffects`.
     M1G,
-    /// `persistence` of the resource bound to a slot.
+    /// `persistence`, `indexedState` and `keyValueState` of the resource
+    /// bound to a slot.
     M1H,
     /// `stableComponentIds` (and `configurationPersistence`) of the scope.
     M1I,
@@ -80,7 +81,9 @@ impl Rule {
             Capability::StartingState => Self::M1D,
             Capability::AtomicCommit => Self::M1E,
             Capability::Replay => Self::M1F,
-            Capability::Persistence => Self::M1H,
+            Capability::Persistence | Capability::IndexedState | Capability::KeyValueState => {
+                Self::M1H
+            }
             capability if capability.is_transport() => Self::R4,
             capability => Self::of_scope(capability),
         }
@@ -95,7 +98,9 @@ impl Rule {
             Capability::Identity => Self::M1L,
             Capability::TemporaryStorage => Self::M1M,
             Capability::ChildInstanceIsolation => Self::M1N,
-            Capability::Persistence => Self::M1H,
+            Capability::Persistence | Capability::IndexedState | Capability::KeyValueState => {
+                Self::M1H
+            }
             other => Self::of_input(other),
         }
     }

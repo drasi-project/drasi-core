@@ -81,12 +81,12 @@ pub(crate) fn progress_identity(
 
 pub struct QueryStateStoreResource(pub Arc<dyn StateStore>);
 
-/// What a state store provides, for the resource handle that binds it:
-/// `persistence` exactly when it guarantees that committed data survives a
-/// process restart ([`drasi_contracts::storage_claims`]); a provider that
-/// declares no durability provides nothing.
+/// What a state store provides, for the resource handle that binds it
+/// ([`drasi_contracts::state_store_claims`]): its two storage services,
+/// `indexedState` and `keyValueState`, and `persistence` exactly when it
+/// guarantees that committed data survives a process restart.
 pub fn state_store_claims(provider: &dyn StateStore) -> Vec<drasi_contracts::Claim> {
-    drasi_contracts::storage_claims(provider.durability())
+    drasi_contracts::state_store_claims(provider.durability())
 }
 
 impl QueryStateStoreResource {

@@ -400,6 +400,49 @@ fn dependencies_compare_required_and_provided_persistence() {
     );
 }
 
+/// A component requires a storage service of the store bound to a slot,
+/// and a store that provides only the other is refused.
+#[test]
+fn dependencies_compare_required_and_provided_storage_services() {
+    use drasi_core_types::interface::StorageDurability;
+    let query = InstanceClaims::new().requiring(Claim::slot(Capability::IndexedState, "store"));
+    let source = InstanceClaims::new().requiring(Claim::slot(Capability::KeyValueState, "store"));
+    // Every state store provides both, persistent or not.
+    for durability in [
+        StorageDurability::VOLATILE,
+        StorageDurability::LOCAL_PROCESS_RESTART,
+    ] {
+        let store = crate::state_store_claims(durability);
+        assert_eq!(check_dependency(&query, "store", &store), Ok(()));
+        assert_eq!(check_dependency(&source, "store", &store), Ok(()));
+    }
+    // A store of key-value state alone serves the source, not the query.
+    let key_value = [
+        Claim::component(Capability::Persistence),
+        Claim::component(Capability::KeyValueState),
+    ];
+    assert_eq!(check_dependency(&source, "store", &key_value), Ok(()));
+    let refused = check_dependency(&query, "store", &key_value).unwrap_err();
+    assert_eq!(
+        refused,
+        Incompatibility::Resource {
+            slot: "store".into(),
+            required: Capability::IndexedState,
+        }
+    );
+    assert_eq!(
+        refused.to_string(),
+        "slot 'store' requires `indexedState` of its bound resource, which does not provide it [M1.h]"
+    );
+    // Persistence is not a storage service.
+    assert!(check_dependency(
+        &source,
+        "store",
+        &[Claim::component(Capability::Persistence)]
+    )
+    .is_err());
+}
+
 fn descriptor() -> ComponentDescriptor {
     use crate::{PipeRequirements, PortDescriptor};
     let schema = crate::GraphChangeCodec::schema().descriptor().clone();

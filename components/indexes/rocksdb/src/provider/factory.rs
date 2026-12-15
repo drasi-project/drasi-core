@@ -108,13 +108,12 @@ fn configuration() -> Schema {
     ])
 }
 
-/// A store keeps its data across a process restart, so it provides
-/// `persistence`; a `temporary` one is removed at shutdown, so it provides
-/// none and requires the instance's temporary directory.
+/// A store provides both storage services, `indexedState` and
+/// `keyValueState`. It keeps its data across a process restart, so it
+/// provides `persistence`; a `temporary` one is removed at shutdown, so it
+/// provides no `persistence` and requires the instance's temporary directory.
 fn kind_capabilities() -> KindCapabilities {
-    KindCapabilities::new()
-        .with_may_provide(Claim::component(Capability::Persistence))
-        .with_may_require(Claim::component(Capability::TemporaryStorage))
+    KindCapabilities::state_store().with_may_require(Claim::component(Capability::TemporaryStorage))
 }
 
 /// Creates [`RocksDbGraphIndexProvider`]s. Providers without their own
@@ -198,12 +197,15 @@ impl StateStoreFactory for RocksDbIndexesFactory {
         settings(&request.request.configuration).map(|_| ())
     }
 
-    /// A RocksDB store keeps its data in its directory across a process
-    /// restart: it provides `persistence` (a temporary one is removed at
-    /// shutdown, which DrasiLib knows from the store's `temporary`).
+    /// A RocksDB store provides both storage services and keeps its data in
+    /// its directory across a process restart: it provides `persistence` (a
+    /// temporary one is removed at shutdown, which DrasiLib knows from the
+    /// store's `temporary`).
     fn declare(&self, configuration: &Value) -> anyhow::Result<Vec<Claim>> {
         settings(configuration)?;
-        Ok(vec![Claim::component(Capability::Persistence)])
+        Ok(drasi_contracts::state_store_claims(
+            drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
+        ))
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
@@ -283,8 +285,7 @@ mod tests {
         // by its owners' IDs, so it may require stable component IDs.
         assert_eq!(
             metadata.kind_capabilities,
-            KindCapabilities::new()
-                .with_may_provide(Claim::component(Capability::Persistence))
+            KindCapabilities::state_store()
                 .with_may_require(Claim::component(Capability::StableComponentIds))
                 .with_may_require(Claim::component(Capability::TemporaryStorage))
         );
@@ -322,10 +323,14 @@ mod tests {
                 ))
                 .await?;
             assert_eq!(provider.durability(), durability, "{configuration}");
-            let claims = drasi_contracts::storage_claims(provider.durability());
+            let claims = drasi_contracts::state_store_claims(provider.durability());
             assert_eq!(
                 claims,
-                vec![Claim::component(Capability::Persistence)],
+                vec![
+                    Claim::component(Capability::Persistence),
+                    Claim::component(Capability::IndexedState),
+                    Claim::component(Capability::KeyValueState),
+                ],
                 "{configuration}"
             );
             metadata.kind_capabilities.admits(

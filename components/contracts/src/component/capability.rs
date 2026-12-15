@@ -83,6 +83,14 @@ pub enum Capability {
     RetainedHistory,
     /// Committed data survives a process restart.
     Persistence,
+    /// A state store keeps state in structures it maintains and looks up in
+    /// more than one way: graph elements by reference and by relation, their
+    /// earlier versions, aggregation state, scheduled work, current results,
+    /// retained output and progress.
+    IndexedState,
+    /// A state store keeps values by key, as a source or a reaction keeps its
+    /// own state.
+    KeyValueState,
     /// A component keeps its ID across restarts.
     StableComponentIds,
     /// The instance's configuration, its allocated IDs and change history
@@ -115,7 +123,7 @@ pub enum Dimension {
 
 impl Capability {
     /// Every capability of the default set, each grade listed once.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 23] = [
         Self::RestartableOutput,
         Self::OutputIdentity(IdentityGrade::Volatile),
         Self::OutputIdentity(IdentityGrade::Durable),
@@ -130,6 +138,8 @@ impl Capability {
         Self::Transactions,
         Self::RetainedHistory,
         Self::Persistence,
+        Self::IndexedState,
+        Self::KeyValueState,
         Self::StableComponentIds,
         Self::ConfigurationPersistence,
         Self::Reconstructible,
@@ -142,7 +152,7 @@ impl Capability {
     /// The dimension the capability is asked in.
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::Persistence => Dimension::Binding,
+            Self::Persistence | Self::IndexedState | Self::KeyValueState => Dimension::Binding,
             Self::StableComponentIds
             | Self::ConfigurationPersistence
             | Self::Reconstructible
@@ -217,6 +227,8 @@ impl fmt::Display for Capability {
             Self::Transactions => "transactions",
             Self::RetainedHistory => "retainedHistory",
             Self::Persistence => "persistence",
+            Self::IndexedState => "indexedState",
+            Self::KeyValueState => "keyValueState",
             Self::StableComponentIds => "stableComponentIds",
             Self::ConfigurationPersistence => "configurationPersistence",
             Self::Reconstructible => "reconstructible",
@@ -371,16 +383,37 @@ pub fn provided_closure<'a>(claims: impl IntoIterator<Item = &'a Claim>) -> Vec<
     closed.into_iter().collect()
 }
 
-/// What a store provides, at the store itself, from the failures its
-/// committed data survives: `persistence` exactly when surviving a process
-/// restart is guaranteed. A store that declares nothing (`Unknown`) or no
-/// guarantee provides nothing.
+/// What storage provides, at itself, from the failures its committed data
+/// survives: `persistence` exactly when surviving a process restart is
+/// guaranteed. Storage that declares nothing (`Unknown`) or no guarantee
+/// provides nothing.
 pub fn storage_claims(durability: drasi_core_types::interface::StorageDurability) -> Vec<Claim> {
     if !durability.is_volatile() {
         vec![Claim::component(Capability::Persistence)]
     } else {
         Vec::new()
     }
+}
+
+/// The two storage services of a state store: `indexedState` and
+/// `keyValueState`. Every state store provides both, because both are kept
+/// through the one state store interface.
+pub fn state_services() -> [Claim; 2] {
+    [
+        Claim::component(Capability::IndexedState),
+        Claim::component(Capability::KeyValueState),
+    ]
+}
+
+/// What a state store provides, at the store itself: its two storage
+/// services ([`state_services`]) and, from the failures its committed data
+/// survives, `persistence` ([`storage_claims`]).
+pub fn state_store_claims(
+    durability: drasi_core_types::interface::StorageDurability,
+) -> Vec<Claim> {
+    let mut claims = storage_claims(durability);
+    claims.extend(state_services());
+    claims
 }
 
 /// What a connection between a producer's output and a subscriber's input
@@ -808,6 +841,17 @@ impl KindCapabilities {
                 IdentityGrade::Durable,
             )))
             .with_may_provide(Claim::any_output(Capability::Replay))
+            .with_may_provide(Claim::component(Capability::Persistence))
+    }
+
+    /// The lists of a state store kind: every instance provides the two
+    /// storage services ([`state_services`]), and an instance may provide
+    /// `persistence`.
+    pub fn state_store() -> Self {
+        let [indexed, key_value] = state_services();
+        Self::new()
+            .with_provides(indexed)
+            .with_provides(key_value)
             .with_may_provide(Claim::component(Capability::Persistence))
     }
 

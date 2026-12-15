@@ -407,7 +407,8 @@ impl<'d, 'c> Matcher<'d, 'c> {
     /// What each declared store, secret store and identity provider
     /// provides: a secret store `secrets`, an identity provider `identity`, a
     /// store what its kind declares for its configuration (a temporary store
-    /// nothing), an application store what its supplied object declares.
+    /// the same without `persistence`, the `memory` store its two storage
+    /// services), an application store what its supplied object declares.
     fn providers(&mut self) {
         let descriptors = self.context.providers.descriptors();
         for provider in &self.desired.providers {
@@ -418,11 +419,27 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 ResourceRole::IdentityProvider => {
                     Some(InstanceClaims::new().providing(Claim::component(Capability::Identity)))
                 }
-                ResourceRole::StateStore if provider.temporary == Some(true) => Some(
-                    InstanceClaims::new().requiring(Claim::component(Capability::TemporaryStorage)),
-                ),
+                ResourceRole::StateStore if provider.temporary == Some(true) => {
+                    // A temporary store is removed at shutdown: whatever its
+                    // kind provides, it does not provide `persistence`.
+                    let mut provides = self
+                        .store_claims(provider, &descriptors)
+                        .map(|claims| claims.provides)
+                        .unwrap_or_default();
+                    provides.retain(|claim| claim.capability != Capability::Persistence);
+                    Some(
+                        InstanceClaims {
+                            provides,
+                            requires: Vec::new(),
+                        }
+                        .requiring(Claim::component(Capability::TemporaryStorage)),
+                    )
+                }
                 ResourceRole::StateStore if provider.kind == super::MEMORY_STATE_STORE_KIND => {
-                    Some(InstanceClaims::new())
+                    Some(InstanceClaims {
+                        provides: drasi_contracts::state_services().to_vec(),
+                        requires: Vec::new(),
+                    })
                 }
                 ResourceRole::StateStore if is_application_kind(&provider.kind) => self
                     .context
@@ -570,10 +587,24 @@ impl<'d, 'c> Matcher<'d, 'c> {
         let claims = match topology.resource_configurations.get(id) {
             None => Some(Vec::new()),
             Some(entry) => match entry {
-                g::ResourceEntry::MemoryStateStore { .. } => Some(Vec::new()),
+                g::ResourceEntry::MemoryStateStore { .. } => {
+                    Some(drasi_contracts::state_services().to_vec())
+                }
+                // A temporary store provides what its declaration does: its
+                // kind's storage services, without `persistence`.
                 g::ResourceEntry::StateStore {
                     temporary: true, ..
-                } => Some(Vec::new()),
+                } => match self.desired.configuration.resource_origins.get(id) {
+                    Some(crate::management::ResourceOrigin::Provider { name, .. }) => Some(
+                        self.providers
+                            .get(name)
+                            .cloned()
+                            .flatten()
+                            .map(|claims| claims.provides)
+                            .unwrap_or_default(),
+                    ),
+                    _ => Some(Vec::new()),
+                },
                 g::ResourceEntry::StateStore { provider, .. } => {
                     match self.desired.configuration.resource_origins.get(id) {
                         Some(crate::management::ResourceOrigin::Provider { name, .. }) => self

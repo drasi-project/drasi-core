@@ -74,6 +74,8 @@ fn the_default_set_is_closed_and_each_capability_has_one_dimension() {
         (Transactions, Dimension::Connection, "transactions"),
         (RetainedHistory, Dimension::Connection, "retainedHistory"),
         (Persistence, Dimension::Binding, "persistence"),
+        (IndexedState, Dimension::Binding, "indexedState"),
+        (KeyValueState, Dimension::Binding, "keyValueState"),
         (StableComponentIds, Dimension::Scope, "stableComponentIds"),
         (
             ConfigurationPersistence,
@@ -96,13 +98,14 @@ fn the_default_set_is_closed_and_each_capability_has_one_dimension() {
         assert_eq!(capability.dimension(), dimension, "{capability}");
         assert_eq!(capability.to_string(), name);
     }
-    // Exactly one persistence: no failure-mode grades.
+    // Asked of the resource bound to a slot: one persistence, with no
+    // failure-mode grades, and the two storage services of a state store.
     assert_eq!(
         Capability::ALL
-            .iter()
+            .into_iter()
             .filter(|capability| capability.dimension() == Dimension::Binding)
-            .count(),
-        1
+            .collect::<Vec<_>>(),
+        [Persistence, IndexedState, KeyValueState]
     );
 }
 
@@ -113,6 +116,8 @@ fn capabilities_and_claims_round_trip_in_camel_case() {
         (DURABLE, json!({"outputIdentity": "durable"})),
         (VOLATILE, json!({"outputIdentity": "volatile"})),
         (Capability::StableComponentIds, json!("stableComponentIds")),
+        (Capability::IndexedState, json!("indexedState")),
+        (Capability::KeyValueState, json!("keyValueState")),
     ];
     for (capability, value) in cases {
         assert_eq!(serde_json::to_value(capability).unwrap(), value);
@@ -391,6 +396,11 @@ fn a_store_provides_persistence_only_when_it_guarantees_a_restart() {
         ),
     ] {
         assert_eq!(storage_claims(durability), expected, "{durability:?}");
+        // A state store provides its two storage services whatever its
+        // durability.
+        let mut store = expected.clone();
+        store.extend(state_services());
+        assert_eq!(state_store_claims(durability), store, "{durability:?}");
     }
 }
 

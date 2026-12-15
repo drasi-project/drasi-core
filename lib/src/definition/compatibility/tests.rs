@@ -444,6 +444,54 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
     );
 }
 
+/// M1.h: a component requires a storage service of the store bound to its
+/// slot. Every store kind provides both services, so only a store object
+/// the program supplies can lack one.
+#[test]
+fn a_slot_requires_a_storage_service_of_its_store() {
+    let model = "continuousModels:\n  q: {kind: test.continuous-model/indexed";
+    // The memory store, a declared store and a temporary store provide
+    // `indexedState`.
+    accepted(&format!("version: 1\n{model}}}\n"), &host());
+    accepted(
+        &format!("version: 1\n{STORES}{model}, stateStore: main}}\n"),
+        &host(),
+    );
+    accepted(
+        &format!(
+            "version: 1\nstateStores:\n  scratch: {{kind: test.state-store/temporary-indexes, temporary: true}}\n{model}, stateStore: scratch}}\n"
+        ),
+        &host(),
+    );
+    // An application store provides what its object declares.
+    let text = format!(
+        "version: 1\nstateStores:\n  shared: {{kind: drasi.state-store/application}}\n{model}, stateStore: shared}}\n"
+    );
+    let durability = drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART;
+    accepted(
+        &text,
+        &host().with_application_store("shared", drasi_contracts::state_store_claims(durability)),
+    );
+    let key_value = vec![
+        Claim::component(Capability::Persistence),
+        Claim::component(Capability::KeyValueState),
+    ];
+    let message = refused(
+        &text,
+        &host().with_application_store("shared", key_value),
+        "continuousModels.q.stateStore",
+        "M1.h",
+    );
+    assert!(
+        message.contains("`q` requires `indexedState` of its `processing`"),
+        "{message}"
+    );
+    assert!(
+        message.contains("name a store that provides `indexedState`"),
+        "{message}"
+    );
+}
+
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {

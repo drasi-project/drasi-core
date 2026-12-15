@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_contracts::{
-    Capability, ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
+    ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
 };
 use drasi_core::{graph::StateStore, interface::StorageDurability};
 use drasi_plugin_sdk::{
@@ -122,23 +122,22 @@ impl StateStoreFactory for GarnetIndexesFactory {
             CONFIGURATION_VERSION,
             &configuration(),
         )
-        // A store provides `persistence` only when its configuration
-        // declares that the server keeps the data across a restart.
-        .with_kind_capabilities(
-            KindCapabilities::new().with_may_provide(Claim::component(Capability::Persistence)),
-        )
+        // A store provides both storage services, and `persistence` only
+        // when its configuration declares that the server keeps the data
+        // across a restart.
+        .with_kind_capabilities(KindCapabilities::state_store())
     }
 
     fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
         settings(&request.request.configuration).map(|_| ())
     }
 
-    /// A Garnet store provides `persistence` only when its configuration
-    /// declares that the server keeps the data across a restart
-    /// (`durability: processRestart`).
+    /// A Garnet store provides both storage services, and `persistence`
+    /// only when its configuration declares that the server keeps the data
+    /// across a restart (`durability: processRestart`).
     fn declare(&self, configuration: &Value) -> anyhow::Result<Vec<Claim>> {
         let (_, _, durability) = settings(configuration)?;
-        Ok(drasi_contracts::storage_claims(durability))
+        Ok(drasi_contracts::state_store_claims(durability))
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
@@ -152,7 +151,7 @@ impl StateStoreFactory for GarnetIndexesFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{FingerprintChange, InstanceClaims};
+    use drasi_contracts::{Capability, FingerprintChange, InstanceClaims};
     use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
@@ -183,11 +182,22 @@ mod tests {
             .kind_capabilities
             .validate(&metadata.kind_sites())?;
         for (durability, expected, claims) in [
-            (None, StorageDurability::UNKNOWN, Vec::new()),
+            (
+                None,
+                StorageDurability::UNKNOWN,
+                vec![
+                    Claim::component(Capability::IndexedState),
+                    Claim::component(Capability::KeyValueState),
+                ],
+            ),
             (
                 Some("processRestart"),
                 StorageDurability::LOCAL_PROCESS_RESTART,
-                vec![Claim::component(Capability::Persistence)],
+                vec![
+                    Claim::component(Capability::Persistence),
+                    Claim::component(Capability::IndexedState),
+                    Claim::component(Capability::KeyValueState),
+                ],
             ),
         ] {
             let mut configuration = json!({"connectionString": "redis://localhost:6379"});
@@ -196,7 +206,7 @@ mod tests {
             }
             let provider = factory.create(&request(configuration)).await?;
             assert_eq!(provider.durability(), expected);
-            let provided = drasi_contracts::storage_claims(provider.durability());
+            let provided = drasi_contracts::state_store_claims(provider.durability());
             assert_eq!(provided, claims, "{durability:?}");
             metadata.kind_capabilities.admits(
                 &InstanceClaims {

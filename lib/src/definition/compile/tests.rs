@@ -604,6 +604,23 @@ pub(crate) fn factories() -> FactoryRegistry {
         .field("publication", derived("publication"))
         .slot("processing", R::State, 1)
         .declaring(durable_subscriber_lists(), durable_subscriber),
+        // A continuous model that keeps indexed state in the store bound to
+        // its `processing` slot.
+        Fixture::new(
+            "test.continuous-model/indexed",
+            "1",
+            ContinuousModel,
+            vec![data("in", Input), data("out", Output)],
+        )
+        .primaries(Some("in"), Some("out"))
+        .field("volatile", derived("volatile"))
+        .field("publication", derived("publication"))
+        .slot("processing", R::State, 1)
+        .claiming(
+            InstanceClaims::new().requiring(Claim::slot(Capability::IndexedState, "processing")),
+            KindCapabilities::new()
+                .with_requires(Claim::slot(Capability::IndexedState, "processing")),
+        ),
         // A reaction keyed on its producers' identity: exactly once, or at
         // least once.
         Fixture::new(
@@ -818,19 +835,26 @@ pub(crate) fn providers() -> ProviderRegistry {
         configuration_version: 1,
         configuration,
         json_schema: None,
-        kind_capabilities: if volatile {
-            drasi_contracts::KindCapabilities::new()
-        } else {
-            drasi_contracts::KindCapabilities::new().with_may_provide(
+        // Every state store kind provides both storage services.
+        kind_capabilities: match (section, volatile) {
+            (StateStore, false) => drasi_contracts::KindCapabilities::state_store(),
+            (StateStore, true) => {
+                let [indexed, key_value] = drasi_contracts::state_services();
+                drasi_contracts::KindCapabilities::new()
+                    .with_provides(indexed)
+                    .with_provides(key_value)
+            }
+            (_, true) => drasi_contracts::KindCapabilities::new(),
+            (_, false) => drasi_contracts::KindCapabilities::new().with_may_provide(
                 drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence),
-            )
+            ),
         },
         // A store that may persist does, whatever its configuration.
         declare: (!volatile && section == StateStore).then(|| {
             crate::definition::ProviderDeclare::new(|_| {
-                Ok(vec![drasi_contracts::Claim::component(
-                    drasi_contracts::Capability::Persistence,
-                )])
+                Ok(drasi_contracts::state_store_claims(
+                    drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART,
+                ))
             })
         }),
     };
