@@ -249,7 +249,7 @@ pub trait StateStore: Send + Sync {
 
     /// The actual prerequisite of a namespace-only wrapper. This is a declared
     /// ownership link, never a matching path or a shared transaction guarantee.
-    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
+    fn state_store_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         None
     }
 

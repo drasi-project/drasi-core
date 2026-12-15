@@ -148,7 +148,7 @@ impl StateStore for ObservedProvider {
         self.inner.durability()
     }
 
-    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
+    fn state_store_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         Some(&self.inner)
     }
 }

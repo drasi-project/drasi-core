@@ -76,7 +76,7 @@ impl StateStore for HeldProvider {
     fn durability(&self) -> StorageDurability {
         self.inner.durability()
     }
-    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
+    fn state_store_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         Some(&self.inner)
     }
 }

@@ -327,7 +327,7 @@ impl RecoveryTransitionRequired {
                     }
                     let index = matched.ok_or_else(|| anyhow::anyhow!(
                         "delivery owner is outside the declared storage domain"))?;
-                    if let Some(parent) = providers[index].0.provider_dependency().cloned() {
+                    if let Some(parent) = providers[index].0.state_store_dependency().cloned() {
                         let (_, initialized) = providers.iter_mut()
                             .find(|(provider, _)| std::sync::Arc::ptr_eq(provider, &parent))
                             .ok_or_else(|| anyhow::anyhow!(

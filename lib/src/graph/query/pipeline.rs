@@ -110,7 +110,7 @@ impl StateStore for InstanceStateStore {
             .await
     }
 
-    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
+    fn state_store_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         Some(&self.provider)
     }
 

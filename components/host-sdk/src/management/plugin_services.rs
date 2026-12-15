@@ -85,7 +85,7 @@ impl drasi_core::graph::StateStore for DeliveryReactionProvider {
         }
         self.provider.create_indexes(&self.scope, component).await
     }
-    fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::StateStore>> {
+    fn state_store_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::StateStore>> {
         Some(&self.provider)
     }
     fn durability(&self) -> drasi_core::interface::StorageDurability {
