@@ -68,7 +68,7 @@ Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123) |
 | Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149), [taxonomy: plugin names](#cw-173), [taxonomy: documents](#cw-174), [taxonomy: examples and consumers](#cw-175), [storage-service gaps](#cw-176), [`component_type`](#cw-177), [key-value-only store](#cw-178) (deferred) |
 | Open user decisions | [`DrasiError` variants](#cw-160), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159), [resource changes from fingerprints](#cw-180) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103), [plugins against their standards](#cw-179) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -1399,6 +1399,74 @@ and a plugin, or the SDK, does not follow it.
 
 **Done when:** each item is fixed in the plugin, or the standard is changed
 by a decision, and `components/<role>/STANDARD.md` and the code agree.
+
+<a id="cw-180"></a>
+
+### Plan a changed state store, secret store or identity provider from its fingerprints (CW-180)
+
+**Kind:** Improvement. **Area:** Host SDK (resource update planning), Core
+(`lib` update planning), plugin SDK. **Priority:** Medium. **Effort:** Medium.
+
+A changed component is planned from its fingerprints: a `state` change
+rebuilds or resets its data, a `runtime` change builds it again with its
+state kept, and the live object may take any other change in place. A
+changed resource is not planned that way.
+
+- The Host answers "recreate, keep state" for every changed `secretStores`
+  or `identityProviders` entry, whatever setting changed: the resource is
+  built again and the built components that use it are rebuilt with their
+  state kept.
+- The Host has no plan for a changed `stateStores` entry ("owner does not
+  support live entry updates"), so a change to a state store that a built
+  component uses is refused. That includes a setting marked `runtime`, such
+  as RocksDB's `memoryBudgetBytes`, `directIo` and `syncWrites`.
+- DrasiLib accepts a resource update only when its plan is exactly Recreate
+  with Preserve.
+- Every resource factory marks each setting's change class, and the SDK
+  computes fingerprints from the marks
+  (`ProviderFactoryMetadata::fingerprints`). Only each crate's own tests call
+  it, so nothing but those tests holds the marks to what happens.
+
+**Decided (15 December 2026):** plan resource changes from their
+fingerprints, as components are, rather than drop the marks from resource
+settings.
+
+**Evidence:** `HostManagementResources::plan_update`
+(`components/host-sdk/src/management.rs`); the resource-update check in
+`lib/src/management/runtime/update_planning.rs` ("resource owner updates
+require Recreate with Preserve"); `ProviderFactoryMetadata::fingerprints`
+(`components/plugin-sdk/src/metadata.rs`); the marks in
+`components/indexes/rocksdb/src/provider/factory.rs`,
+`components/indexes/garnet/src/provider/factory.rs` and
+`components/secret_stores/file/src/lib.rs`.
+
+**What remains:**
+
+- Compute a resource's fingerprints when its entry is accepted and keep them
+  with the entry, as a component's record keeps its own.
+- Plan a changed entry from the change of its fingerprints. For a state
+  store, a `runtime` change builds the store again with its data kept and
+  rebuilds its users with their state kept; a `state` change means the stored
+  data no longer applies, which stays a change of the recovery domain and
+  needs `retire`. For a secret store or an identity provider, which keep no
+  state, a `state` or `runtime` change rebuilds it as today.
+- Decide what a change that moves neither fingerprint does. A component's
+  live object can take such a change in place; a resource has no operation
+  for that today, so either add one or build the resource again.
+- The state store, secret store and identity provider standards
+  (`components/indexes/STANDARD.md`, `components/secret_stores/STANDARD.md`,
+  `components/identity/STANDARD.md`) say that no host reads a resource's
+  fingerprints. Replace that statement with the plan.
+
+**Related:** [CW-165](#cw-165) (a changed secret behind an unchanged
+reference) and [Source X-04](#source-x-04) (update planning for real plugin
+changes).
+
+**Done when:** changing a `runtime` setting of a state store on a running
+instance rebuilds the store and its users with their data kept; a `state`
+change of a state store is refused unless the request retires the domain; a
+changed secret store or identity provider is planned from its fingerprints;
+each case has a Host SDK test; and the three standards describe it.
 
 <a id="cw-150"></a>
 
