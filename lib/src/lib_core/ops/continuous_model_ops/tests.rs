@@ -425,20 +425,13 @@ async fn every_kind_of_continuous_model_shares_one_collection() {
         .get_continuous_model_info_by_name(&name("q1"))
         .await
         .unwrap();
-    assert_eq!(
-        query.semantic_kind,
-        crate::ComponentSemanticKind::ContinuousQuery
-    );
+    assert_eq!(query.kind, crate::graph::TEST_QUERY);
     let model = core
         .get_continuous_model_info_by_id(handle.id())
         .await
         .unwrap();
     assert_eq!(
-        model.semantic_kind,
-        crate::ComponentSemanticKind::ContinuousModel
-    );
-    assert_eq!(
-        model.model_type,
+        model.kind,
         "drasi.continuous-model/transactional-middleware"
     );
     assert_eq!(

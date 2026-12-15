@@ -373,7 +373,7 @@ mod tests {
         encode_telemetry, PluginRootSampling, TelemetryAttribute, TelemetryScope,
         TelemetrySpanStatus, TraceContext,
     };
-    use drasi_contracts::{ComponentRole, ComponentSemanticKind};
+    use drasi_contracts::ComponentRole;
 
     #[derive(Debug)]
     struct Processor {
@@ -440,7 +440,6 @@ mod tests {
                 .component(
                     crate::test_fixtures::named_component_id("component"),
                     ComponentRole::Service,
-                    ComponentSemanticKind::Service,
                 ),
             generation: 1,
             plugin_kind: "test".into(),

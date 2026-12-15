@@ -66,8 +66,7 @@ fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> R
     let mut topology = drasi_lib::management::DesiredInstance::default().topology;
     let id = fixture_support::component_id(77);
     let secret = ResourceId::try_new("secrets")?;
-    let descriptor = ComponentDescriptor::try_new(id.clone(), Vec::new())?
-        .with_semantic_kind(ComponentSemanticKind::Source);
+    let descriptor = ComponentDescriptor::try_new(id.clone(), Vec::new())?;
     topology.components.push(DesiredComponent {
         name: ComponentName::try_new("source")?,
         descriptor: descriptor.clone(),

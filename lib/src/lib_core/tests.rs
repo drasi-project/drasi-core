@@ -147,7 +147,6 @@ mod snapshot_tests {
         fn new(
             kind: &str,
             port: crate::graph::PortDescriptor,
-            semantic: crate::graph::ComponentSemanticKind,
             properties: serde_json::Value,
         ) -> Self {
             let descriptor = crate::graph::ComponentDescriptor::try_new(
@@ -155,7 +154,6 @@ mod snapshot_tests {
                 vec![port],
             )
             .expect("component descriptor")
-            .with_semantic_kind(semantic)
             .with_plugin_identity(drasi_contracts::PluginIdentity {
                 id: kind.into(),
                 version: "1.0.0".into(),
@@ -214,7 +212,6 @@ mod snapshot_tests {
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             ),
-            crate::graph::ComponentSemanticKind::Source,
             properties,
         );
         let id = source.descriptor.id().clone();
@@ -251,7 +248,6 @@ mod snapshot_tests {
                 QueryChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             ),
-            crate::graph::ComponentSemanticKind::Reaction,
             properties,
         );
         let input = crate::graph::Endpoint::new(reaction.descriptor.id().clone(), port);
@@ -349,7 +345,7 @@ mod snapshot_tests {
             &pg_source.id,
             core.component_by_name(&pg_source.name).unwrap().id()
         );
-        assert_eq!(pg_source.source_type, "test-postgres");
+        assert_eq!(pg_source.kind, "test-postgres");
         assert!(!pg_source.auto_start);
         assert_eq!(
             pg_source.properties.get("host"),
@@ -411,7 +407,7 @@ mod snapshot_tests {
             .find(|r| r.name.as_str() == "http-reaction")
             .expect("http-reaction should be in snapshot");
 
-        assert_eq!(reaction.reaction_type, "test-http");
+        assert_eq!(reaction.kind, "test-http");
         assert_eq!(
             reaction.inputs,
             vec![crate::config::ComponentReference::by_id(

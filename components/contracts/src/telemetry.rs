@@ -35,7 +35,7 @@ pub use records::*;
 pub use registration::*;
 pub use scoped_metrics::*;
 
-use crate::{ComponentId, ComponentRole, ComponentSemanticKind};
+use crate::{ComponentId, ComponentRole};
 use std::{str::FromStr, sync::Arc};
 
 /// A telemetry configuration, registration or record error.
@@ -570,13 +570,73 @@ impl ResolvedTelemetry {
     }
 }
 
+/// The `component_kind` metric label of a component without a kind: one a
+/// program built without a factory.
+pub const NO_KIND_LABEL: &str = "none";
+
+/// A component as telemetry identifies it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScopedComponent {
+    /// The component.
+    pub id: ComponentId,
+    /// The component's role.
+    pub role: ComponentRole,
+    /// The component's kind, `<publisher>.<role>/<name>`; `None` for a
+    /// component a program built without a factory.
+    pub kind: Option<Arc<str>>,
+    /// Whether the component is a Continuous Query.
+    pub continuous_query: bool,
+}
+
+impl ScopedComponent {
+    /// Returns a component of `role` without a kind.
+    pub fn new(id: ComponentId, role: ComponentRole) -> Self {
+        Self {
+            id,
+            role,
+            kind: None,
+            continuous_query: false,
+        }
+    }
+
+    /// Returns the component a descriptor and its kind describe. It is a
+    /// Continuous Query only when it is a continuous model whose descriptor
+    /// says so.
+    pub fn described(
+        role: ComponentRole,
+        descriptor: &crate::ComponentDescriptor,
+        kind: Option<&str>,
+    ) -> Self {
+        Self {
+            id: descriptor.id().clone(),
+            role,
+            kind: kind.map(Arc::from),
+            continuous_query: role == ComponentRole::ContinuousModel
+                && descriptor.is_continuous_query(),
+        }
+    }
+
+    /// Returns the component with its kind.
+    pub fn with_kind(mut self, kind: impl Into<Arc<str>>) -> Self {
+        self.kind = Some(kind.into());
+        self
+    }
+
+    /// Returns the component as a Continuous Query.
+    pub fn as_continuous_query(mut self) -> Self {
+        self.continuous_query = true;
+        self
+    }
+}
+
 /// The DrasiLib instance, graph and optional component telemetry belongs to.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "TelemetryScopeRecord")]
 pub struct TelemetryScope {
     instance_id: Arc<str>,
     graph_id: Arc<str>,
-    component: Option<(ComponentId, ComponentRole, ComponentSemanticKind)>,
+    component: Option<ScopedComponent>,
 }
 
 #[derive(serde::Deserialize)]
@@ -584,7 +644,7 @@ pub struct TelemetryScope {
 struct TelemetryScopeRecord {
     instance_id: Arc<str>,
     graph_id: Arc<str>,
-    component: Option<(ComponentId, ComponentRole, ComponentSemanticKind)>,
+    component: Option<ScopedComponent>,
 }
 
 impl TryFrom<TelemetryScopeRecord> for TelemetryScope {
@@ -593,7 +653,7 @@ impl TryFrom<TelemetryScopeRecord> for TelemetryScope {
     fn try_from(value: TelemetryScopeRecord) -> Result<Self> {
         let scope = Self::graph(value.instance_id, value.graph_id)?;
         Ok(match value.component {
-            Some((id, role, kind)) => scope.component(id, role, kind),
+            Some(component) => scope.scoped(component),
             None => scope,
         })
     }
@@ -620,18 +680,38 @@ impl TelemetryScope {
         })
     }
 
-    /// Returns this scope narrowed to a component.
-    pub fn component(
-        &self,
-        id: ComponentId,
-        role: ComponentRole,
-        kind: ComponentSemanticKind,
-    ) -> Self {
+    /// Returns this scope narrowed to a component of `role`. Add its kind
+    /// with [`Self::with_kind`] and mark a Continuous Query with
+    /// [`Self::as_continuous_query`].
+    pub fn component(&self, id: ComponentId, role: ComponentRole) -> Self {
+        self.scoped(ScopedComponent::new(id, role))
+    }
+
+    /// Returns this scope narrowed to `component`.
+    pub fn scoped(&self, component: ScopedComponent) -> Self {
         Self {
             instance_id: self.instance_id.clone(),
             graph_id: self.graph_id.clone(),
-            component: Some((id, role, kind)),
+            component: Some(component),
         }
+    }
+
+    /// Returns a component scope with the component's kind; a graph scope is
+    /// returned unchanged.
+    pub fn with_kind(mut self, kind: impl Into<Arc<str>>) -> Self {
+        if let Some(component) = &mut self.component {
+            component.kind = Some(kind.into());
+        }
+        self
+    }
+
+    /// Returns a component scope with the component marked a Continuous
+    /// Query; a graph scope is returned unchanged.
+    pub fn as_continuous_query(mut self) -> Self {
+        if let Some(component) = &mut self.component {
+            component.continuous_query = true;
+        }
+        self
     }
 
     /// Returns the DrasiLib instance identifier.
@@ -646,30 +726,50 @@ impl TelemetryScope {
 
     /// Returns the component, for a component scope.
     pub fn component_id(&self) -> Option<&ComponentId> {
-        self.component.as_ref().map(|(id, _, _)| id)
+        self.component.as_ref().map(|component| &component.id)
     }
 
-    /// Returns the component's execution role, for a component scope.
+    /// Returns the component's role, for a component scope.
     pub fn role(&self) -> Option<ComponentRole> {
-        self.component.as_ref().map(|(_, role, _)| *role)
+        self.component.as_ref().map(|component| component.role)
     }
 
-    /// Returns the component's kind, for a component scope.
-    pub fn semantic_kind(&self) -> Option<ComponentSemanticKind> {
-        self.component.as_ref().map(|(_, _, kind)| *kind)
+    /// Returns the component's kind, for a component scope whose component
+    /// has one.
+    pub fn kind(&self) -> Option<&str> {
+        self.component
+            .as_ref()
+            .and_then(|component| component.kind.as_deref())
     }
 
-    /// Returns the scope as metric labels: `instance_id`, `graph_id` and, for a
-    /// component, `component_id` and `component_kind`.
+    /// Whether this is the scope of a Continuous Query.
+    pub fn is_continuous_query(&self) -> bool {
+        self.component
+            .as_ref()
+            .is_some_and(|component| component.continuous_query)
+    }
+
+    /// Returns the component of a component scope.
+    pub fn scoped_component(&self) -> Option<&ScopedComponent> {
+        self.component.as_ref()
+    }
+
+    /// Returns the scope as metric labels: `instance_id`, `graph_id` and, for
+    /// a component, `component_id`, `component_role` and `component_kind`
+    /// ([`NO_KIND_LABEL`] for a component without a kind, because a label
+    /// value cannot be empty).
     pub fn labels(&self) -> Vec<(String, String)> {
         let mut labels = vec![
             ("instance_id".into(), self.instance_id.to_string()),
             ("graph_id".into(), self.graph_id.to_string()),
         ];
-        if let Some((id, _, kind)) = &self.component {
-            let kind = kind.as_str();
-            labels.push(("component_id".into(), id.to_string()));
-            labels.push(("component_kind".into(), kind.into()));
+        if let Some(component) = &self.component {
+            labels.push(("component_id".into(), component.id.to_string()));
+            labels.push(("component_role".into(), component.role.as_str().into()));
+            labels.push((
+                "component_kind".into(),
+                component.kind.as_deref().unwrap_or(NO_KIND_LABEL).into(),
+            ));
         }
         labels
     }

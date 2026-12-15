@@ -95,11 +95,9 @@ impl RuntimePluginTelemetry {
     }
 
     fn query_owner(&self) -> Result<Arc<ComponentObservations>> {
-        if self.config.scope.semantic_kind()
-            != Some(drasi_contracts::ComponentSemanticKind::ContinuousQuery)
-        {
+        if !self.config.scope.is_continuous_query() {
             return Err(TelemetryError::Unsupported(
-                "query observations outside semantic Query scope",
+                "query observations outside a Continuous Query's scope",
             ));
         }
         if !self.lifetime.is_active()? {
@@ -146,8 +144,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         self.spans.is_some()
     }
     fn supports_query_observations(&self) -> bool {
-        self.config.scope.semantic_kind()
-            == Some(drasi_contracts::ComponentSemanticKind::ContinuousQuery)
+        self.config.scope.is_continuous_query()
             && self.owner.upgrade().is_some_and(|owner| {
                 [
                     "query.evaluate",
@@ -239,12 +236,9 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
                     .component_id()
                     .ok_or_else(|| TelemetryError::Invalid("log needs component identity".into()))?
                     .clone(),
-                drasi_contracts::ComponentSemanticKind::declared_or_role(
-                    scope.role().ok_or_else(|| {
-                        TelemetryError::Invalid("log needs component role".into())
-                    })?,
-                    scope.semantic_kind(),
-                ),
+                scope
+                    .role()
+                    .ok_or_else(|| TelemetryError::Invalid("log needs component role".into()))?,
             );
             let seconds = i64::try_from(record.time_unix_ns / 1_000_000_000)
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
@@ -309,7 +303,7 @@ mod tests {
 
     #[test]
     fn query_boundaries_reject_non_query_identity_and_validate_disabled_requests() {
-        use drasi_contracts::{ComponentRole, ComponentSemanticKind};
+        use drasi_contracts::ComponentRole;
         for (profile, enabled) in [
             (TelemetryProfile::Off, false),
             (TelemetryProfile::Off, true),
@@ -325,25 +319,30 @@ mod tests {
             .with_instance_id("instance")
             .resolve("graph", None)
             .unwrap();
-            for kind in
-                [ComponentSemanticKind::ContinuousQuery, ComponentSemanticKind::ContinuousModel]
-            {
-                let id = crate::test_fixtures::named_component_id(kind.as_str());
-                let owner = graph
-                    .observations(id.clone(), ComponentRole::ContinuousModel, kind, 1)
-                    .unwrap();
+            for continuous_query in [true, false] {
+                let id = crate::test_fixtures::named_component_id(if continuous_query {
+                    "continuousQuery"
+                } else {
+                    "continuousModel"
+                });
+                let mut component =
+                    crate::observability::ScopedComponent::new(id, ComponentRole::ContinuousModel);
+                if continuous_query {
+                    component = component.as_continuous_query();
+                }
+                let owner = graph.observations(component.clone(), 1).unwrap();
                 let binding = bind(
                     &owner,
                     TelemetryScope::graph("instance", "graph")
                         .unwrap()
-                        .component(id, ComponentRole::ContinuousModel, kind),
+                        .scoped(component),
                     "plugin",
                     None,
                 )
                 .unwrap();
                 assert_eq!(
                     binding.supports_query_observations(),
-                    active && kind == ComponentSemanticKind::ContinuousQuery
+                    active && continuous_query
                 );
                 let mut request = QueryObservationRequest {
                     kind: QueryObservationKind::Transaction,
@@ -352,7 +351,7 @@ mod tests {
                     change_count: None,
                 };
                 let result = binding.begin_query_observation(&request);
-                if kind == ComponentSemanticKind::ContinuousQuery {
+                if continuous_query {
                     assert_eq!(result.unwrap().is_some(), active);
                 } else {
                     assert!(matches!(result, Err(TelemetryError::Unsupported(_))));

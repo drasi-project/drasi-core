@@ -203,9 +203,8 @@ fn state_name(value: impl serde::Serialize) -> serde_json::Value {
 /// It reads coherent graph state publications and
 /// converges to the latest state; callers needing every transition use history().
 /// Raw configuration, secrets, failure messages and handles are not emitted.
-/// Component `kind` is the semantic category; `role` remains its execution role.
-/// Semantic kind comes from explicit descriptor metadata, otherwise the execution
-/// role. No adapter implementation name or configuration field is interpreted.
+/// Component `role` is its role and `kind` its kind (`<publisher>.<role>/<name>`),
+/// absent for a component a program built without a factory.
 /// Plugin nodes use authoritative host observations, then explicit factory or
 /// descriptor provenance; repeated provenance counts a dependent component once.
 /// Version-specific `Plugin` nodes retain their existing keys and
@@ -334,7 +333,7 @@ impl TopologySource {
                     elements.insert(key.clone(), self.node(&key, "Component", serde_json::json!({
                         "id": node.descriptor.id().as_str(), "name": node.name.as_str(),
                         "role": state_name(node.role),
-                        "kind": state_name(component.kind),
+                        "kind": component.kind.as_deref(),
                         "construction": construction,
                         "implementation": implementation.map(|identity| identity.name.as_ref()),
                         "implementationVersion": implementation.map(|identity| identity.version.as_ref()),

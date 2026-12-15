@@ -210,15 +210,19 @@ impl Operations {
             .collect();
         let node = graph.nodes[index].clone();
         let generation = slot.generation;
+        let scoped = crate::observability::ScopedComponent::described(
+            node.role,
+            &node.descriptor,
+            graph
+                .snapshot
+                .specifications
+                .get(&slot.id)
+                .map(|specification| specification.implementation.name.as_ref()),
+        );
         let observations = graph
             .observability
             .telemetry
-            .observations(
-                node.descriptor.id().clone(),
-                node.role,
-                drasi_contracts::ComponentSemanticKind::for_component(node.role, &node.descriptor),
-                generation.0,
-            )
+            .observations(scoped.clone(), generation.0)
             .map_err(|error| component_error(&node, "bind operation telemetry", error.into()))?;
         if let Some(specification) = graph.snapshot.specifications.get(&slot.id) {
             observations
@@ -257,14 +261,7 @@ impl Operations {
         .then(|| {
             Box::new(crate::observability::RuntimeObservability {
                 logging: graph.observability.logging.clone(),
-                telemetry: graph.observability.telemetry.component(
-                    node.descriptor.id().clone(),
-                    node.role,
-                    drasi_contracts::ComponentSemanticKind::for_component(
-                        node.role,
-                        &node.descriptor,
-                    ),
-                ),
+                telemetry: graph.observability.telemetry.component(scoped.clone()),
             })
         });
         let output_catalogue = crate::graph::OutputCatalogue::from_publications(
@@ -331,8 +328,7 @@ impl Operations {
         let span = tracing::info_span!("graph_component",
             instance_id = %graph.execution_scope,
             component_id = %node.descriptor.id(),
-            component_type = crate::graph::ComponentSemanticKind::declared_or_role(
-                node.role, node.descriptor.semantic_kind()).as_str(),
+            component_role = node.role.as_str(),
             generation = generation.0);
         let execution_scope = crate::observability::ExecutionScope::new(
             self.lifecycle_contexts
@@ -346,11 +342,7 @@ impl Operations {
                 graph.snapshot.id.clone(),
             )
             .map_err(|error| component_error(&node, "bind execution scope", error.into()))?
-            .component(
-                node.descriptor.id().clone(),
-                node.role,
-                drasi_contracts::ComponentSemanticKind::for_component(node.role, &node.descriptor),
-            ),
+            .scoped(scoped.clone()),
             generation.0,
         )
         .with_adapter(graph.observability.telemetry.context_adapter().cloned())
@@ -371,14 +363,7 @@ impl Operations {
                         graph.snapshot.id.clone(),
                     )
                     .map_err(|error| component_error(&node, "bind plugin scope", error.into()))?
-                    .component(
-                        node.descriptor.id().clone(),
-                        node.role,
-                        drasi_contracts::ComponentSemanticKind::for_component(
-                            node.role,
-                            &node.descriptor,
-                        ),
-                    ),
+                    .scoped(scoped),
                     generation.0,
                     "component",
                     graph.observability.logging.clone(),

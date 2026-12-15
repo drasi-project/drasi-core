@@ -223,10 +223,10 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     Ok(())
 }
 
-struct PluginService(ComponentDescriptor);
+struct PluginReaction(ComponentDescriptor);
 
 #[async_trait]
-impl Component for PluginService {
+impl Component for PluginReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -243,9 +243,12 @@ impl Component for PluginService {
 }
 
 #[async_trait]
-impl Service for PluginService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
+impl Reaction for PluginReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
+    }
+    async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 
@@ -268,11 +271,18 @@ impl ComponentFactory for PluginComponentFactory {
         _: drasi_lib::graph::ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
         Ok(ComponentSpecification {
-            // A public reaction, so the component management API can remove it.
-            descriptor: ComponentDescriptor::try_new(id, vec![])?
-                .with_semantic_kind(ComponentSemanticKind::Reaction),
-            role: ComponentRole::Service,
-            completion: None,
+            // A reaction, so the component management API can remove it.
+            descriptor: ComponentDescriptor::try_new(
+                id,
+                vec![PortDescriptor::new(
+                    PortId::try_new("in")?,
+                    PortDirection::Input,
+                    GraphChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )?,
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: self.0.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -286,7 +296,7 @@ impl ComponentFactory for PluginComponentFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::service(Box::new(PluginService(
+        Ok(ConstructedComponent::reaction(Box::new(PluginReaction(
             context.specification.descriptor.clone(),
         ))))
     }
@@ -356,8 +366,8 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
 async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let factory = Arc::new(PluginComponentFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("identity.service/plugin", "1")?,
-        role: ComponentRole::Service,
+        implementation: ImplementationIdentity::try_new("identity.reaction/plugin", "1")?,
+        role: ComponentRole::Reaction,
         configuration_version: 1,
         configuration: ConfigurationSchema {
             fields: BTreeMap::new(),
@@ -377,7 +387,7 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         0,
         "create",
         ComponentDefinition {
-            section: drasi_lib::definition::RoleSection::Services,
+            section: drasi_lib::definition::RoleSection::Reactions,
             name: name("subscriber"),
             entry: drasi_lib::definition::ComponentEntry {
                 kind: factory.0.implementation.name.to_string(),

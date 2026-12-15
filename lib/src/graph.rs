@@ -299,10 +299,9 @@ pub use drasi_contracts::{QueryIdentityError, QueryRecoveryIdentity};
 #[cfg(test)]
 use drasi_query_common::query_output;
 pub use inspection::entities::{
-    ComponentEntity, ComponentEntityConstruction, ComponentSemanticKind, GraphEntity,
-    GraphEntityId, GraphEntityKind, GraphEntityLink, GraphEntityLinkKind, GraphTopology,
-    PipeEntity, PipeRepresentation, PluginEntity, PluginFamilyEntity, ResourceEntity,
-    SubscriptionPipeEntity,
+    ComponentEntity, ComponentEntityConstruction, GraphEntity, GraphEntityId, GraphEntityKind,
+    GraphEntityLink, GraphEntityLinkKind, GraphTopology, PipeEntity, PipeRepresentation,
+    PluginEntity, PluginFamilyEntity, ResourceEntity, SubscriptionPipeEntity,
 };
 pub use inspection::inventory::{
     GraphInventory, GraphScope, GraphScopeOwner, GraphScopeSnapshot, ScopedGraphEntityId,

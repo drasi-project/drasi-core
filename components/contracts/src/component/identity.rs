@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::{data::validate_identifier, ComponentDescriptor};
+use crate::data::validate_identifier;
 use std::sync::Arc;
 
 /// The plugin package an implementation comes from.
@@ -84,11 +84,9 @@ impl ImplementationIdentity {
 
 /// A component's execution role: its port shape and lifecycle contract.
 ///
-/// Continuous Queries execute as [`ComponentRole::ContinuousModel`] and
-/// declare [`ComponentSemanticKind::ContinuousQuery`] on their descriptor. A source that
-/// consumes upstream changes or a reaction that emits results uses that
-/// same input/output execution contract with its own semantic kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// A Continuous Query is a [`ComponentRole::ContinuousModel`] whose
+/// descriptor says so ([`crate::ComponentDescriptor::as_continuous_query`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComponentRole {
@@ -107,6 +105,22 @@ pub enum ComponentRole {
 }
 
 impl ComponentRole {
+    /// Every graph component role.
+    pub const ALL: [Self; 5] = [
+        Self::Source,
+        Self::ContinuousModel,
+        Self::Reaction,
+        Self::Service,
+        Self::BootstrapProvider,
+    ];
+
+    /// Parses [`Self::as_str`]'s spelling, ignoring ASCII case.
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|role| role.as_str().eq_ignore_ascii_case(value))
+    }
+
     /// Returns the role's name.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -116,78 +130,5 @@ impl ComponentRole {
             Self::Service => "service",
             Self::BootstrapProvider => "bootstrapProvider",
         }
-    }
-}
-
-/// A component's public kind, separate from its port/lifecycle execution
-/// role.
-///
-/// This is the one kind DrasiLib reports in events, logs, inspection and
-/// its graph view. A descriptor may declare it through
-/// [`ComponentDescriptor::with_semantic_kind`]; otherwise it follows the role.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ComponentSemanticKind {
-    /// A source.
-    Source,
-    /// A continuous model.
-    ContinuousModel,
-    /// A Continuous Query; it executes as a [`ComponentRole::ContinuousModel`].
-    ContinuousQuery,
-    /// A reaction.
-    Reaction,
-    /// A service.
-    Service,
-    /// A bootstrap provider.
-    BootstrapProvider,
-}
-
-impl From<ComponentRole> for ComponentSemanticKind {
-    fn from(role: ComponentRole) -> Self {
-        match role {
-            ComponentRole::Source => Self::Source,
-            ComponentRole::ContinuousModel => Self::ContinuousModel,
-            ComponentRole::Reaction => Self::Reaction,
-            ComponentRole::Service => Self::Service,
-            ComponentRole::BootstrapProvider => Self::BootstrapProvider,
-        }
-    }
-}
-
-impl ComponentSemanticKind {
-    /// Returns the kind's name.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Source => "source",
-            Self::ContinuousModel => "continuousModel",
-            Self::ContinuousQuery => "continuousQuery",
-            Self::Reaction => "reaction",
-            Self::Service => "service",
-            Self::BootstrapProvider => "bootstrapProvider",
-        }
-    }
-
-    /// Parses [`Self::as_str`]'s spelling, ignoring ASCII case.
-    pub fn parse(value: &str) -> Option<Self> {
-        [
-            Self::Source,
-            Self::ContinuousModel,
-            Self::ContinuousQuery,
-            Self::Reaction,
-            Self::Service,
-            Self::BootstrapProvider,
-        ]
-        .into_iter()
-        .find(|kind| kind.as_str().eq_ignore_ascii_case(value))
-    }
-
-    /// Returns the declared kind, or the role's kind when none is declared.
-    pub fn declared_or_role(role: ComponentRole, declared: Option<Self>) -> Self {
-        declared.unwrap_or_else(|| role.into())
-    }
-
-    /// Returns the kind a descriptor declares, or the role's kind.
-    pub fn for_component(role: ComponentRole, descriptor: &ComponentDescriptor) -> Self {
-        Self::declared_or_role(role, descriptor.semantic_kind())
     }
 }

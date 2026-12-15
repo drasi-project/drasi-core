@@ -197,7 +197,7 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
-    /// println!("Reaction type: {}", reaction_info.reaction_type);
+    /// println!("Reaction kind: {}", reaction_info.kind);
     /// println!("Status: {:?}", reaction_info.status);
     /// println!("Inputs: {:?}", reaction_info.inputs);
     /// # Ok(())
@@ -331,7 +331,7 @@ impl DrasiLib {
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let mut events = core.all_events().await?;
     /// while let Some(event) = events.next().await {
-    ///     println!("{} ({:?}): {:?}", event.component_id, event.semantic_kind, event.status);
+    ///     println!("{} ({:?}): {:?}", event.component_id, event.role, event.status);
     /// }
     /// # Ok(())
     /// # }

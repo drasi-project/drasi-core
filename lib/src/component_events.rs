@@ -3,9 +3,10 @@
 
 //! Component lifecycle status and the events that report its changes.
 
-use drasi_contracts::ComponentSemanticKind;
+use drasi_contracts::ComponentRole;
 use drasi_core_types::ComponentId;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use tokio::sync::broadcast;
 
 /// The lifecycle status of a component, as DrasiLib reports it.
@@ -145,8 +146,12 @@ pub enum ComponentStatus {
 pub struct ComponentEvent {
     /// The component's UUID.
     pub component_id: ComponentId,
-    /// The component's public kind.
-    pub semantic_kind: ComponentSemanticKind,
+    /// The component's role.
+    pub role: ComponentRole,
+    /// The component's kind, `<publisher>.<role>/<name>`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default)]
+    pub kind: Option<Arc<str>>,
     /// The component's new status.
     pub status: ComponentStatus,
     /// When the graph published the change.

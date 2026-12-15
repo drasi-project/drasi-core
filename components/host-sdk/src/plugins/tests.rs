@@ -1258,7 +1258,7 @@ async fn host_graph_factories_and_control_progress_while_data_is_pending() {
 fn strict_metadata_roles_versions_schema_and_required_fields() {
     let plugin = plugin();
     let mut metadata = plugin.metadata().clone();
-    metadata.factories[0].capabilities.semantic_kind = Some(ComponentSemanticKind::ContinuousQuery);
+    metadata.factories[0].capabilities.continuous_query = true;
     assert_ne!(metadata.factories[0].role, ComponentRole::ContinuousModel);
     assert!(metadata.validate().is_err());
     let mut json = serde_json::to_value(plugin.metadata()).unwrap();
@@ -1272,12 +1272,11 @@ fn strict_metadata_roles_versions_schema_and_required_fields() {
             factory.role == ComponentRole::ContinuousModel && !factory.capabilities.transactional
         })
         .expect("fixture continuous model factory");
-    model.capabilities.semantic_kind = Some(ComponentSemanticKind::ContinuousQuery);
+    model.capabilities.continuous_query = true;
     model.capabilities.output_progress = Some(OutputProgress::Origin);
-    assert_eq!(
-        model.semantic_kind(),
-        ComponentSemanticKind::ContinuousQuery,
-        "a continuous model may declare continuous-query semantics"
+    assert!(
+        model.is_continuous_query(),
+        "a continuous model may declare itself a Continuous Query"
     );
     let id = ComponentId::try_new("ab0805ae-3611-5039-b178-9fe3a3348ed2").unwrap();
     let descriptor = model.descriptor(id.clone()).unwrap();

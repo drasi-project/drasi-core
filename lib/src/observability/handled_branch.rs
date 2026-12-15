@@ -145,8 +145,9 @@ impl GraphTelemetry {
                 required_rows: envelope.changes().operations().len(),
             };
             if let Some(inherited) = context.handled_output() {
-                if self.scope().and_then(super::TelemetryScope::semantic_kind)
-                    != Some(drasi_contracts::ComponentSemanticKind::ContinuousQuery)
+                if !self
+                    .scope()
+                    .is_some_and(super::TelemetryScope::is_continuous_query)
                 {
                     anyhow::ensure!(
                         inherited == &output,

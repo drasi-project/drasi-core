@@ -136,8 +136,7 @@ impl ComponentFactory for TestSourceFactory {
                     GraphChangeCodec::schema().descriptor().clone(),
                     PipeRequirements::default(),
                 )],
-            )?
-            .with_semantic_kind(ComponentSemanticKind::Source),
+            )?,
             role: ComponentRole::Source,
             completion: None,
             implementation: self.descriptor.implementation.clone(),

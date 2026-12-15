@@ -171,10 +171,9 @@ impl Compiler<'_, '_> {
             }),
             super::RoleSection::Services => Ok(Vec::new()),
         };
-        let kind = g::ComponentSemanticKind::from(member.section.role());
         match ports.and_then(|ports| g::ComponentDescriptor::try_new(id, ports)) {
             Ok(descriptor) => {
-                self.members[index].descriptor = Some(descriptor.with_semantic_kind(kind));
+                self.members[index].descriptor = Some(descriptor);
             }
             Err(error) => {
                 let location = member.location.clone();
@@ -781,7 +780,6 @@ impl Compiler<'_, '_> {
             let Some(id) = member.id.clone() else {
                 continue;
             };
-            let kind = g::ComponentSemanticKind::from(member.section.role());
             let ports = member
                 .ports()
                 .iter()
@@ -809,7 +807,7 @@ impl Compiler<'_, '_> {
             if let Ok(descriptor) =
                 ports.and_then(|ports| Ok(g::ComponentDescriptor::try_new(id, ports)?))
             {
-                self.members[index].descriptor = Some(descriptor.with_semantic_kind(kind));
+                self.members[index].descriptor = Some(descriptor);
             }
         }
     }

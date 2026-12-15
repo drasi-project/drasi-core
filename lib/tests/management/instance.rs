@@ -239,10 +239,7 @@ async fn instance_lifecycle() {
     let graph_source_name =
         drasi_core_types::ComponentName::try_new("plugin-source").expect("fixture component name");
     let (_, mut logs) = drasi
-        .subscribe_component_logs_by_name(
-            drasi_lib::ComponentSemanticKind::Source,
-            &graph_source_name,
-        )
+        .subscribe_component_logs_by_name(drasi_lib::ComponentRole::Source, &graph_source_name)
         .await
         .expect("scoped logs");
     drasi
@@ -372,7 +369,7 @@ impl Service for RoleLogger {
 
 async fn role_logs(instance_id: &str) {
     use drasi_lib::observability::{get_or_init_global_registry, ComponentLogKey};
-    use drasi_lib::ComponentSemanticKind;
+    use drasi_lib::ComponentRole;
 
     let batch = ComponentBatch::builder()
         .source(
@@ -402,20 +399,17 @@ async fn role_logs(instance_id: &str) {
                     &["in"],
                     &["out"],
                 )
-                .with_semantic_kind(ComponentSemanticKind::ContinuousQuery),
+                .as_continuous_query(),
             )),
         )
         .reaction(
             ComponentName::try_new("reaction").unwrap(),
-            Box::new(RoleLogger(
-                descriptor(
-                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                        .expect("fixture UUID"),
-                    &["in"],
-                    &[],
-                )
-                .with_semantic_kind(ComponentSemanticKind::Reaction),
-            )),
+            Box::new(RoleLogger(descriptor(
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+                    .expect("fixture UUID"),
+                &["in"],
+                &[],
+            ))),
         )
         .service(
             ComponentName::try_new("service").unwrap(),
@@ -488,11 +482,12 @@ async fn role_logs(instance_id: &str) {
         .await
         .unwrap();
     let categories = [
-        ("source", ComponentSemanticKind::Source),
-        ("model", ComponentSemanticKind::ContinuousModel),
-        ("query", ComponentSemanticKind::ContinuousQuery),
-        ("reaction", ComponentSemanticKind::Reaction),
-        ("service", ComponentSemanticKind::Service),
+        ("source", ComponentRole::Source),
+        ("model", ComponentRole::ContinuousModel),
+        // A Continuous Query's logs are kept under its role.
+        ("query", ComponentRole::ContinuousModel),
+        ("reaction", ComponentRole::Reaction),
+        ("service", ComponentRole::Service),
     ];
     let mut receivers = Vec::new();
     for (id, category) in categories {
@@ -515,15 +510,21 @@ async fn role_logs(instance_id: &str) {
             .subscribe_component_logs_by_name(role, &name)
             .await
             .unwrap();
-        receivers.push((component_id, ComponentSemanticKind::from(role), receiver));
+        receivers.push((component_id, role, receiver));
     }
-    assert!(core
+    let Err(mismatch) = core
         .subscribe_component_logs_by_name(
-            ComponentSemanticKind::ContinuousQuery,
+            ComponentRole::Reaction,
             &drasi_core_types::ComponentName::try_new("model").expect("fixture component name"),
         )
         .await
-        .is_err());
+    else {
+        panic!("a continuous model's logs are not a reaction's");
+    };
+    assert!(
+        format!("{mismatch:#}").contains("is a 'continuousModel', not a 'reaction'"),
+        "{mismatch:#}"
+    );
     let (_, reaction_api) = core
         .subscribe_reaction_logs_by_name(
             &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
@@ -537,7 +538,7 @@ async fn role_logs(instance_id: &str) {
         .unwrap()
         .id()
         .clone(),
-        ComponentSemanticKind::Reaction,
+        ComponentRole::Reaction,
         reaction_api,
     ));
     assert!(core
@@ -560,7 +561,7 @@ async fn role_logs(instance_id: &str) {
             .unwrap();
         assert_eq!(message.instance_id, instance_id);
         assert_eq!(message.component_id, id);
-        assert_eq!(message.semantic_kind, category);
+        assert_eq!(message.role, category);
         assert_eq!(message.message, "role started");
     }
     for (id, category) in categories {
@@ -570,7 +571,7 @@ async fn role_logs(instance_id: &str) {
             .await
             .unwrap();
         assert_eq!(history.len(), 1);
-        assert_eq!(history[0].semantic_kind, category);
+        assert_eq!(history[0].role, category);
     }
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),

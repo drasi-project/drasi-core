@@ -73,8 +73,8 @@ pub struct SourceRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// Type of source (e.g., "postgres", "http", "mock", "platform")
-    pub source_type: String,
+    /// The source's kind, such as `drasi.source/postgres-changes`.
+    pub kind: String,
     /// Current status of the source
     pub status: ComponentStatus,
     /// The error when status is Error, the last error of a retry in place
@@ -111,7 +111,7 @@ pub struct SourceRuntime {
 /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("order_webhook")?).await?;
 /// println!("Reaction {} ({}) is {:?}",
 ///     reaction_info.id,
-///     reaction_info.reaction_type,
+///     reaction_info.kind,
 ///     reaction_info.status
 /// );
 /// println!("Inputs: {:?}", reaction_info.inputs);
@@ -128,8 +128,8 @@ pub struct ReactionRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// Type of reaction (e.g., "log", "http", "grpc", "sse", "platform")
-    pub reaction_type: String,
+    /// The reaction's kind, such as `drasi.reaction/http`.
+    pub kind: String,
     /// Current status of the reaction
     pub status: ComponentStatus,
     /// The error when status is Error, the last error of a retry in place

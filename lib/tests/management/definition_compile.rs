@@ -145,12 +145,7 @@ impl ComponentFactory for Fixture {
                     self.schema.clone(),
                     PipeRequirements::default(),
                 )],
-            )?
-            .with_semantic_kind(if source {
-                ComponentSemanticKind::Source
-            } else {
-                ComponentSemanticKind::Reaction
-            }),
+            )?,
             role: self.descriptor.role,
             completion: (!source).then_some(ReactionCompletion::Accepted),
             implementation: self.descriptor.implementation.clone(),

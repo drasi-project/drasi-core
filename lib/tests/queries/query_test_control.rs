@@ -14,8 +14,8 @@ use drasi_core::models::{
 use drasi_lib::{
     graph::{
         Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
-        ComponentLifecycle, ComponentSemanticKind, Endpoint, GraphChangeCodec, OutputEnvelope,
-        PipeRequirements, PortDescriptor, PortDirection, PortId, Source, StreamId,
+        ComponentLifecycle, Endpoint, GraphChangeCodec, OutputEnvelope, PipeRequirements,
+        PortDescriptor, PortDirection, PortId, Source, StreamId,
     },
     DrasiLib, Query,
 };
@@ -115,8 +115,7 @@ impl Input {
                     PipeRequirements::default(),
                 )],
             )
-            .expect("source descriptor")
-            .with_semantic_kind(ComponentSemanticKind::Source),
+            .expect("source descriptor"),
             stream: stream.clone(),
             receiver,
             sequence: 0,

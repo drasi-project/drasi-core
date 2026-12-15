@@ -14,9 +14,9 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::graph::{
-    Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
-    ComponentSemanticKind, Endpoint, GraphChangeCodec, OutputEnvelope, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, Source, StreamId,
+    Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId, Endpoint,
+    GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    Source, StreamId,
 };
 
 struct Feed {
@@ -180,8 +180,7 @@ pub fn feed_source_after(name: &str, id: &str, sequence: u64) -> (ComponentBatch
                 PipeRequirements::default(),
             )],
         )
-        .expect("source descriptor")
-        .with_semantic_kind(ComponentSemanticKind::Source),
+        .expect("source descriptor"),
         stream: stream.clone(),
         receiver,
         sequence,

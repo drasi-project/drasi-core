@@ -178,8 +178,8 @@ impl PluginComponentFactory {
         if supported == 1 {
             anyhow::ensure!(
                 self.metadata.role == ComponentRole::ContinuousModel
-                    && self.metadata.semantic_kind() == ComponentSemanticKind::ContinuousQuery,
-                "query instrumentation requires a semantic Continuous Query"
+                    && self.metadata.is_continuous_query(),
+                "query instrumentation requires a Continuous Query"
             );
             self.query_telemetry = Some(table);
         }

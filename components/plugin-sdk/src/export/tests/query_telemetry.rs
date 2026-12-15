@@ -4,8 +4,7 @@
 use super::super::*;
 use crate::Capabilities;
 use drasi_contracts::{
-    ComponentRole, ComponentSemanticKind, GraphChangeCodec, ImplementationIdentity, PortDescriptor,
-    PortDirection, PortId,
+    ComponentRole, GraphChangeCodec, ImplementationIdentity, PortDescriptor, PortDirection, PortId,
 };
 
 struct QueryFactory(bool);
@@ -47,7 +46,7 @@ impl Factory for QueryFactory {
             ],
             completion: None,
             capabilities: Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
+                continuous_query: true,
                 ..Default::default()
             },
             kind_capabilities: Default::default(),

@@ -439,11 +439,13 @@ impl Graph {
             .telemetry
             .sync_component_names(self.snapshot.nodes.iter().map(|node| {
                 (
-                    node.descriptor.id().clone(),
-                    node.role,
-                    drasi_contracts::ComponentSemanticKind::for_component(
+                    crate::observability::ScopedComponent::described(
                         node.role,
                         &node.descriptor,
+                        self.snapshot
+                            .specifications
+                            .get(node.descriptor.id())
+                            .map(|specification| specification.implementation.name.as_ref()),
                     ),
                     node.name.to_string(),
                 )

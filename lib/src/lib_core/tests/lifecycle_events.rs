@@ -26,7 +26,7 @@ use tokio::sync::broadcast;
 use crate::builder::Query;
 use crate::component_events::{ComponentEvent, ComponentStatus};
 use crate::lib_core::DrasiLib;
-use crate::ComponentSemanticKind;
+use crate::ComponentRole;
 
 /// Default timeout for waiting on events.
 const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -90,7 +90,8 @@ async fn collect_events_until(
 fn assert_event_sequence(
     events: &[ComponentEvent],
     component_id: drasi_core_types::ComponentId,
-    semantic_kind: ComponentSemanticKind,
+    role: ComponentRole,
+    kind: Option<&str>,
     expected: &[(ComponentStatus, &str)],
 ) {
     assert_eq!(
@@ -113,8 +114,13 @@ fn assert_event_sequence(
             "Event {i}: wrong component_id"
         );
         assert_eq!(
-            event.semantic_kind, semantic_kind,
-            "Event {i}: wrong semantic_kind for '{component_id}'"
+            event.role, role,
+            "Event {i}: wrong role for '{component_id}'"
+        );
+        assert_eq!(
+            event.kind.as_deref(),
+            kind,
+            "Event {i}: wrong kind for '{component_id}'"
         );
         assert_eq!(
                 event.status, *expected_status,
@@ -160,7 +166,8 @@ async fn test_source_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         source_id.clone(),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
+        None,
         &[(ComponentStatus::Added, "added")],
     );
 
@@ -231,7 +238,8 @@ async fn test_source_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         source_id,
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
+        None,
         &[(ComponentStatus::Removed, "removed")],
     );
     core.shutdown().await.unwrap();
@@ -281,7 +289,8 @@ async fn test_query_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         query_id.clone(),
-        ComponentSemanticKind::ContinuousQuery,
+        ComponentRole::ContinuousModel,
+        Some(crate::graph::TEST_QUERY),
         &[(ComponentStatus::Added, "added")],
     );
 
@@ -350,7 +359,8 @@ async fn test_query_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         query_id,
-        ComponentSemanticKind::ContinuousQuery,
+        ComponentRole::ContinuousModel,
+        Some(crate::graph::TEST_QUERY),
         &[(ComponentStatus::Removed, "removed")],
     );
     core.shutdown().await.unwrap();
@@ -400,7 +410,8 @@ async fn test_reaction_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         reaction_id.clone(),
-        ComponentSemanticKind::Reaction,
+        ComponentRole::Reaction,
+        None,
         &[(ComponentStatus::Added, "added")],
     );
     core.start_continuous_model_by_name(
@@ -477,7 +488,8 @@ async fn test_reaction_full_lifecycle_events() {
     assert_event_sequence(
         &events,
         reaction_id,
-        ComponentSemanticKind::Reaction,
+        ComponentRole::Reaction,
+        None,
         &[(ComponentStatus::Removed, "removed")],
     );
     core.shutdown().await.unwrap();
@@ -503,7 +515,7 @@ async fn test_multi_component_full_lifecycle_events() {
         EVENT_TIMEOUT,
     )
     .await;
-    assert_eq!(src_added[0].semantic_kind, ComponentSemanticKind::Source);
+    assert_eq!(src_added[0].role, ComponentRole::Source);
     assert_eq!(src_added[0].status, ComponentStatus::Added);
 
     // Add query (depends on source)
@@ -531,10 +543,8 @@ async fn test_multi_component_full_lifecycle_events() {
         EVENT_TIMEOUT,
     )
     .await;
-    assert_eq!(
-        qry_added[0].semantic_kind,
-        ComponentSemanticKind::ContinuousQuery
-    );
+    assert_eq!(qry_added[0].role, ComponentRole::ContinuousModel);
+    assert_eq!(qry_added[0].kind.as_deref(), Some(crate::graph::TEST_QUERY));
     assert_eq!(qry_added[0].status, ComponentStatus::Added);
 
     // Add reaction (depends on query)
@@ -550,7 +560,7 @@ async fn test_multi_component_full_lifecycle_events() {
         EVENT_TIMEOUT,
     )
     .await;
-    assert_eq!(rxn_added[0].semantic_kind, ComponentSemanticKind::Reaction);
+    assert_eq!(rxn_added[0].role, ComponentRole::Reaction);
     assert_eq!(rxn_added[0].status, ComponentStatus::Added);
 
     // --- Start in dependency order: source → query → reaction ---

@@ -112,14 +112,20 @@ impl std::fmt::Display for MetricUnit {
 /// The labels every graph metric carries.
 pub const GRAPH_LABELS: &[&str] = &["instance_id", "graph_id"];
 /// The labels every component metric carries.
-pub const COMPONENT_LABELS: &[&str] =
-    &["instance_id", "graph_id", "component_id", "component_kind"];
+pub const COMPONENT_LABELS: &[&str] = &[
+    "instance_id",
+    "graph_id",
+    "component_id",
+    "component_role",
+    "component_kind",
+];
 /// Label names only the Host sets; plugin metrics and attributes may not use
 /// them.
 pub const RESERVED_LABELS: &[&str] = &[
     "instance_id",
     "graph_id",
     "component_id",
+    "component_role",
     "component_kind",
     "plugin_kind",
     "generation",

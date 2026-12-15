@@ -548,7 +548,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name"),
-            source_type: "postgres".to_string(),
+            kind: "postgres".to_string(),
             status: ComponentStatus::Running,
             error_message: None,
             properties: HashMap::new(),
@@ -560,7 +560,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name")
         );
-        assert_eq!(source_runtime.source_type, "postgres");
+        assert_eq!(source_runtime.kind, "postgres");
         assert!(matches!(source_runtime.status, ComponentStatus::Running));
         assert!(source_runtime.error_message.is_none());
     }
@@ -571,7 +571,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("failing_source")
                 .expect("fixture component name"),
-            source_type: "http".to_string(),
+            kind: "http".to_string(),
             status: ComponentStatus::Error,
             error_message: Some("Connection timeout".to_string()),
             properties: HashMap::new(),
@@ -601,7 +601,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name"),
-            source_type: "postgres".to_string(),
+            kind: "postgres".to_string(),
             status: ComponentStatus::Running,
             error_message: None,
             properties,
@@ -620,7 +620,7 @@ mod runtime_tests {
         let json = r#"{
             "id": "00000000-0000-4000-8000-000000000001",
             "name": "test_source",
-            "source_type": "mock",
+            "kind": "mock",
             "status": "Running",
             "properties": {}
         }"#;
@@ -636,7 +636,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name")
         );
-        assert_eq!(source_runtime.source_type, "mock");
+        assert_eq!(source_runtime.kind, "mock");
         assert!(source_runtime.error_message.is_none());
     }
 
@@ -646,7 +646,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("test_reaction")
                 .expect("fixture component name"),
-            reaction_type: "http".to_string(),
+            kind: "http".to_string(),
             status: ComponentStatus::Running,
             error_message: None,
             inputs: vec![
@@ -668,7 +668,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_reaction")
                 .expect("fixture component name")
         );
-        assert_eq!(reaction_runtime.reaction_type, "http");
+        assert_eq!(reaction_runtime.kind, "http");
         assert_eq!(reaction_runtime.inputs.len(), 2);
         assert!(matches!(reaction_runtime.status, ComponentStatus::Running));
     }
@@ -679,7 +679,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("failing_reaction")
                 .expect("fixture component name"),
-            reaction_type: "grpc".to_string(),
+            kind: "grpc".to_string(),
             status: ComponentStatus::Error,
             error_message: Some("Failed to connect to endpoint".to_string()),
             inputs: vec![crate::config::ComponentReference::by_name(
@@ -704,7 +704,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("webhook")
                 .expect("fixture component name"),
-            reaction_type: "http".to_string(),
+            kind: "http".to_string(),
             status: ComponentStatus::Stopped,
             error_message: None,
             inputs: vec![crate::config::ComponentReference::by_name(
@@ -727,7 +727,7 @@ mod runtime_tests {
         let json = r#"{
             "id": "00000000-0000-4000-8000-000000000001",
             "name": "test_reaction",
-            "reaction_type": "log",
+            "kind": "log",
             "status": "Stopped",
             "inputs": ["q1", "q2"],
             "properties": {}
@@ -744,7 +744,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_reaction")
                 .expect("fixture component name")
         );
-        assert_eq!(reaction_runtime.reaction_type, "log");
+        assert_eq!(reaction_runtime.kind, "log");
         assert_eq!(reaction_runtime.inputs.len(), 2);
     }
 
@@ -754,8 +754,7 @@ mod runtime_tests {
                 .expect("fixture UUID"),
             name: drasi_core_types::ComponentName::try_new("test_query")
                 .expect("fixture component name"),
-            model_type: "drasi.continuous-model/query".to_string(),
-            semantic_kind: drasi_contracts::ComponentSemanticKind::ContinuousQuery,
+            kind: "drasi.continuous-model/query".to_string(),
             status: ComponentStatus::Running,
             error_message: None,
             inputs: vec![],
@@ -771,7 +770,8 @@ mod runtime_tests {
         let json = serde_json::to_string(&continuous_model_runtime()).unwrap();
         assert!(json.contains("test_query"));
         assert!(json.contains("MATCH (n) RETURN n"));
-        assert!(json.contains("\"continuousQuery\""));
+        assert!(json.contains("\"kind\":\"drasi.continuous-model/query\""));
+        assert!(!json.contains("semantic_kind"));
         // Optional fields should be skipped when None
         assert!(!json.contains("error_message"));
     }
@@ -781,8 +781,7 @@ mod runtime_tests {
         let json = r#"{
             "id": "00000000-0000-4000-8000-000000000001",
             "name": "test_query",
-            "model_type": "drasi.continuous-model/view",
-            "semantic_kind": "continuousModel",
+            "kind": "drasi.continuous-model/view",
             "status": "Stopped",
             "inputs": [],
             "properties": {}
@@ -794,11 +793,7 @@ mod runtime_tests {
             drasi_core_types::ComponentId::try_new("00000000-0000-4000-8000-000000000001")
                 .expect("fixture UUID")
         );
-        assert_eq!(
-            runtime.semantic_kind,
-            drasi_contracts::ComponentSemanticKind::ContinuousModel
-        );
-        assert_eq!(runtime.model_type, "drasi.continuous-model/view");
+        assert_eq!(runtime.kind, "drasi.continuous-model/view");
         assert!(runtime.error_message.is_none());
     }
 
@@ -850,7 +845,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("cloneable")
                 .expect("fixture component name"),
-            source_type: "mock".to_string(),
+            kind: "mock".to_string(),
             status: ComponentStatus::Running,
             error_message: None,
             properties: HashMap::new(),
@@ -858,7 +853,7 @@ mod runtime_tests {
 
         let cloned = source_runtime.clone();
         assert_eq!(cloned.id, source_runtime.id);
-        assert_eq!(cloned.source_type, source_runtime.source_type);
+        assert_eq!(cloned.kind, source_runtime.kind);
     }
 
     #[test]
@@ -867,7 +862,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("cloneable")
                 .expect("fixture component name"),
-            reaction_type: "log".to_string(),
+            kind: "log".to_string(),
             status: ComponentStatus::Stopped,
             error_message: None,
             inputs: vec![crate::config::ComponentReference::by_name(

@@ -571,7 +571,8 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
     snapshot.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_fixtures::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
-        kind: Some(crate::ComponentSemanticKind::ContinuousQuery),
+        role: Some(crate::ComponentRole::ContinuousModel),
+        kind: Some(crate::graph::TEST_QUERY.into()),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -636,7 +637,8 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
     detached.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_fixtures::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
-        kind: Some(crate::ComponentSemanticKind::ContinuousQuery),
+        role: Some(crate::ComponentRole::ContinuousModel),
+        kind: Some(crate::graph::TEST_QUERY.into()),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -652,8 +654,8 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
             .unwrap()
             .get_component_by_id(&component_id_by_name(&core, "source"))
             .unwrap()
-            .kind,
-        Some(crate::ComponentSemanticKind::Source),
+            .role,
+        Some(crate::ComponentRole::Source),
     );
     let source_id = component_id_by_name(&core, "source");
     assert!(runtime
@@ -980,8 +982,7 @@ impl ControlledSourceFixture {
                 crate::graph::PipeRequirements::default(),
             )],
         )
-        .expect("source descriptor")
-        .with_semantic_kind(crate::graph::ComponentSemanticKind::Source);
+        .expect("source descriptor");
         let descriptor = match self.plugin {
             Some(plugin) => descriptor
                 .with_plugin_identity(plugin)

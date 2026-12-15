@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::super::*;
-use drasi_contracts::{ComponentRole, ComponentSemanticKind};
+use drasi_contracts::ComponentRole;
 use drasi_core::graph::InMemoryIndexProvider;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
@@ -17,8 +17,9 @@ fn owner(
     metrics: &RecordingMetrics,
     profile: TelemetryProfile,
     role: ComponentRole,
-    kind: ComponentSemanticKind,
+    continuous_query: bool,
 ) -> Arc<ComponentObservations> {
+    let component = scoped("component", role, continuous_query);
     let owner = TelemetryOptions::new(TelemetrySettings::new(profile).with_tracing(false))
         .with_instance_id("metrics-tests")
         .with_metric_context(
@@ -30,17 +31,23 @@ fn owner(
         )
         .resolve("graph", None)
         .unwrap()
-        .observations(
-            crate::test_fixtures::named_component_id("component"),
-            role,
-            kind,
-            1,
-        )
+        .observations(component, 1)
         .unwrap();
-    if kind == ComponentSemanticKind::ContinuousQuery {
+    if continuous_query {
         owner.bind_query_metrics().unwrap();
     }
     owner
+}
+
+/// A component of `role` named `name`, as a Continuous Query when
+/// `continuous_query` is set.
+fn scoped(name: &str, role: ComponentRole, continuous_query: bool) -> ScopedComponent {
+    let component = ScopedComponent::new(crate::test_fixtures::named_component_id(name), role);
+    if continuous_query {
+        component.as_continuous_query()
+    } else {
+        component
+    }
 }
 
 fn plugin_binding(owner: &Arc<ComponentObservations>) -> PluginTelemetry {
@@ -85,12 +92,7 @@ fn query_exclusions_disable_query_collection_without_disabling_component_metrics
     )
     .resolve("graph", None)
     .unwrap()
-    .observations(
-        crate::test_fixtures::named_component_id("query"),
-        ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
-        1,
-    )
+    .observations(scoped("query", ComponentRole::ContinuousModel, true), 1)
     .unwrap();
     let binding = plugin_binding(&owner);
     assert!(!binding.supports_query_observations());
@@ -128,7 +130,7 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     let binding = plugin_binding(&owner);
     let mut transaction = binding
@@ -212,7 +214,7 @@ async fn query_commit_arming_is_consumed_and_polling_roots_does_not_rearm() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     let binding = plugin_binding(&owner);
     let transaction = binding
@@ -275,7 +277,7 @@ async fn query_events_cancellation_and_retirement_reuse_the_existing_owner() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     let binding = plugin_binding(&owner);
     let transaction = binding
@@ -360,7 +362,7 @@ async fn query_bootstrap_root_reuse_does_not_capture_its_first_transaction() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     let binding = plugin_binding(&owner);
     let mut request = plugin_request(QueryObservationKind::Transaction);
@@ -424,12 +426,7 @@ async fn query_processing_phases_do_not_add_callback_metrics_or_errors() {
         )
         .resolve("graph", None)
         .unwrap()
-        .observations(
-            crate::test_fixtures::named_component_id("query"),
-            ComponentRole::ContinuousModel,
-            ComponentSemanticKind::ContinuousQuery,
-            1,
-        )
+        .observations(scoped("query", ComponentRole::ContinuousModel, true), 1)
         .unwrap();
     async {
         for phase in [
@@ -471,7 +468,7 @@ async fn evaluator_commit_and_cancelled_attempts_are_independent_of_tracing() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     let observer = owner.query_observer_for(QueryPhase::Steady, true).unwrap();
     let mut evaluation = observer.start(QueryOperation::Evaluate, Some(1)).unwrap();
@@ -514,8 +511,8 @@ async fn worker_effect_success_precedes_checkpointing_and_stale_updates_are_fenc
     let owner = owner(
         &metrics,
         TelemetryProfile::Basic,
-        ComponentRole::Service,
-        ComponentSemanticKind::Reaction,
+        ComponentRole::Reaction,
+        false,
     );
     owner
         .bind_reaction_queries(&["one".into(), "two".into()])
@@ -578,12 +575,7 @@ fn exclusions_leave_no_detail_observer_or_recorder_registrations() {
     .resolve("graph", None)
     .unwrap();
     let owner = graph
-        .observations(
-            crate::test_fixtures::named_component_id("query"),
-            ComponentRole::ContinuousModel,
-            ComponentSemanticKind::ContinuousQuery,
-            1,
-        )
+        .observations(scoped("query", ComponentRole::ContinuousModel, true), 1)
         .unwrap();
     assert!(owner.query_observer_for(QueryPhase::Steady, true).is_none());
     owner.query_input(QueryPhase::Steady);
@@ -638,7 +630,7 @@ async fn real_query_distinguishes_inputs_due_work_and_idle_notifications() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     owner.scope(async {
         let mut query = ContinuousQueryModel::new(
@@ -692,7 +684,7 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
         &metrics,
         TelemetryProfile::Basic,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     owner
         .scope(async {
@@ -736,7 +728,7 @@ async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
         &metrics,
         TelemetryProfile::Persistence,
         ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
+        true,
     );
     owner
         .scope(async {
@@ -784,8 +776,8 @@ async fn split_input_completion_is_per_query_and_does_not_count_dropped_tails() 
     let owner = owner(
         &metrics,
         TelemetryProfile::Basic,
-        ComponentRole::Service,
-        ComponentSemanticKind::Reaction,
+        ComponentRole::Reaction,
+        false,
     );
     owner
         .bind_reaction_queries(&["one".into(), "two".into()])

@@ -98,10 +98,7 @@ async fn transformed_bootstrap(
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
-    assert_ne!(
-        mapper.descriptor().semantic_kind(),
-        Some(ComponentSemanticKind::ContinuousQuery)
-    );
+    assert!(!mapper.descriptor().is_continuous_query());
     let mapper = core
         .add_component(
             ComponentAddition::new(

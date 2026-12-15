@@ -438,7 +438,7 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let info = core.get_continuous_model_info_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Kind: {} ({:?})", info.model_type, info.semantic_kind);
+    /// println!("Kind: {}", info.kind);
     /// println!("Status: {:?}", info.status);
     /// println!("Inputs: {:?}", info.inputs);
     /// # Ok(())

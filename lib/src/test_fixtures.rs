@@ -238,12 +238,13 @@ pub(crate) async fn wait_for_all_statuses(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ComponentSemanticKind;
+    use crate::ComponentRole;
 
     fn make_event(id: crate::ComponentId, status: ComponentStatus) -> ComponentEvent {
         ComponentEvent {
             component_id: id,
-            semantic_kind: ComponentSemanticKind::Source,
+            role: ComponentRole::Source,
+            kind: None,
             status,
             timestamp: chrono::Utc::now(),
             message: None,

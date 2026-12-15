@@ -134,16 +134,15 @@ pub enum ComponentEntityConstruction {
     External,
 }
 
-pub use drasi_contracts::ComponentSemanticKind;
-
 /// A component in a [`GraphTopology`], with its desired and observed state.
 #[derive(Debug, Clone)]
 pub struct ComponentEntity {
     /// The desired node, including its complete declared port and schema interfaces.
     pub desired: NodeSnapshot,
-    /// Uses explicit descriptor metadata, falling back to the execution role.
-    /// Implementation identity and configuration never determine this category.
-    pub kind: ComponentSemanticKind,
+    /// The component's kind, `<publisher>.<role>/<name>`; `None` for a
+    /// component a program built without a factory. Its role is
+    /// `desired.role`.
+    pub kind: Option<Arc<str>>,
     /// How the component was constructed.
     pub construction: ComponentEntityConstruction,
     /// Authoritative host-observed origin, separate from the immutable descriptor.
@@ -479,7 +478,7 @@ impl GraphTopology {
             let specification = desired.specifications.get(id);
             let entity = ComponentEntity {
                 desired: node.clone(),
-                kind: ComponentSemanticKind::for_component(node.role, &node.descriptor),
+                kind: specification.map(|spec| spec.implementation.name.clone()),
                 construction: specification.map_or(ComponentEntityConstruction::External, |spec| {
                     ComponentEntityConstruction::Factory {
                         implementation: spec.implementation.clone(),

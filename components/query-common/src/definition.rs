@@ -5,9 +5,9 @@ use std::num::NonZeroUsize;
 
 use bytes::Bytes;
 use drasi_contracts::{
-    ComponentDescriptor, ComponentId, ComponentSemanticKind, GraphChangeCodec, GraphQueryLanguage,
-    OutputProgress, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QueryExecutionSettings, ResultNodeProjector, StreamId,
+    ComponentDescriptor, ComponentId, GraphChangeCodec, GraphQueryLanguage, OutputProgress,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, QueryExecutionSettings,
+    ResultNodeProjector, StreamId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -120,6 +120,6 @@ pub fn query_descriptor(id: ComponentId) -> ComponentDescriptor {
         ],
     )
     .expect("typed query descriptor")
-    .with_semantic_kind(ComponentSemanticKind::ContinuousQuery)
+    .as_continuous_query()
     .with_output_progress(OutputProgress::Origin)
 }

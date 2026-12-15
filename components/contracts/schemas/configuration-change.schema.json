@@ -754,7 +754,7 @@
       "type": "object"
     },
     "ComponentRole": {
-      "description": "A component's execution role: its port shape and lifecycle contract.\n\nContinuous Queries execute as [`ComponentRole::ContinuousModel`] and\ndeclare [`ComponentSemanticKind::ContinuousQuery`] on their descriptor. A source that\nconsumes upstream changes or a reaction that emits results uses that\nsame input/output execution contract with its own semantic kind.",
+      "description": "A component's execution role: its port shape and lifecycle contract.\n\nA Continuous Query is a [`ComponentRole::ContinuousModel`] whose\ndescriptor says so ([`crate::ComponentDescriptor::as_continuous_query`]).",
       "oneOf": [
         {
           "const": "source",

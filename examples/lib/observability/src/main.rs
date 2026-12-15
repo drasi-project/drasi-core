@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use drasi_core::graph::InMemoryIndexProvider;
 use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
-use drasi_lib::ComponentSemanticKind;
+use drasi_lib::ComponentRole;
 use drasi_lib::{
     error::OperationFailures,
     graph::*,
@@ -432,7 +432,7 @@ async fn run(
                                     .component_id()
                                     .context("handling log has no component identity")?
                                     .clone(),
-                                ComponentSemanticKind::Reaction,
+                                ComponentRole::Reaction,
                             );
                             message.metadata = Some(LogMetadata {
                                 graph_id: owner.identity.graph_id().into(),

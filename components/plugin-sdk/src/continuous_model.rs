@@ -446,7 +446,7 @@ pub fn configuration_fields() -> [Field; 6] {
 }
 
 /// Returns the capabilities every stateful continuous model declares. Implementations add
-/// their own, such as a semantic kind or extra readers.
+/// their own, such as the Continuous Query declaration or extra readers.
 pub fn capabilities(manages_updates: bool) -> Capabilities {
     let input = PortId::input;
     let output = PortId::output;

@@ -81,7 +81,7 @@ impl InspectionApi {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let source_info = core.get_source_info_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    /// println!("Source type: {}", source_info.source_type);
+    /// println!("Source kind: {}", source_info.kind);
     /// println!("Status: {:?}", source_info.status);
     /// # Ok(())
     /// # }
@@ -222,7 +222,7 @@ impl InspectionApi {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
-    /// println!("Reaction type: {}", reaction_info.reaction_type);
+    /// println!("Reaction kind: {}", reaction_info.kind);
     /// println!("Status: {:?}", reaction_info.status);
     /// println!("Inputs: {:?}", reaction_info.inputs);
     /// # Ok(())
@@ -375,7 +375,7 @@ impl InspectionApi {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
             self.runtime
-                .events(Some(crate::ComponentSemanticKind::Source))
+                .events(Some(crate::ComponentRole::Source))
                 .await,
         ))
     }
@@ -387,7 +387,7 @@ impl InspectionApi {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
             self.runtime
-                .events(Some(crate::ComponentSemanticKind::ContinuousModel))
+                .events(Some(crate::ComponentRole::ContinuousModel))
                 .await,
         ))
     }
@@ -414,7 +414,7 @@ impl InspectionApi {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
             self.runtime
-                .events(Some(crate::ComponentSemanticKind::Reaction))
+                .events(Some(crate::ComponentRole::Reaction))
                 .await,
         ))
     }
@@ -430,7 +430,7 @@ impl InspectionApi {
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let mut events = core.all_events().await?;
     /// while let Some(event) = events.next().await {
-    ///     println!("{} ({:?}): {:?}", event.component_id, event.semantic_kind, event.status);
+    ///     println!("{} ({:?}): {:?}", event.component_id, event.role, event.status);
     /// }
     /// # Ok(())
     /// # }

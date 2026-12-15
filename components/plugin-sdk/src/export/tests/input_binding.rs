@@ -11,7 +11,6 @@ use drasi_contracts::{
 };
 
 struct TestFactory {
-    kind: Option<drasi_contracts::ComponentSemanticKind>,
     advertised: bool,
     implemented: bool,
     seen: Arc<Mutex<Vec<Vec<InputBinding>>>>,
@@ -50,7 +49,6 @@ impl Factory for TestFactory {
                 .collect(),
             completion: None,
             capabilities: crate::Capabilities {
-                semantic_kind: self.kind,
                 input_binding_updates: self.advertised,
                 ..Default::default()
             },
@@ -222,7 +220,6 @@ const SECOND: &str = "8454c4a2-d342-4ab8-b2cc-ab381334ed22";
 async fn binding_updates_work_before_start_and_during_processing() -> anyhow::Result<()> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let component = raw_component(TestFactory {
-        kind: None,
         advertised: true,
         implemented: true,
         seen: seen.clone(),
@@ -282,7 +279,6 @@ async fn binding_updates_work_before_start_and_during_processing() -> anyhow::Re
 fn input_binding_updates_require_matching_capability_and_supported_role() -> anyhow::Result<()> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let component = raw_component(TestFactory {
-        kind: None,
         advertised: false,
         implemented: false,
         seen: seen.clone(),
@@ -300,7 +296,6 @@ fn input_binding_updates_require_matching_capability_and_supported_role() -> any
     );
     for (advertised, implemented) in [(true, false), (false, true)] {
         let error = raw_component(TestFactory {
-            kind: None,
             advertised,
             implemented,
             seen: seen.clone(),
@@ -312,7 +307,6 @@ fn input_binding_updates_require_matching_capability_and_supported_role() -> any
             .contains("input-binding handler does not match its declared capability"));
     }
     let mut metadata = TestFactory {
-        kind: None,
         advertised: true,
         implemented: true,
         seen,
@@ -336,42 +330,38 @@ fn input_binding_updates_require_matching_capability_and_supported_role() -> any
 }
 
 #[tokio::test]
-async fn bidirectional_sources_and_reactions_receive_their_actual_bindings() -> anyhow::Result<()> {
-    use drasi_contracts::ComponentSemanticKind::{Reaction, Source};
+async fn a_component_with_inputs_and_outputs_receives_its_actual_bindings() -> anyhow::Result<()> {
     let inputs = vec![binding("in", FIRST, "first/out")];
-    for kind in [Source, Reaction] {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let factory = TestFactory {
-            kind: Some(kind),
-            advertised: true,
-            implemented: true,
-            seen: seen.clone(),
-        };
-        let descriptor = factory.metadata().descriptor(ComponentId::try_new(ID)?)?;
-        assert_eq!(descriptor.semantic_kind(), Some(kind));
-        let component = raw_component(factory)?;
-        component
-            .run(abi::operation::BIND_INPUTS, &wire::encode(&inputs)?)
-            .await?;
-        component
-            .run(
-                abi::operation::INITIALIZE,
-                &context(abi::operation::INITIALIZE),
-            )
-            .await?;
-        component
-            .run(abi::operation::START, &context(abi::operation::START))
-            .await?;
-        assert_eq!(
-            seen.lock().unwrap().as_slice(),
-            std::slice::from_ref(&inputs)
-        );
-        component
-            .run(abi::operation::STOP, &context(abi::operation::STOP))
-            .await?;
-        component
-            .run(abi::operation::DISPOSE, &context(abi::operation::DISPOSE))
-            .await?;
-    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let factory = TestFactory {
+        advertised: true,
+        implemented: true,
+        seen: seen.clone(),
+    };
+    let descriptor = factory.metadata().descriptor(ComponentId::try_new(ID)?)?;
+    assert!(!descriptor.is_continuous_query());
+    let component = raw_component(factory)?;
+    component
+        .run(abi::operation::BIND_INPUTS, &wire::encode(&inputs)?)
+        .await?;
+    component
+        .run(
+            abi::operation::INITIALIZE,
+            &context(abi::operation::INITIALIZE),
+        )
+        .await?;
+    component
+        .run(abi::operation::START, &context(abi::operation::START))
+        .await?;
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        std::slice::from_ref(&inputs)
+    );
+    component
+        .run(abi::operation::STOP, &context(abi::operation::STOP))
+        .await?;
+    component
+        .run(abi::operation::DISPOSE, &context(abi::operation::DISPOSE))
+        .await?;
     Ok(())
 }

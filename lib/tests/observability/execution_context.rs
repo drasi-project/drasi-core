@@ -6,7 +6,7 @@
 use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use drasi_lib::ComponentSemanticKind;
+use drasi_lib::ComponentRole;
 use drasi_lib::{
     graph::*,
     observability::{
@@ -372,7 +372,7 @@ async fn graph_scenario(instance: &str, seed: u8) {
         }
     }
     logging.flush().await.unwrap();
-    let kind = ComponentSemanticKind::ContinuousModel;
+    let kind = ComponentRole::ContinuousModel;
     let logs = logging
         .registry()
         .get_history_by_key(&ComponentLogKey::new(&runtime_instance, kind, id("middle")))

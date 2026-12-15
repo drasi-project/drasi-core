@@ -444,14 +444,13 @@ impl MetricRegistrationState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ComponentId, ComponentRole, ComponentSemanticKind};
+    use crate::{ComponentId, ComponentRole};
     use std::sync::{Arc, Barrier};
 
     fn scope(instance: &str) -> TelemetryScope {
         TelemetryScope::graph(instance, "graph").unwrap().component(
             ComponentId::try_new("064e948e-04b4-40d2-8dcd-32740a66e91f").unwrap(),
             ComponentRole::Source,
-            ComponentSemanticKind::Source,
         )
     }
 

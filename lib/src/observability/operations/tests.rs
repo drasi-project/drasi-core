@@ -2,8 +2,21 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::observability::{TelemetryOptions, TelemetryProfile, TelemetrySettings};
-use drasi_contracts::ComponentSemanticKind;
+use crate::observability::{
+    ScopedComponent, TelemetryOptions, TelemetryProfile, TelemetrySettings,
+};
+use drasi_contracts::ComponentRole;
+
+/// A component of `role` named `name`, as a Continuous Query when
+/// `continuous_query` is set.
+fn scoped(name: &str, role: ComponentRole, continuous_query: bool) -> ScopedComponent {
+    let component = ScopedComponent::new(crate::test_fixtures::named_component_id(name), role);
+    if continuous_query {
+        component.as_continuous_query()
+    } else {
+        component
+    }
+}
 
 #[test]
 fn confirmation_span_names_follow_component_identity() {
@@ -16,22 +29,18 @@ fn confirmation_span_names_follow_component_identity() {
         TelemetryProfile::Debug,
         TelemetryProfile::Persistence,
     ] {
-        for (role, kind, expected) in [
+        for (role, continuous_query, expected) in [
             (
                 ComponentRole::ContinuousModel,
-                ComponentSemanticKind::ContinuousQuery,
+                true,
                 "query.confirm_outputs",
             ),
             (
                 ComponentRole::ContinuousModel,
-                ComponentSemanticKind::ContinuousModel,
+                false,
                 "continuous_model.confirm_outputs",
             ),
-            (
-                ComponentRole::ContinuousModel,
-                ComponentSemanticKind::Service,
-                "component.confirm_outputs",
-            ),
+            (ComponentRole::Service, false, "component.confirm_outputs"),
         ] {
             tracing::subscriber::with_default(tracing_subscriber::registry(), || {
                 let graph =
@@ -40,12 +49,7 @@ fn confirmation_span_names_follow_component_identity() {
                         .resolve("graph", None)
                         .unwrap();
                 let owner = graph
-                    .observations(
-                        crate::test_fixtures::named_component_id("component"),
-                        role,
-                        kind,
-                        1,
-                    )
+                    .observations(scoped("component", role, continuous_query), 1)
                     .unwrap();
                 let observation = owner
                     .begin(operation, &ExecutionContext::default(), Default::default())
@@ -56,7 +60,7 @@ fn confirmation_span_names_follow_component_identity() {
                         .metadata()
                         .map(|metadata| metadata.name()),
                     (profile == TelemetryProfile::Debug).then_some(expected),
-                    "{profile:?} {role:?} {kind:?}",
+                    "{profile:?} {role:?} {continuous_query}",
                 );
             });
         }
@@ -71,16 +75,10 @@ fn processing_span_names_follow_component_identity() {
         TelemetryProfile::Debug,
         TelemetryProfile::Persistence,
     ] {
-        for (role, kind) in [
-            (
-                ComponentRole::ContinuousModel,
-                ComponentSemanticKind::ContinuousQuery,
-            ),
-            (
-                ComponentRole::ContinuousModel,
-                ComponentSemanticKind::ContinuousModel,
-            ),
-            (ComponentRole::Service, ComponentSemanticKind::Service),
+        for (role, continuous_query) in [
+            (ComponentRole::ContinuousModel, true),
+            (ComponentRole::ContinuousModel, false),
+            (ComponentRole::Service, false),
         ] {
             for operation in [
                 ObservedOperation::Transform,
@@ -94,20 +92,15 @@ fn processing_span_names_follow_component_identity() {
                             .resolve("graph", None)
                             .unwrap();
                     let owner = graph
-                        .observations(
-                            crate::test_fixtures::named_component_id("component"),
-                            role,
-                            kind,
-                            1,
-                        )
+                        .observations(scoped("component", role, continuous_query), 1)
                         .unwrap();
-                    let expected = if kind == ComponentSemanticKind::ContinuousQuery
+                    let expected = if continuous_query
                         && matches!(
                             operation,
                             ObservedOperation::Transform | ObservedOperation::Continue
                         ) {
                         "query.process"
-                    } else if kind == ComponentSemanticKind::ContinuousModel
+                    } else if role == ComponentRole::ContinuousModel
                         && matches!(
                             operation,
                             ObservedOperation::Transform | ObservedOperation::Continue
@@ -126,7 +119,7 @@ fn processing_span_names_follow_component_identity() {
                             .metadata()
                             .map(|metadata| metadata.name()),
                         (profile != TelemetryProfile::Off).then_some(expected),
-                        "{profile:?} {role:?} {kind:?} {operation:?}",
+                        "{profile:?} {role:?} {continuous_query} {operation:?}",
                     );
                 });
             }
@@ -144,9 +137,7 @@ fn implementation_identity_is_owned_by_the_component_generation() {
     let owner = |generation| {
         graph
             .observations(
-                crate::test_fixtures::named_component_id("model"),
-                ComponentRole::ContinuousModel,
-                ComponentSemanticKind::ContinuousModel,
+                scoped("model", ComponentRole::ContinuousModel, false),
                 generation,
             )
             .unwrap()
@@ -215,12 +206,7 @@ fn operation_span_replacement_preserves_the_original_timing_lease() {
             .resolve("graph", None)
             .unwrap();
             let owner = graph
-                .observations(
-                    crate::test_fixtures::named_component_id("source"),
-                    ComponentRole::Source,
-                    ComponentSemanticKind::Source,
-                    1,
-                )
+                .observations(scoped("source", ComponentRole::Source, false), 1)
                 .unwrap();
             let observation = owner
                 .begin(ObservedOperation::Publish, &parent, Default::default())
@@ -257,12 +243,7 @@ fn query_hooks_stay_unbound_when_detail_collection_is_disabled() {
             .resolve("graph", None)
             .unwrap();
             let owner = graph
-                .observations(
-                    crate::test_fixtures::named_component_id("query"),
-                    ComponentRole::ContinuousModel,
-                    ComponentSemanticKind::ContinuousQuery,
-                    1,
-                )
+                .observations(scoped("query", ComponentRole::ContinuousModel, true), 1)
                 .unwrap();
             assert_eq!(
                 owner.query_observer().is_some(),

@@ -62,11 +62,8 @@ pub fn binding(
     logging: ComponentLogRuntime,
 ) -> Result<PluginTelemetry> {
     Ok(graph.telemetry().plugin_binding(
-        TelemetryScope::graph(instance, "telemetry-graph")?.component(
-            ComponentId::try_new(PROBE_ID)?,
-            ComponentRole::Service,
-            ComponentSemanticKind::Service,
-        ),
+        TelemetryScope::graph(instance, "telemetry-graph")?
+            .component(ComponentId::try_new(PROBE_ID)?, ComponentRole::Service),
         generation,
         "test-service-telemetry",
         Some(logging),
@@ -187,7 +184,7 @@ pub async fn metrics_contract() -> Result<()> {
     logging.flush().await?;
     let key = ComponentLogKey::new(
         "plugin-metrics",
-        ComponentSemanticKind::Service,
+        ComponentRole::Service,
         ComponentId::try_new(PROBE_ID)?,
     );
     assert!(logging.registry().log_count_by_key(&key).await >= 7);

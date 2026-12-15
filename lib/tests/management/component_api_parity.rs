@@ -109,7 +109,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
                             ),
                         ],
                     )?
-                    .with_semantic_kind(ComponentSemanticKind::ContinuousQuery),
+                    .as_continuous_query(),
                     entered: entered.clone(),
                     stops: stops.clone(),
                 }),

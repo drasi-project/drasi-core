@@ -231,7 +231,7 @@ async fn fanout(batched: bool) -> Result<()> {
         },
     )
     .with_output_progress(OutputProgress::Origin);
-    assert_eq!(model.descriptor().semantic_kind(), None);
+    assert!(!model.descriptor().is_continuous_query());
     let mut builder = Graph::builder(GRAPH)
         .fixture_source(Box::new(Tracked {
             inner: FiniteSource::new(

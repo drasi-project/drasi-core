@@ -715,7 +715,7 @@ topology:
       plugin_identity:
         id: drasi-continuous-query
         version: 0.11.3
-      semantic_kind: continuousQuery
+      continuous_query: true
       output_progress: Origin
     role: continuousModel
     completion: null
@@ -1422,7 +1422,7 @@ topology:
         plugin_identity:
           id: drasi-continuous-query
           version: 0.11.3
-        semantic_kind: continuousQuery
+        continuous_query: true
         output_progress: Origin
       role: continuousModel
       completion: null

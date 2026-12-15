@@ -263,8 +263,8 @@ async fn build_feed_core(
     tokio::sync::mpsc::Sender<drasi_core::models::SourceChange>,
 )> {
     use drasi_lib::graph::{
-        ComponentBatch, ComponentDescriptor, ComponentSemanticKind, Endpoint, PipeRequirements,
-        PortDescriptor, PortDirection, PortId, StreamId,
+        ComponentBatch, ComponentDescriptor, Endpoint, PipeRequirements, PortDescriptor,
+        PortDirection, PortId, StreamId,
     };
     let id = drasi_core::ComponentId::try_new(SOURCE_UUID)?;
     let stream = StreamId::try_new(format!("{id}/out"))?;
@@ -279,8 +279,7 @@ async fn build_feed_core(
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-        )?
-        .with_semantic_kind(ComponentSemanticKind::Source),
+        )?,
         stream: stream.clone(),
         receiver,
         sequence: 0,

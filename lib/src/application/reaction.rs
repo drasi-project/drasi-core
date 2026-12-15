@@ -30,9 +30,9 @@ use std::{
 
 use crate::graph::{
     BootstrapPorts, Component, ComponentControl, ComponentDescriptor, ComponentId, ComponentPanic,
-    ComponentSemanticKind, Endpoint, InputBinding, InputEnvelope, ObserverDelivery, OutputCursor,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind, Reaction,
-    ReactionCompletion, SchemaDescriptor, StartContext, StopContext, StreamId,
+    Endpoint, InputBinding, InputEnvelope, ObserverDelivery, OutputCursor, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, PortKind, Reaction, ReactionCompletion,
+    SchemaDescriptor, StartContext, StopContext, StreamId,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -332,8 +332,7 @@ impl ApplicationReaction {
                 schema,
                 PipeRequirements::default(),
             )],
-        )?
-        .with_semantic_kind(ComponentSemanticKind::Reaction))
+        )?)
     }
 }
 

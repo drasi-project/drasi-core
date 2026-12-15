@@ -26,6 +26,7 @@ impl Runtime {
             nodes: vec![ComponentNode {
                 id: GraphEntityId::Instance(self.config.id.clone()),
                 name: None,
+                role: None,
                 kind: None,
                 status: instance_status,
                 metadata: HashMap::new(),
@@ -40,20 +41,19 @@ impl Runtime {
             .desired
             .nodes
             .iter()
-            .filter(|node| Self::public_semantic_kind(&publication.desired, node).is_some())
+            .filter(|node| Self::public_role(&publication.desired, node).is_some())
         {
             let id = node.descriptor.id();
-            let kind = Self::public_semantic_kind(&publication.desired, node)
-                .context("filtered component kind")?;
-            let state =
-                self.component_observation_at(&publication, id, Self::public_collection(kind))?;
+            let role =
+                Self::public_role(&publication.desired, node).context("filtered component role")?;
+            let state = self.component_observation_at(&publication, id, role.as_str())?;
             let mut metadata = HashMap::from([(
                 "autoStart".into(),
                 publication.desired.lifecycle_policies[id]
                     .auto_start
                     .to_string(),
             )]);
-            if kind == ComponentSemanticKind::ContinuousQuery {
+            if Self::is_query_node(node) {
                 metadata.insert(
                     "query".into(),
                     self.graph_query_configuration_at(&publication, id)?.query,
@@ -65,7 +65,8 @@ impl Runtime {
             snapshot.nodes.push(ComponentNode {
                 id: GraphEntityId::Component(id.clone()),
                 name: Some(node.name.clone()),
-                kind: Some(kind),
+                role: Some(role),
+                kind: Self::kind_of(&publication.desired, node),
                 status: events::observed_status(state, ComponentStatus::Added),
                 metadata,
             });

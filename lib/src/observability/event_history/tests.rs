@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::ComponentSemanticKind;
+use crate::ComponentRole;
 use chrono::Utc;
 
 fn create_test_event(
@@ -23,7 +23,8 @@ fn create_test_event(
 ) -> ComponentEvent {
     ComponentEvent {
         component_id,
-        semantic_kind: ComponentSemanticKind::Source,
+        role: ComponentRole::Source,
+        kind: None,
         status,
         timestamp: Utc::now(),
         message: message.map(|s| s.to_string()),

@@ -108,10 +108,10 @@ class TraceProfileTests(unittest.TestCase):
         spans = [
             span("source.publish", 1, None, component_id="http", output_count=1),
             span("query.process", 2, 1, component_id="http-query", input_count=1, output_count=1),
-            span("reaction.handle", 3, 2, component_id="http-output", component_kind="reaction", completion="handled", input_count=1, change_count=1),
+            span("reaction.handle", 3, 2, component_id="http-output", role="reaction", completion="handled", input_count=1, change_count=1),
         ]
         if continuous_model:
-            spans.append(span("continuous_model.process", 4, 1, component_id="http-transform", component_kind="continuousModel", implementation="drasi.continuous-model/arithmetic", input_count=1, output_count=1))
+            spans.append(span("continuous_model.process", 4, 1, component_id="http-transform", role="continuousModel", component_kind="drasi.continuous-model/arithmetic", input_count=1, output_count=1))
         if debug:
             spans.extend([
                 span("query.evaluate", 5, 2, change_count=1, result_change_count=1),
@@ -225,7 +225,7 @@ class TraceProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "span counts"):
                     verify(data, "http", trace_id, "debug")
 
-    def test_continuous_model_uses_its_own_span_name_and_registered_implementation(self):
+    def test_continuous_model_uses_its_own_span_name_and_registered_kind(self):
         data, trace_id = self.trace()
         transforming = next(span for span in data["result"]["resourceSpans"][0]["scopeSpans"][0]["spans"]
                             if span["name"] == "continuous_model.process")
@@ -233,8 +233,8 @@ class TraceProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "span counts"):
             verify(data, "http", trace_id, "basic")
         transforming["name"] = "continuous_model.process"
-        next(field for field in transforming["attributes"] if field["key"] == "implementation")["value"]["stringValue"] = "other/model"
-        with self.assertRaisesRegex(ValueError, "continuous model implementation"):
+        next(field for field in transforming["attributes"] if field["key"] == "component_kind")["value"]["stringValue"] = "other/model"
+        with self.assertRaisesRegex(ValueError, "continuous model kind"):
             verify(data, "http", trace_id, "basic")
 
     def test_postgres_keeps_its_direct_pipeline_without_a_continuous_model(self):

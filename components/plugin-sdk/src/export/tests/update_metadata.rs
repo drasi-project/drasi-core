@@ -12,11 +12,11 @@ use crate::{
 use abi::operation::*;
 use async_trait::async_trait;
 use drasi_contracts::{
-    ComponentDescriptor, ComponentId, ComponentRole, ComponentSemanticKind, GraphChangeCodec,
-    GraphProducerIdentity, GraphProducerProgress, ImplementationIdentity, InputEnvelope,
-    OutputCursor, OutputEnvelope, OutputReadError, OutputReaders, OutputReplay, OutputSnapshot,
-    PortDescriptor, PortId, QueryChangeCodec, QueryDescription, QueryOutputView,
-    QueryResultSnapshot, QueryViewProvider, ResultNodeProjector, StreamId,
+    ComponentDescriptor, ComponentId, ComponentRole, GraphChangeCodec, GraphProducerIdentity,
+    GraphProducerProgress, ImplementationIdentity, InputEnvelope, OutputCursor, OutputEnvelope,
+    OutputReadError, OutputReaders, OutputReplay, OutputSnapshot, PortDescriptor, PortId,
+    QueryChangeCodec, QueryDescription, QueryOutputView, QueryResultSnapshot, QueryViewProvider,
+    ResultNodeProjector, StreamId,
 };
 use std::num::NonZeroUsize;
 
@@ -216,7 +216,7 @@ impl Factory for QueryFactory {
                 .collect(),
             completion: None,
             capabilities: crate::Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
+                continuous_query: true,
                 output_queries: vec![PortId::try_new("out").unwrap()],
                 query_observations: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],

@@ -35,7 +35,6 @@ use serde::{Deserialize, Serialize};
 use crate::component_events::ComponentStatus;
 use crate::component_graph::GraphEdge;
 use crate::config::schema::AssignedQueryConfig;
-use drasi_contracts::ComponentSemanticKind;
 
 /// An opaque constructor has not supplied real configuration yet.
 /// Hosts must retain their supplied definition or wait; never persist placeholder
@@ -95,8 +94,8 @@ pub struct SourceSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name, independent of the UUID.
     pub name: crate::ComponentName,
-    /// Plugin type identifier (e.g., "postgres", "http", "grpc")
-    pub source_type: String,
+    /// The source's kind, such as `drasi.source/postgres-changes`.
+    pub kind: String,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
     /// Whether the source was configured to auto-start
@@ -120,11 +119,8 @@ pub struct ContinuousModelSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name.
     pub name: crate::ComponentName,
-    /// Implementation kind (e.g., "drasi.continuous-model/query", "drasi.continuous-model/view")
-    pub model_type: String,
-    /// The kind DrasiLib reports for it (`continuousQuery` for a Continuous
-    /// Query)
-    pub semantic_kind: ComponentSemanticKind,
+    /// The continuous model's kind, such as `drasi.continuous-model/query`.
+    pub kind: String,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
     /// Whether the continuous model was configured to auto-start
@@ -148,8 +144,8 @@ pub struct ReactionSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name.
     pub name: crate::ComponentName,
-    /// Plugin type identifier (e.g., "log", "http", "grpc")
-    pub reaction_type: String,
+    /// The reaction's kind, such as `drasi.reaction/http`.
+    pub kind: String,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
     /// Whether the reaction was configured to auto-start
@@ -182,8 +178,7 @@ mod tests {
         let expected = serde_json::json!({
             "id": config.id,
             "name": config.name,
-            "model_type": "drasi.continuous-model/query",
-            "semantic_kind": "continuousQuery",
+            "kind": "drasi.continuous-model/query",
             "status": "Stopped",
             "auto_start": true,
             "query": config,
@@ -194,8 +189,7 @@ mod tests {
         let view = serde_json::json!({
             "id": crate::test_fixtures::component_id(2),
             "name": "view",
-            "model_type": "drasi.continuous-model/view",
-            "semantic_kind": "continuousModel",
+            "kind": "drasi.continuous-model/view",
             "status": "Running",
             "auto_start": false,
             "properties": {"stream": "out"}

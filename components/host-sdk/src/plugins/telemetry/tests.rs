@@ -70,11 +70,12 @@ fn setup_settings(settings: TelemetrySettings) -> anyhow::Result<(Graph, Executi
         )
         .build()?;
     let binding = graph.telemetry().plugin_binding(
-        TelemetryScope::graph("query-transport", "query-transport")?.component(
-            ComponentId::try_new("d5bd71eb-52ae-4abb-a435-f707c5376509")?,
-            ComponentRole::ContinuousModel,
-            ComponentSemanticKind::ContinuousQuery,
-        ),
+        TelemetryScope::graph("query-transport", "query-transport")?
+            .component(
+                ComponentId::try_new("d5bd71eb-52ae-4abb-a435-f707c5376509")?,
+                ComponentRole::ContinuousModel,
+            )
+            .as_continuous_query(),
         7,
         "query",
         None,
@@ -589,7 +590,7 @@ impl sdk::Factory for QueryFactory {
             ],
             completion: None,
             capabilities: sdk::Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
+                continuous_query: true,
                 ..Default::default()
             },
             kind_capabilities: Default::default(),

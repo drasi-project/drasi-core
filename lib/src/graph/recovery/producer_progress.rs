@@ -856,12 +856,12 @@ mod tests {
 
     #[test]
     fn output_progress_is_independent_of_semantic_identity() {
-        let node = |role, kind, progress| {
+        let node = |role, continuous_query: bool, progress| {
             let mut descriptor =
                 crate::graph::ComponentDescriptor::try_new(ComponentId::generate(), Vec::new())
                     .unwrap();
-            if let Some(kind) = kind {
-                descriptor = descriptor.with_semantic_kind(kind);
+            if continuous_query {
+                descriptor = descriptor.as_continuous_query();
             }
             if let Some(progress) = progress {
                 descriptor = descriptor.with_output_progress(progress);
@@ -876,13 +876,13 @@ mod tests {
             }
         };
         assert_eq!(
-            ProducerBoundary::of(&node(crate::graph::ComponentRole::Source, None, None)),
+            ProducerBoundary::of(&node(crate::graph::ComponentRole::Source, false, None)),
             ProducerBoundary::Origin
         );
         assert_eq!(
             ProducerBoundary::of(&node(
                 crate::graph::ComponentRole::ContinuousModel,
-                Some(crate::graph::ComponentSemanticKind::ContinuousQuery),
+                true,
                 None,
             )),
             ProducerBoundary::Relay
@@ -890,7 +890,7 @@ mod tests {
         assert_eq!(
             ProducerBoundary::of(&node(
                 crate::graph::ComponentRole::ContinuousModel,
-                None,
+                false,
                 Some(crate::graph::OutputProgress::Origin),
             )),
             ProducerBoundary::Origin

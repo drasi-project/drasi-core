@@ -6,10 +6,10 @@
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
 use crate::graph::{
-    Component, ComponentDescriptor, ComponentId, ComponentRecovery, ComponentSemanticKind,
-    DisposeContext, Endpoint, GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, Source,
-    SourceAdmission, StartContext, StopContext, StreamId,
+    Component, ComponentDescriptor, ComponentId, ComponentRecovery, DisposeContext, Endpoint,
+    GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, OutputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, Source, SourceAdmission, StartContext,
+    StopContext, StreamId,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -59,8 +59,7 @@ fn descriptor(id: ComponentId) -> Result<ComponentDescriptor> {
             GraphChangeCodec::schema().descriptor().clone(),
             PipeRequirements::default(),
         )],
-    )?
-    .with_semantic_kind(ComponentSemanticKind::Source))
+    )?)
 }
 
 impl ApplicationSource {

@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use super::schema::{AssignedQueryConfig, ComponentId, ComponentName, QueryConfig};
 use crate::component_events::ComponentStatus;
 use drasi_contracts::definition::ComponentEntry;
-use drasi_contracts::ComponentSemanticKind;
 
 /// A continuous model to add or the configuration to update one with.
 ///
@@ -141,11 +140,8 @@ pub struct ContinuousModelRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// The implementation kind (for example `drasi.continuous-model/query`).
-    pub model_type: String,
-    /// The kind DrasiLib reports for it: `continuousQuery` for a Continuous
-    /// Query, otherwise its declared kind or `continuousModel`.
-    pub semantic_kind: ComponentSemanticKind,
+    /// The continuous model's kind, such as `drasi.continuous-model/query`.
+    pub kind: String,
     /// Current status.
     pub status: ComponentStatus,
     /// The error when status is Error, the last error of a retry in place

@@ -50,7 +50,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(uuid: &str, kind: ComponentSemanticKind, direction: Option<PortDirection>) -> Self {
+    fn new(uuid: &str, direction: Option<PortDirection>) -> Self {
         let ports = direction
             .map(|direction| {
                 vec![PortDescriptor::new(
@@ -67,8 +67,7 @@ impl Fixture {
             .unwrap_or_default();
         Self {
             descriptor: ComponentDescriptor::try_new(id(uuid), ports)
-                .expect("component identity fixture")
-                .with_semantic_kind(kind),
+                .expect("component identity fixture"),
             starts: Arc::default(),
             stops: Arc::default(),
             fail: false,
@@ -145,10 +144,10 @@ impl Reaction for Fixture {
     }
 }
 
-fn service(uuid: &str, label: &str, kind: ComponentSemanticKind) -> ComponentAddition {
+fn service(uuid: &str, label: &str) -> ComponentAddition {
     ComponentAddition::new(
         name(label),
-        ConstructedComponent::service(Box::new(Fixture::new(uuid, kind, None))),
+        ConstructedComponent::service(Box::new(Fixture::new(uuid, None))),
     )
     .auto_start(false)
 }
@@ -162,7 +161,7 @@ fn rejected(error: &GraphError) -> &GraphError {
 
 fn specification(uuid: &str) -> ComponentSpecification {
     ComponentSpecification {
-        descriptor: Fixture::new(uuid, ComponentSemanticKind::Service, None).descriptor,
+        descriptor: Fixture::new(uuid, None).descriptor,
         role: ComponentRole::Service,
         completion: None,
         implementation: ImplementationIdentity::try_new("identity.service/service", "7")
@@ -195,7 +194,7 @@ impl ComponentFactory for Factory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        let mut fixture = Fixture::new(A, ComponentSemanticKind::Service, None);
+        let mut fixture = Fixture::new(A, None);
         fixture.descriptor = context.specification.descriptor.clone();
         Ok(ConstructedComponent::service(Box::new(fixture)))
     }
@@ -283,14 +282,8 @@ fn named_topology_and_configuration_roundtrip_without_changing_execution_descrip
     ));
 
     let duplicate_id = Graph::builder("duplicates")
-        .service(
-            name("source"),
-            Box::new(Fixture::new(A, ComponentSemanticKind::Source, None)),
-        )
-        .service(
-            name("reaction"),
-            Box::new(Fixture::new(A, ComponentSemanticKind::Reaction, None)),
-        )
+        .service(name("source"), Box::new(Fixture::new(A, None)))
+        .service(name("reaction"), Box::new(Fixture::new(A, None)))
         .build();
     assert!(matches!(
         duplicate_id,
@@ -307,11 +300,11 @@ async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handle
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {
             control.deployment_report().await.expect("component identity fixture");
-            let original = control.add_component(service(A, "orders", ComponentSemanticKind::Source)).await.expect("component identity fixture");
+            let original = control.add_component(service(A, "orders")).await.expect("component identity fixture");
             original.wait_created().await.expect("component identity fixture");
             for (uuid, label, same_id) in [(A, "other", true), (B, "orders", false)] {
                 let error = control
-                    .add_component(service(uuid, label, ComponentSemanticKind::Reaction))
+                    .add_component(service(uuid, label))
                     .await
                     .expect_err("component identity fixture");
                 let existing = match (same_id, rejected(&error)) {
@@ -321,18 +314,18 @@ async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handle
                 };
                 assert_eq!(existing.id, id(A));
                 assert_eq!(existing.name, name("orders"));
-                assert_eq!(existing.kind, ComponentSemanticKind::Source);
+                assert_eq!(existing.role, ComponentRole::Service);
                 assert_eq!(existing.lifecycle, Some(ComponentLifecycle::Stopped));
                 assert!(!format!("{existing:?}").contains("must-not-appear"));
                 let serialized = serde_json::to_value(existing).expect("component identity fixture");
                 assert_eq!(serialized["id"], A);
                 assert_eq!(serialized["name"], "orders");
-                assert!(serialized.get("kind").is_some());
+                assert_eq!(serialized["role"], "service");
                 assert!(serialized.get("configuration").is_none());
                 assert!(!serialized.to_string().contains("must-not-appear"));
             }
             let batch = ComponentBatch::builder()
-                .service(name("orders"), Box::new(Fixture::new(B, ComponentSemanticKind::Reaction, None)))
+                .service(name("orders"), Box::new(Fixture::new(B, None)))
                 .build()
                 .expect("component identity fixture");
             let error = control.preview(
@@ -342,18 +335,18 @@ async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handle
             assert!(matches!(error, GraphError::DuplicateComponentName { existing } if existing.id == id(A)));
 
             control.add_component(ComponentAddition::declaration(name("waiting"), specification(C))).await.expect("component identity fixture");
-            let error = control.add_component(service(D, "waiting", ComponentSemanticKind::Reaction)).await.expect_err("component identity fixture");
+            let error = control.add_component(service(D, "waiting")).await.expect_err("component identity fixture");
             assert!(matches!(
                 rejected(&error),
                 GraphError::DuplicateComponentName { existing }
                     if existing.id == id(C) && existing.implementation.as_ref().expect("component identity fixture").version.as_ref() == "7"
             ));
 
-            let mut failed = Fixture::new(D, ComponentSemanticKind::Service, None);
+            let mut failed = Fixture::new(D, None);
             failed.fail = true;
             let failed = control.add_component(ComponentAddition::new(name("failed"), ConstructedComponent::service(Box::new(failed)))).await.expect("component identity fixture");
             assert!(failed.wait_started().await.is_err());
-            let error = control.add_component(service(E, "failed", ComponentSemanticKind::Reaction)).await.expect_err("component identity fixture");
+            let error = control.add_component(service(E, "failed")).await.expect_err("component identity fixture");
             assert!(matches!(rejected(&error), GraphError::DuplicateComponentName { existing } if existing.id == id(D)));
             assert!(!format!("{:?}", rejected(&error)).contains("private-failure-details"));
 
@@ -368,7 +361,7 @@ async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handle
                 policy: RemovalPolicy::Reject,
             }]).await.expect("component identity fixture");
             assert!(control.reconcile(preview, TopologyBindings::default()).await.expect("component identity fixture").committed);
-            let replacement = control.add_component(service(A, "orders", ComponentSemanticKind::Reaction)).await.expect("component identity fixture");
+            let replacement = control.add_component(service(A, "orders")).await.expect("component identity fixture");
             assert_ne!(original.generation(), replacement.generation());
             assert!(matches!(original.rename(name("stale")).await, Err(GraphError::StaleGeneration)));
             assert_eq!(control.component_handle_by_name(&name("orders")).expect("component identity fixture").generation(), replacement.generation());
@@ -390,8 +383,8 @@ async fn concurrent_add_and_rename_have_one_owner_per_name() {
                 .await
                 .expect("component identity fixture");
             let (left, right) = tokio::join!(
-                control.add_component(service(A, "unique", ComponentSemanticKind::Source)),
-                control.add_component(service(B, "unique", ComponentSemanticKind::Reaction)),
+                control.add_component(service(A, "unique")),
+                control.add_component(service(B, "unique")),
             );
             assert_ne!(left.is_ok(), right.is_ok());
             let winner = left.or(right).expect("component identity fixture");
@@ -403,7 +396,7 @@ async fn concurrent_add_and_rename_have_one_owner_per_name() {
                 winner.id()
             );
             let other = control
-                .add_component(service(C, "other", ComponentSemanticKind::Service))
+                .add_component(service(C, "other"))
                 .await
                 .expect("component identity fixture");
             let (left, right) = tokio::join!(
@@ -460,11 +453,11 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
     tokio::time::timeout(Duration::from_secs(10), async {
         let (input, receiver) = mpsc::channel(2);
         let (output, mut results) = mpsc::unbounded_channel();
-        let mut source = Fixture::new(A, ComponentSemanticKind::Source, Some(PortDirection::Output));
+        let mut source = Fixture::new(A, Some(PortDirection::Output));
         source.input = Some(receiver);
         let source_starts = source.starts.clone();
         let source_stops = source.stops.clone();
-        let mut reaction = Fixture::new(B, ComponentSemanticKind::Reaction, Some(PortDirection::Input));
+        let mut reaction = Fixture::new(B, Some(PortDirection::Input));
         reaction.output = Some(output);
         let reaction_starts = reaction.starts.clone();
         let reaction_stops = reaction.stops.clone();
@@ -524,7 +517,7 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
             assert_eq!(after.component_by_id(&id(A)).expect("component identity fixture").output_streams, before.component_by_id(&id(A)).expect("component identity fixture").output_streams);
             assert_eq!(after.edges[0].definition, edge);
             assert!(control.component_handle_by_name(&name("orders")).is_err());
-            let keeper = control.add_component(service(C, "orders", ComponentSemanticKind::Service)).await.expect("component identity fixture");
+            let keeper = control.add_component(service(C, "orders")).await.expect("component identity fixture");
             keeper.wait_created().await.expect("component identity fixture");
             keeper.start().await.expect("component identity fixture");
             assert_eq!(control.component_handle_by_name(&name("orders")).expect("component identity fixture").id(), &id(C));

@@ -276,8 +276,10 @@ impl PluginTransform {
         }
     }
 
-    pub fn with_semantic_kind(mut self, kind: ComponentSemanticKind) -> Self {
-        self.descriptor = self.descriptor.with_semantic_kind(kind);
+    // Named after `ComponentDescriptor::as_continuous_query`, which it calls.
+    #[allow(clippy::wrong_self_convention)]
+    pub fn as_continuous_query(mut self) -> Self {
+        self.descriptor = self.descriptor.as_continuous_query();
         self
     }
 

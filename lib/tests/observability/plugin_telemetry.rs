@@ -26,11 +26,8 @@ fn graph(recorder: &RecordingMetrics, instance: &str) -> anyhow::Result<Graph> {
 
 fn binding(graph: &Graph, instance: &str, generation: u64) -> anyhow::Result<PluginTelemetry> {
     Ok(graph.telemetry().plugin_binding(
-        TelemetryScope::graph(instance, "plugin-graph")?.component(
-            ComponentId::try_new(PROBE_ID)?,
-            ComponentRole::Service,
-            ComponentSemanticKind::Service,
-        ),
+        TelemetryScope::graph(instance, "plugin-graph")?
+            .component(ComponentId::try_new(PROBE_ID)?, ComponentRole::Service),
         generation,
         "test-telemetry",
         None,
@@ -116,11 +113,8 @@ async fn log_metadata_preserves_original_time_target_fields_and_scope() -> anyho
     let graph = graph(&recorder, "logs")?;
     let logging = ComponentLogRuntime::new(LogPolicy::new("info")?)?;
     let binding = graph.telemetry().plugin_binding(
-        TelemetryScope::graph("logs", "plugin-graph")?.component(
-            ComponentId::try_new(PROBE_ID)?,
-            ComponentRole::Service,
-            ComponentSemanticKind::Service,
-        ),
+        TelemetryScope::graph("logs", "plugin-graph")?
+            .component(ComponentId::try_new(PROBE_ID)?, ComponentRole::Service),
         1,
         "test",
         Some(logging.clone()),
@@ -140,7 +134,7 @@ async fn log_metadata_preserves_original_time_target_fields_and_scope() -> anyho
         .registry()
         .get_history_by_key(&ComponentLogKey::new(
             "logs",
-            ComponentSemanticKind::Service,
+            ComponentRole::Service,
             ComponentId::try_new(PROBE_ID)?,
         ))
         .await;

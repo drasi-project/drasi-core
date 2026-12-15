@@ -210,12 +210,7 @@ impl Factory {
                     GraphChangeCodec::schema().descriptor().clone(),
                     PipeRequirements::default(),
                 )],
-            )?
-            .with_semantic_kind(if source {
-                ComponentSemanticKind::Source
-            } else {
-                ComponentSemanticKind::Reaction
-            }),
+            )?,
             role: self.descriptor.role,
             completion: (!source).then_some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
@@ -249,7 +244,13 @@ impl Component for TestComponent {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn claims(&self) -> drasi_lib::graph::InstanceClaims {
-        if self.descriptor.semantic_kind() == Some(ComponentSemanticKind::Source) {
+        // The source is the fixture with an output port.
+        if self
+            .descriptor
+            .ports()
+            .iter()
+            .any(|port| port.direction() == PortDirection::Output)
+        {
             drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::output(
                 drasi_lib::graph::Capability::RestartableOutput,
                 port("out"),

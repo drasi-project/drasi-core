@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_lib::ComponentSemanticKind;
+use drasi_lib::ComponentRole;
 use drasi_lib::{
     graph::{ComponentId, Graph, GraphSelection},
     observability::{
@@ -65,7 +65,7 @@ fn log_component(instance: &str) {
         "graph_component",
         instance_id = instance,
         component_id = SHARED_COMPONENT,
-        component_type = "source"
+        component_role = "source"
     );
     let _entered = span.enter();
     tracing::info!("DRASI_DEFAULT_TRACING_LOG");
@@ -92,11 +92,7 @@ fn automatic_default_logging_and_shared_shutdown() {
             log_component("two");
             logging.flush().await.unwrap();
             for instance in ["one", "two"] {
-                let key = ComponentLogKey::new(
-                    instance,
-                    ComponentSemanticKind::Source,
-                    shared_component(),
-                );
+                let key = ComponentLogKey::new(instance, ComponentRole::Source, shared_component());
                 let history = logging.registry().get_history_by_key(&key).await;
                 assert_eq!(history.len(), 2);
                 assert_eq!(history[0].instance_id, instance);
@@ -106,8 +102,7 @@ fn automatic_default_logging_and_shared_shutdown() {
             assert!(!logging.is_closed());
             log_component("two");
             logging.flush().await.unwrap();
-            let key =
-                ComponentLogKey::new("two", ComponentSemanticKind::Source, shared_component());
+            let key = ComponentLogKey::new("two", ComponentRole::Source, shared_component());
             assert_eq!(logging.registry().log_count_by_key(&key).await, 4);
             two.shutdown().await.unwrap();
             logging.shutdown(Duration::from_secs(2)).await.unwrap();
@@ -227,11 +222,7 @@ fn custom_capture_can_disable_logs_without_disabling_traces() {
                 let span = tracing::debug_span!(target: TELEMETRY_TARGET, "query.evaluate");
                 drop(span);
                 logging.flush().await.unwrap();
-                let key = ComponentLogKey::new(
-                    "custom",
-                    ComponentSemanticKind::Source,
-                    shared_component(),
-                );
+                let key = ComponentLogKey::new("custom", ComponentRole::Source, shared_component());
                 assert_eq!(logging.registry().log_count_by_key(&key).await, 0);
                 assert_eq!(traces.load(Ordering::SeqCst), 1);
                 assert!(drasi_lib::observability::default_log_level()

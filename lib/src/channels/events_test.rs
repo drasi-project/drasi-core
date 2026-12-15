@@ -18,7 +18,7 @@
 mod tests {
     use crate::channels::*;
     use crate::component_events::*;
-    use crate::ComponentSemanticKind;
+    use crate::ComponentRole;
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
     };
@@ -31,7 +31,8 @@ mod tests {
                 "00000000-0000-0000-0000-000000000096",
             )
             .expect("fixture UUID"),
-            semantic_kind: ComponentSemanticKind::Source,
+            role: ComponentRole::Source,
+            kind: None,
             status: ComponentStatus::Starting,
             timestamp: chrono::Utc::now(),
             message: Some("Starting source".to_string()),
@@ -42,7 +43,7 @@ mod tests {
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000096")
                 .expect("fixture UUID")
         );
-        assert!(matches!(event.semantic_kind, ComponentSemanticKind::Source));
+        assert!(matches!(event.role, ComponentRole::Source));
         assert!(matches!(event.status, ComponentStatus::Starting));
         assert_eq!(event.message, Some("Starting source".to_string()));
     }
@@ -185,11 +186,8 @@ mod tests {
 
     #[test]
     fn test_component_type_variants() {
-        let types = [
-            ComponentSemanticKind::Source,
-            ComponentSemanticKind::ContinuousQuery,
-            ComponentSemanticKind::Reaction,
-        ];
+        let types =
+            [ComponentRole::Source, ComponentRole::ContinuousModel, ComponentRole::Reaction];
 
         assert_eq!(types.len(), 3);
     }
@@ -218,7 +216,8 @@ mod tests {
                 "00000000-0000-0000-0000-000000000051",
             )
             .expect("fixture UUID"),
-            semantic_kind: ComponentSemanticKind::Source,
+            role: ComponentRole::Source,
+            kind: None,
             status: ComponentStatus::Running,
             timestamp: chrono::Utc::now(),
             message: None,
@@ -285,7 +284,8 @@ mod tests {
         for i in 1..=5 {
             let event = ComponentEvent {
                 component_id: crate::test_fixtures::component_id(i),
-                semantic_kind: ComponentSemanticKind::Source,
+                role: ComponentRole::Source,
+                kind: None,
                 status: ComponentStatus::Running,
                 timestamp: chrono::Utc::now(),
                 message: None,

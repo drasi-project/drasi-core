@@ -236,14 +236,7 @@ impl GraphTelemetry {
     /// component and never fails the graph operation that changed the name.
     pub(crate) fn sync_component_names(
         &self,
-        components: impl IntoIterator<
-            Item = (
-                drasi_contracts::ComponentId,
-                drasi_contracts::ComponentRole,
-                drasi_contracts::ComponentSemanticKind,
-                String,
-            ),
-        >,
+        components: impl IntoIterator<Item = (ScopedComponent, String)>,
     ) {
         let (Some(context), Some(scope)) = (&self.metrics, &self.scope) else {
             return;
@@ -253,7 +246,8 @@ impl GraphTelemetry {
             return;
         };
         let mut present = std::collections::BTreeSet::new();
-        for (id, role, kind, name) in components {
+        for (component, name) in components {
+            let id = component.id.clone();
             present.insert(id.clone());
             if names
                 .current
@@ -268,7 +262,7 @@ impl GraphTelemetry {
             let registered = context
                 .framework(
                     &self.policy,
-                    &scope.component(id.clone(), role, kind),
+                    &scope.scoped(component),
                     drasi_contracts::telemetry::metric_names::COMPONENT_INFO,
                     [("component_name".to_string(), name.clone())],
                 )
@@ -358,7 +352,6 @@ impl GraphTelemetry {
             ComponentId::derive_owned(&namespace, resource)
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))?,
             drasi_contracts::ComponentRole::Service,
-            drasi_contracts::ComponentSemanticKind::Service,
         );
         let mut config = self.clone();
         config.owners = Arc::new(Mutex::new(BTreeMap::new()));
@@ -382,14 +375,8 @@ impl GraphTelemetry {
         logging: Option<super::ComponentLogRuntime>,
     ) -> Result<PluginTelemetry> {
         let owner = self.observations(
-            scope.component_id().cloned().ok_or_else(|| {
+            scope.scoped_component().cloned().ok_or_else(|| {
                 TelemetryError::Invalid("plugin binding needs a component".into())
-            })?,
-            scope
-                .role()
-                .ok_or_else(|| TelemetryError::Invalid("plugin binding needs a role".into()))?,
-            scope.semantic_kind().ok_or_else(|| {
-                TelemetryError::Invalid("plugin binding needs a semantic kind".into())
             })?,
             generation,
         )?;
@@ -422,11 +409,10 @@ impl GraphTelemetry {
 
     pub(crate) fn observations(
         &self,
-        id: drasi_contracts::ComponentId,
-        role: drasi_contracts::ComponentRole,
-        kind: drasi_contracts::ComponentSemanticKind,
+        component: ScopedComponent,
         generation: u64,
     ) -> Result<Arc<super::ComponentObservations>> {
+        let id = component.id.clone();
         let mut owners = self.owners.lock_checked("telemetry owners")?;
         if let Some(owner) = owners
             .get(&id)
@@ -434,7 +420,7 @@ impl GraphTelemetry {
         {
             return Ok(owner.clone());
         }
-        let mut config = self.component(id.clone(), role, kind);
+        let mut config = self.component(component);
         // A binding must not retain the cache which owns it.
         config.owners = Arc::new(Mutex::new(BTreeMap::new()));
         let owner = super::ComponentObservations::new(config, generation)?;
@@ -487,17 +473,9 @@ impl GraphTelemetry {
         self.metrics.as_ref()
     }
 
-    pub(crate) fn component(
-        &self,
-        id: drasi_contracts::ComponentId,
-        role: drasi_contracts::ComponentRole,
-        kind: drasi_contracts::ComponentSemanticKind,
-    ) -> Self {
+    pub(crate) fn component(&self, component: ScopedComponent) -> Self {
         Self {
-            scope: self
-                .scope
-                .as_ref()
-                .map(|scope| scope.component(id, role, kind)),
+            scope: self.scope.as_ref().map(|scope| scope.scoped(component)),
             ..self.clone()
         }
     }

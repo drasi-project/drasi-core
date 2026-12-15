@@ -193,7 +193,7 @@ impl ComponentFactory for ProbeFactory {
                 QueryChangeCodec::schema().descriptor().clone(),
             )
         };
-        let mut descriptor = ComponentDescriptor::try_new(
+        let descriptor = ComponentDescriptor::try_new(
             id,
             vec![PortDescriptor::new(
                 PortId::try_new(port)?,
@@ -202,9 +202,6 @@ impl ComponentFactory for ProbeFactory {
                 PipeRequirements::default(),
             )],
         )?;
-        if !self.is_source() {
-            descriptor = descriptor.with_semantic_kind(ComponentSemanticKind::Reaction);
-        }
         Ok(ComponentSpecification {
             descriptor,
             role: self.descriptor.role,

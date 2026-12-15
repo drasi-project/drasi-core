@@ -4,9 +4,8 @@
 //! Negotiated context capsules. Event bytes and all base wire records are unchanged.
 
 use crate::{abi, wire, wire::CreateRequest, FactoryMetadata};
-use drasi_contracts::{
-    telemetry::{ExecutionContext, ExecutionScope, TelemetryScope},
-    ComponentSemanticKind,
+use drasi_contracts::telemetry::{
+    ExecutionContext, ExecutionScope, ScopedComponent, TelemetryScope,
 };
 use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
@@ -19,25 +18,21 @@ pub const CONTEXT_FRAME_OVERHEAD: usize = crate::telemetry::MAX_EXECUTION_CONTEX
 #[serde(deny_unknown_fields)]
 struct Creation {
     execution_context: ByteBuf,
-    semantic_kind: Option<ComponentSemanticKind>,
     request: ByteBuf,
 }
 
-/// Wraps a creation request with the current execution context and the
-/// component's semantic kind.
+/// Wraps a creation request with the current execution context.
 ///
 /// # Errors
 ///
 /// Returns an error when the context cannot be encoded or the frame exceeds
 /// [`abi::MAX_MESSAGE_BYTES`].
 pub fn encode_creation(request: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let component = ExecutionScope::current_component();
     let frame = Creation {
         execution_context: ExecutionContext::current()
             .without_handled_branch()
             .encode()?
             .into(),
-        semantic_kind: component.and_then(|component| component.identity.semantic_kind()),
         request: request.to_vec().into(),
     };
     let mut bytes = CREATION_PREFIX.to_vec();
@@ -93,17 +88,13 @@ pub(crate) fn decode_creation(
     } else if let Some(binding) = &request.scope {
         let descriptor = factory.descriptor(request.id.clone())?;
         scope = scope.with_component(
-            TelemetryScope::graph(binding.instance_id.as_str(), binding.graph_id.as_str())?
-                .component(
-                    request.id.clone(),
+            TelemetryScope::graph(binding.instance_id.as_str(), binding.graph_id.as_str())?.scoped(
+                ScopedComponent::described(
                     factory.role,
-                    creation
-                        .as_ref()
-                        .and_then(|frame| frame.semantic_kind)
-                        .unwrap_or_else(|| {
-                            ComponentSemanticKind::for_component(factory.role, &descriptor)
-                        }),
+                    &descriptor,
+                    Some(&factory.implementation.name),
                 ),
+            ),
             binding.generation,
         );
     }
@@ -549,11 +540,7 @@ mod tests {
         let step = ComponentId::try_new("00000000-0000-0000-0000-000000000003").unwrap();
         let owner_scope = TelemetryScope::graph("instance", "graph")
             .unwrap()
-            .component(
-                owner.clone(),
-                ComponentRole::ContinuousModel,
-                ComponentSemanticKind::ContinuousModel,
-            );
+            .component(owner.clone(), ComponentRole::ContinuousModel);
         let binding = PluginTelemetry::new(Arc::new(Binding {
             config: PluginTelemetryConfig {
                 scope: owner_scope.clone(),

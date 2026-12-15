@@ -18,7 +18,6 @@ async fn scoped_workers() {
             .component(
                 crate::ComponentId::try_new(SOURCE_ID).unwrap(),
                 crate::ComponentRole::Source,
-                crate::ComponentSemanticKind::Source,
             ),
         7,
     );
@@ -478,7 +477,6 @@ async fn component_worker_panic_reaches_the_observer_with_its_component() {
                 .component(
                     crate::ComponentId::try_new(SOURCE_ID).unwrap(),
                     crate::ComponentRole::Source,
-                    crate::ComponentSemanticKind::Source,
                 ),
             1,
         )

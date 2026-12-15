@@ -27,7 +27,7 @@
 //! # Usage
 //!
 //! Log capture is automatic when code runs within a tracing span that has
-//! `component_id` and `component_type` attributes:
+//! `component_id` and `component_role` attributes:
 //!
 //! ```no_run
 //! use tracing::Instrument;
@@ -36,7 +36,7 @@
 //! let span = tracing::info_span!(
 //!     "source",
 //!     component_id = %source_id,
-//!     component_type = "source"
+//!     component_role = "source"
 //! );
 //!
 //! async {
@@ -67,8 +67,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, RwLock};
 
-use crate::graph::ComponentSemanticKind;
-use crate::ComponentId;
+use crate::{ComponentId, ComponentRole};
 
 /// Default maximum number of log messages to retain per component.
 pub const DEFAULT_MAX_LOGS_PER_COMPONENT: usize = 100;
@@ -81,8 +80,8 @@ pub const DEFAULT_MAX_LOGS_PER_COMPONENT: usize = 100;
 pub struct ComponentLogKey {
     /// The DrasiLib instance scope, empty for an explicitly unscoped log.
     pub instance_id: String,
-    /// The component's log category, including its processing role.
-    pub semantic_kind: ComponentSemanticKind,
+    /// The component's role.
+    pub role: ComponentRole,
     /// The component's ID within its DrasiLib instance
     pub component_id: ComponentId,
 }
@@ -91,12 +90,12 @@ impl ComponentLogKey {
     /// Create a new composite key.
     pub fn new(
         instance_id: impl Into<String>,
-        semantic_kind: impl Into<ComponentSemanticKind>,
+        role: ComponentRole,
         component_id: ComponentId,
     ) -> Self {
         Self {
             instance_id: instance_id.into(),
-            semantic_kind: semantic_kind.into(),
+            role,
             component_id,
         }
     }
@@ -108,7 +107,7 @@ impl std::fmt::Display for ComponentLogKey {
             f,
             "{}:{}:{}",
             self.instance_id,
-            self.semantic_kind.as_str(),
+            self.role.as_str(),
             self.component_id
         )
     }
@@ -173,8 +172,8 @@ pub struct LogMessage {
     pub instance_id: String,
     /// ID of the component that emitted the log
     pub component_id: ComponentId,
-    /// The component's log category, including its processing role.
-    pub semantic_kind: ComponentSemanticKind,
+    /// The component's role.
+    pub role: ComponentRole,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<LogMetadata>,
 }
@@ -185,9 +184,9 @@ impl LogMessage {
         level: LogLevel,
         message: impl Into<String>,
         component_id: ComponentId,
-        semantic_kind: impl Into<ComponentSemanticKind>,
+        role: ComponentRole,
     ) -> Self {
-        Self::with_instance(level, message, "", component_id, semantic_kind)
+        Self::with_instance(level, message, "", component_id, role)
     }
 
     /// Create a new log message with instance ID.
@@ -196,7 +195,7 @@ impl LogMessage {
         message: impl Into<String>,
         instance_id: impl Into<String>,
         component_id: ComponentId,
-        semantic_kind: impl Into<ComponentSemanticKind>,
+        role: ComponentRole,
     ) -> Self {
         Self {
             timestamp: Utc::now(),
@@ -204,7 +203,7 @@ impl LogMessage {
             message: message.into(),
             instance_id: instance_id.into(),
             component_id,
-            semantic_kind: semantic_kind.into(),
+            role,
             metadata: None,
         }
     }
@@ -213,7 +212,7 @@ impl LogMessage {
     pub fn key(&self) -> ComponentLogKey {
         ComponentLogKey::new(
             self.instance_id.clone(),
-            self.semantic_kind,
+            self.role,
             self.component_id.clone(),
         )
     }

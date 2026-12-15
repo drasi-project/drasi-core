@@ -178,9 +178,7 @@ impl PluginTelemetryBinding {
             })
             .collect();
         let backend = parent.for_plugin(&kind)?;
-        let is_query = inspect_query
-            && backend.config().scope.semantic_kind()
-                == Some(drasi_lib::graph::ComponentSemanticKind::ContinuousQuery);
+        let is_query = inspect_query && backend.config().scope.is_continuous_query();
         if is_query && (query.is_none() || extension.is_none()) {
             if backend.config().plugin_query_observations_required {
                 return Err(TelemetryError::Unsupported("required query observations").into());

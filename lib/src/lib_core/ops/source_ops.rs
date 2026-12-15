@@ -199,7 +199,7 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let source_info = core.get_source_info_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    /// println!("Source type: {}", source_info.source_type);
+    /// println!("Source kind: {}", source_info.kind);
     /// println!("Status: {:?}", source_info.status);
     /// # Ok(())
     /// # }

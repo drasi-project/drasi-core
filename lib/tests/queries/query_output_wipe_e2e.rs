@@ -115,8 +115,8 @@ impl FeedHandle {
 /// A [`Feed`] named `name`, ready to add to an instance.
 fn feed_source(name: &str, id: &str) -> (drasi_lib::graph::ComponentBatch, FeedHandle) {
     use drasi_lib::graph::{
-        ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
-        GraphChangeCodec, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
+        ComponentBatch, ComponentDescriptor, ComponentId, Endpoint, GraphChangeCodec,
+        PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     };
     let id = ComponentId::try_new(id).expect("fixture UUID");
     let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
@@ -132,8 +132,7 @@ fn feed_source(name: &str, id: &str) -> (drasi_lib::graph::ComponentBatch, FeedH
                 PipeRequirements::default(),
             )],
         )
-        .expect("source descriptor")
-        .with_semantic_kind(ComponentSemanticKind::Source),
+        .expect("source descriptor"),
         stream: stream.clone(),
         receiver,
         sequence: 0,

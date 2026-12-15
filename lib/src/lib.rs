@@ -334,8 +334,8 @@ pub use component_events::ComponentStatus;
 /// A component status change or membership event.
 pub use component_events::ComponentEvent;
 
-/// The public component kind reported in events, logs and the graph view.
-pub use drasi_contracts::ComponentSemanticKind;
+/// A component's role, as events, logs and the graph view report it.
+pub use drasi_contracts::ComponentRole;
 
 /// Captured component log records and their level.
 pub use observability::{LogLevel, LogMessage};

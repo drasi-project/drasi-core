@@ -285,20 +285,21 @@ reactions:
                     other => panic!("unexpected inspection entity: {other:?}"),
                 };
                 format!(
-                    "{name}:{}",
-                    node.kind.map_or("instance", |kind| kind.as_str())
+                    "{name}:{}:{}",
+                    node.role.map_or("instance", |role| role.as_str()),
+                    node.kind.as_deref().unwrap_or("none")
                 )
             })
             .collect();
         assert_eq!(
             kinds,
             BTreeSet::from([
-                "test-instance:instance".into(),
-                "source-1:source".into(),
-                "source-2:source".into(),
-                "query-1:continuousQuery".into(),
-                "query-2:continuousQuery".into(),
-                "reaction-1:reaction".into(),
+                "test-instance:instance:none".into(),
+                "source-1:source:drasi.source/application".into(),
+                "source-2:source:drasi.source/application".into(),
+                "query-1:continuousModel:drasi.continuous-model/query".into(),
+                "query-2:continuousModel:drasi.continuous-model/query".into(),
+                "reaction-1:reaction:drasi.reaction/application".into(),
             ])
         );
         let label = |entity: &GraphEntityId| match entity {

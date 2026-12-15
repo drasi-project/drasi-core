@@ -98,11 +98,12 @@ fn graph(metrics: &RecordingMetrics, instance: &str, profile: TelemetryProfile) 
 }
 
 fn binding(graph: &Graph, instance: &str) -> Result<ExecutionScope> {
-    let scope = TelemetryScope::graph(instance, "query-observations")?.component(
-        ComponentId::try_new(QUERY_ID)?,
-        ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
-    );
+    let scope = TelemetryScope::graph(instance, "query-observations")?
+        .component(
+            ComponentId::try_new(QUERY_ID)?,
+            ComponentRole::ContinuousModel,
+        )
+        .as_continuous_query();
     let telemetry = graph
         .telemetry()
         .plugin_binding(scope.clone(), 1, "query", None)?;

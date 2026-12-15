@@ -42,9 +42,11 @@ async fn record_filtered(
         .unwrap();
     let owner = config
         .observations(
-            crate::test_fixtures::named_component_id("query"),
-            ComponentRole::ContinuousModel,
-            ComponentSemanticKind::ContinuousQuery,
+            ScopedComponent::new(
+                crate::test_fixtures::named_component_id("query"),
+                ComponentRole::ContinuousModel,
+            )
+            .as_continuous_query(),
             1,
         )
         .unwrap();
@@ -56,8 +58,8 @@ async fn record_filtered(
                     .component(
                         crate::test_fixtures::named_component_id("query"),
                         ComponentRole::ContinuousModel,
-                        ComponentSemanticKind::ContinuousQuery,
-                    ),
+                    )
+                    .as_continuous_query(),
                 1,
             )
             .with_adapter(config.context_adapter().cloned());

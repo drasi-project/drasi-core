@@ -28,18 +28,15 @@ impl FrameMetrics {
 }
 
 fn main() -> anyhow::Result<()> {
-    use drasi_contracts::{ComponentId, ComponentRole, ComponentSemanticKind};
+    use drasi_contracts::{ComponentId, ComponentRole};
     // The host chooses a recorder; replace NoopRecorder with its export adapter.
     let recorder =
         MetricRegistrationContext::new(Arc::new(metrics::NoopRecorder), Default::default())?;
     let binding = LocalMetricBinding::new(
         Some(recorder),
         Arc::new(PluginTelemetryConfig {
-            scope: TelemetryScope::graph("example", "graph")?.component(
-                ComponentId::generate(),
-                ComponentRole::Source,
-                ComponentSemanticKind::Source,
-            ),
+            scope: TelemetryScope::graph("example", "graph")?
+                .component(ComponentId::generate(), ComponentRole::Source),
             generation: 1,
             plugin_kind: "changefeed".into(),
             tracing: false,

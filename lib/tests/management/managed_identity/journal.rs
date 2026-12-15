@@ -23,10 +23,10 @@ continuousModels:
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 "#;
 
-fn service_factory() -> anyhow::Result<Arc<PluginComponentFactory>> {
+fn reaction_factory() -> anyhow::Result<Arc<PluginComponentFactory>> {
     Ok(Arc::new(PluginComponentFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("journal.service/plugin", "1")?,
-        role: ComponentRole::Service,
+        implementation: ImplementationIdentity::try_new("journal.reaction/plugin", "1")?,
+        role: ComponentRole::Reaction,
         configuration_version: 1,
         configuration: ConfigurationSchema {
             fields: BTreeMap::new(),
@@ -36,7 +36,7 @@ fn service_factory() -> anyhow::Result<Arc<PluginComponentFactory>> {
     })))
 }
 
-fn service(
+fn reaction(
     factory: &PluginComponentFactory,
     component: &str,
     id: ComponentId,
@@ -46,7 +46,7 @@ fn service(
         name: name(component),
         descriptor: specification.descriptor.clone(),
         role: specification.role,
-        completion: None,
+        completion: specification.completion,
         streams: BTreeMap::new(),
         lifecycle: LifecyclePolicy { auto_start: false },
         input_merge: InputMergePolicy::default(),
@@ -135,7 +135,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
             Box::pin(async move {
                 let revision = core.desired_configuration()?.revision;
                 let definition = ComponentDefinition {
-                    section: drasi_lib::definition::RoleSection::Services,
+                    section: drasi_lib::definition::RoleSection::Reactions,
                     name: name("audit"),
                     entry: drasi_lib::definition::ComponentEntry {
                         kind: factory.0.implementation.name.to_string(),
@@ -159,7 +159,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                     .create_managed_components(revision, "batch", move |ids| {
                         let mut topology = DesiredInstance::default().topology;
                         topology.components.push(
-                            service(&factory, "batch", ids.allocate()?).map_err(|error| {
+                            reaction(&factory, "batch", ids.allocate()?).map_err(|error| {
                                 GraphError::Topology {
                                     reason: "invalid specification".into(),
                                     source: Some(error),
@@ -252,7 +252,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
 
 async fn every_entry_api() -> anyhow::Result<()> {
     std::env::set_var(CAPACITY, "8");
-    let factory = service_factory()?;
+    let factory = reaction_factory()?;
     let mut factories = crate::support::query::registry();
     factories.register(factory.clone())?;
     let application = crate::support::definition::Application::default();

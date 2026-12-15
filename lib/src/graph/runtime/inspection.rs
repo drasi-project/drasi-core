@@ -95,11 +95,9 @@ impl Runtime {
         }
     }
 
+    /// A Continuous Query is a continuous model whose descriptor says so.
     pub(super) fn is_query_node(node: &NodeSnapshot) -> bool {
-        node.descriptor
-            .semantic_kind()
-            .unwrap_or_else(|| node.role.into())
-            == ComponentSemanticKind::ContinuousQuery
+        node.role == ComponentRole::ContinuousModel && node.descriptor.is_continuous_query()
     }
 
     /// The sources and continuous models that feed `id` directly through
@@ -116,58 +114,50 @@ impl Runtime {
             .filter(|dependency| {
                 publication.desired.nodes.iter().any(|node| {
                     node.descriptor.id() == dependency
-                        && Self::public_semantic_kind(&publication.desired, node).is_some()
+                        && Self::public_role(&publication.desired, node).is_some()
                 })
             })
             .collect()
     }
 
-    /// The kind DrasiLib's source, continuous-model and reaction APIs report
+    /// The role DrasiLib's source, continuous-model and reaction APIs report
     /// for a node; `None` for components those APIs do not expose.
-    pub(crate) fn public_semantic_kind(
+    pub(crate) fn public_role(
         snapshot: &GraphSnapshot,
         node: &NodeSnapshot,
-    ) -> Option<ComponentSemanticKind> {
-        let kind = ComponentSemanticKind::for_component(node.role, &node.descriptor);
-        if node.descriptor.semantic_kind().is_none() {
-            if let Some(spec) = snapshot.specifications.get(node.descriptor.id()) {
-                // A query's own scheduled source is part of the query, not
-                // a component of its own.
-                if spec.implementation.name.as_ref()
-                    == crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
-                {
-                    return None;
-                }
+    ) -> Option<ComponentRole> {
+        if let Some(spec) = snapshot.specifications.get(node.descriptor.id()) {
+            // A query's own scheduled source is part of the query, not a
+            // component of its own.
+            if spec.implementation.name.as_ref()
+                == crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
+            {
+                return None;
             }
         }
         matches!(
-            kind,
-            ComponentSemanticKind::Source
-                | ComponentSemanticKind::ContinuousModel
-                | ComponentSemanticKind::ContinuousQuery
-                | ComponentSemanticKind::Reaction
+            node.role,
+            ComponentRole::Source | ComponentRole::ContinuousModel | ComponentRole::Reaction
         )
-        .then_some(kind)
+        .then_some(node.role)
     }
 
-    /// The DrasiLib API collection of a public kind: `source`,
-    /// `continuousModel` (every continuous model, Continuous Queries
-    /// included) or `reaction`.
-    pub(crate) fn public_collection(kind: ComponentSemanticKind) -> &'static str {
-        match kind {
-            ComponentSemanticKind::ContinuousQuery => {
-                ComponentSemanticKind::ContinuousModel.as_str()
-            }
-            kind => kind.as_str(),
-        }
-    }
-
-    /// The collection of [`Self::public_semantic_kind`].
+    /// The DrasiLib API collection of a node: `source`, `continuousModel`
+    /// (every continuous model, Continuous Queries included) or `reaction`.
     pub(crate) fn public_component_kind(
         snapshot: &GraphSnapshot,
         node: &NodeSnapshot,
     ) -> Option<&'static str> {
-        Self::public_semantic_kind(snapshot, node).map(Self::public_collection)
+        Self::public_role(snapshot, node).map(ComponentRole::as_str)
+    }
+
+    /// A node's kind: the name of the implementation a factory built it
+    /// from; `None` for a component a program built without a factory.
+    pub(crate) fn kind_of(snapshot: &GraphSnapshot, node: &NodeSnapshot) -> Option<Arc<str>> {
+        snapshot
+            .specifications
+            .get(node.descriptor.id())
+            .map(|specification| specification.implementation.name.clone())
     }
 
     /// Whether `id` is a Continuous Query of the current desired graph.
@@ -316,20 +306,17 @@ impl Runtime {
         self.events.component(id)
     }
 
-    pub(crate) async fn events(&self, kind: Option<ComponentSemanticKind>) -> Vec<ComponentEvent> {
+    pub(crate) async fn events(&self, role: Option<ComponentRole>) -> Vec<ComponentEvent> {
         self.events
             .all()
             .into_iter()
             .filter(|event| {
                 matches!(
-                    event.semantic_kind,
-                    ComponentSemanticKind::Source
-                        | ComponentSemanticKind::ContinuousModel
-                        | ComponentSemanticKind::ContinuousQuery
-                        | ComponentSemanticKind::Reaction
-                ) && kind.as_ref().is_none_or(|kind| {
-                    Self::public_collection(*kind) == Self::public_collection(event.semantic_kind)
-                })
+                    event.role,
+                    ComponentRole::Source
+                        | ComponentRole::ContinuousModel
+                        | ComponentRole::Reaction
+                ) && role.is_none_or(|role| role == event.role)
             })
             .collect()
     }
@@ -430,7 +417,7 @@ impl Runtime {
             .desired
             .component_by_id(&id.clone())
             .ok_or(GraphError::StaleGeneration)?;
-        let (model_type, properties) =
+        let (kind, properties) =
             self.graph_component_properties(publication, id, "continuousModel")?;
         let inputs = Self::public_inputs_at(publication, id)
             .into_iter()
@@ -439,8 +426,7 @@ impl Runtime {
         Ok(ContinuousModelRuntime {
             id: id.clone(),
             name: node.name.clone(),
-            model_type,
-            semantic_kind: ComponentSemanticKind::for_component(node.role, &node.descriptor),
+            kind,
             status: events::observed_status(state, ComponentStatus::Added),
             error_message: state
                 .failure
@@ -468,8 +454,7 @@ impl Runtime {
         Ok(crate::config::ContinuousModelSnapshot {
             id: id.clone(),
             name: info.name,
-            model_type: info.model_type,
-            semantic_kind: info.semantic_kind,
+            kind: info.kind,
             status: info.status,
             auto_start: publication.desired.lifecycle_policies[id].auto_start,
             query,
@@ -488,8 +473,7 @@ impl Runtime {
         id: &ComponentId,
     ) -> anyhow::Result<SourceRuntime> {
         let state = self.component_observation_at(publication, id, "source")?;
-        let (source_type, properties) =
-            self.graph_component_properties(publication, id, "source")?;
+        let (kind, properties) = self.graph_component_properties(publication, id, "source")?;
         Ok(SourceRuntime {
             id: id.clone(),
             name: publication
@@ -498,7 +482,7 @@ impl Runtime {
                 .ok_or(GraphError::StaleGeneration)?
                 .name
                 .clone(),
-            source_type,
+            kind,
             properties,
             status: events::observed_status(state, ComponentStatus::Added),
             error_message: state
@@ -515,8 +499,7 @@ impl Runtime {
         id: &ComponentId,
     ) -> anyhow::Result<ReactionRuntime> {
         let state = self.component_observation_at(publication, id, "reaction")?;
-        let (reaction_type, properties) =
-            self.graph_component_properties(publication, id, "reaction")?;
+        let (kind, properties) = self.graph_component_properties(publication, id, "reaction")?;
         let inputs = Self::public_inputs_at(publication, id)
             .into_iter()
             .map(crate::config::ComponentReference::by_id)
@@ -529,7 +512,7 @@ impl Runtime {
                 .ok_or(GraphError::StaleGeneration)?
                 .name
                 .clone(),
-            reaction_type,
+            kind,
             properties,
             inputs,
             status: events::observed_status(state, ComponentStatus::Added),
@@ -815,11 +798,7 @@ impl Runtime {
             .iter()
             .find(|node| node.descriptor.id() == id)
             .ok_or_else(|| crate::error::ComponentNotFoundError::new("component", id.clone()))?;
-        Ok(ComponentLogKey::new(
-            &self.config.id,
-            ComponentSemanticKind::declared_or_role(node.role, node.descriptor.semantic_kind()),
-            id.clone(),
-        ))
+        Ok(ComponentLogKey::new(&self.config.id, node.role, id.clone()))
     }
 
     pub(crate) async fn subscribe_logs(
@@ -926,7 +905,7 @@ impl Runtime {
                     snapshot.sources.push(crate::config::SourceSnapshot {
                         id: id.clone(),
                         name: node.name.clone(),
-                        source_type: info.source_type,
+                        kind: info.kind,
                         status: info.status,
                         auto_start: publication.desired.lifecycle_policies[node.descriptor.id()]
                             .auto_start,
@@ -944,7 +923,7 @@ impl Runtime {
                     snapshot.reactions.push(crate::config::ReactionSnapshot {
                         id: id.clone(),
                         name: node.name.clone(),
-                        reaction_type: info.reaction_type,
+                        kind: info.kind,
                         status: info.status,
                         auto_start: publication.desired.lifecycle_policies[node.descriptor.id()]
                             .auto_start,

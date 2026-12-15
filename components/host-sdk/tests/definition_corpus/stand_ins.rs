@@ -205,15 +205,8 @@ impl ComponentFactory for StandIn {
             other => anyhow::bail!("a stand-in takes a settings object, not {other:?}"),
         };
         let role = self.descriptor.role;
-        let semantic = match role {
-            ComponentRole::Source => ComponentSemanticKind::Source,
-            ComponentRole::Reaction => ComponentSemanticKind::Reaction,
-            ComponentRole::Service => ComponentSemanticKind::Service,
-            _ => ComponentSemanticKind::ContinuousModel,
-        };
         Ok(ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id, self.ports()?)?
-                .with_semantic_kind(semantic),
+            descriptor: ComponentDescriptor::try_new(id, self.ports()?)?,
             role,
             completion: (role == ComponentRole::Reaction).then_some(ReactionCompletion::Accepted),
             implementation: self.descriptor.implementation.clone(),

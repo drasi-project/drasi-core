@@ -14,9 +14,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::component_events::ComponentStatus;
-use crate::{graph::GraphEntityId, ComponentName, ComponentSemanticKind};
+use crate::{graph::GraphEntityId, ComponentName, ComponentRole};
 
 // ============================================================================
 // Graph Type Definitions
@@ -72,7 +73,7 @@ impl RelationshipKind {
 
 /// A node in the component graph.
 ///
-/// Contains metadata (ID, kind, status, properties) for each component.
+/// Contains metadata (ID, role, kind, status, properties) for each component.
 /// This is an inspection value only. Runtime instances and their statuses belong
 /// to the graph registry publication it was derived from.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,12 +82,16 @@ pub struct ComponentNode {
     pub id: GraphEntityId,
     /// Present for graph-owned components, absent for inspection-only entities.
     pub name: Option<ComponentName>,
-    /// The component's kind; `None` for the instance root, which is not a
+    /// The component's role; `None` for the instance root, which is not a
     /// component.
-    pub kind: Option<ComponentSemanticKind>,
+    pub role: Option<ComponentRole>,
+    /// The component's kind, `<publisher>.<role>/<name>`; `None` for the
+    /// instance root and for a component a program built without a factory.
+    #[serde(default)]
+    pub kind: Option<Arc<str>>,
     /// Current lifecycle status
     pub status: ComponentStatus,
-    /// Optional metadata (e.g., source_type, query_language, reaction_type)
+    /// Optional metadata, such as `autoStart`, `query` and `error`.
     #[serde(default)]
     pub metadata: HashMap<String, String>,
 }

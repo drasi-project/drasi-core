@@ -511,17 +511,16 @@ impl DrasiLib {
     /// Subscribes to the captured logs of the component with this UUID.
     ///
     /// Returns the retained log history (oldest first) and a broadcast
-    /// receiver for later messages. Pass the component's
-    /// [`crate::graph::ComponentSemanticKind`], or a
-    /// [`crate::graph::ComponentRole`] whose kind it is.
+    /// receiver for later messages. Pass the component's role; a Continuous
+    /// Query is a [`crate::graph::ComponentRole::ContinuousModel`].
     ///
     /// # Errors
     ///
     /// Returns an error if no component has this UUID, or
-    /// [`DrasiError::InvalidConfig`] if the kind is not the component's.
+    /// [`DrasiError::InvalidConfig`] if the role is not the component's.
     pub async fn subscribe_component_logs_by_id(
         &self,
-        semantic_kind: impl Into<crate::graph::ComponentSemanticKind>,
+        role: crate::graph::ComponentRole,
         component_id: &ComponentId,
     ) -> Result<(
         Vec<crate::observability::LogMessage>,
@@ -532,12 +531,11 @@ impl DrasiLib {
         let key = self
             .graph_runtime
             .component_log_key(&publication, component_id)?;
-        let requested = semantic_kind.into();
-        if requested != key.semantic_kind {
+        if role != key.role {
             return Err(DrasiError::invalid_config(format!(
-                "component '{component_id}' logs use '{}', not '{}'",
-                key.semantic_kind.as_str(),
-                requested.as_str()
+                "component '{component_id}' is a '{}', not a '{}'",
+                key.role.as_str(),
+                role.as_str()
             )));
         }
         Ok(self.log_registry.subscribe_by_key(&key).await)
@@ -552,15 +550,14 @@ impl DrasiLib {
     /// [`subscribe_component_logs_by_id`](Self::subscribe_component_logs_by_id).
     pub async fn subscribe_component_logs_by_name(
         &self,
-        semantic_kind: impl Into<crate::graph::ComponentSemanticKind>,
+        role: crate::graph::ComponentRole,
         name: &ComponentName,
     ) -> Result<(
         Vec<crate::observability::LogMessage>,
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         let id = self.resolve_any_component_name(name)?;
-        self.subscribe_component_logs_by_id(semantic_kind, &id)
-            .await
+        self.subscribe_component_logs_by_id(role, &id).await
     }
     /// Returns summary information about the instance's graph.
     ///

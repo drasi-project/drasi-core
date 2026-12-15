@@ -84,7 +84,7 @@ async fn graph_inspection_and_events_work_without_an_observer_source() -> anyhow
     let node = snapshot
         .get_component_by_id(source.id())
         .expect("component creation identity fixture");
-    assert_eq!(node.kind, Some(drasi_lib::ComponentSemanticKind::Source));
+    assert_eq!(node.role, Some(drasi_lib::ComponentRole::Source));
     assert_eq!(
         node.name.as_ref().map(ComponentName::as_str),
         Some("purchases")

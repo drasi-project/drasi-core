@@ -89,8 +89,8 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
     require(processing.get("parentSpanId") == publication["spanId"], "query parent is not publication")
     transforming = component_span("continuous_model.process", "http-transform") if continuous_model else None
     if transforming:
-        require(text(transforming, "component_kind") == "continuousModel", "wrong continuous model semantic identity")
-        require(text(transforming, "implementation") == "drasi.continuous-model/arithmetic", "wrong continuous model implementation")
+        require(text(transforming, "role") == "continuousModel", "wrong continuous model role")
+        require(text(transforming, "component_kind") == "drasi.continuous-model/arithmetic", "wrong continuous model kind")
         require(transforming.get("parentSpanId") == publication["spanId"], "wrong continuous model parent")
         count(transforming, "input_count", 1)
         count(transforming, "output_count", 1)
@@ -122,7 +122,7 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
     for handling in handlers:
         require(handling.get("parentSpanId") == processing["spanId"], "reaction handling did not inherit query output context")
         require(text(handling, "completion") == "handled", "reaction only confirms acceptance")
-        require(text(handling, "component_kind") == "reaction", "wrong reaction semantic identity")
+        require(text(handling, "role") == "reaction", "wrong reaction role")
         count(handling, "input_count", 1)
         count(handling, "change_count", rows)
     count(publication, "output_count", 1)

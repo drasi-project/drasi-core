@@ -30,7 +30,7 @@ async fn drain_ownership(cancel_waiter: bool) {
             format!("message {index}"),
             "instance",
             crate::test_fixtures::named_component_id("component"),
-            ComponentSemanticKind::Source,
+            ComponentRole::Source,
         )));
     }
     assert!((1..=2).contains(&accepted));
@@ -46,7 +46,7 @@ async fn drain_ownership(cancel_waiter: bool) {
     runtime.shutdown(Duration::from_secs(2)).await.unwrap();
     let key = ComponentLogKey::new(
         "instance",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         crate::test_fixtures::named_component_id("component"),
     );
     assert_eq!(registry.log_count_by_key(&key).await, accepted);
@@ -55,7 +55,7 @@ async fn drain_ownership(cancel_waiter: bool) {
         "late",
         "instance",
         crate::test_fixtures::named_component_id("component"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     )));
     assert_eq!(runtime.losses().closed, 1);
     runtime.shutdown(Duration::from_secs(2)).await.unwrap();
@@ -83,7 +83,7 @@ async fn removal_is_ordered_after_accepted_log_messages() {
     let registry = runtime.registry();
     let key = ComponentLogKey::new(
         "instance",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         crate::test_fixtures::named_component_id("component"),
     );
     for _ in 0..32 {
@@ -92,7 +92,7 @@ async fn removal_is_ordered_after_accepted_log_messages() {
             "stopping",
             "instance",
             crate::test_fixtures::named_component_id("component"),
-            ComponentSemanticKind::Source,
+            ComponentRole::Source,
         )));
     }
     registry.remove_component_by_key(&key).await.unwrap();
@@ -108,10 +108,10 @@ async fn removal_is_ordered_after_accepted_log_messages() {
 use std::sync::Arc;
 fn make_key(
     instance: &str,
-    semantic_kind: ComponentSemanticKind,
+    role: ComponentRole,
     component: drasi_core_types::ComponentId,
 ) -> ComponentLogKey {
-    ComponentLogKey::new(instance, semantic_kind, component)
+    ComponentLogKey::new(instance, role, component)
 }
 
 #[tokio::test]
@@ -124,7 +124,7 @@ async fn test_log_and_get_history() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
     let msg2 = LogMessage::with_instance(
         LogLevel::Error,
@@ -132,7 +132,7 @@ async fn test_log_and_get_history() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
 
     registry.log(msg1).await;
@@ -140,7 +140,7 @@ async fn test_log_and_get_history() {
 
     let key = make_key(
         "instance1",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
     );
@@ -162,14 +162,14 @@ async fn test_max_history_limit() {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentSemanticKind::Source,
+            ComponentRole::Source,
         );
         registry.log(msg).await;
     }
 
     let key = make_key(
         "instance1",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
     );
@@ -191,14 +191,14 @@ async fn test_subscribe_gets_history_and_live() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
     registry.log(msg1).await;
 
     // Subscribe
     let key = make_key(
         "instance1",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
     );
@@ -216,7 +216,7 @@ async fn test_subscribe_gets_history_and_live() {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentSemanticKind::Source,
+            ComponentRole::Source,
         );
         registry_clone.log(msg2).await;
     });
@@ -236,13 +236,13 @@ async fn test_remove_component() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
     registry.log(msg).await;
 
     let key = make_key(
         "instance1",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
     );
@@ -263,7 +263,7 @@ async fn test_multiple_components() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
     let msg2 = LogMessage::with_instance(
         LogLevel::Info,
@@ -271,7 +271,7 @@ async fn test_multiple_components() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000052")
             .expect("fixture UUID"),
-        ComponentSemanticKind::ContinuousQuery,
+        ComponentRole::ContinuousModel,
     );
 
     registry.log(msg1).await;
@@ -279,13 +279,13 @@ async fn test_multiple_components() {
 
     let source_key = make_key(
         "instance1",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
             .expect("fixture UUID"),
     );
     let query_key = make_key(
         "instance1",
-        ComponentSemanticKind::ContinuousQuery,
+        ComponentRole::ContinuousModel,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000052")
             .expect("fixture UUID"),
     );
@@ -295,14 +295,8 @@ async fn test_multiple_components() {
 
     assert_eq!(source_history.len(), 1);
     assert_eq!(query_history.len(), 1);
-    assert_eq!(
-        source_history[0].semantic_kind,
-        ComponentSemanticKind::Source
-    );
-    assert_eq!(
-        query_history[0].semantic_kind,
-        ComponentSemanticKind::ContinuousQuery
-    );
+    assert_eq!(source_history[0].role, ComponentRole::Source);
+    assert_eq!(query_history[0].role, ComponentRole::ContinuousModel);
 }
 
 #[tokio::test]
@@ -317,7 +311,7 @@ async fn test_instance_isolation() {
         "instance1",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
     let msg2 = LogMessage::with_instance(
         LogLevel::Info,
@@ -325,7 +319,7 @@ async fn test_instance_isolation() {
         "instance2",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
             .expect("fixture UUID"),
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
     );
 
     registry.log(msg1).await;
@@ -333,13 +327,13 @@ async fn test_instance_isolation() {
 
     let key1 = make_key(
         "instance1",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
             .expect("fixture UUID"),
     );
     let key2 = make_key(
         "instance2",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
             .expect("fixture UUID"),
     );
@@ -358,7 +352,7 @@ async fn test_instance_isolation() {
 fn test_component_log_key() {
     let key = ComponentLogKey::new(
         "my-instance",
-        ComponentSemanticKind::Source,
+        ComponentRole::Source,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
             .expect("fixture UUID"),
     );
@@ -367,7 +361,7 @@ fn test_component_log_key() {
         "my-instance:source:00000000-0000-0000-0000-000000000030"
     );
     assert_eq!(key.instance_id, "my-instance");
-    assert_eq!(key.semantic_kind, ComponentSemanticKind::Source);
+    assert_eq!(key.role, ComponentRole::Source);
     assert_eq!(
         key.component_id,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
@@ -377,14 +371,7 @@ fn test_component_log_key() {
 
 #[test]
 fn all_log_categories_render_through_scoped_keys() {
-    for category in [
-        ComponentSemanticKind::Source,
-        ComponentSemanticKind::ContinuousQuery,
-        ComponentSemanticKind::Reaction,
-        ComponentSemanticKind::BootstrapProvider,
-        ComponentSemanticKind::ContinuousModel,
-        ComponentSemanticKind::Service,
-    ] {
+    for category in ComponentRole::ALL {
         let key = ComponentLogKey::new(
             "instance",
             category,
@@ -399,21 +386,23 @@ fn all_log_categories_render_through_scoped_keys() {
             )
         );
         assert_eq!(
-            ComponentSemanticKind::parse(&category.as_str().to_ascii_uppercase()),
+            ComponentRole::parse(&category.as_str().to_ascii_uppercase()),
             Some(category)
         );
     }
+    // A Continuous Query is not a log category of its own: its logs are kept
+    // under its role, `continuousModel`.
+    assert_eq!(ComponentRole::parse("continuousQuery"), None);
 }
 
 #[tokio::test]
 async fn roles_keep_separate_history_live_streams_and_cleanup() {
     let registry = ComponentLogRegistry::new();
     let categories = [
-        ComponentSemanticKind::Source,
-        ComponentSemanticKind::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
-        ComponentSemanticKind::Reaction,
-        ComponentSemanticKind::Service,
+        ComponentRole::Source,
+        ComponentRole::ContinuousModel,
+        ComponentRole::Reaction,
+        ComponentRole::Service,
     ];
     for category in categories {
         let key = ComponentLogKey::new(
@@ -426,14 +415,14 @@ async fn roles_keep_separate_history_live_streams_and_cleanup() {
         assert!(history.is_empty());
         assert!(registry.try_log(LogMessage::with_instance(
             LogLevel::Info,
-            key.semantic_kind.as_str(),
+            key.role.as_str(),
             "instance",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000284")
                 .expect("fixture UUID"),
             category,
         )));
         let message = live.try_recv().unwrap();
-        assert_eq!(message.semantic_kind, category);
+        assert_eq!(message.role, category);
         assert_eq!(registry.get_history_by_key(&key).await.len(), 1);
     }
     let model = ComponentLogKey::new(
@@ -446,7 +435,7 @@ async fn roles_keep_separate_history_live_streams_and_cleanup() {
     assert_eq!(registry.log_count_by_key(&model).await, 0);
     for category in categories
         .into_iter()
-        .filter(|category| *category != ComponentSemanticKind::ContinuousModel)
+        .filter(|category| *category != ComponentRole::ContinuousModel)
     {
         let key = ComponentLogKey::new(
             "instance",

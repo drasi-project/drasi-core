@@ -30,7 +30,36 @@ pub(super) struct Events {
 
 struct ComponentKinds {
     desired: Arc<GraphSnapshot>,
-    values: BTreeMap<ComponentId, ComponentSemanticKind>,
+    values: BTreeMap<ComponentId, PublicComponent>,
+}
+
+/// What an event reports about a component.
+struct PublicComponent {
+    role: ComponentRole,
+    kind: Option<Arc<str>>,
+    /// The word event messages use for the component.
+    label: &'static str,
+}
+
+impl PublicComponent {
+    fn of(desired: &GraphSnapshot, node: &NodeSnapshot) -> Option<Self> {
+        let role = Runtime::public_role(desired, node)?;
+        Some(Self {
+            role,
+            kind: Runtime::kind_of(desired, node),
+            label: if node.descriptor.is_continuous_query() {
+                "ContinuousQuery"
+            } else {
+                match role {
+                    ComponentRole::Source => "Source",
+                    ComponentRole::ContinuousModel => "ContinuousModel",
+                    ComponentRole::Reaction => "Reaction",
+                    ComponentRole::Service => "Service",
+                    ComponentRole::BootstrapProvider => "BootstrapProvider",
+                }
+            },
+        })
+    }
 }
 
 impl ComponentKinds {
@@ -39,8 +68,8 @@ impl ComponentKinds {
             .nodes
             .iter()
             .filter_map(|node| {
-                Runtime::public_semantic_kind(&desired, node)
-                    .map(|kind| (node.descriptor.id().clone(), kind))
+                PublicComponent::of(&desired, node)
+                    .map(|component| (node.descriptor.id().clone(), component))
             })
             .collect();
         Self { desired, values }
@@ -182,27 +211,29 @@ impl PublicationObserver for Events {
         let (changed, removed) = changed_components(previous, current);
         for id in changed {
             let observed = &current.observed.components[id];
-            let Some(kind) = current_kinds.values.get(id) else {
+            let Some(component) = current_kinds.values.get(id) else {
                 continue;
             };
+            let kind = component.label;
             let old = previous.observed.components.get(id);
             let replaced = old.is_some_and(|old| old.generation != observed.generation);
             let status = observed_status(observed, ComponentStatus::Added);
             let emit = |status, message| {
                 self.record(ComponentEvent {
                     component_id: id.clone(),
-                    semantic_kind: *kind,
+                    role: component.role,
+                    kind: component.kind.clone(),
                     status,
                     timestamp: current.timestamp,
                     message,
                 });
             };
             if old.is_none() {
-                emit(ComponentStatus::Added, Some(format!("{kind:?} added")));
+                emit(ComponentStatus::Added, Some(format!("{kind} added")));
             } else if replaced {
                 emit(
                     ComponentStatus::Reconfiguring,
-                    Some(format!("Reconfiguring {kind:?}")),
+                    Some(format!("Reconfiguring {kind}")),
                 );
             }
             if let Some(node) = current.desired.component_by_id(id) {
@@ -211,7 +242,7 @@ impl PublicationObserver for Events {
                     .component_by_id(id)
                     .is_some_and(|previous| previous.name != node.name)
                 {
-                    emit(status, Some(format!("Renamed {kind:?} to '{}'", node.name)));
+                    emit(status, Some(format!("Renamed {kind} to '{}'", node.name)));
                 }
             }
             let old_status = old.map(|old| observed_status(old, ComponentStatus::Added));
@@ -241,10 +272,11 @@ impl PublicationObserver for Events {
         }
 
         for id in removed {
-            if let Some(kind) = previous_kinds.values.get(id) {
+            if let Some(component) = previous_kinds.values.get(id) {
                 self.record(ComponentEvent {
                     component_id: id.clone(),
-                    semantic_kind: *kind,
+                    role: component.role,
+                    kind: component.kind.clone(),
                     status: ComponentStatus::Removed,
                     timestamp: current.timestamp,
                     message: Some("Component removed".into()),
@@ -259,9 +291,9 @@ impl PublicationObserver for Events {
 mod publication_tests {
     use super::*;
 
-    struct TestService(ComponentDescriptor);
+    struct TestSource(ComponentDescriptor);
     #[async_trait::async_trait]
-    impl Component for TestService {
+    impl Component for TestSource {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -271,8 +303,8 @@ mod publication_tests {
         crate::passive_component_lifecycle!();
     }
     #[async_trait::async_trait]
-    impl Service for TestService {
-        async fn run(&mut self) -> anyhow::Result<()> {
+    impl Source for TestSource {
+        async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
             std::future::pending().await
         }
     }
@@ -281,16 +313,28 @@ mod publication_tests {
         crate::test_fixtures::component_id(index as u128 + 1)
     }
 
+    /// A source's descriptor: one output port, as the role requires.
+    fn descriptor(index: usize) -> ComponentDescriptor {
+        ComponentDescriptor::try_new(
+            id(index),
+            vec![crate::graph::PortDescriptor::new(
+                crate::graph::PortId::try_new("out").unwrap(),
+                crate::graph::PortDirection::Output,
+                crate::graph::GraphChangeCodec::schema()
+                    .descriptor()
+                    .clone(),
+                crate::graph::PipeRequirements::default(),
+            )],
+        )
+        .unwrap()
+    }
+
     fn graph(count: usize) -> Graph {
         let mut builder = Graph::builder("event-publication");
         for index in 0..count {
-            builder = builder.service(
+            builder = builder.source(
                 crate::config::ComponentName::try_new(format!("source-{index}")).unwrap(),
-                Box::new(TestService(
-                    ComponentDescriptor::try_new(id(index), vec![])
-                        .unwrap()
-                        .with_semantic_kind(ComponentSemanticKind::Source),
-                )),
+                Box::new(TestSource(descriptor(index))),
             );
         }
         // Every node's stop is launched at once with its own deadline; give
@@ -424,9 +468,7 @@ mod publication_tests {
         let mut nodes = previous.desired.nodes.to_vec();
         nodes.remove(0);
         let mut addition = nodes[0].clone();
-        addition.descriptor = ComponentDescriptor::try_new(id(3), vec![])
-            .unwrap()
-            .with_semantic_kind(ComponentSemanticKind::Source);
+        addition.descriptor = descriptor(3);
         nodes.push(addition);
         Arc::make_mut(&mut current.desired).nodes = nodes.into();
         let observed = Arc::make_mut(&mut current.observed);

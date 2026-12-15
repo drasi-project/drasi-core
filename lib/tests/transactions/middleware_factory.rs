@@ -285,8 +285,15 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
         .lines()
         .find(|line| line.contains("continuous_model.process"))
         .expect("continuous model processing span");
-    assert!(processing.contains("implementation="), "{processing}");
-    assert!(processing.contains(implementation.as_ref()), "{processing}");
+    assert!(
+        processing.contains(&format!("component_kind=\"{implementation}\"")),
+        "{processing}"
+    );
+    assert!(
+        processing.contains("role=\"continuousModel\""),
+        "{processing}"
+    );
+    assert!(!processing.contains("implementation="), "{processing}");
 }
 
 #[test]

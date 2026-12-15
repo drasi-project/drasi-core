@@ -20,9 +20,8 @@ use drasi_lib::{
     application::PropertyMapBuilder,
     config::QueryConfig,
     graph::{
-        ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
-        GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-        StreamId,
+        ComponentBatch, ComponentDescriptor, ComponentId, Endpoint, GraphChangeCodec,
+        OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
     test_support::results::{self, QueryResults},
     DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
@@ -118,8 +117,7 @@ fn feed_source(root: &Path, id: ComponentId) -> Result<(ComponentBatch, FeedHand
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-        )?
-        .with_semantic_kind(ComponentSemanticKind::Source),
+        )?,
         stream: stream.clone(),
         receiver,
         sequence_file,

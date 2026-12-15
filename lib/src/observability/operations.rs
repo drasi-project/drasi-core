@@ -7,7 +7,7 @@ use super::{
     TELEMETRY_TARGET,
 };
 use drasi_contracts::sync::MutexExt;
-use drasi_contracts::{ComponentRole, ComponentSemanticKind, ImplementationIdentity};
+use drasi_contracts::{ComponentRole, ImplementationIdentity};
 use metrics::{Counter, Gauge, Histogram};
 use std::{
     cell::RefCell,
@@ -123,29 +123,23 @@ impl ObservedOperation {
             Self::Publish => "source.publish",
             Self::Send => "pipe.send",
             Self::Transform | Self::Continue
-                if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::ContinuousQuery) =>
+                if scope.is_some_and(TelemetryScope::is_continuous_query) =>
             {
                 "query.process"
             }
             Self::Transform | Self::Continue
-                if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::ContinuousModel) =>
+                if scope.and_then(TelemetryScope::role) == Some(ComponentRole::ContinuousModel) =>
             {
                 "continuous_model.process"
             }
             Self::Transform | Self::Continue => "component.process",
             Self::Handle => "reaction.handle",
             Self::HandleBatch => "reaction.handle_batch",
-            Self::Confirm
-                if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::ContinuousQuery) =>
-            {
+            Self::Confirm if scope.is_some_and(TelemetryScope::is_continuous_query) => {
                 "query.confirm_outputs"
             }
             Self::Confirm
-                if scope.and_then(TelemetryScope::semantic_kind)
-                    == Some(ComponentSemanticKind::ContinuousModel) =>
+                if scope.and_then(TelemetryScope::role) == Some(ComponentRole::ContinuousModel) =>
             {
                 "continuous_model.confirm_outputs"
             }
@@ -306,8 +300,8 @@ impl ComponentObservations {
                         || (matches!(
                             operation,
                             ObservedOperation::Reaction | ObservedOperation::ReactionBatch
-                        ) && config.scope().and_then(TelemetryScope::semantic_kind)
-                            == Some(drasi_contracts::ComponentSemanticKind::Reaction)))
+                        ) && config.scope().and_then(TelemetryScope::role)
+                            == Some(drasi_contracts::ComponentRole::Reaction)))
             }) {
                 let labels = vec![("operation".into(), operation.label().into())];
                 let duration = |outcome: &str| {
@@ -357,11 +351,6 @@ impl ComponentObservations {
                 let role = config.scope().and_then(TelemetryScope::role);
                 let supported = match completion {
                     "transformed" => matches!(role, Some(ComponentRole::ContinuousModel)),
-                    "handled" => {
-                        role == Some(ComponentRole::Reaction)
-                            || config.scope().and_then(TelemetryScope::semantic_kind)
-                                == Some(drasi_contracts::ComponentSemanticKind::Reaction)
-                    }
                     _ => role == Some(ComponentRole::Reaction),
                 };
                 if supported {
@@ -386,8 +375,8 @@ impl ComponentObservations {
                     vec![],
                 )?
                 .gauge()?;
-            if config.scope().and_then(TelemetryScope::semantic_kind)
-                == Some(drasi_contracts::ComponentSemanticKind::Source)
+            if config.scope().and_then(TelemetryScope::role)
+                == Some(drasi_contracts::ComponentRole::Source)
             {
                 for (handle, phase) in dispatched.iter_mut().zip(["steady", "bootstrap"]) {
                     *handle = counter(
@@ -457,8 +446,10 @@ impl ComponentObservations {
     pub(crate) fn bind_query_metrics(&self) -> Result<(), TelemetryError> {
         if !self.config.policy().metrics_enabled()
             || self.query.get().is_some()
-            || self.config.scope().and_then(TelemetryScope::semantic_kind)
-                != Some(drasi_contracts::ComponentSemanticKind::ContinuousQuery)
+            || !self
+                .config
+                .scope()
+                .is_some_and(TelemetryScope::is_continuous_query)
         {
             return Ok(());
         }
@@ -1347,7 +1338,7 @@ fn trace_count(count: usize) -> i64 {
 fn operation_span(
     operation: ObservedOperation,
     scope: Option<&TelemetryScope>,
-    implementation: Option<&str>,
+    kind: Option<&str>,
     generation: u64,
     fields: &OperationFields<'_>,
     truncated: bool,
@@ -1358,8 +1349,7 @@ fn operation_span(
                 instance_id = scope.map(TelemetryScope::instance_id),
                 graph_id = scope.map(TelemetryScope::graph_id),
                 component_id = scope.and_then(TelemetryScope::component_id).map(|id| id.as_str()),
-                component_kind = scope.and_then(TelemetryScope::semantic_kind).map(|kind| kind.as_str()),
-                implementation,
+                component_kind = kind.or_else(|| scope.and_then(TelemetryScope::kind)),
                 role = scope.and_then(TelemetryScope::role).map(|role| role.as_str()), generation,
                 operation = operation.label(), outcome = Empty, error_kind = Empty,
                 input_port = fields.input_port, output_port = fields.output_port,

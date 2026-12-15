@@ -62,8 +62,8 @@ async fn add_gated_source(
     gate: Arc<StartGate>,
 ) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
     use drasi_lib::graph::{
-        ComponentAddition, ComponentDescriptor, ComponentSemanticKind, ConstructedComponent,
-        GraphChangeCodec, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
+        ComponentAddition, ComponentDescriptor, ConstructedComponent, GraphChangeCodec,
+        PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     };
     let id = ComponentId::generate();
     let stream = StreamId::try_new(format!("{id}/out"))?;
@@ -77,8 +77,7 @@ async fn add_gated_source(
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-        )?
-        .with_semantic_kind(ComponentSemanticKind::Source),
+        )?,
         gate,
     };
     Ok(core

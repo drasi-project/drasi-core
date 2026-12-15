@@ -44,11 +44,10 @@ pub(super) unsafe extern "C" fn supports_query_factory(
         let supported = factory.supports_query_instrumentation();
         let metadata = &state.plugin.definition.metadata.factories[state.index];
         if supported
-            && (metadata.role != ComponentRole::ContinuousModel
-                || metadata.semantic_kind() != ComponentSemanticKind::ContinuousQuery)
+            && (metadata.role != ComponentRole::ContinuousModel || !metadata.is_continuous_query())
         {
             return Err(Failure::protocol(
-                "query instrumentation requires a semantic Continuous Query",
+                "query instrumentation requires a Continuous Query",
             ));
         }
         // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be

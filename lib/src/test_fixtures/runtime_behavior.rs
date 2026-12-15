@@ -95,10 +95,7 @@ async fn pipeline(
         let id = assigned_id(&core, "query");
         let specification = &snapshot.desired.specifications[&id];
         assert_eq!(specification.role, ComponentRole::ContinuousModel);
-        assert_eq!(
-            specification.descriptor.semantic_kind(),
-            Some(ComponentSemanticKind::ContinuousQuery)
-        );
+        assert!(specification.descriptor.is_continuous_query());
         assert_eq!(
             specification.implementation.name.as_ref(),
             crate::graph::TEST_QUERY
@@ -421,8 +418,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
             PipeRequirements::default(),
         )],
     )
-    .expect("source descriptor")
-    .with_semantic_kind(crate::graph::ComponentSemanticKind::Source);
+    .expect("source descriptor");
     let bad = ComponentBatch::builder()
         .lifecycle_policy(id.clone(), LifecyclePolicy { auto_start: true })
         .source(

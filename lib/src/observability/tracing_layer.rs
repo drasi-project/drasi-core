@@ -19,7 +19,7 @@
 //!
 //! # How It Works
 //!
-//! 1. Components create tracing spans with `component_id` and `component_type` attributes
+//! 1. Components create tracing spans with `component_id` and `component_role` attributes
 //! 2. Log events (from `tracing::info!()` or `log::info!()` via bridge) occur within these spans
 //! 3. `ComponentLogLayer` extracts the component info from the span hierarchy
 //! 4. Logs are submitted to the selected runtime's bounded capture worker.
@@ -37,7 +37,7 @@
 //! let span = tracing::info_span!(
 //!     "source",
 //!     component_id = %source_id,
-//!     component_type = "source"
+//!     component_role = "source"
 //! );
 //!
 //! // Run code within the span - logs are automatically routed
@@ -55,14 +55,14 @@ use tracing_subscriber::layer::{Context, Filter};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{EnvFilter, Layer};
 
-use crate::{ComponentId, ComponentSemanticKind};
+use crate::{ComponentId, ComponentRole};
 
 use super::{ComponentLogRuntime, LogLevel, LogMessage, PLUGIN_LOG_TARGET};
 
 /// Tracing layer that routes log events to component-specific streams.
 ///
 /// This layer intercepts all tracing events and checks if they occur within
-/// a span that has `component_id` and `component_type` attributes. If so,
+/// a span that has `component_id` and `component_role` attributes. If so,
 /// the log is routed to that component's log stream in the registry.
 pub struct ComponentLogLayer {
     runtime: ComponentLogRuntime,
@@ -171,10 +171,7 @@ where
                 Some(ComponentInfo {
                     instance_id: identity.instance_id().into(),
                     component_id: identity.component_id()?.clone(),
-                    semantic_kind: ComponentSemanticKind::declared_or_role(
-                        identity.role()?,
-                        identity.semantic_kind(),
-                    ),
+                    role: identity.role()?,
                 })
             })
             .or_else(|| {
@@ -204,7 +201,7 @@ where
                 message,
                 info.instance_id,
                 info.component_id,
-                info.semantic_kind,
+                info.role,
             );
 
             self.runtime.try_log(log_message);
@@ -217,7 +214,7 @@ where
 struct ComponentInfo {
     instance_id: String,
     component_id: ComponentId,
-    semantic_kind: ComponentSemanticKind,
+    role: ComponentRole,
 }
 
 #[derive(Clone)]
@@ -243,7 +240,7 @@ where
 struct ComponentInfoVisitor {
     instance_id: Option<String>,
     component_id: Option<String>,
-    component_type: Option<String>,
+    component_role: Option<String>,
 }
 
 impl Visit for ComponentInfoVisitor {
@@ -255,8 +252,8 @@ impl Visit for ComponentInfoVisitor {
             "component_id" => {
                 self.component_id = Some(format!("{value:?}").trim_matches('"').to_string())
             }
-            "component_type" => {
-                self.component_type = Some(format!("{value:?}").trim_matches('"').to_string())
+            "component_role" => {
+                self.component_role = Some(format!("{value:?}").trim_matches('"').to_string())
             }
             _ => {}
         }
@@ -266,7 +263,7 @@ impl Visit for ComponentInfoVisitor {
         match field.name() {
             "instance_id" => self.instance_id = Some(value.to_string()),
             "component_id" => self.component_id = Some(value.to_string()),
-            "component_type" => self.component_type = Some(value.to_string()),
+            "component_role" => self.component_role = Some(value.to_string()),
             _ => {}
         }
     }
@@ -275,10 +272,10 @@ impl Visit for ComponentInfoVisitor {
 impl ComponentInfoVisitor {
     fn into_component_info(self) -> Option<ComponentSpanContext> {
         let component_id = self.component_id?;
-        let semantic_kind = self
-            .component_type
+        let role = self
+            .component_role
             .as_deref()
-            .and_then(ComponentSemanticKind::parse)?;
+            .and_then(ComponentRole::parse)?;
         let component_id = match ComponentId::try_new(component_id) {
             Ok(id) => id,
             Err(error) => {
@@ -291,7 +288,7 @@ impl ComponentInfoVisitor {
         Some(ComponentSpanContext::Bound(ComponentInfo {
             instance_id: self.instance_id.unwrap_or_default(),
             component_id,
-            semantic_kind,
+            role,
         }))
     }
 }
@@ -352,36 +349,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn span_component_types_parse_case_insensitively() {
-        assert_eq!(
-            ComponentSemanticKind::parse("source"),
-            Some(ComponentSemanticKind::Source)
-        );
-        assert_eq!(
-            ComponentSemanticKind::parse("Source"),
-            Some(ComponentSemanticKind::Source)
-        );
-        assert_eq!(
-            ComponentSemanticKind::parse("SOURCE"),
-            Some(ComponentSemanticKind::Source)
-        );
-        assert_eq!(
-            ComponentSemanticKind::parse("continuousQuery"),
-            Some(ComponentSemanticKind::ContinuousQuery)
-        );
-        assert_eq!(
-            ComponentSemanticKind::parse("reaction"),
-            Some(ComponentSemanticKind::Reaction)
-        );
-        assert_eq!(
-            ComponentSemanticKind::parse("continuousModel"),
-            Some(ComponentSemanticKind::ContinuousModel)
-        );
-        assert_eq!(
-            ComponentSemanticKind::parse("Service"),
-            Some(ComponentSemanticKind::Service)
-        );
-        assert_eq!(ComponentSemanticKind::parse("unknown"), None);
+    fn span_component_roles_parse_case_insensitively() {
+        for (text, role) in [
+            ("source", Some(ComponentRole::Source)),
+            ("Source", Some(ComponentRole::Source)),
+            ("SOURCE", Some(ComponentRole::Source)),
+            ("reaction", Some(ComponentRole::Reaction)),
+            ("continuousModel", Some(ComponentRole::ContinuousModel)),
+            ("Service", Some(ComponentRole::Service)),
+            ("bootstrapProvider", Some(ComponentRole::BootstrapProvider)),
+            // A Continuous Query is a continuous model; it has no role of its own.
+            ("continuousQuery", None),
+            ("unknown", None),
+        ] {
+            assert_eq!(ComponentRole::parse(text), role, "{text}");
+        }
     }
 
     #[test]

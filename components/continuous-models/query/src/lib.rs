@@ -41,8 +41,8 @@ use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::contracts::GraphQueryLanguage as QueryLanguage;
 use drasi_plugin_sdk::contracts::RefusesSetting;
 use drasi_plugin_sdk::contracts::{
-    ComponentSemanticKind, ComponentUpdateMode, GraphChangeCodec, PortId, QueryDescription,
-    QueryExecutionSettings, QueryRecoveryPolicy, StreamId,
+    ComponentUpdateMode, GraphChangeCodec, PortId, QueryDescription, QueryExecutionSettings,
+    QueryRecoveryPolicy, StreamId,
 };
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
@@ -308,7 +308,7 @@ impl Factory for IndexedQueryFactory {
         FactoryMetadata::continuous_model(QUERY_INDEXED, &self.configuration())
             // A query is a stateful continuous model; it adds its query reads.
             .with_capabilities(Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::ContinuousQuery),
+                continuous_query: true,
                 output_queries: vec![PortId::output()],
                 query_observations: true,
                 query_recovery_views: true,

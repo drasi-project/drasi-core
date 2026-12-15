@@ -3,7 +3,7 @@
 
 use super::super::{PluginMetricRegistration, RootSampling, TelemetryProfile, TelemetrySettings};
 use super::*;
-use crate::{ComponentId, ComponentRole, ComponentSemanticKind};
+use crate::{ComponentId, ComponentRole};
 use metrics::{CounterFn, GaugeFn, HistogramFn, KeyName, SharedString, Unit};
 use std::sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
@@ -79,11 +79,14 @@ impl Recorder for Recording {
 }
 
 fn scope(instance: &str) -> TelemetryScope {
-    TelemetryScope::graph(instance, "graph").unwrap().component(
-        ComponentId::try_new("064e948e-04b4-40d2-8dcd-32740a66e91f").unwrap(),
-        ComponentRole::ContinuousModel,
-        ComponentSemanticKind::ContinuousQuery,
-    )
+    TelemetryScope::graph(instance, "graph")
+        .unwrap()
+        .component(
+            ComponentId::try_new("064e948e-04b4-40d2-8dcd-32740a66e91f").unwrap(),
+            ComponentRole::ContinuousModel,
+        )
+        .with_kind("drasi.continuous-model/query")
+        .as_continuous_query()
 }
 
 fn scoped(
@@ -633,7 +636,8 @@ fn recording_is_typed_labelled_and_independent_of_sampling() {
                     .collect();
                 assert_eq!(labels["instance_id"], "one");
                 assert_eq!(labels["graph_id"], "graph");
-                assert_eq!(labels["component_kind"], "continuousQuery");
+                assert_eq!(labels["component_role"], "continuousModel");
+                assert_eq!(labels["component_kind"], "drasi.continuous-model/query");
                 assert!(!labels.contains_key("generation"));
             }
         }

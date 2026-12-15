@@ -154,7 +154,7 @@ fn specification(
 fn runtime_specification(
     id: &drasi_core_types::ComponentId,
     kind: &str,
-    semantic_kind: Option<ComponentSemanticKind>,
+    continuous_query: bool,
 ) -> ComponentSpecification {
     let mut spec = ComponentSpecification {
         implementation: ImplementationIdentity::try_new(
@@ -184,8 +184,8 @@ fn runtime_specification(
         ]),
         ..specification(id, None)
     };
-    if let Some(kind) = semantic_kind {
-        spec.descriptor = spec.descriptor.with_semantic_kind(kind);
+    if continuous_query {
+        spec.descriptor = spec.descriptor.as_continuous_query();
     }
     spec
 }
@@ -361,21 +361,13 @@ fn subscription_graph() -> Graph {
             .expect("fixture UUID"),
         None,
     ));
-    for (id, kind, semantic_kind) in [
-        ("public-source", "source", ComponentSemanticKind::Source),
-        (
-            "public-query",
-            "query",
-            ComponentSemanticKind::ContinuousQuery,
-        ),
-        (
-            "public-reaction",
-            "reaction",
-            ComponentSemanticKind::Reaction,
-        ),
+    for (id, kind, continuous_query) in [
+        ("public-source", "source", false),
+        ("public-query", "query", true),
+        ("public-reaction", "reaction", false),
     ] {
         let component_id = named_component(id);
-        let spec = runtime_specification(&component_id, kind, Some(semantic_kind));
+        let spec = runtime_specification(&component_id, kind, continuous_query);
         builder = builder.fixture_component(spec.clone(), factory(&spec, false));
     }
     builder
@@ -489,7 +481,7 @@ fn descriptor_provenance_round_trips_without_weakening_validation() {
     let identity = plugin("plugin:/雪", "1.2.3");
     let descriptor = plain
         .clone()
-        .with_semantic_kind(ComponentSemanticKind::Source)
+        .as_continuous_query()
         .with_plugin_identity(identity.clone())
         .expect("provenance");
     assert_eq!(descriptor.plugin_identity(), Some(&identity));
@@ -507,7 +499,7 @@ fn descriptor_provenance_round_trips_without_weakening_validation() {
     old_json
         .as_object_mut()
         .expect("object")
-        .remove("semantic_kind");
+        .remove("continuous_query");
     let old: ComponentDescriptor = serde_json::from_value(old_json).expect("old JSON");
     assert_eq!(old, plain);
     assert!(old.plugin_identity().is_none());
@@ -546,7 +538,7 @@ fn descriptor_provenance_round_trips_without_weakening_validation() {
 }
 
 #[test]
-fn descriptor_semantic_metadata_is_optional_and_part_of_descriptor_equality() {
+fn descriptor_continuous_query_flag_is_optional_and_part_of_descriptor_equality() {
     let plain_json = serde_json::json!({"id": component(445), "ports": []});
     let plain: ComponentDescriptor =
         serde_json::from_value(plain_json.clone()).expect("plain descriptor");
@@ -559,7 +551,7 @@ fn descriptor_semantic_metadata_is_optional_and_part_of_descriptor_equality() {
             &[]
         )
     );
-    assert!(plain.semantic_kind().is_none());
+    assert!(!plain.is_continuous_query());
     assert_eq!(
         serde_json::to_value(&plain).expect("serialize plain descriptor"),
         plain_json
@@ -573,71 +565,57 @@ fn descriptor_semantic_metadata_is_optional_and_part_of_descriptor_equality() {
             .expect("provenance"),
     ] {
         let json = serde_json::to_value(&original).expect("serialize descriptor");
-        assert!(json.get("semantic_kind").is_none());
+        assert!(json.get("continuous_query").is_none());
         assert_eq!(
             serde_json::from_value::<ComponentDescriptor>(json.clone()).expect("old descriptor"),
             original
         );
-        let mut explicit_null = json.clone();
-        explicit_null["semantic_kind"] = serde_json::Value::Null;
+        let mut explicit_false = json.clone();
+        explicit_false["continuous_query"] = serde_json::json!(false);
         assert_eq!(
-            serde_json::from_value::<ComponentDescriptor>(explicit_null)
-                .expect("optional null metadata"),
+            serde_json::from_value::<ComponentDescriptor>(explicit_false)
+                .expect("explicitly unset flag"),
             original
         );
-        for (kind, serialized) in [
-            (ComponentSemanticKind::Source, "source"),
-            (ComponentSemanticKind::ContinuousModel, "continuousModel"),
-            (ComponentSemanticKind::ContinuousQuery, "continuousQuery"),
-            (ComponentSemanticKind::Reaction, "reaction"),
-            (ComponentSemanticKind::Service, "service"),
-        ] {
-            let annotated = original.clone().with_semantic_kind(kind);
-            assert_eq!(annotated.semantic_kind(), Some(kind));
-            assert_eq!(annotated.plugin_identity(), original.plugin_identity());
-            assert!(original.semantic_kind().is_none());
-            assert_ne!(annotated, original);
-            let json = serde_json::to_value(&annotated).expect("serialize annotation");
-            assert_eq!(json["semantic_kind"], serialized);
-            assert_eq!(
-                serde_json::from_value::<ComponentDescriptor>(json)
-                    .expect("deserialize annotation"),
-                annotated
-            );
-        }
+        let annotated = original.clone().as_continuous_query();
+        assert!(annotated.is_continuous_query());
+        assert_eq!(annotated.plugin_identity(), original.plugin_identity());
+        assert!(!original.is_continuous_query());
+        assert_ne!(annotated, original);
+        let annotated_json = serde_json::to_value(&annotated).expect("serialize annotation");
+        assert_eq!(annotated_json["continuous_query"], true);
+        assert!(annotated_json.get("semantic_kind").is_none());
+        assert_eq!(
+            serde_json::from_value::<ComponentDescriptor>(annotated_json)
+                .expect("deserialize annotation"),
+            annotated
+        );
         for invalid in [
             serde_json::json!("unknown"),
             serde_json::json!(1),
             serde_json::json!({"kind": "Source"}),
         ] {
             let mut invalid_json = json.clone();
-            invalid_json["semantic_kind"] = invalid;
+            invalid_json["continuous_query"] = invalid;
             assert!(serde_json::from_value::<ComponentDescriptor>(invalid_json).is_err());
         }
     }
-    assert_ne!(
-        plain
-            .clone()
-            .with_semantic_kind(ComponentSemanticKind::Source),
-        plain.with_semantic_kind(ComponentSemanticKind::Reaction)
-    );
+    assert_ne!(plain.clone().as_continuous_query(), plain);
 }
 
 #[test]
-fn explicit_semantic_metadata_is_independent_of_construction_and_survives_import() {
-    let cases = [
-        ("source", ComponentSemanticKind::Source),
-        ("query", ComponentSemanticKind::ContinuousQuery),
-        ("reaction", ComponentSemanticKind::Reaction),
-    ];
+fn continuous_query_declaration_is_independent_of_construction_and_survives_import() {
+    let cases = [("source", false), ("query", true), ("reaction", false)];
     let mut builder = Graph::builder("explicit-semantics");
-    for (name, kind) in cases {
+    for (name, continuous_query) in cases {
         let external_id = named_component(&format!("external-{name}"));
         let factory_id = named_component(&format!("factory-{name}"));
         let mut instance = service(&external_id, None);
-        instance.descriptor = instance.descriptor.clone().with_semantic_kind(kind);
         let mut spec = specification(&factory_id, None);
-        spec.descriptor = spec.descriptor.with_semantic_kind(kind);
+        if continuous_query {
+            instance.descriptor = instance.descriptor.clone().as_continuous_query();
+            spec.descriptor = spec.descriptor.as_continuous_query();
+        }
         spec.configuration.insert(
             Arc::from("kind"),
             ConfigurationValue::Literal(serde_json::json!("service")),
@@ -653,7 +631,7 @@ fn explicit_semantic_metadata_is_independent_of_construction_and_survives_import
         .select(GraphSelection::All)
         .expect("selection");
     let imported = DesiredTopology::from_json(&desired.to_json().expect("export")).expect("import");
-    for (name, kind) in cases {
+    for (name, continuous_query) in cases {
         for construction in ["external", "factory"] {
             let id = named_component(&format!("{construction}-{name}"));
             let GraphEntity::Component(node) =
@@ -662,8 +640,16 @@ fn explicit_semantic_metadata_is_independent_of_construction_and_survives_import
                 panic!("component");
             };
             assert_eq!(node.desired.role, ComponentRole::Service);
-            assert_eq!(node.desired.descriptor.semantic_kind(), Some(kind));
-            assert_eq!(node.kind, kind);
+            assert_eq!(
+                node.desired.descriptor.is_continuous_query(),
+                continuous_query
+            );
+            // The kind is the factory's; a component built without a factory
+            // has none, whatever its descriptor declares.
+            assert_eq!(
+                node.kind.as_deref(),
+                (construction == "factory").then_some("fixture.service/service")
+            );
             let imported = imported
                 .components
                 .iter()
@@ -864,17 +850,22 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
         assert!(!topology
             .nodes
             .contains_key(&subscription("public-source", "control-only")));
-        for (id, kind) in [
-            ("public-source", ComponentSemanticKind::Source),
-            ("public-query", ComponentSemanticKind::ContinuousQuery),
-            ("public-reaction", ComponentSemanticKind::Reaction),
-        ] {
+        for (id, continuous_query) in
+            [("public-source", false), ("public-query", true), ("public-reaction", false)]
+        {
             let GraphEntity::Component(node) =
                 &topology.nodes[&GraphEntityId::Component(named_component(id))]
             else {
                 panic!("plain wrapper");
             };
-            assert_eq!(node.kind, kind);
+            assert_eq!(
+                node.kind.as_deref(),
+                Some("drasi.service/test-runtime-component")
+            );
+            assert_eq!(
+                node.desired.descriptor.is_continuous_query(),
+                continuous_query
+            );
             assert_eq!(node.desired.role, ComponentRole::Service);
         }
         let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
@@ -1097,7 +1088,8 @@ fn external_provenance_is_not_a_reconstruction_recipe() {
         panic!("component");
     };
     assert!(opaque.plugin_identity().is_none());
-    assert_eq!(opaque.kind, ComponentSemanticKind::Service);
+    assert_eq!(opaque.desired.role, ComponentRole::Service);
+    assert!(opaque.kind.is_none(), "built without a factory");
     assert_eq!(opaque.construction, ComponentEntityConstruction::External);
 
     let desired = graph
@@ -1125,30 +1117,18 @@ fn external_provenance_is_not_a_reconstruction_recipe() {
 #[tokio::test]
 async fn runtime_kinds_and_descriptor_provenance_are_projected() {
     let identity = plugin("plain-plugin", "1.2.3");
+    // The kind every case reports: its factory's, never the `kind` value of
+    // its configuration.
+    let expected_kind = "drasi.service/test-runtime-component";
     let cases = [
-        (
-            "public-source",
-            "source",
-            ComponentSemanticKind::Source,
-            true,
-        ),
-        (
-            "public-query",
-            "query",
-            ComponentSemanticKind::ContinuousQuery,
-            false,
-        ),
-        (
-            "public-reaction",
-            "reaction",
-            ComponentSemanticKind::Reaction,
-            true,
-        ),
+        ("public-source", "source", false, true),
+        ("public-query", "query", true, false),
+        ("public-reaction", "reaction", false, true),
     ];
     let mut builder = Graph::builder("plain-entities");
-    for (id, kind, semantic_kind, known_plugin) in cases {
+    for (id, kind, continuous_query, known_plugin) in cases {
         let component_id = named_component(id);
-        let mut spec = runtime_specification(&component_id, kind, Some(semantic_kind));
+        let mut spec = runtime_specification(&component_id, kind, continuous_query);
         if known_plugin {
             spec.descriptor = spec
                 .descriptor
@@ -1159,23 +1139,24 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
     }
     let graph = builder.build().expect("graph");
     let topology = graph.inspector().topology();
-    for (id, _, expected_kind, known_plugin) in cases {
+    for (id, _, continuous_query, known_plugin) in cases {
         let GraphEntity::Component(node) =
             &topology.nodes[&GraphEntityId::Component(named_component(id))]
         else {
             panic!("component");
         };
         assert_eq!(node.desired.descriptor.id(), &named_component(id));
-        assert_eq!(node.kind, expected_kind);
+        assert_eq!(node.kind.as_deref(), Some(expected_kind));
+        assert_eq!(
+            node.desired.descriptor.is_continuous_query(),
+            continuous_query
+        );
         assert_eq!(node.desired.role, ComponentRole::Service);
         assert_eq!(node.plugin_identity(), known_plugin.then_some(&identity));
         let ComponentEntityConstruction::Factory { implementation, .. } = &node.construction else {
             panic!("factory");
         };
-        assert_eq!(
-            implementation.name.as_ref(),
-            "drasi.service/test-runtime-component"
-        );
+        assert_eq!(implementation.name.as_ref(), expected_kind);
         assert!(
             implementation.plugin.is_none(),
             "provenance belongs to the wrapped instance"
@@ -1194,7 +1175,7 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
         .expect("start topology source");
     let mut elements = BTreeMap::new();
     apply(&mut elements, &drain(&mut source).await);
-    for (id, _, expected_kind, known_plugin) in cases {
+    for (id, _, _, known_plugin) in cases {
         let node = &elements[&GraphEntityId::Component(named_component(id)).key()];
         assert_eq!(
             node.get_property("id"),
@@ -1206,7 +1187,7 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
         );
         assert_eq!(
             node.get_property("kind"),
-            &ElementValue::String(Arc::from(expected_kind.as_str()))
+            &ElementValue::String(Arc::from(expected_kind))
         );
         assert_eq!(
             node.get_property("pluginId"),
@@ -1392,12 +1373,12 @@ fn host_origins_are_authoritative_and_count_each_dependent_once() {
 }
 
 #[tokio::test]
-async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration() {
+async fn kinds_do_not_interpret_arbitrary_or_unresolved_configuration() {
     let mut custom = runtime_specification(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000429")
             .expect("fixture UUID"),
         "source",
-        None,
+        false,
     );
     custom.implementation =
         ImplementationIdentity::try_new("custom/runtime", "1").expect("implementation");
@@ -1405,20 +1386,20 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042a")
             .expect("fixture UUID"),
         "source",
-        None,
+        false,
     );
     missing.configuration.remove("kind");
     let mut unknown = runtime_specification(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042b")
             .expect("fixture UUID"),
         "private-kind-marker",
-        None,
+        false,
     );
     let mut non_string = runtime_specification(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042c")
             .expect("fixture UUID"),
         "source",
-        None,
+        false,
     );
     non_string.configuration.insert(
         Arc::from("kind"),
@@ -1428,7 +1409,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042d")
             .expect("fixture UUID"),
         "source",
-        None,
+        false,
     );
     reference.configuration.insert(
         Arc::from("kind"),
@@ -1442,14 +1423,14 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042e")
             .expect("fixture UUID"),
         "source",
-        None,
+        false,
     );
     future_implementation.implementation.version = Arc::from("2");
     let mut future_schema = runtime_specification(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042f")
             .expect("fixture UUID"),
         "source",
-        None,
+        false,
     );
     future_schema.configuration_version = 2;
     unknown.configuration.insert(
@@ -1486,19 +1467,19 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000430")
                 .expect("fixture UUID"),
             "source",
-            None,
+            false,
         ),
         runtime_specification(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000431")
                 .expect("fixture UUID"),
             "query",
-            None,
+            false,
         ),
         runtime_specification(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000432")
                 .expect("fixture UUID"),
             "reaction",
-            None,
+            false,
         ),
         custom,
         missing,
@@ -1512,13 +1493,33 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
     }
     let graph = builder.build().expect("graph");
     let topology = graph.inspector().topology();
+    let mut kinds = BTreeSet::new();
     for entity in topology.nodes.values() {
         if let GraphEntity::Component(node) = entity {
-            assert!(node.desired.descriptor.semantic_kind().is_none());
-            assert_eq!(node.kind, ComponentSemanticKind::Service);
+            assert!(!node.desired.descriptor.is_continuous_query());
+            assert_eq!(node.desired.role, ComponentRole::Service);
+            // The kind is the factory's implementation, whatever the
+            // configuration says; a component built without one has none.
+            assert_eq!(
+                node.kind.as_deref(),
+                match &node.construction {
+                    ComponentEntityConstruction::Factory { implementation, .. } =>
+                        Some(implementation.name.as_ref()),
+                    ComponentEntityConstruction::External => None,
+                }
+            );
+            kinds.insert(node.kind.clone());
             assert!(node.plugin_identity().is_none());
         }
     }
+    assert_eq!(
+        kinds,
+        BTreeSet::from([
+            None,
+            Some(Arc::from("custom/runtime")),
+            Some(Arc::from("drasi.service/test-runtime-component")),
+        ])
+    );
     assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
     let mut source = TopologySource::new(component(733), stream("topology"), graph.inspector());
     source
@@ -1532,8 +1533,13 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         .filter(|element| has_label(element, "Component"))
     {
         assert_eq!(
-            node.get_property("kind"),
+            node.get_property("role"),
             &ElementValue::String(Arc::from("service"))
+        );
+        assert_eq!(
+            node.get_property("kind"),
+            node.get_property("implementation"),
+            "the kind is the factory's, or null without one"
         );
     }
     for marker in [
@@ -1578,7 +1584,8 @@ fn observed_component_provider_dependencies_are_explicit_even_without_a_factory(
     let GraphEntity::Component(node) = &topology.nodes[&source] else {
         panic!("source");
     };
-    assert_eq!(node.kind, ComponentSemanticKind::Source);
+    assert_eq!(node.desired.role, ComponentRole::Source);
+    assert!(node.kind.is_none(), "built without a factory");
     assert_eq!(
         node.desired.descriptor.ports()[0].schema(),
         &schema_descriptor()
@@ -1590,7 +1597,7 @@ fn observed_component_provider_dependencies_are_explicit_even_without_a_factory(
 }
 
 #[test]
-fn semantic_kinds_follow_declared_execution_roles() {
+fn roles_and_continuous_query_declarations_are_reported_as_declared() {
     let mut builder = Graph::builder("plugin-kinds")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -1608,7 +1615,7 @@ fn semantic_kinds_follow_declared_execution_roles() {
                     .expect("fixture UUID"),
                 |_| Ok(vec![]),
             )
-            .with_semantic_kind(ComponentSemanticKind::ContinuousQuery)
+            .as_continuous_query()
             .with_output_progress(OutputProgress::Origin),
         ))
         .fixture_reaction(Box::new(CollectReaction::new(
@@ -1636,32 +1643,12 @@ fn semantic_kinds_follow_declared_execution_roles() {
     }
     let graph = builder.build().expect("graph");
     let topology = graph.inspector().topology();
-    for (id, role, kind) in [
-        (
-            "source",
-            ComponentRole::Source,
-            ComponentSemanticKind::Source,
-        ),
-        (
-            "model",
-            ComponentRole::ContinuousModel,
-            ComponentSemanticKind::ContinuousModel,
-        ),
-        (
-            "query",
-            ComponentRole::ContinuousModel,
-            ComponentSemanticKind::ContinuousQuery,
-        ),
-        (
-            "output",
-            ComponentRole::Reaction,
-            ComponentSemanticKind::Reaction,
-        ),
-        (
-            "service",
-            ComponentRole::Service,
-            ComponentSemanticKind::Service,
-        ),
+    for (id, role, continuous_query) in [
+        ("source", ComponentRole::Source, false),
+        ("model", ComponentRole::ContinuousModel, false),
+        ("query", ComponentRole::ContinuousModel, true),
+        ("output", ComponentRole::Reaction, false),
+        ("service", ComponentRole::Service, false),
     ] {
         let GraphEntity::Component(node) =
             &topology.nodes[&GraphEntityId::Component(named_component(id))]
@@ -1670,11 +1657,11 @@ fn semantic_kinds_follow_declared_execution_roles() {
         };
         assert_eq!(node.desired.role, role);
         assert_eq!(
-            node.desired.descriptor.semantic_kind().is_some(),
-            id == "query",
-            "only the query declares a semantic kind beyond its execution role"
+            node.desired.descriptor.is_continuous_query(),
+            continuous_query,
+            "only the query is declared a Continuous Query"
         );
-        assert_eq!(node.kind, kind);
+        assert!(node.kind.is_none(), "built without a factory");
         assert!(node.plugin_identity().is_none());
     }
 
@@ -1703,7 +1690,8 @@ fn semantic_kinds_follow_declared_execution_roles() {
     };
     let serialized = serde_json::to_value(&desired).expect("desired component");
     assert_eq!(serialized["role"], "continuousModel");
-    assert_eq!(serialized["descriptor"]["semantic_kind"], "continuousQuery");
+    assert_eq!(serialized["descriptor"]["continuous_query"], true);
+    assert!(serialized["descriptor"].get("semantic_kind").is_none());
     assert_eq!(serialized["descriptor"]["output_progress"], "Origin");
     assert_eq!(
         serialized["construction"]["Factory"]["role"],

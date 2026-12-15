@@ -16,8 +16,8 @@ use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc};
 
 use crate::{
     data::{validate_identifier, validate_schema},
-    ComponentId, ComponentSemanticKind, ContractError, PluginIdentity, PortId, ReactionCompletion,
-    Result, SchemaDescriptor,
+    ComponentId, ContractError, PluginIdentity, PortId, ReactionCompletion, Result,
+    SchemaDescriptor,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -256,8 +256,8 @@ pub struct ComponentDescriptor {
     ports: Arc<[PortDescriptor]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     plugin_identity: Option<PluginIdentity>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    semantic_kind: Option<ComponentSemanticKind>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    continuous_query: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_progress: Option<OutputProgress>,
 }
@@ -273,7 +273,7 @@ impl<'de> serde::Deserialize<'de> for ComponentDescriptor {
             #[serde(default)]
             plugin_identity: Option<PluginIdentity>,
             #[serde(default)]
-            semantic_kind: Option<ComponentSemanticKind>,
+            continuous_query: bool,
             #[serde(default)]
             output_progress: Option<OutputProgress>,
         }
@@ -285,8 +285,8 @@ impl<'de> serde::Deserialize<'de> for ComponentDescriptor {
                 .with_plugin_identity(identity)
                 .map_err(serde::de::Error::custom)?;
         }
-        if let Some(kind) = value.semantic_kind {
-            descriptor = descriptor.with_semantic_kind(kind);
+        if value.continuous_query {
+            descriptor = descriptor.as_continuous_query();
         }
         if let Some(progress) = value.output_progress {
             descriptor = descriptor.with_output_progress(progress);
@@ -328,7 +328,7 @@ impl ComponentDescriptor {
             id,
             ports: ports.into(),
             plugin_identity: None,
-            semantic_kind: None,
+            continuous_query: false,
             output_progress: None,
         })
     }
@@ -365,16 +365,17 @@ impl ComponentDescriptor {
         states.next().is_none().then_some(state)
     }
 
-    /// Returns the explicit semantic category, or none to use the execution role.
-    /// This metadata does not change ports, execution or lifecycle behavior.
-    pub const fn semantic_kind(&self) -> Option<ComponentSemanticKind> {
-        self.semantic_kind
+    /// Whether the component is a Continuous Query: a continuous model that
+    /// DrasiLib's query operations, query telemetry and query inspection
+    /// apply to. It does not change ports, execution or lifecycle behavior.
+    pub const fn is_continuous_query(&self) -> bool {
+        self.continuous_query
     }
 
-    /// Declares a host wrapper's meaning independently of its implementation or
-    /// configuration. Unannotated descriptors retain their role's kind.
-    pub fn with_semantic_kind(mut self, kind: ComponentSemanticKind) -> Self {
-        self.semantic_kind = Some(kind);
+    /// Declares the component a Continuous Query. Only a continuous model's
+    /// descriptor carries it.
+    pub fn as_continuous_query(mut self) -> Self {
+        self.continuous_query = true;
         self
     }
 

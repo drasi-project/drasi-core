@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Context as _;
 use drasi_contracts::{
-    BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentRole, ComponentSemanticKind,
-    ComponentUpdateMode, ImplementationIdentity, OutputProgress, PluginIdentity, PortDescriptor,
-    PortDirection, PortFormatAlternative, PortId, PortKind, PortPrimaries, ReactionCompletion,
-    SchemaDescriptor, BOOTSTRAP_INPUT_PORT, BOOTSTRAP_OUTPUT_PORT,
+    BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentRole, ComponentUpdateMode,
+    ImplementationIdentity, OutputProgress, PluginIdentity, PortDescriptor, PortDirection,
+    PortFormatAlternative, PortId, PortKind, PortPrimaries, ReactionCompletion, SchemaDescriptor,
+    BOOTSTRAP_INPUT_PORT, BOOTSTRAP_OUTPUT_PORT,
 };
 use serde::{Deserialize, Serialize};
 
@@ -200,11 +200,11 @@ pub struct Capabilities {
     /// actual processing owner's durable state/progress services.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub durable_bootstrap: Option<PortId>,
-    /// Optional semantic identity, independent of execution role. A
-    /// `ContinuousModel` may declare `Query`; the annotation never selects a
-    /// different scheduler, storage path or evaluator owner.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub semantic_kind: Option<ComponentSemanticKind>,
+    /// Whether the kind's components are Continuous Queries. Only a
+    /// continuous model declares it; it never selects a different scheduler,
+    /// storage path or evaluator owner.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continuous_query: bool,
     /// Optional output progress behavior, independent of semantic identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_progress: Option<OutputProgress>,
@@ -733,8 +733,8 @@ impl FactoryMetadata {
         ports: Vec<PortDescriptor>,
     ) -> anyhow::Result<ComponentDescriptor> {
         let mut descriptor = ComponentDescriptor::try_new(id, ports)?;
-        if let Some(kind) = self.capabilities.semantic_kind {
-            descriptor = descriptor.with_semantic_kind(kind);
+        if self.capabilities.continuous_query {
+            descriptor = descriptor.as_continuous_query();
         }
         if let Some(progress) = self.capabilities.output_progress {
             descriptor = descriptor.with_output_progress(progress);
@@ -902,11 +902,9 @@ impl FactoryMetadata {
         sites
     }
 
-    /// Returns the semantic kind of this factory's instances.
-    pub fn semantic_kind(&self) -> ComponentSemanticKind {
-        self.capabilities
-            .semantic_kind
-            .unwrap_or_else(|| ComponentSemanticKind::from(self.role))
+    /// Whether this factory's instances are Continuous Queries.
+    pub fn is_continuous_query(&self) -> bool {
+        self.capabilities.continuous_query
     }
 
     /// Checks the declaration against the plugin identity and its schemas.
@@ -957,21 +955,11 @@ impl FactoryMetadata {
             },
             "unsupported role or incompatible ports"
         );
-        if let Some(kind) = self.capabilities.semantic_kind {
-            anyhow::ensure!(
-                matches!(
-                    (self.role, kind),
-                    (
-                        ComponentRole::ContinuousModel,
-                        ComponentSemanticKind::ContinuousQuery
-                            | ComponentSemanticKind::Source
-                            | ComponentSemanticKind::Reaction
-                    )
-                ) || kind == ComponentSemanticKind::from(self.role),
-                "factory declares semantic kind {kind:?} that its {:?} role cannot carry",
-                self.role
-            );
-        }
+        anyhow::ensure!(
+            !self.capabilities.continuous_query || self.role == ComponentRole::ContinuousModel,
+            "factory declares a Continuous Query, which its {:?} role cannot be",
+            self.role
+        );
         if let Some(progress) = self.capabilities.output_progress {
             anyhow::ensure!(
                 outputs > 0
@@ -1198,8 +1186,8 @@ impl FactoryMetadata {
     ///
     /// # Errors
     ///
-    /// Returns an error for a different ID, ports, plugin identity, semantic kind
-    /// or output progress.
+    /// Returns an error for a different ID, ports, plugin identity, Continuous
+    /// Query declaration or output progress.
     pub fn validate_instance(
         &self,
         descriptor: &ComponentDescriptor,
@@ -1229,9 +1217,8 @@ impl FactoryMetadata {
             "component changed plugin identity"
         );
         anyhow::ensure!(
-            descriptor.semantic_kind().is_none()
-                || descriptor.semantic_kind() == Some(self.semantic_kind()),
-            "component claims unsupported semantic role"
+            !descriptor.is_continuous_query() || self.is_continuous_query(),
+            "component claims to be a Continuous Query, which its factory does not declare"
         );
         anyhow::ensure!(
             descriptor.output_progress().is_none()
@@ -1334,10 +1321,7 @@ mod tests {
             fingerprint_version: 1,
         };
         metadata.implementation.plugin = Some(plugin.clone());
-        assert_ne!(
-            metadata.semantic_kind(),
-            ComponentSemanticKind::ContinuousQuery
-        );
+        assert!(!metadata.is_continuous_query());
         metadata.validate(&plugin, &[schema.descriptor().clone()])?;
         Ok(())
     }

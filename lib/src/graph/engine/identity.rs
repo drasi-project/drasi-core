@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::graph::{ComponentLifecycle, ComponentName, ComponentSemanticKind, RealizationState};
+use crate::graph::{ComponentLifecycle, ComponentName, ComponentRole, RealizationState};
 
 /// Safe metadata identifying an existing component in an ID or name conflict.
 /// Configuration, resource bindings and failure causes are deliberately excluded.
@@ -10,7 +10,9 @@ use crate::graph::{ComponentLifecycle, ComponentName, ComponentSemanticKind, Rea
 pub struct ComponentConflict {
     pub id: ComponentId,
     pub name: ComponentName,
-    pub kind: ComponentSemanticKind,
+    /// The component's role.
+    pub role: ComponentRole,
+    /// Its kind and version, for a component built by a factory.
     pub implementation: Option<ImplementationIdentity>,
     pub plugin: Option<PluginIdentity>,
     pub realization: Option<RealizationState>,
@@ -19,7 +21,7 @@ pub struct ComponentConflict {
 
 impl std::fmt::Display for ComponentConflict {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "'{}' ({}, {:?})", self.name, self.id, self.kind)
+        write!(formatter, "'{}' ({}, {:?})", self.name, self.id, self.role)
     }
 }
 
@@ -33,7 +35,7 @@ impl ComponentConflict {
         Self {
             id: descriptor.id().clone(),
             name: name.clone(),
-            kind: descriptor.semantic_kind().unwrap_or_else(|| role.into()),
+            role,
             implementation: specification.map(|spec| spec.implementation.clone()),
             plugin: specification
                 .and_then(|spec| spec.implementation.plugin.as_ref())

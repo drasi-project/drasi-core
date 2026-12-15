@@ -1338,16 +1338,16 @@ impl ConstructionContext {
         &self,
         kind: &str,
     ) -> crate::observability::Result<crate::observability::ScopedMetricEmitter> {
-        use crate::observability::TelemetryScope;
+        use crate::observability::{ScopedComponent, TelemetryScope};
+        let mut component = ScopedComponent::described(
+            self.specification.role,
+            &self.specification.descriptor,
+            Some(&self.specification.implementation.name),
+        );
+        component.id = self.component_id.clone();
         let binding = self.telemetry().plugin_binding(
-            TelemetryScope::graph(self.instance_id.clone(), self.graph_id.clone())?.component(
-                self.component_id.clone(),
-                self.specification.role,
-                drasi_contracts::ComponentSemanticKind::for_component(
-                    self.specification.role,
-                    &self.specification.descriptor,
-                ),
-            ),
+            TelemetryScope::graph(self.instance_id.clone(), self.graph_id.clone())?
+                .scoped(component),
             self.generation.0,
             kind,
             self.component_logging().cloned(),
@@ -1369,10 +1369,7 @@ impl ConstructionContext {
                 registry: logging.registry(),
                 key: crate::observability::ComponentLogKey::new(
                     self.instance_id.as_ref(),
-                    crate::graph::ComponentSemanticKind::declared_or_role(
-                        self.specification.role,
-                        self.specification.descriptor.semantic_kind(),
-                    ),
+                    self.specification.role,
                     self.component_id.clone(),
                 ),
             })

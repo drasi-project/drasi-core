@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use drasi_lib::observability::{ComponentLogKey, ComponentLogRuntime, PluginSpanCollector};
-use drasi_lib::ComponentSemanticKind;
+use drasi_lib::ComponentRole;
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde_json::{json, Value};
 use std::{future::IntoFuture, sync::Arc, time::Duration};
@@ -100,22 +100,22 @@ async fn logs(State(state): State<DashboardState>) -> Json<Vec<Value>> {
     let mut logs = Vec::new();
     let source = state.lab.config.source();
     let mut components = vec![
-        (ComponentSemanticKind::Source, source.to_owned()),
-        (ComponentSemanticKind::ContinuousQuery, format!("{source}-query")),
+        (ComponentRole::Source, source.to_owned()),
+        (ComponentRole::ContinuousModel, format!("{source}-query")),
     ];
     if state.lab.config.uses_continuous_model() {
         components.push((
-            ComponentSemanticKind::ContinuousModel,
+            ComponentRole::ContinuousModel,
             super::CONTINUOUS_MODEL.into(),
         ));
     }
     if state.lab.config.scenario == "latency" {
         components.extend([
-            (ComponentSemanticKind::Reaction, "http-fast".into()),
-            (ComponentSemanticKind::Reaction, "http-slow".into()),
+            (ComponentRole::Reaction, "http-fast".into()),
+            (ComponentRole::Reaction, "http-slow".into()),
         ]);
     } else {
-        components.push((ComponentSemanticKind::Reaction, format!("{source}-output")));
+        components.push((ComponentRole::Reaction, format!("{source}-output")));
     }
     for (kind, component) in components {
         let Ok(component) = super::id(&component) else {

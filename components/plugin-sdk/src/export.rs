@@ -16,8 +16,8 @@ use crate::{
 #[cfg(test)]
 use drasi_contracts::PluginIdentity;
 use drasi_contracts::{
-    BinaryEnvelopeCodec, ComponentRole, ComponentSemanticKind, PortDirection, Record, RecordImage,
-    RecordReference, SourceProgressView, WakeupSource,
+    BinaryEnvelopeCodec, ComponentRole, PortDirection, Record, RecordImage, RecordReference,
+    SourceProgressView, WakeupSource,
 };
 use std::{
     ffi::c_void,

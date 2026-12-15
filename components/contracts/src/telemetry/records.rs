@@ -493,6 +493,7 @@ pub fn validate_telemetry_attributes(values: &TelemetryAttributes) -> Result<()>
                 "instance_id",
                 "graph_id",
                 "component_id",
+                "component_role",
                 "component_kind",
                 "plugin_kind",
                 "generation",

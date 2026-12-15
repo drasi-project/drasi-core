@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::test_fixtures::creation::BuilderFixtures;
-use crate::ComponentSemanticKind;
+use crate::ComponentRole;
 use crate::{DrasiLib, Query};
 
 // ========================================================================
@@ -36,20 +36,21 @@ async fn get_graph_empty_has_instance_root() {
     // Instance root must be present
     assert!(snapshot.nodes.iter().any(|n| n.id
         == crate::graph::GraphEntityId::Instance("empty-graph".into())
+        && n.role.is_none()
         && n.kind.is_none()));
     // No user-added sources, queries, or reactions
     assert!(!snapshot
         .nodes
         .iter()
-        .any(|n| n.kind == Some(ComponentSemanticKind::Source)));
+        .any(|n| n.role == Some(ComponentRole::Source)));
     assert!(!snapshot
         .nodes
         .iter()
-        .any(|n| n.kind == Some(ComponentSemanticKind::ContinuousQuery)));
+        .any(|n| n.role == Some(ComponentRole::ContinuousModel)));
     assert!(!snapshot
         .nodes
         .iter()
-        .any(|n| n.kind == Some(ComponentSemanticKind::Reaction)));
+        .any(|n| n.role == Some(ComponentRole::Reaction)));
     core.shutdown().await.unwrap();
 }
 
@@ -77,10 +78,16 @@ async fn get_graph_with_components() {
     // instance + source + query
     assert!(snapshot.nodes.len() >= 3);
 
-    let kinds: Vec<_> = snapshot.nodes.iter().map(|n| &n.kind).collect();
-    assert!(kinds.contains(&&None));
-    assert!(kinds.contains(&&Some(ComponentSemanticKind::Source)));
-    assert!(kinds.contains(&&Some(ComponentSemanticKind::ContinuousQuery)));
+    let roles: Vec<_> = snapshot.nodes.iter().map(|n| n.role).collect();
+    assert!(roles.contains(&None));
+    assert!(roles.contains(&Some(ComponentRole::Source)));
+    // The Continuous Query is a continuous model of the query factory's kind
+    // whose node carries its query text.
+    assert!(snapshot.nodes.iter().any(|n| {
+        n.role == Some(ComponentRole::ContinuousModel)
+            && n.kind.as_deref() == Some(crate::graph::TEST_QUERY)
+            && n.metadata.contains_key("query")
+    }));
 
     // There should be edges connecting the components
     assert!(!snapshot.edges.is_empty());
@@ -128,10 +135,12 @@ async fn get_dependents_source_with_query() {
             .clone()
         )
     );
+    assert_eq!(dependents[0].role, Some(ComponentRole::ContinuousModel));
     assert_eq!(
-        dependents[0].kind,
-        Some(ComponentSemanticKind::ContinuousQuery)
+        dependents[0].kind.as_deref(),
+        Some(crate::graph::TEST_QUERY)
     );
+    assert!(dependents[0].metadata.contains_key("query"));
 }
 
 #[tokio::test]
@@ -204,7 +213,7 @@ async fn get_dependencies_query_depends_on_source() {
             .clone()
         )
     );
-    assert_eq!(deps[0].kind, Some(ComponentSemanticKind::Source));
+    assert_eq!(deps[0].role, Some(ComponentRole::Source));
 }
 
 #[tokio::test]

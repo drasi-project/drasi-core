@@ -244,6 +244,7 @@ impl Fields<'_> {
             "instance_id",
             "graph_id",
             "component_id",
+            "component_role",
             "component_kind",
             "plugin_kind",
             "generation",
@@ -821,7 +822,7 @@ impl log::Log for PluginLogger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentId, ComponentRole, ComponentSemanticKind};
+    use drasi_contracts::{ComponentId, ComponentRole};
     use metrics::Counter;
 
     #[derive(Debug)]
@@ -885,7 +886,6 @@ mod tests {
                     .component(
                         ComponentId::try_new("3f89f121-c0a3-476a-b3eb-a2f7ed041d3e").unwrap(),
                         ComponentRole::Service,
-                        ComponentSemanticKind::Service,
                     ),
                 generation: 1,
                 plugin_kind: "test".into(),

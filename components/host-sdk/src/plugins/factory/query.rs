@@ -123,8 +123,7 @@ pub(crate) struct QueryBinding {
 impl PluginComponentFactory {
     pub fn supports_query_authoring(&self) -> bool {
         self.metadata().role == ComponentRole::ContinuousModel
-            && self.metadata().capabilities.semantic_kind
-                == Some(ComponentSemanticKind::ContinuousQuery)
+            && self.metadata().capabilities.continuous_query
             && self.metadata().capabilities.indexed_processing
             && self
                 .metadata()
