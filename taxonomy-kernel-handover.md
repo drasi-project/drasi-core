@@ -2,7 +2,7 @@
 
 This file is in the root of the `drasi-core` repository for now.
 
-The kernel part of the naming and taxonomy proposal is implemented in `drasi-core` on branch `agentofreality-parallel-computation-graph-recovery`, and pushed to GitHub on 2026-12-15. This page says what changed, what each plugin still needs, what the documents still say, and which decisions are open. The work that is left is in the backlogs: CW-173 to CW-178 in `lib/docs/computation-graph-remaining-work.md`, and SW-62 in `docs/remaining-work.md` of `drasi-server`.
+The kernel part of the naming and taxonomy proposal is implemented in `drasi-core` on branch `agentofreality-parallel-computation-graph-recovery`, and pushed to GitHub on 2026-12-15. This page says what changed, what each plugin still needs and what the documents still say. The work that is left is in the backlogs: CW-173 to CW-178 in `lib/docs/computation-graph-remaining-work.md`, and SW-62 in `docs/remaining-work.md` of `drasi-server`.
 
 "Kernel" here means `core`, `core-types`, `lib` (DrasiLib), `components/contracts`, `components/plugin-sdk`, `components/plugin-abi`, `components/host-sdk`, `components/instance-host`, `components/testing`, `components/config_stores`, `lib-integration-tests` and `xtask`.
 
@@ -344,13 +344,6 @@ These were decided on 2026-12-15. Do not rename them as part of the taxonomy wor
 
 - **The `Provider*` types** (18 public types in the kernel, among them `ProviderFactory`, `ProviderFactoryMetadata`, `ProviderReference`, `ProviderRegistry`, `ProviderHandle` and `ProviderEntry`), the plugin ABI's `providers` extension and its exported symbol. "Provider" alone is retired in definitions, messages and documents, and stays in these type names. The natural replacement, `Resource*`, is taken: `ProviderHandle` and `ProviderEntry` would collide with `ResourceHandle` and `ResourceEntry`, and the graph uses "resource" for everything bound to a slot.
 - **Core's index names**: `IndexBundle`, `create_indexes`, `IndexError` and `IndexBackendPlugin`. They name the query engine's indexes, and the proposal uses them to define `indexedState`.
-
-## Decisions still open
-
-Two decisions of 2026-12-15 were not carried out, because the code showed that what was accepted does not work as described. Both wait for a new answer.
-
-1. **The slot names `indexes` and `storage`.** The accepted change was to rename both to `state_store`. The definition compiler chooses what to bind to a slot from the slot's name (`Binding::of` in `lib/src/definition/compile/slots.rs`): `indexes` is bound to the store itself when it is durable, and the time merge's `storage` to a `sourceTimeMergeStorage` entry kept in the store. One name cannot mean both. A slot named `state_store` would also sit beside the existing slot `state`, which is bound to the store itself too. The other slot names say what the component keeps there (`state`, `source_progress`, `delivery`, `processing`), and `indexes` follows that pattern. Outside core and the state store crates, the string `indexes` is a slot name in at least 68 places and may be one in 43 more, in about 55 files, some of them container tests that were not run.
-2. **`drasi.host/source-time-merge-storage`.** The accepted change was to remove the field that holds it. The Host reads the field: it refuses to open a time merge's storage whose stored implementation name or version is not the one it supports (`resolve` in `components/host-sdk/src/management/time_merge.rs`), and a Host SDK test covers the refusal. The name is an implementation name, not a kind.
 
 ## Deferred or tracked elsewhere
 
