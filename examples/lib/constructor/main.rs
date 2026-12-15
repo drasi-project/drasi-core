@@ -89,7 +89,7 @@ async fn main() -> Result<()> {
     for plugin in [
         drasi_source_http::plugin()?,
         drasi_reaction_log::plugin()?,
-        drasi_continuous_query::plugin()?,
+        drasi_continuous_model_query::plugin()?,
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }

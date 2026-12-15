@@ -3,7 +3,7 @@
 
 //! Journal coordination of the SQLite source plugin
 //! (`drasi-source-sqlite`) and its paired bootstrap plugin
-//! (`drasi-bootstrap-sqlite`), loaded statically through the Host
+//! (`drasi-bootstrap-provider-sqlite`), loaded statically through the Host
 //! SDK. Each test drives the plugin's source component and real continuous
 //! queries directly, so it controls which query consumes which transaction,
 //! and writes through the source's authenticated REST API.
@@ -116,7 +116,7 @@ fn source_factory(kind: &str) -> Result<Arc<PluginComponentFactory>> {
 fn bootstrap_factory(kind: &str) -> Result<Arc<PluginBootstrapFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)
+        PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)
             .map_err(anyhow::Error::from)
     })?
     .bootstrap_factories()
@@ -199,7 +199,7 @@ impl Query {
 
     fn create(&self) -> Result<PluginComponentProxy> {
         let provider: Arc<dyn StateStore> =
-            Arc::new(drasi_index_rocksdb::testing::provider(&self.path));
+            Arc::new(drasi_state_store_rocksdb::testing::provider(&self.path));
         query_factory()?.create_component_with_processing_resource(
             self.owner.component_id().clone(),
             self.configuration.clone(),
@@ -283,13 +283,14 @@ impl std::ops::DerefMut for Query {
 fn query_factory() -> Result<Arc<PluginComponentFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)
+        PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)
             .map_err(anyhow::Error::from)
     })?
     .factories()
     .iter()
     .find(|factory| {
-        factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+        factory.metadata().implementation.name.as_ref()
+            == drasi_continuous_model_query::QUERY_INDEXED
     })
     .cloned()
     .context("indexed query factory")

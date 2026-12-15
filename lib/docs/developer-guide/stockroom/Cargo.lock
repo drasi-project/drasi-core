@@ -645,7 +645,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bootstrap-postgres"
+name = "drasi-bootstrap-provider-postgres"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -662,7 +662,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bootstrap-sqlite"
+name = "drasi-bootstrap-provider-sqlite"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -695,7 +695,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-query"
+name = "drasi-continuous-model-query"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -819,6 +819,7 @@ dependencies = [
  "drasi-core",
  "drasi-core-types",
  "drasi-lib",
+ "drasi-middleware",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",
  "drasi-query-common",
@@ -851,42 +852,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "webpki-roots",
-]
-
-[[package]]
-name = "drasi-index-common"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "chrono",
- "drasi-core",
- "prost",
- "serde",
-]
-
-[[package]]
-name = "drasi-index-rocksdb"
-version = "0.6.4"
-dependencies = [
- "anyhow",
- "async-trait",
- "bit-set",
- "bytes",
- "drasi-contracts",
- "drasi-core",
- "drasi-core-types",
- "drasi-index-common",
- "drasi-plugin-sdk",
- "fastmurmur3",
- "futures",
- "log",
- "ordered-float",
- "prost",
- "rocksdb",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -1166,6 +1131,42 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "drasi-state-store-common"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "chrono",
+ "drasi-core",
+ "prost",
+ "serde",
+]
+
+[[package]]
+name = "drasi-state-store-rocksdb"
+version = "0.6.4"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bit-set",
+ "bytes",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "drasi-state-store-common",
+ "fastmurmur3",
+ "futures",
+ "log",
+ "ordered-float",
+ "prost",
+ "rocksdb",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -3357,14 +3358,13 @@ dependencies = [
  "anyhow",
  "async-trait",
  "bytes",
- "drasi-bootstrap-postgres",
- "drasi-bootstrap-sqlite",
+ "drasi-bootstrap-provider-postgres",
+ "drasi-bootstrap-provider-sqlite",
  "drasi-config-store-redb",
- "drasi-continuous-query",
+ "drasi-continuous-model-query",
  "drasi-contracts",
  "drasi-core",
  "drasi-host-sdk",
- "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-middleware",
  "drasi-plugin-sdk",
@@ -3372,6 +3372,7 @@ dependencies = [
  "drasi-secret-store-file",
  "drasi-source-postgres",
  "drasi-source-sqlite",
+ "drasi-state-store-rocksdb",
  "futures",
  "rand 0.8.8",
  "reqwest 0.12.28",

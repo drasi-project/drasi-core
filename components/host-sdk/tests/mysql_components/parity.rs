@@ -102,7 +102,7 @@ async fn graph_mode(
     .component(name("procedures"), reaction, reaction_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
     // The subscriber reaction requires persistent producer identities.
-    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(
         directory.path().join("queries"),
     ));
     let mut rows = Vec::new();
@@ -117,7 +117,7 @@ async fn graph_mode(
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
+                        == drasi_bootstrap_provider_mysql::MYSQL_SNAPSHOT
                 })
                 .context("standalone snapshot")?;
             let mut configuration = bootstrap_configuration(settings);
@@ -879,7 +879,8 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
         .bootstrap_factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
+            factory.metadata().implementation.name.as_ref()
+                == drasi_bootstrap_provider_mysql::MYSQL_SNAPSHOT
         })
         .context("standalone factory")?;
     let provider = bootstrap_provider(

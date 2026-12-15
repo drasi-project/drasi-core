@@ -30,8 +30,8 @@ use drasi_core::{
 use drasi_host_sdk::plugins::{
     self, PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginProcessingResource,
 };
-use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 use drasi_lib::graph::*;
+use drasi_state_store_rocksdb::provider::RocksDbGraphStateStore;
 use futures::FutureExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
@@ -107,9 +107,9 @@ fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
 }
 
 fn provider(path: &Path) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
+    Ok(Arc::new(RocksDbGraphStateStore::new(
         path,
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     )))
 }
 

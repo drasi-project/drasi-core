@@ -9,7 +9,7 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, DrasiLib};
@@ -860,8 +860,9 @@ fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::plugins::PluginLibrary>>
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -878,12 +879,12 @@ fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
 }
 // ANCHOR_END: query-plugin
 
-/// A query declared from the query plugin, with the index provider it keeps
+/// A query declared from the query plugin, with the state store it keeps
 /// its state in.
 pub(crate) struct PluginQuery {
     specification: ComponentSpecification,
     factory: Arc<dyn ComponentFactory>,
-    indexes: Arc<dyn drasi_core::graph::IndexProvider>,
+    state_store: Arc<dyn drasi_core::graph::StateStore>,
 }
 
 impl PluginQuery {
@@ -892,7 +893,7 @@ impl PluginQuery {
         text: &str,
         stream: &str,
         execution: &QueryExecutionSettings,
-        indexes: Arc<dyn drasi_core::graph::IndexProvider>,
+        state_store: Arc<dyn drasi_core::graph::StateStore>,
     ) -> anyhow::Result<Self> {
         let factory = query_factory()?;
         let mut configuration = serde_json::json!({
@@ -919,7 +920,7 @@ impl PluginQuery {
         Ok(Self {
             specification,
             factory,
-            indexes,
+            state_store,
         })
     }
 
@@ -949,7 +950,7 @@ impl PluginQuery {
         let id = self.id().clone();
         let resources = [(
             format!("{id}-indexes"),
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, self.indexes),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, self.state_store),
         )];
         let mut batch = batch;
         for (resource, handle) in resources {
@@ -957,7 +958,7 @@ impl PluginQuery {
             batch = batch
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: handle.role(),
+                    purpose: handle.purpose(),
                     ownership: ResourceOwnership::Borrowed,
                     binding: resource.as_str().into(),
                 })?
@@ -1030,7 +1031,7 @@ fn low_stock_query() -> anyhow::Result<(PluginQuery, QueryReader)> {
         LOW_STOCK,
         "low-stock/out",
         &QueryExecutionSettings::default(),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
     )?;
     let results = query.results();
     // ANCHOR_END: query-construction
@@ -1104,7 +1105,7 @@ async fn build_application(
             query_text,
             &format!("{query_name}/out"),
             &execution,
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )?;
         let results = query.results();
         (query, results)
@@ -1730,7 +1731,10 @@ mod tests {
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let factory = Arc::new(ProbeFactory {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("stockroom/lifecycle-probe", "1")?,
+                implementation: ImplementationIdentity::try_new(
+                    "stockroom.service/lifecycle-probe",
+                    "1",
+                )?,
                 role: ComponentRole::Service,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),

@@ -7,18 +7,18 @@
 # Note: <directory> is the --state argument; the guide's ./state/stockroom is used.
 # Note: one RocksDB provider at <directory>/indexes (archive off, direct I/O off, 128 MiB budget) holds the query's
 #   indexes and source progress, the output journal and the alert reaction's state: the `durable` store.
-# Note: `inventory` is drasi.sqlite/replay-transactions with coordinatedSnapshot, paired with
-#   drasi.sqlite/coordinated-bootstrap (which takes no settings); the program connects the provider to the source's
+# Note: `inventory` is drasi.source/sqlite-replay-transactions with coordinatedSnapshot, paired with
+#   drasi.bootstrap-provider/sqlite-coordinated (which takes no settings); the program connects the provider to the source's
 #   bootstrap port with a bounded pipe of 8. initSql is the program's PRODUCT_TABLE statement.
 # Note: restPort: the program binds 127.0.0.1:0 to pick a free port and passes it, so that it knows where to send
 #   SQL; `0` lets the source pick one.
 # Note: authToken is a random 32-character token the program generates per run and supplies through its own secret
-#   resolver (the `inventory-secrets` store, kind application) as secret inventory-token.
+#   resolver (the `inventory-secrets` store, role-qualified application kind) as secret inventory-token.
 # Note: the query reads its input's starting state through the source. The program binds the query's source
 #   progress (kept in its RocksDB indexes) as the source's port view; DrasiLib derives it from the query's durable
 #   input. The program passes DrasiLib's query-construction keys outbox_capacity (128) and execution
 #   (source_transactions), here the plugin's outboxCapacity and sourceTransactions.
-# Note: `alerts` is the program's transactional reorder reaction (kind application): durable progress,
+# Note: `alerts` is the program's transactional reorder reaction (role-qualified application kind): durable progress,
 #   exactly-once input, completion handled; it saves reorder/<namespace>/<hex id>, `reorders` and `handled`. Its
 #   input pipe is the output journal (a persistent QoS channel with replay recovery, producer low-stock). The
 #   program builds its delivery runner itself in the durable store; its options are the reaction's `delivery`.
@@ -31,9 +31,9 @@ instance:
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./state/stockroom/indexes
       enableArchive: false
@@ -41,10 +41,10 @@ storage:
       memoryBudgetBytes: 134217728
 secretStores:
   inventory-secrets:
-    kind: application
+    kind: drasi.secret-store/application
 sources:
   inventory:
-    kind: drasi.sqlite/replay-transactions
+    kind: drasi.source/sqlite-replay-transactions
     bootstrap:
       provider: inventory-snapshot
     config:
@@ -72,12 +72,12 @@ sources:
       authToken: ${secret:inventory-token}
 bootstrapProviders:
   inventory-snapshot:
-    kind: drasi.sqlite/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/sqlite-coordinated
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
-    storage: durable
+    stateStore: durable
     config:
       query: |
         MATCH (p:Product)
@@ -87,19 +87,19 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Transactional reorder reaction; saves each reorder and a handled count.
     inputs:
     - from: low-stock
       pipe:
         kind: qos
-        storage: durable
+        stateStore: durable
         capacity: 128
         retention: backpressure
         subscriber: alerts
         start: earliest
         maxEnvelopeBytes: 1048576
         recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 128}
-    storage: durable
+    stateStore: durable
     completion: handled
     delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 128}

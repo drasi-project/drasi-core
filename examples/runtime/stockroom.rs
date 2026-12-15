@@ -119,7 +119,7 @@ async fn finish(core: &DrasiLib, work: anyhow::Result<()>) -> anyhow::Result<()>
 
 /// The query plugin's query factory.
 fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         .query_factory()
 }
 

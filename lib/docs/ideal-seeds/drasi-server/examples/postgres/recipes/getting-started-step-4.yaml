@@ -1,14 +1,14 @@
 # Seed for drasi-server/examples/postgres/recipes/getting-started-step-4.yaml (instance ccc77569-0c72-4865-ac2b-3cde1ef03d8d)
 # Not in the seed (Drasi Server settings): autoInstallPlugins, enableUi, host, hotReloadDebounceMs, hotReloadPlugins, logLevel, persistConfig, pluginRegistry, plugins, port, verifyPlugins
-# Note: all-messages: dropped priorityQueueCapacity, dispatchBufferCapacity, bootstrapTimeoutSecs; drasi.query/indexed has no such settings (its inputs are bounded by their pipes).
-# Note: hello-world-senders: dropped bootstrapTimeoutSecs; drasi.query/indexed has no such settings (its inputs are bounded by their pipes).
+# Note: all-messages: dropped priorityQueueCapacity, dispatchBufferCapacity, bootstrapTimeoutSecs; drasi.continuous-model/query has no such settings (its inputs are bounded by their pipes).
+# Note: hello-world-senders: dropped bootstrapTimeoutSecs; drasi.continuous-model/query has no such settings (its inputs are bounded by their pipes).
 
 version: 1
 instance:
   id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
 sources:
   my-postgres:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: my-postgres-bootstrap
     config:
@@ -26,10 +26,10 @@ sources:
       user: drasi_user
 bootstrapProviders:
   my-postgres-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
 continuousModels:
   all-messages:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [my-postgres]
     config:
       query: |
@@ -38,12 +38,12 @@ continuousModels:
       language: gql
       outboxCapacity: 1000
   hello-world-senders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [my-postgres]
     config:
       query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
       outboxCapacity: 1000
 reactions:
   log-reaction:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-messages, hello-world-senders]

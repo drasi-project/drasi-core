@@ -267,9 +267,9 @@ Policy invalidation/fencing is an additional safety input to the simulator, not 
 | PostgreSQL source and PostgreSQL bootstrap provider | Database schema, validators, command service |
 | Continuous Query and future-time query functions | Telemetry simulator |
 | SSE Reaction and `@drasi/react` package | Placement planner that turns solutions into versioned, explained candidate plans |
-| drasi-core `drasi.standard/optimization` plugin (`good_lp` + `microlp`) | Declarative placement model, worker/region scenarios and capacity-only check, configured in `crates/native/src/plugins.rs` |
+| drasi-core `drasi.continuous-model/optimization` plugin (`good_lp` + `microlp`) | Declarative placement model, worker/region scenarios and capacity-only check, configured in `crates/native/src/plugins.rs` |
 | Computation graph lifecycle, codecs and timer hooks | Structured explanations, UI views, fixtures, launcher |
-| drasi-core `drasi.standard/policy` plugin (Microsoft Regorus) | Rego bundle, `placement-pairs` query, policy input/output mapping, and simulator enforcement gate |
+| drasi-core `drasi.continuous-model/policy` plugin (Microsoft Regorus) | Rego bundle, `placement-pairs` query, policy input/output mapping, and simulator enforcement gate |
 
 Use one declarative scheduling model for placement and hypothetical checks (scenarios of the same optimization instance), and one Rego bundle shared by the policy plugin and the tests of the plan-write reference check.
  Do not duplicate schemas, queries, components, or UI pages for the regional fixture.
@@ -635,7 +635,7 @@ Stop cancels timers and waits for owned work. Do not launch detached background 
 
 ### 7.2 Placement solver
 
-**Implementation:** the `solver` instance of the drasi-core `drasi.standard/optimization` plugin, with the model below declared in `crates/native/src/plugins.rs`, and the lab's `placement` planner, which validates its solution and emits candidates. It debounces changes for 250 ms (2 s maximum) and solves on a background worker with a two-second limit; outputs carry configuration/plan-version/epoch provenance so the planner discards stale results.
+**Implementation:** the `solver` instance of the drasi-core `drasi.continuous-model/optimization` plugin, with the model below declared in `crates/native/src/plugins.rs`, and the lab's `placement` planner, which validates its solution and emits candidates. It debounces changes for 250 ms (2 s maximum) and solves on a background worker with a two-second limit; outputs carry configuration/plan-version/epoch provenance so the planner discards stale results.
 
 Use `good_lp` with default features disabled and the `microlp` backend. It is a small mixed-integer allocation problem; the demo recomputes it, rather than claiming an incremental optimization algorithm.
 
@@ -694,7 +694,7 @@ Implement runtime status as a lifecycle-owned producer observing component contr
 
 ### 7.6 Regorus Continuous Policy and execution gate
 
-**Implementation:** the `policy` instance of the drasi-core `drasi.standard/policy` plugin, evaluating `policies/eligibility.rego` (which imports the rules in `placement.rego`) once per `placement-pairs` row with a 50-ms limit.
+**Implementation:** the `policy` instance of the drasi-core `drasi.continuous-model/policy` plugin, evaluating `policies/eligibility.rego` (which imports the rules in `placement.rego`) once per `placement-pairs` row with a 50-ms limit.
 
 Embed the Rust `regorus` library; do not run a separate OPA server or duplicate a policy-aware graph. Pin the tested crate/features and hash the checked-in Rego bundle with its input/output schema version. Regorus does not discover PII, infer purpose, or automatically make policy evaluation incremental.
 

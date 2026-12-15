@@ -1,30 +1,30 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/ledger-indexes`: Stockroom's index provider. Index providers
+//! `stockroom.state-store/ledger`: Stockroom's state store. State stores
 //! are linked into the host, never loaded from a library.
 
 use super::*;
-use drasi_core::graph::IndexProvider;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
+use drasi_core::graph::StateStore;
 use drasi_plugin_sdk::contracts::{Capability, Claim, ConfigurationRefusal, KindCapabilities};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    IndexProviderFactory, IndexProviderRequest, PluginDefinition, ProviderCategory,
-    ProviderFactory, ProviderFactoryMetadata,
+    PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole, StateStoreFactory,
+    StateStoreRequest,
+};
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 };
 
-// ANCHOR: index-provider-factory
-/// `stockroom/ledger-indexes`: RocksDB stores under the host's storage
+// ANCHOR: state-store-factory
+/// `stockroom.state-store/ledger`: RocksDB stores under the host's storage
 /// directory, sharing one memory budget.
-struct LedgerIndexesFactory {
+struct LedgerStateStoreFactory {
     budget: RocksDbMemoryBudget,
 }
 
 #[async_trait]
-impl IndexProviderFactory for LedgerIndexesFactory {
+impl StateStoreFactory for LedgerStateStoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         let path = Field::new(
             "path",
@@ -35,14 +35,13 @@ impl IndexProviderFactory for LedgerIndexesFactory {
         // DrasiLib fills it for a `temporary` store.
         .location();
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::implementation("stockroom/ledger-indexes"),
-            ProviderCategory::Index,
+            drasi_plugin_sdk::implementation("stockroom.state-store/ledger"),
+            ResourceRole::StateStore,
             1,
             &Schema::new([path]),
         )
         .with_kind_capabilities(
-            KindCapabilities::new()
-                .with_may_provide(Claim::component(Capability::Persistence))
+            KindCapabilities::state_store()
                 .with_may_require(Claim::component(Capability::TemporaryStorage)),
         )
     }
@@ -59,15 +58,12 @@ impl IndexProviderFactory for LedgerIndexesFactory {
         Ok(vec![Claim::component(Capability::Persistence)])
     }
 
-    async fn create(
-        &self,
-        request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn IndexProvider>> {
+    async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
         let path = request.request.configuration["path"]
             .as_str()
             .context("path")?;
         let root = request.storage_root.clone().unwrap_or_default();
-        Ok(Arc::new(RocksDbGraphIndexProvider::new(
+        Ok(Arc::new(RocksDbGraphStateStore::new(
             root.join(path),
             RocksIndexOptions::new(false, false, self.budget.clone()),
         )))
@@ -76,9 +72,9 @@ impl IndexProviderFactory for LedgerIndexesFactory {
 
 pub(crate) fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
-        "stockroom-indexes",
+        "stockroom-state-stores",
         "0.1.0",
-        vec![ProviderFactory::Indexes(Arc::new(LedgerIndexesFactory { budget }))],
+        vec![ProviderFactory::StateStore(Arc::new(LedgerStateStoreFactory { budget }))],
     )
 }
-// ANCHOR_END: index-provider-factory
+// ANCHOR_END: state-store-factory

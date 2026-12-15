@@ -39,7 +39,7 @@ fn resource(
 }
 
 fn indexes(path: &Path) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
+    Ok(Arc::new(drasi_state_store_rocksdb::testing::provider(path)))
 }
 
 /// Replay requires durable progress, declared in the source's description:

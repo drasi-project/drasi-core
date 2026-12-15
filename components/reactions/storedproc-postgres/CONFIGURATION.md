@@ -1,6 +1,6 @@
 # PostgreSQL stored-procedure reaction: configuration and management
 
-The factory `drasi.postgres/storedproc` takes one flat camelCase object.
+The factory `drasi.reaction/postgres-storedproc` takes one flat camelCase object.
 Unknown fields are rejected at every level. `password` and
 `tlsClientPrivateKeyPem` are top-level **secret** fields: the host accepts only
 secret references for them. Everything else, including templates and routes,

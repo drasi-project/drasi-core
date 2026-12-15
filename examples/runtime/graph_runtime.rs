@@ -29,9 +29,10 @@ fn component_id(value: u128) -> ComponentId {
 async fn main() -> anyhow::Result<()> {
     const INSTANCE: &str = "plugin-runtime-example";
     // The continuous query plugin, loaded statically.
-    let query_factory =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
-            .query_factory()?;
+    let query_factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?
+    .query_factory()?;
     let drasi = DrasiLib::builder()
         .with_query_factory(query_factory.clone())
         .with_allow_external_component_ids(true)

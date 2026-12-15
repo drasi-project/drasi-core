@@ -25,17 +25,17 @@ parameters:
 instance:
   id: server-sqlite
 defaults:
-  storage: indexes
+  stateStore: indexes
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ${param:SQLITE_INDEX_DIR}
 sources:
   source:
-    kind: drasi.sqlite/replay-transactions
+    kind: drasi.source/sqlite-replay-transactions
     bootstrap:
       provider: source-bootstrap
     config:
@@ -57,10 +57,10 @@ sources:
       maxJournalBytes: 8388608
 bootstrapProviders:
   source-bootstrap:
-    kind: drasi.sqlite/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/sqlite-coordinated
 continuousModels:
   first:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [source]
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value

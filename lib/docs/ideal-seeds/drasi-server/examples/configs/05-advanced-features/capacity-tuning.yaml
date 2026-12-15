@@ -1,29 +1,26 @@
 # Seed for drasi-server/examples/configs/05-advanced-features/capacity-tuning.yaml (instance capacity-tuning-demo)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
-# Note: Dropped defaultPriorityQueueCapacity, defaultDispatchBufferCapacity: they size the configured-query queues, which drasi.query/indexed does not have; pipe capacities (defaults.pipeCapacity) bound its inputs.
-# Note: high-capacity-query: dropped priorityQueueCapacity, dispatchBufferCapacity; drasi.query/indexed has no such settings (its inputs are bounded by their pipes).
-# Note: low-capacity-query: dropped priorityQueueCapacity, dispatchBufferCapacity; drasi.query/indexed has no such settings (its inputs are bounded by their pipes).
 
 version: 1
 instance:
   id: capacity-tuning-demo
 sources:
   high-throughput:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 50
 continuousModels:
   default-capacity:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-throughput]
     config:
       query: |
         MATCH (n)
         RETURN n
   high-capacity-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-throughput]
     config:
       query: |
@@ -31,7 +28,7 @@ continuousModels:
         WHERE n.priority = 'high'
         RETURN n.id AS Id, n.data AS Data
   low-capacity-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-throughput]
     config:
       query: |
@@ -39,7 +36,7 @@ continuousModels:
         RETURN count(n) AS Count
 reactions:
   capacity-monitor:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [default-capacity, high-capacity-query, low-capacity-query]
     config:
       routes:
@@ -59,8 +56,8 @@ reactions:
           updated:
             template: '[low-capacity-query] ~ Count={{after.Count}}'
   throughput-profiler:
-    kind: drasi.standard/profiler
+    kind: drasi.reaction/profiler
     inputs: [default-capacity, high-capacity-query, low-capacity-query]
     config:
       windowSize: 500
-      reportIntervalSecs: 15
+      reportIntervalMs: 15000

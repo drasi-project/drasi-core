@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Build `drasi-continuous-view --features dynamic-plugin` first.
+//! Build `drasi-continuous-model-view --features dynamic-plugin` first.
 //! This test loads the real library; it has no Rust dependency on the view crate.
 //! The view runs on the shared stateful continuous model runtime; with an in-memory
 //! state store it uses the runtime's volatile profile.
@@ -24,7 +24,7 @@ use drasi_plugin_sdk::wire::Scope;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-const PACKAGE: &str = "drasi-continuous-view";
+const PACKAGE: &str = "drasi-continuous-model-view";
 const STANDARD_VIEW: &str = "drasi.continuous-model/view";
 const VIEW_ID: &str = "f178dc35-4d59-52b1-bf05-c7168dd497a1";
 

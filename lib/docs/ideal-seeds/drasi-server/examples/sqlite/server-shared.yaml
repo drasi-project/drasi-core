@@ -4,9 +4,9 @@
 #   or directly); the tests read query results through the Server API
 # Note: SQLITE_DATABASE, SQLITE_REST_PORT and SQLITE_INDEX_DIR are the generator's <database>, <source-rest-port> and
 #   <index-directory> arguments; the tests use a temporary directory and a free port.
-# Note: the generator loads drasi.sqlite/shared-transactions and drasi.sqlite/shared-bootstrap, which no longer exist: every
-#   SQLite source serves any number of subscribers. Its journal settings (coordinatedSnapshot, maxJournalTransactions,
-#   maxJournalBytes) are accepted only by drasi.sqlite/replay-transactions, the source drasi.sqlite/coordinated-bootstrap
+# Note: every SQLite source serves any number of subscribers. This snapshot's journal settings
+#   (coordinatedSnapshot, maxJournalTransactions,
+#   maxJournalBytes) are accepted only by drasi.source/sqlite-replay-transactions, the source drasi.bootstrap-provider/sqlite-coordinated
 #   pairs with, so this mode is now the single mode's graph with a second query.
 # Note: the rocksdbIndexes resource becomes store `indexes`, used by the source and both queries; replay-transactions
 #   requires durable progress. first-progress, second-progress and the source's `consumers` (consumerProgress over
@@ -30,17 +30,17 @@ parameters:
 instance:
   id: server-sqlite
 defaults:
-  storage: indexes
+  stateStore: indexes
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ${param:SQLITE_INDEX_DIR}
 sources:
   source:
-    kind: drasi.sqlite/replay-transactions
+    kind: drasi.source/sqlite-replay-transactions
     bootstrap:
       provider: source-bootstrap
     config:
@@ -62,10 +62,10 @@ sources:
       maxJournalBytes: 8388608
 bootstrapProviders:
   source-bootstrap:
-    kind: drasi.sqlite/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/sqlite-coordinated
 continuousModels:
   first:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [source]
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value
@@ -75,7 +75,7 @@ continuousModels:
         maxDurationMs: 5000
       outboxCapacity: 32
   second:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [source]
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value

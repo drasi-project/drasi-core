@@ -17,7 +17,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use drasi_continuous_query::settings::ContinuousQuery;
+use drasi_continuous_model_query::settings::ContinuousQuery;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::DrasiLib;
 use drasi_reaction_log::settings::{LogReaction, LogReactionFormat, LogReactionOutput};
@@ -29,7 +29,7 @@ async fn main() -> Result<()> {
     let mut plugins = PluginRegistry::new();
     for plugin in [
         drasi_source_counter::plugin()?,
-        drasi_continuous_query::plugin()?,
+        drasi_continuous_model_query::plugin()?,
         drasi_reaction_log::plugin()?,
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;

@@ -713,7 +713,7 @@ topology:
           required: []
         kind: Bootstrap
       plugin_identity:
-        id: drasi-continuous-query
+        id: drasi-continuous-model-query
         version: 0.11.3
       continuous_query: true
       output_progress: Origin
@@ -1420,7 +1420,7 @@ topology:
             required: []
           kind: Bootstrap
         plugin_identity:
-          id: drasi-continuous-query
+          id: drasi-continuous-model-query
           version: 0.11.3
         continuous_query: true
         output_progress: Origin
@@ -1430,7 +1430,7 @@ topology:
         name: drasi.continuous-model/query
         version: '1'
         plugin:
-          id: drasi-continuous-query
+          id: drasi-continuous-model-query
           version: 0.11.3
       configuration_version: 1
       configuration:

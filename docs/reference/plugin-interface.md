@@ -28,7 +28,7 @@ The detail is in:
 | Item | Value | Where |
 |---|---|---|
 | ABI version | `0.1.0` | `drasi_plugin_abi::ABI_VERSION` |
-| Family magic | `DRASICG0` (`0x4452_4153_4943_4730`) | `ABI_MAGIC`, first field of every table `Header` |
+| ABI magic | `DRASICG0` (`0x4452_4153_4943_4730`) | `ABI_MAGIC`, first field of every table `Header` |
 | Payload wire version | `1` | `WIRE_VERSION`; a plugin's metadata must declare it |
 | Binary ABI marker | `drasi-plugin-abi=0.1.0` | Embedded by `export_plugin!`; read without loading the library (`read_abi_version_marker`) |
 
@@ -44,7 +44,7 @@ is refused before any callback runs ("unsupported plugin ABI").
 ```toml
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "reaction-log"
+name = "reaction-log"
 
 [lib]
 crate-type = ["lib", "cdylib"]
@@ -62,6 +62,15 @@ drasi_plugin_sdk::export_plugin!(plugin());
 and registry resolution read `abi-version` and the binary marker, never the
 package version. Static builds leave `dynamic-plugin` off, so a host linking
 several plugins has no duplicate symbols.
+
+`name` is the published plugin name, not a kind. For package
+`drasi-reaction-log` it is `reaction-log`. Published `metadata.json` records
+`package` (Cargo package) and `name` (published name); OCI uses
+`io.drasi.plugin.name`, registry path `<registry>/plugin/<name>` and
+directory tag `plugin.<name>`. Packages named `drasi-<role>-<name>` may
+register only kinds of that role; a multi-role library uses a role-free
+package such as `drasi-mock`. The SDK and host validate this with
+`check_package_role`; neither infers a kind from the package.
 
 ## Exported symbols
 
@@ -148,6 +157,11 @@ A factory's `FactoryMetadata` declares its implementation identity (the
 
 The claims and when they are checked are in [capabilities](capabilities.md).
 
+Kinds use `<publisher>.<role>/<name>` and must name the factory's role.
+`Capabilities::continuous_query` marks a Continuous Query; only a continuous
+model may set it. It becomes the descriptor's `continuous_query` flag, not
+another role or kind value.
+
 ## Host services
 
 A factory declares each service it needs once, in `Capabilities::services`
@@ -174,6 +188,13 @@ unbound by a graph; `delivery_reaction` and indexed processing are required
 whenever declared. Each service is described in the
 [plugin SDK guide](../../components/plugin-sdk/README.md#host-services).
 
+The Host adds the storage-service requirements for the slots it serves:
+`indexedState` for `processing`, `keyValueState` for `state`,
+`source_progress`, `input_progress` and `delivery`. These augment the kind's
+lists and each declaration with a bound slot. Delivery additionally requires
+`persistence`. Admission binds a journal; DrasiLib checks that journal's store
+instead. See the [complete M1.h mapping](capabilities.md#state-store-services-and-slot-requirements).
+
 ## SDK traits by role
 
 A plugin crate depends on `drasi-plugin-sdk` alone; `drasi_plugin_sdk::prelude`
@@ -189,16 +210,18 @@ codecs, and `drasi_plugin_sdk::types` the graph values.
 | Bootstrap provider | `BootstrapFactory` (pure `describe`), `PairedBootstrapFactory` | `QuiescentBootstrapProvider` or `DurableBootstrapProvider` | — |
 | Secret store | `SecretStoreFactory` | `SecretStore` | — |
 | Identity provider | `IdentityProviderFactory` | `IdentityProvider` | — |
-| Index provider | `IndexProviderFactory` (SDK feature `indexes`) | Static only; refused by a shared-library export | — |
+| State store | `StateStoreFactory` (SDK feature `state-stores`) | `StateStore`; static only, refused by a shared-library export | — |
 
 `PluginComponent` holds the six lifecycle hooks (`initialize`, `start`,
 `pause`, `resume`, `stop`, `dispose`, all required) and the component's
 configuration. A capability's handler exists exactly when the factory declares
 the capability. Provider factories are published with
 `PluginDefinition::with_providers` and described by `ProviderFactoryMetadata`
-(`ProviderCategory` `secretStore`, `identity` or `index`). The standards
+(`ResourceRole` `secretStore`, `identityProvider` or `stateStore`). These
+deliberate `Provider*` API names and the `providers` extension remain.
+The standards
 list what each role must meet: [sources](../../components/sources/STANDARD.md),
-[bootstrap providers](../../components/bootstrap/STANDARD.md),
+[bootstrap providers](../../components/bootstrap-providers/STANDARD.md),
 [continuous models](../../components/continuous-models/STANDARD.md) and
 [reactions](../../components/reactions/STANDARD.md).
 
@@ -238,6 +261,8 @@ and [providers](../../lib/docs/developer-guide/README.md#know-what-a-provider-is
 | Library extensions loaded | `.dylib`, `.so`, `.dll`; `.rlib`, `.rmeta` and `.d` beside them are ignored |
 | Two shared libraries with one base name | Refused as ambiguous |
 | One file | `drasi_host_sdk::loader::load_plugin_from_path` |
+| Filename to repository reference | `plugin_reference_from_filename`: the complete package suffix becomes `plugin/<metadata.name>`, never a component kind |
+| Local registry search and resolution | `LocalDirRegistry` uses those repository references; `plugin/source-*` does not match the multi-role `plugin/mock` library |
 | Registration | `PluginRegistry::register_plugin`, then `factory_registry()` and `query_factory()` for the DrasiLib builder |
 | Plugin I/O runtime workers | `DRASI_PLUGIN_WORKERS_<PLUGIN_ID>` (the plugin ID in upper case, every character other than an ASCII letter or digit replaced by `_`), else `DRASI_PLUGIN_WORKERS`, else `PluginDefinition::with_io_workers`, else 1. An environment value outside 1 to 64 is ignored with a warning |
 

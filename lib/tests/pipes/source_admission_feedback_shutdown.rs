@@ -11,8 +11,8 @@ use drasi_core::{
     graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 use drasi_lib::{graph::*, DrasiLib};
+use drasi_state_store_rocksdb::provider::RocksDbGraphStateStore;
 use tokio::sync::{mpsc, Semaphore};
 
 const SOURCE: &str = "90f602e4-6310-47d2-b9d9-e774629624c1";
@@ -20,8 +20,8 @@ const REACTION: &str = "2aa60a0d-8a91-494f-aa5f-dd44ee08d5fc";
 const CLIENT: &str = "06ff2239-dcf0-4b6a-9790-a2bd716f1e2d";
 const INSTANCE: &str = "feedback-shutdown-repro";
 
-fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbGraphIndexProvider> {
-    Arc::new(drasi_index_rocksdb::testing::provider(path))
+fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbGraphStateStore> {
+    Arc::new(drasi_state_store_rocksdb::testing::provider(path))
 }
 const GRAPH: &str = "__drasi_lib_runtime__";
 const DEADLINE: Duration = Duration::from_secs(20);

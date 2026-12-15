@@ -6,21 +6,21 @@ instance:
   id: grpc-reaction-demo
 sources:
   events:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 500
 continuousModels:
   all-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [events]
     config:
       query: |
         MATCH (e:Event)
         RETURN e.id AS EventId, e.type AS Type, e.payload AS Payload
   critical-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [events]
     config:
       query: |
@@ -29,19 +29,17 @@ continuousModels:
         RETURN e.id AS EventId, e.message AS Message
 reactions:
   debug-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-events, critical-events]
   grpc-stream:
-    kind: drasi.network/grpc-reaction
+    kind: drasi.reaction/grpc
     inputs: [all-events, critical-events]
     config:
       endpoint: ${env:GRPC_ENDPOINT:-grpc://localhost:50052}
       timeoutMs: 10000
-      batchSize: 50
+      maxBatchSize: 50
       batchFlushTimeoutMs: 500
-      maxRetries: 5
-      connectionRetryAttempts: 10
-      initialConnectionTimeoutMs: 15000
+      connectTimeoutMs: 15000
       metadata:
         x-service-name: drasi-server
         x-environment: ${env:ENVIRONMENT:-development}

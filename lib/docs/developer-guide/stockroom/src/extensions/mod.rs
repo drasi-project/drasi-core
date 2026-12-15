@@ -53,7 +53,9 @@ pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     )?
     .with_providers(vec![
         drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(SecretsFileFactory)),
-        drasi_plugin_sdk::ProviderFactory::Identity(Arc::new(identity::WarehouseIdentityFactory)),
+        drasi_plugin_sdk::ProviderFactory::IdentityProvider(Arc::new(
+            identity::WarehouseIdentityFactory,
+        )),
     ])
 }
 // ANCHOR_END: plugin-definition

@@ -19,7 +19,7 @@
 //! within the host's deadline, supports managed updates, and drops its
 //! journal tables on erasing removal. One private factory type serves the
 //! three kinds; a journal source's paired providers live in
-//! `drasi-bootstrap-sqlite`. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! `drasi-bootstrap-provider-sqlite`. See `DESIGN.md` and `CONFIGURATION.md` in this
 //! crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

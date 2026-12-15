@@ -1,6 +1,6 @@
 # SQL Server stored-procedure reaction: configuration
 
-Implementation `drasi.mssql/storedproc`, configuration version 1. The
+Implementation `drasi.reaction/mssql-storedproc`, configuration version 1. The
 configuration is one flat camelCase object; unknown fields are rejected.
 
 > **Live qualification is deferred (CW-78).** These settings are verified by

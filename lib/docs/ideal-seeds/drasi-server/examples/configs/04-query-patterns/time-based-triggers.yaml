@@ -6,14 +6,14 @@ instance:
   id: time-triggers-demo
 sources:
   activity-stream:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 5000
 continuousModels:
   activity-times:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-stream]
     config:
       query: |
@@ -23,7 +23,7 @@ continuousModels:
                a.timestamp AS Timestamp,
                a.type AS ActivityType
   recent-activity:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-stream]
     config:
       query: |
@@ -33,7 +33,7 @@ continuousModels:
                a.timestamp AS LastActivity,
                'ACTIVE' AS Status
   stale-sessions:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-stream]
     config:
       query: |
@@ -44,7 +44,7 @@ continuousModels:
                s.last_activity AS LastActivity,
                'STALE' AS Status
   processing-timeouts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-stream]
     config:
       query: |
@@ -55,7 +55,7 @@ continuousModels:
                o.status AS Status,
                'TIMEOUT' AS AlertType
   missing-heartbeats:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-stream]
     config:
       query: |
@@ -66,7 +66,7 @@ continuousModels:
                s.last_heartbeat AS LastHeartbeat,
                'HEARTBEAT_MISSING' AS Alert
   sla-violations:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-stream]
     config:
       query: |
@@ -79,7 +79,7 @@ continuousModels:
                'SLA_BREACH' AS Alert
 reactions:
   time-trigger-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - activity-times
     - recent-activity

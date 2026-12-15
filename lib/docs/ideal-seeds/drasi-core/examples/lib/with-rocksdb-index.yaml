@@ -1,13 +1,13 @@
 # Seed for drasi-core/examples/lib/with-rocksdb-index (instance rocksdb-example)
 # Runtime-only (not in the seed): price events posted to http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events
-# Note: the app creates one RocksDB index provider from the RocksDB plugin ({path: indexes, enableArchive: true}) under
+# Note: the app creates one RocksDB state store from the RocksDB plugin ({path: indexes, enableArchive: true}) under
 #   a fresh temporary directory deleted at exit: the `rocksdb` store, `temporary: true`. With a directory argument
 #   (`cargo run -- ./data`) it keeps the data across runs instead, as `path: ./data/indexes` without `temporary` would.
 # Note: all-prices keeps its indexes and results in `rocksdb`. Its input is the app's durable admission journal: a
 #   persistent QoS channel in the same provider (capacity 1000, backpressure, 1 MiB envelopes, admission recovery for
 #   process restarts with 4 producers x 64 receipts) into which the HTTP source admits each event before
 #   acknowledging it, read by subscriber all-prices from the earliest entry.
-# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (kind application), bound to the query; the
+# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (role-qualified application kind), bound to the query; the
 #   app reads the Node records of bootstrap_data.jsonl from its crate directory; ${seed:dir} finds the file beside
 #   the seed, as if the seed shipped in the example's directory. Only the query's first start bootstraps; later
 #   starts with the same directory recover its results.
@@ -24,33 +24,33 @@ version: 1
 instance:
   id: rocksdb-example
   allowExternalComponentIds: true
-storage:
+stateStores:
   rocksdb:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     temporary: true
     config:
       enableArchive: true
 sources:
   stock-prices:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     id: 5704c000-0000-4000-8000-000000000001
     config:
       host: 127.0.0.1
       port: 9000
 bootstrapProviders:
   stock-prices-bootstrap:
-    kind: application
+    kind: drasi.bootstrap-provider/application
     description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
     config:
       path: ${seed:dir}/bootstrap_data.jsonl
 continuousModels:
   all-prices:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: stock-prices
       pipe:
         kind: qos
-        storage: rocksdb
+        stateStore: rocksdb
         capacity: 1000
         retention: backpressure
         subscriber: all-prices
@@ -59,7 +59,7 @@ continuousModels:
         recovery: {kind: admission, failureScope: processRestart, maxProducers: 4, receiptsPerProducer: 64}
     bootstrap:
       provider: stock-prices-bootstrap
-    storage: rocksdb
+    stateStore: rocksdb
     config:
       query: >-
         MATCH (sp:stock_prices) RETURN sp.symbol AS symbol, sp.price AS price,
@@ -67,7 +67,7 @@ continuousModels:
       outboxCapacity: 1000
 reactions:
   console-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: all-prices
       pipe: {capacity: 64}

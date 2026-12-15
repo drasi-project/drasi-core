@@ -10,7 +10,7 @@ in the [README](README.md); the checklist it meets is the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/capture` | `1` | `1` | `in` (`drasi.graph-change`) |
+| `drasi.reaction/capture` | `1` | `1` | `in` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -28,10 +28,10 @@ a change builds the reaction again
 
 ```yaml
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 10}}
+  ticks: {kind: drasi.source/counter, config: {count: 10}}
 reactions:
   capture:
-    kind: drasi.standard/capture
+    kind: drasi.reaction/capture
     inputs: [ticks]
     config: {path: out/ticks.jsonl}
 ```
@@ -40,4 +40,4 @@ reactions:
 
 | Kind | Provides | Requires | Updates |
 |---|---|---|---|
-| `drasi.standard/capture` | none | none | none in place |
+| `drasi.reaction/capture` | none | none | none in place |

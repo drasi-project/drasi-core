@@ -42,7 +42,7 @@ pub(super) fn file_provider(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
         })
         .context("missing SQLite file bootstrap")?;
     bootstrap.create_subscriber_provider(

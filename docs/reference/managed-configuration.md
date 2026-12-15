@@ -36,7 +36,7 @@ independently (the last call wins):
 - `with_temporary_directory(path)`: where the instance may create temporary
   content; required only when its configuration uses it.
 - `with_application_component(name, constructor)`: the constructor of a
-  definition's `kind: application` component.
+  definition's `kind: drasi.<role>/application` component.
 
 The builder restores saved declarations and attempts their construction. It does
 not require every component to construct successfully. Call `start()` to activate
@@ -74,8 +74,8 @@ The instance's ID is the builder's `with_id`, else the definition's
 refused. Every other stored `instance` setting applies unless the builder sets
 it, which overrides it for that process only; the stored value is unchanged.
 
-An application component (`kind: application`) is stored as a component of
-DrasiLib's application kind of its role (`drasi.lib/application-source`, ...),
+An application component (`kind: drasi.<role>/application`) is stored as a component of
+DrasiLib's application kind of its role (`drasi.source/application`, ...),
 which names it and records its output streams, so a durable store keeps it.
 Whenever the graph creates it, DrasiLib calls the program's
 `ApplicationConstructor` with an `ApplicationContext`: its name, ID, the
@@ -194,10 +194,10 @@ restore take the whole state, host parts included.
 ### QoS resource entries
 
 Managed definitions can use `DesiredPipe::Qos` and a graph-owned `qos` resource
-entry. `HostManagementResources::with_index_provider(name, provider)` registers
+entry. `HostManagementResources::with_state_store(name, provider)` registers
 external processing storage for durable channels; a volatile channel needs none.
 The same provider can back query resources with
-`{"kind":"indexes","provider":"processing-storage"}`.
+`{"kind":"stateStore","provider":"processing-storage"}`.
 These are independent of the configuration store. Factory `record_schemas()`
 supplies executable validators for custom persisted records. See the
 [QoS guide](pipe-qos.md) for the complete entry and retention rules.
@@ -211,7 +211,7 @@ their existing behavior. For example:
 ```yaml
 resource_dependencies:
   outgoing-journal:
-    processing-storage: IndexBackend
+    processing-storage: StateStore
 ```
 
 The graph validates missing resources, roles, cycles and ownership before
@@ -661,7 +661,7 @@ to an explicit unsupported-operation error for providers that do not implement i
 memory indexes, middleware, transactional registries and configuration
 resolvers, and refuses other kinds by name (`UnsupportedResourceEntry`).
 Applications supply additional `ManagementResourceResolver` implementations
-for their own `custom` entry kinds (`<family>/<name>`).
+for their own `custom` entry identifiers (not plugin factory kinds).
 No opaque provider object is inferred from its type or serialized as a pointer.
 Plugin factories come from libraries loaded or linked through the Host SDK; a
 library of any other ABI is rejected.
@@ -671,8 +671,8 @@ objects use `ComponentBatch`.
 `GraphConfigurationSnapshot::reconstructible_topology()` exports explicit
 component/resource/pipe recipes and preserves secret references, rejecting opaque
 external objects rather than inventing configuration. Host's
-`with_versioned_index_provider` binds actual implementation/configuration versions
-for pinned index recipes; an unversioned registration cannot satisfy them.
+`with_versioned_state_store` binds actual implementation/configuration versions
+for pinned state-store recipes; an unversioned registration cannot satisfy them.
 Host and Server share the [source-time merger storage recipe](time-merge.md),
 including its real provider dependency, owner scope and retained acquisition/
 cleanup leases. Configuration reconstruction never rewinds that processing state.

@@ -60,8 +60,10 @@ impl Output {
     }
     fn bootstrap(self) -> &'static str {
         match self {
-            Self::Changes => drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP,
-            Self::Transactions => drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+            Self::Changes => {
+                drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP
+            }
+            Self::Transactions => drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
         }
     }
 }
@@ -356,7 +358,7 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
         return Ok(factory.clone());
     }
     let factory =
-        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?;
+        PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?.query_factory()?;
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 
@@ -614,7 +616,8 @@ impl Graph {
             .find(|factory| factory.metadata().implementation.name.as_ref() == output.source())
             .context("source factory")?
             .clone();
-        let bootstrap = PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?;
+        let bootstrap =
+            PluginLibrary::from_definition(drasi_bootstrap_provider_postgres::plugin()?)?;
         let paired = bootstrap
             .bootstrap_factories()
             .iter()

@@ -1,10 +1,10 @@
 # Continuous Arithmetic
 
-`drasi-continuous-arithmetic` provides only
-`drasi.standard/arithmetic` (implementation `"1"`, configuration `1`).
+`drasi-continuous-model-arithmetic` provides only
+`drasi.continuous-model/arithmetic` (implementation `"1"`, configuration `1`).
 
 ```sh
-cargo build -p drasi-continuous-arithmetic --features dynamic-plugin
+cargo build -p drasi-continuous-model-arithmetic --features dynamic-plugin
 ```
 
 Both `in` and `out` use `GraphChangeCodec`. Arithmetic is

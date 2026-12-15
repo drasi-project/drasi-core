@@ -89,19 +89,21 @@ fn progress() -> Arc<QuerySourceProgress> {
 }
 /// The statically linked continuous query plugin's indexed query factory.
 fn query_factory() -> Result<Arc<PluginComponentFactory>> {
-    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+    PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .cloned()
         .context("indexed query factory")
 }
 /// An initialized plugin query whose committed input progress is `progress`.
 async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
-    let provider: Arc<dyn StateStore> =
-        Arc::new(drasi_index_rocksdb::testing::provider(path.join("query")));
+    let provider: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(
+        path.join("query"),
+    ));
     let limits = limits();
     let mut query = query_factory()?.create_component_with_processing_resource(
         id(QUERY_ID),

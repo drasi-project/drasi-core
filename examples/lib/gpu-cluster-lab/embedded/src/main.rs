@@ -42,11 +42,11 @@ fn plugins() -> Result<PluginRegistry> {
     for definition in [
         gpu_lab::plugin(),
         drasi_source_postgres::plugin(),
-        drasi_bootstrap_postgres::plugin(),
-        drasi_continuous_middleware::plugin(),
-        drasi_continuous_query::plugin(),
-        drasi_continuous_policy::plugin(),
-        drasi_continuous_optimizer::plugin(),
+        drasi_bootstrap_provider_postgres::plugin(),
+        drasi_continuous_model_middleware::plugin(),
+        drasi_continuous_model_query::plugin(),
+        drasi_continuous_model_policy::plugin(),
+        drasi_continuous_model_optimizer::plugin(),
         drasi_reaction_http::plugin(),
         drasi_reaction_sse::plugin(),
     ] {

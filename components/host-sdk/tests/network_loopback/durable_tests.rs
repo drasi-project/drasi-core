@@ -1184,9 +1184,9 @@ impl Harness {
         let timeout_ms = gate.as_ref().map_or(2000, |(_, timeout)| *timeout);
         let gate = gate.map(|(gate, _)| gate);
         let indexes = Arc::new(
-            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+            drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
                 path,
-                drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+                drasi_state_store_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),
         );
         let definition = QosChannelDefinition {

@@ -176,8 +176,10 @@ impl ComponentFactory for TestSourceFactory {
 
 fn factories(source: Arc<TestSourceFactory>) -> anyhow::Result<FactoryRegistry> {
     let mut factories = FactoryRegistry::standard();
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
-        .register_factories(&mut factories)?;
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?
+    )?
+    .register_factories(&mut factories)?;
     factories.register(source)?;
     Ok(factories)
 }

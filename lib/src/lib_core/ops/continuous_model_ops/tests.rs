@@ -545,7 +545,7 @@ async fn sources_and_reactions_are_not_continuous_models() {
         .and(core.add_continuous_model(middleware_entry("taken")).await)
         .unwrap_err();
     assert!(
-        matches!(error.classification(), DrasiError::OperationFailed { component_type, .. } if component_type == "continuousModel"),
+        matches!(error.classification(), DrasiError::OperationFailed { role, .. } if role == "continuousModel"),
         "{error:?}"
     );
 }

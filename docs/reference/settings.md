@@ -26,7 +26,7 @@ rustdoc has the full signatures.
 `DrasiLib::builder()` returns a `DrasiLibBuilder`; `build()` validates the
 settings and returns a stopped instance. Each `with_*` call sets one setting
 independently and the last call wins, except `with_components` and
-`with_component_batch_factory`, which add, and `with_index_provider`, which
+`with_component_batch_factory`, which add, and `with_state_store`, which
 adds or replaces the provider of one name.
 
 | Builder method | Default | Meaning |
@@ -44,11 +44,11 @@ adds or replaces the provider of one name.
 | `with_management_resources` | `NoManagementResources` | The resolver of the resources managed definitions require (for example the Host SDK's `HostManagementResources`) |
 | `with_isolation_host` | none | The host that runs the child instances of isolation groups. Without one, a definition that gives a component `isolation` is refused |
 | `with_host_owner` | none | Declares a host that adds components of its own; names beginning `<owner>.` are reserved for it |
-| `with_application_component` | none | The constructor of the `kind: application` component of that name |
+| `with_application_component` | none | The constructor of the `kind: drasi.<role>/application` component of that name |
 | `with_components` | none | Adds a batch of components and connections, accepted at build |
 | `with_component_batch_factory` | none | Adds components whose UUIDs DrasiLib allocates through a callback at build |
-| `with_index_provider` | none | Registers an index provider by name: queries select it by `storageBackend`, and it supplies a definition's `kind: application` store of that name |
-| `with_default_index_provider` | in-memory indexes | Registers an index provider and makes it the storage of queries without a `storageBackend` |
+| `with_state_store` | none | Registers a state store by name: queries select it by `stateStore`, and it supplies a definition's `kind: drasi.state-store/application` store of that name |
+| `with_default_state_store` | in-memory store | Registers a state store and makes it the store of queries without a `stateStore` |
 | `with_priority_queue_capacity` | 10000 | The default input queue capacity of queries |
 | `with_activation_timeout_ms` | `instance.activationTimeoutMs`, else 300000 | See [Lifecycle deadlines](#lifecycle-deadlines) |
 | `with_startup_timeout_ms` | `instance.startupTimeoutMs`, else 600000 | |
@@ -66,7 +66,7 @@ adds or replaces the provider of one name.
 | Error | When |
 |---|---|
 | `DrasiError::InvalidConfig` | a persistent configuration store combined with builder components; an invalid definition or configuration (carrying the `DefinitionError`); invalid telemetry settings; two test controls for one query |
-| `DrasiError::Validation` | a timeout of zero or one too large to represent; a default index provider that names no registered provider |
+| `DrasiError::Validation` | a timeout of zero or one too large to represent; a default state store that names no registered store |
 | `DrasiError::InvalidState` | the component logging runtime is closed, or the default logging service cannot be installed |
 
 ## Instance settings
@@ -127,7 +127,7 @@ of their own, so these settings do not bound the process's memory.
 `build()` returns the `QueryConfig` that `DrasiLib::add_continuous_model`
 declares. The same fields appear in YAML and JSON with camelCase keys;
 unknown keys are refused. A query in a graph definition is instead a
-`drasi.query/indexed` continuous model whose `config` is the query plugin's
+`drasi.continuous-model/query` continuous model whose `config` is the query plugin's
 own settings; see the
 [query plugin's README](../../components/continuous-models/query/README.md).
 
@@ -147,7 +147,7 @@ own settings; see the
 | `enable_bootstrap` | `enableBootstrap` | `true` | Load initial data before live changes; an input's own `enableBootstrap` can turn it off for that input |
 | `with_bootstrap_provider` | `bootstrapProvider` | none | Load initial data only from this local bootstrap provider, never from the inputs. Requires enabled bootstrap |
 | `with_priority_queue_capacity` | `priorityQueueCapacity` | the instance default | The capacity of the input queue, shared by all inputs and the query's scheduled work |
-| `with_storage_backend` | `storageBackend` | the instance default, else in-memory | A named index provider (`"rocks"`) or inline storage (`{kind: memory, enableArchive: true}`) |
+| `with_state_store` | `stateStore` | the instance default, else in-memory | A named state store (`"rocks"`) or inline `StateStoreSpec` (`{kind: memory, enableArchive: true}`); this `memory` tag is not a factory kind |
 | `with_recovery_policy` | `recoveryPolicy` | `strict` | What a persistent query does when its saved progress cannot be honored |
 | `with_outbox_capacity` | `outboxCapacity` | 1000 | Recent result changes kept for replay; at least 1 |
 | `with_bootstrap_timeout_ms` | `bootstrapTimeoutMs` | 300000 | Not read by DrasiLib |
@@ -210,16 +210,16 @@ passed with `with_management_resources`):
 | Method | Meaning |
 |---|---|
 | `new(&registry, middleware)` | Resources for the factories and providers a `PluginRegistry` holds |
-| `with_storage_root(path)` | Where file-backed index providers keep data: `<root>/<instance name>` for a host instance and `<root>/<instance>/<graph>/<resource>` for a graph-owned provider |
+| `with_storage_root(path)` | Where file-backed state stores keep data: `<root>/<instance name>` for a host instance and `<root>/<instance>/<graph>/<resource>` for a graph-owned store |
 | `with_provider_instance(name, selector)` | Constructs a named host instance of a registered provider now (async; returns a `Result`). Its configuration may use `env:NAME` and `env-json:NAME`, and, unless it is a secret store, secret stores registered earlier |
-| `with_application_provider(name, provider)` | Registers a store, secret store or identity provider object the program built, for a definition entry declared `kind: application` |
-| `with_index_provider(name, provider)` | Registers an index implementation for durable QoS journal entries |
-| `with_versioned_index_provider(name, implementation, version, provider)` | As above, with the implementation identity and configuration version an entry may pin |
+| `with_application_provider(name, provider)` | Registers a state store, secret store or identity provider object the program built, for a definition entry declared `kind: drasi.<role>/application` |
+| `with_state_store(name, provider)` | Registers a state store for durable QoS journal entries |
+| `with_versioned_state_store(name, implementation, version, provider)` | As above, with the implementation identity and configuration version an entry may pin |
 
-Provider instances, application providers and index providers share one
+Registered state stores, secret stores and identity providers share one
 namespace of names; `environment` is reserved.
 
-The RocksDB index provider keeps an owner whose instance and query identifiers
+The RocksDB state store keeps an owner whose instance and query identifiers
 together are too long for a directory name in a fixed-length hashed
 directory, so names never need shortening to fit the file system.
 

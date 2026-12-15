@@ -15,7 +15,7 @@
 //! orphaned snapshot markers on erasing removal.
 //!
 //! Factory: [`MsSqlChangesFactory`]; the paired bootstrap providers live in
-//! `drasi-bootstrap-mssql`. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! `drasi-bootstrap-provider-mssql`. See `DESIGN.md` and `CONFIGURATION.md` in this
 //! crate. The source has not yet been qualified against a live SQL Server.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

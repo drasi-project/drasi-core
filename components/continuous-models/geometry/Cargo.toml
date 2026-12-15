@@ -1,6 +1,6 @@
 [package]
 rust-version.workspace = true
-name = "drasi-continuous-geometry"
+name = "drasi-continuous-model-geometry"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-name = "continuous-geometry"
+name = "continuous-model-geometry"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

@@ -595,7 +595,7 @@ async fn persisted_query(
         configuration("autoReset", false),
         scope(),
         &crate::plugins::PluginProcessingResource::new(Arc::new(
-            drasi_index_rocksdb::testing::provider(path),
+            drasi_state_store_rocksdb::testing::provider(path),
         )),
         Some(owner),
     )?;

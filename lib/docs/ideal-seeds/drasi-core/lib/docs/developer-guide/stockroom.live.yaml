@@ -1,15 +1,15 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode live)
 # Runtime-only (not in the seed): when destination.json's `webhook` becomes a URL, the program adds the
-#   reaction webhook (drasi.network/http-reaction v1 from the drasi_reaction_http library in the
+#   reaction webhook (drasi.reaction/http v1 from the drasi_reaction_http library in the
 #   <plugin-library-directory> argument; inputs [low-stock]; config outputs {low-stock: {component: <low-stock
 #   UUID>, port: out}}, url <that URL>, timeoutMs 5000, maxRetries 0, onPermanentFailure stall; library-assigned
 #   UUID), stopped and connected by a bounded pipe of 8, then starts it within 10 s; changing or removing the URL
 #   later is an error. The reader edits inventory.json.
 # Note: the starting graph is the default lesson's; applying an edited seed that adds `webhook` would
-#   express the addition. src/network.rs still names the reaction's kind drasi.network/http-sink.
-# Note: `inventory` and `alerts` are the program's own source and sink objects (kind application);
+#   express the addition. src/network.rs uses drasi.reaction/http.
+# Note: `inventory` and `alerts` are the program's own source and sink objects (role-qualified application kind);
 #   fixture UUIDs are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
+# Note: the query is declared from the query plugin's factory with an in-memory state store and a
 #   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only: bootstrap: none.
 #   Every connection is a bounded pipe of 8.
@@ -22,13 +22,13 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
     config:
       path: inventory.json
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -39,7 +39,7 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [low-stock]
     completion: handled

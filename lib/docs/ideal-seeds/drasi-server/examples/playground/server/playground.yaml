@@ -24,7 +24,7 @@
 #   body uses the legacy source_type/auto_start/timeout_ms fields and no kind).
 # Note: as the app writes it, demo-source listens on 0.0.0.0 without authToken; the http-source refuses a
 #   non-loopback listener unless authToken or allowUnauthenticated is set. The per-query sse reactions would meet the
-#   same rule as drasi.network/sse-reaction, which also sends no CORS headers by default (corsAllowedOrigins) and frames
+#   same rule as drasi.reaction/sse, which also sends no CORS headers by default (corsAllowedOrigins) and frames
 #   changes as {output, sequence, publishedAt, changes}, not the {queryId, results, timestamp} the app's SSE client
 #   parses.
 
@@ -33,7 +33,7 @@ instance:
   id: playground-server
 sources:
   demo-source:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 0.0.0.0
       port: 9000

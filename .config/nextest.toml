@@ -39,7 +39,7 @@ redis-containers = { max-threads = 1 }
 definition-corpus-port-9000 = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = "package(drasi-index-garnet)"
+filter = "package(drasi-state-store-garnet)"
 test-group = "redis-containers"
 
 [[profile.default.overrides]]

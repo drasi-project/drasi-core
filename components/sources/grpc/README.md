@@ -1,6 +1,6 @@
 # gRPC source
 
-`drasi-source-grpc` provides `drasi.network/grpc-source`
+`drasi-source-grpc` provides `drasi.source/grpc`
 (implementation `1`, configuration version `1`, plugin ABI 0.1). It serves the
 published `drasi.v1.SourceService` and the durable
 `drasi.admission.v1.AdmissionService` ([`proto/admission.proto`](proto/admission.proto)),

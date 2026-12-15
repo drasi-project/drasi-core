@@ -39,12 +39,12 @@ uuid = { version = "1", features = ["v4"] }
 # plugin through drasi-lib graphs and the Host SDK. Dev-only edges are outside
 # the native dependency boundary (ci/check_plugin_dependencies.py).
 [dev-dependencies]
-drasi-bootstrap-postgres.workspace = true
+drasi-bootstrap-provider-postgres.workspace = true
 drasi-reaction-storedproc-postgres.workspace = true
-drasi-continuous-query = { path = "../../continuous-models/query" }
+drasi-continuous-model-query = { path = "../../continuous-models/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
-drasi-index-rocksdb = { workspace = true }
+drasi-state-store-rocksdb = { workspace = true }
 drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 rustls = { version = "0.23", default-features = false }

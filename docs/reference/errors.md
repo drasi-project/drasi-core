@@ -40,12 +40,12 @@ category attached, and `error.downcast_ref::<T>()` reaches a typed cause.
 
 | Kind | Message | Meaning |
 |---|---|---|
-| `ComponentNotFound { component_type, subject }` | "… '…' not found" | No component has the requested name or ID |
-| `AlreadyExists { component_type, subject }` | "… '…' already exists" | A component with that name or ID exists |
+| `ComponentNotFound { role, subject }` | "… '…' not found" | No component has the requested name or ID |
+| `AlreadyExists { role, subject }` | "… '…' already exists" | A component with that name or ID exists |
 | `InvalidConfig { message }` | "Invalid configuration: …" | The supplied configuration is refused. A refused definition request carries its `DefinitionError` as the cause |
 | `InvalidState { message }` | "Invalid state: …" | The operation is not valid in the current state |
 | `Validation { message }` | "Validation failed: …" | A builder or input setting is invalid (for example a zero timeout) |
-| `OperationFailed { component_type, subject, operation, reason }` | "Failed to … … '…': …" | A component operation (start, stop, remove and others) failed |
+| `OperationFailed { role, subject, operation, reason }` | "Failed to … … '…': …" | A component operation (start, stop, remove and others) failed |
 | `Internal(anyhow::Error)` | the cause's chain | An underlying error, kept whole |
 
 Typed causes found with `downcast_ref`:
@@ -124,11 +124,11 @@ carrying the `DefinitionError`. The format is in
 | "kind `…` has no delivery tracking" | `delivery` | Remove it |
 | "kind `…` reads no current output" | `snapshots` | Remove it |
 | "kind `…` takes no credentials" | `identity` | Remove it |
-| "kind `…` keeps no state" | `storage` | Remove it |
+| "kind `…` keeps no state" | `stateStore` | Remove it |
 | "kind `…` needs `delivery`" | the component | Add `delivery: {maxStreams, receiptsPerStream}` |
 | "kind `…` needs `admission`" | the component | Add `admission` |
 | "kind `…` requires `identity`; name an identity provider in `identity` or `defaults.identity`" | the component | Name an identity provider |
-| "kind `…` requires `persistence` of its store; store `…` provides none: name a store that provides `persistence`" | `storage`, or the component | Name a durable store |
+| "kind `…` requires `persistence` of its store; store `…` provides none: name a store that provides `persistence`" | `stateStore`, or the component | Name a durable store |
 | "kind `…` needs its `…` slot bound, and this definition gives nothing for it" | the component | Give the field that binds the slot |
 | "kind `…` has the dependency slot `…` (…), which a definition cannot bind; such a factory is used through the low-level API" | `kind` | Build the component through `drasi_lib::graph` instead |
 | "kind `…` accepts no resource in its `…` slot" | `kind` | A defect of the plugin |
@@ -161,7 +161,7 @@ carrying the `DefinitionError`. The format is in
 | Message | Location | Fix |
 |---|---|---|
 | "`…` does not apply to a … pipe" | the pipe setting | Remove it, or choose the pipe kind that takes it |
-| "a qos pipe names its `storage`" / "a retained pipe names its `storage`" | `pipe` | Add `storage` |
+| "a qos pipe names its `stateStore`" / "a retained pipe names its `stateStore`" | `pipe` | Add `stateStore` |
 | "a qos pipe names its `capacity`" / "a retained pipe names its `capacity`" | `pipe` | Add `capacity` |
 | "capacity is at least 1" / "maxEntryBytes is at least 1" / "a pipe capacity is at least 1" | the setting | Write a positive value |
 | "replay recovery names its `receiptCapacity`, at least 1" | `pipe.recovery` | Add `receiptCapacity` |
@@ -190,7 +190,7 @@ carrying the `DefinitionError`. The format is in
 |---|---|---|
 | "invalid name: …" | the entry | Use a valid name |
 | "a store, secret store or identity provider name contains no `/`" | the entry | Rename it |
-| "`memory` is reserved: it is the store that always exists" | `storage.memory` | Rename the entry, or remove it and use `memory` |
+| "`memory` is reserved: it is the store that always exists" | `stateStores.memory` | Rename the entry, or remove it and use `memory` |
 | "`…` is also declared under …; store, secret store and identity provider names are unique across the three sections" | the entry | Rename one |
 | "kind `…` is not a registered … provider" | `kind` | Register the provider with the host (`with_provider_registry`), or fix the kind |
 | "kind `…` has several registered versions (…); write `version`" / "kind `…` has no registered version `…`" | `version` | As for components |
@@ -200,7 +200,7 @@ carrying the `DefinitionError`. The format is in
 | "unknown setting; a memory store's one setting is `enableArchive`" / "enableArchive is `true` or `false`" | `config.…` | Fix the setting |
 | "kind `…` marks no location setting (x-drasi-location), so its store cannot be temporary" | `temporary` | Remove `temporary` |
 | "`…` is the location of a temporary store, which DrasiLib fills from the instance's temporary directory; remove it, or make the store not temporary" | `config.…` | Follow the message |
-| "… requires store `…`; this definition declares no store `…` under `storage`: declare it there, or name a declared store or `memory`, which always exists" | `storage` and other store fields | Follow the message |
+| "… requires store `…`; this definition declares no store `…` under `stateStores`: declare it there, or name a declared store or `memory`, which always exists" | `stateStore` and other store fields | Follow the message |
 | "… requires identity provider `…`; this definition declares no identity provider `…` under `identityProviders`: declare it there, or name a declared identity provider" | `identity` | Follow the message |
 
 ### References and parameters
@@ -270,7 +270,7 @@ For a component whose `config` holds steps (`x-drasi-nested: steps`, the
 | "a list of steps, each with a `name` and a `kind` and optionally a `version`, an `id` and a `config`: …" | `config.steps` | Fix the list |
 | "a transaction runs at least one step" | `config.steps` | Add a step |
 | "a step's name is not empty" / "steps[…] is also named `…`; step names are unique in the list" | the step | Rename it |
-| "step `…`: kind `…` cannot take part in a transaction; a step is the built-in `drasi.lib/middleware` or a plugin continuous model whose factory declares it transactional" | the step | Use a transactional kind |
+| "step `…`: kind `…` cannot take part in a transaction; a step is the built-in `drasi.continuous-model/transactional-middleware` or a plugin continuous model whose factory declares it transactional" | the step | Use a transactional kind |
 | "two steps have the ID …" | the step | Remove one `id` |
 | "step `…`: a step takes one input and gives one output, and kind `…` described other ports" | the step | Use a one-in, one-out kind |
 | "step `…` does not take what step `…` gives: …" | the step | Reorder or change the steps |
@@ -301,10 +301,11 @@ refusal is at the field that asks.
 | "`…` keeps its output in persistent state until each subscriber acknowledges it, and requires `persistence` of this connection; the connection provides none: read it through a `qos` pipe on a store that provides `persistence`, with `retention: backpressure`" | `inputs[i]` | Follow the message |
 | "`recovery` keeps the channel's replay receipts and requires `persistence` of its store; the store provides none: name a store that provides `persistence`" | `pipe.recovery` | Follow the message |
 | "`recovery` receives `…`'s outputs again after a restart by their identity and requires `outputIdentity(durable)` of `…`; `…` provides …: remove `recovery`, or read a producer whose output identity is durable" | `pipe.recovery` | Follow the message |
-| "`…` requires `persistence` of its delivery tracking / its admission journal / its `…`; store `…` provides none: name a store that provides `persistence`" | `delivery`, `admission.storage`, `storage` | Name a durable store |
+| "`…` requires `persistence` of its delivery tracking / its admission journal / its `…`; store `…` provides none: name a store that provides `persistence`" | `delivery`, `admission.stateStore`, `stateStore` | Name a durable store |
+| "`…` requires `indexedState` / `keyValueState` of its `…` [M1.h]; store `…` provides …: name a store that provides `…`" | The slot's `stateStore`, `inputs[i].pipe.stateStore`, `admission.stateStore`, or the component | Supply the missing service. M1.h checks each slot requirement separately; see the [slot mapping](capabilities.md#state-store-services-and-slot-requirements) |
 | "`…` requires its starting state of `…`; `…` does not match it: …: name a bootstrap provider that pairs with `…`, or remove its `bootstrap`" | `bootstrap` | Follow the message |
-| "`…` keeps data in `…`, which provides `persistence`, and requires `stableComponentIds`; the configuration store is in memory and predictable component IDs are off: configure a persistent configuration store, turn on predictable component IDs, give `…` an `id`, or keep `…` on a store without persistence" (also for "keeps external state keyed by its ID") | `storage` or the component | Follow the message |
-| "persistent configuration requires reconstructible components; `…` is an object the program built, which the configuration cannot build again" | the component | Use a plugin kind or a `kind: application` component, or a memory configuration store |
+| "`…` keeps data in `…`, which provides `persistence`, and requires `stableComponentIds`; the configuration store is in memory and predictable component IDs are off: configure a persistent configuration store, turn on predictable component IDs, give `…` an `id`, or keep `…` on a store without persistence" (also for "keeps external state keyed by its ID") | `stateStore` or the component | Follow the message |
+| "persistent configuration requires reconstructible components; `…` is an object the program built, which the configuration cannot build again" | the component | Use a plugin kind or a `kind: drasi.<role>/application` component, or a memory configuration store |
 | "`…` requires `secrets`; this definition declares no secret store: declare one under `secretStores`" (in an isolation group: "isolation group `…` sees no secret store") | the setting | Declare a secret store |
 | "`…` requires `identity`; this definition declares no identity provider: declare one under `identityProviders`" | `identity` | Declare one |
 | "a temporary store requires `temporaryStorage` of the instance; the program gave no temporary directory: give one (`DrasiLibBuilder::with_temporary_directory`), or name a store that is not temporary" | `temporary` | Follow the message |
@@ -370,7 +371,7 @@ again with this run's values and this process's facts.
 | "this start resolves new values for … (`…`), and the change they make is refused" | the start | Restore the earlier values, or apply the change explicitly (with `retire` when it changes a recovery domain) |
 | "`…` requires an application component of the program; the program supplies no constructor for `…`: supply one (`DrasiLibBuilder::with_application_component`), or remove `…`" | the start | Supply the constructor |
 | "the program supplies a constructor for application component `…`; the configuration declares no application component `…`: declare it, or remove the constructor" | the start | Follow the message |
-| "store `…` requires a store of the program; the program supplies no store `…`: supply one (`DrasiLibBuilder::with_index_provider`, or the host's resolver), or remove `…`" | the start | Supply the store |
+| "store `…` requires a store of the program; the program supplies no store `…`: supply one (`DrasiLibBuilder::with_state_store`, or the host's resolver), or remove `…`" | the start | Supply the store |
 | "store … is temporary and needs the instance's temporary directory, which the program did not give (`with_temporary_directory`)" | the start | Give a temporary directory |
 | "the configuration runs components in isolation groups (…), and this host cannot run child instances" | the start | Give an isolation host |
 | "isolated components need the instance's temporary directory" | the start | Give a temporary directory |
@@ -460,8 +461,8 @@ using up its sequence number.
 
 | Source | Response |
 |---|---|
-| `drasi.network/http-source` | HTTP 429 with `Retry-After` (a full journal or busy source); 503 when the source is closed or its acceptance is unknown |
-| `drasi.network/grpc-source` | error kind `CapacityExhausted` |
+| `drasi.source/http` | HTTP 429 with `Retry-After` (a full journal or busy source); 503 when the source is closed or its acceptance is unknown |
+| `drasi.source/grpc` | error kind `CapacityExhausted` |
 | network admission, any transport | "the journal had no capacity before the request deadline; retry the same session, sequence and event later" |
 | `SourceAdmission::admit` | an error once the caller's deadline passes |
 

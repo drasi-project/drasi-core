@@ -1,6 +1,6 @@
 # Log reaction: configuration and management
 
-Implementation `drasi.standard/log`, version `1`, configuration version `1`.
+Implementation `drasi.reaction/log`, version `1`, configuration version `1`.
 For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh

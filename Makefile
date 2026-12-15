@@ -61,7 +61,7 @@ help:
 # Features to enable for clippy linting.
 # We avoid --all-features because bundled-jq triggers a flaky jq source build.
 # The jq feature (system libjq) covers the same Rust code.
-CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-query/middleware-jq
+CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-model-query/middleware-jq
 
 clippy:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)"
@@ -75,12 +75,12 @@ clippy-fix:
 PLUGIN_TARGET_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 PLUGIN_OUT_DIR := $(PLUGIN_TARGET_DIR)/debug/plugins
 MYSQL_PACKAGES := drasi-source-mysql \
-                        drasi-bootstrap-mysql \
+                        drasi-bootstrap-provider-mysql \
                         drasi-reaction-storedproc-mysql
 MSSQL_PACKAGES := drasi-source-mssql \
-                        drasi-bootstrap-mssql \
+                        drasi-bootstrap-provider-mssql \
                         drasi-reaction-storedproc-mssql
-SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
+SQLITE_PACKAGES := drasi-bootstrap-provider-sqlite drasi-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
 # Each Host SDK feature selection builds in its own Cargo profile (Cargo.toml),
 # apart from the workspace tests in `dev`: Cargo keeps one build of each plugin

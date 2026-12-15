@@ -20,14 +20,14 @@ use drasi_host_sdk::{
     plugins::{self, PluginLibrary, ResourceRole},
     PluginRegistry, Role,
 };
-use drasi_identity_test_fixture::TEST_IDENTITY;
-use drasi_index_rocksdb::provider::ROCKSDB_INDEXES;
+use drasi_identity_provider_test_fixture::TEST_IDENTITY;
 use drasi_lib::{
     graph::*,
     management::{DesiredInstance, ManagementResourceResolver},
 };
 use drasi_plugin_sdk as sdk;
 use drasi_secret_store_file::FILE_SECRET_STORE;
+use drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE;
 use serde_json::{json, Value};
 
 fn workspace() -> PathBuf {
@@ -67,12 +67,12 @@ fn provider_plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     Ok(if dynamic {
         vec![
             load("drasi-secret-store-file")?,
-            load("drasi-identity-test-fixture")?,
+            load("drasi-identity-provider-test-fixture")?,
         ]
     } else {
         vec![
             PluginLibrary::from_definition(drasi_secret_store_file::plugin()?)?,
-            PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?,
+            PluginLibrary::from_definition(drasi_identity_provider_test_fixture::plugin()?)?,
         ]
     })
 }
@@ -83,7 +83,7 @@ fn registry(dynamic: bool) -> Result<PluginRegistry> {
         registry.register_plugin(plugin)?;
     }
     registry.register_plugin(PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     Ok(registry)
 }
@@ -168,7 +168,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         kinds.extend(registry.register_plugin(plugin)?);
     }
     kinds.extend(registry.register_plugin(PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?);
     let roles: BTreeMap<_, _> = kinds
         .iter()
@@ -176,7 +176,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         .collect();
     assert_eq!(roles[FILE_SECRET_STORE], Role::SecretStore);
     assert_eq!(roles[TEST_IDENTITY], Role::IdentityProvider);
-    assert_eq!(roles[ROCKSDB_INDEXES], Role::StateStore);
+    assert_eq!(roles[ROCKSDB_STATE_STORE], Role::StateStore);
     let metadata = registry.provider_metadata();
     assert_eq!(metadata.len(), 3);
     let schema = registry.provider_configuration_schema(
@@ -360,7 +360,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
         ),
         (&owned, selector(FILE_SECRET_STORE, 2), BTreeMap::new()),
         (&owned, selector(TEST_IDENTITY, 1), BTreeMap::new()),
-        (&owned, selector(ROCKSDB_INDEXES, 1), BTreeMap::new()),
+        (&owned, selector(ROCKSDB_STATE_STORE, 1), BTreeMap::new()),
         (
             &owned,
             json!({"kind":"secretStore","provider":"missing"}),
@@ -610,18 +610,18 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
     let directory = tempfile::tempdir()?;
     let mut registry = PluginRegistry::new();
     registry.register_plugin(PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(&registry, middleware())?
         .with_storage_root(directory.path())
         .with_provider_instance(
             "disk",
-            ProviderSelector::new(ROCKSDB_INDEXES, 1).with_literal("path", "data"),
+            ProviderSelector::new(ROCKSDB_STATE_STORE, 1).with_literal("path", "data"),
         )
         .await?;
     let indexes = specification("indexes", ResourcePurpose::StateStore);
     let owned = json!({"kind":"stateStore","provider":{
-        "kind":ROCKSDB_INDEXES,"configurationVersion":1,
+        "kind":ROCKSDB_STATE_STORE,"configurationVersion":1,
         "configuration":{"path":{"Literal":"query"}}}});
     let empty = DesiredInstance::default().topology;
     let desired = topology(&indexes, owned.clone(), BTreeMap::new());
@@ -675,8 +675,8 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
 
     // The instance form keeps its pins; the factory form has none.
     let pinned = json!({"kind":"stateStore","provider":"disk",
-        "implementation":{"name":ROCKSDB_INDEXES,"version":"1",
-            "plugin":{"id":"drasi-index-rocksdb","version":env!("CARGO_PKG_VERSION")}},
+        "implementation":{"name":ROCKSDB_STATE_STORE,"version":"1",
+            "plugin":{"id":"drasi-state-store-rocksdb","version":env!("CARGO_PKG_VERSION")}},
         "configurationVersion":1});
     let pinned_error = resolver
         .resolve("instance", "graph", &indexes, &entry(&pinned))
@@ -748,7 +748,7 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         .await?
         .with_provider_instance(
             "disk",
-            ProviderSelector::new(ROCKSDB_INDEXES, 1).with_literal("path", "data"),
+            ProviderSelector::new(ROCKSDB_STATE_STORE, 1).with_literal("path", "data"),
         )
         .await?
         .with_application_provider(
@@ -781,7 +781,7 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         )?;
     let rocksdb = |path: &str, temporary: bool| {
         json!({"kind":"stateStore","temporary":temporary,"provider":{
-            "kind":ROCKSDB_INDEXES,"configurationVersion":1,
+            "kind":ROCKSDB_STATE_STORE,"configurationVersion":1,
             "configuration":{"path":{"Literal":path}}}})
     };
     let cases = [

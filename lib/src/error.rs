@@ -55,8 +55,8 @@
 //! fn example(some_operation: impl FnOnce() -> Result<()>) -> Result<()> {
 //!     match some_operation() {
 //!         Err(error) => match error.classification() {
-//!             DrasiError::ComponentNotFound { component_type, subject } => {
-//!                 println!("{} '{}' not found", component_type, subject);
+//!             DrasiError::ComponentNotFound { role, subject } => {
+//!                 println!("{} '{}' not found", role, subject);
 //!             }
 //!             DrasiError::InvalidState { message } => {
 //!                 println!("Invalid state: {}", message);
@@ -75,10 +75,10 @@
 use crate::{ComponentId, ComponentName};
 use thiserror::Error;
 
-/// The words a message uses for a component type: the `continuousModel`
+/// The words a message uses for a component role: the `continuousModel`
 /// collection reads as "continuous model".
-fn component_noun(component_type: &str) -> &str {
-    match component_type {
+fn component_noun(role: &str) -> &str {
+    match role {
         "continuousModel" => "continuous model",
         other => other,
     }
@@ -137,21 +137,18 @@ pub struct PartialStartError {
 ///
 /// Public API boundaries can downcast to this cause without parsing messages.
 #[derive(Debug, Error)]
-#[error("{} not found: {component_id}", component_noun(.component_type))]
+#[error("{} not found: {component_id}", component_noun(.role))]
 pub struct ComponentNotFoundError {
-    /// The kind looked up (`"source"`, `"query"`, `"reaction"` or `"component"`).
-    pub component_type: &'static str,
+    /// The role looked up, or `"component"` for a role-independent lookup.
+    pub role: &'static str,
     /// The UUID that was not found.
     pub component_id: ComponentId,
 }
 
 impl ComponentNotFoundError {
-    /// Returns the error for a `component_type` with this UUID.
-    pub fn new(component_type: &'static str, component_id: ComponentId) -> Self {
-        Self {
-            component_type,
-            component_id,
-        }
+    /// Returns the error for a `role` with this UUID.
+    pub fn new(role: &'static str, component_id: ComponentId) -> Self {
+        Self { role, component_id }
     }
 }
 
@@ -160,10 +157,10 @@ impl ComponentNotFoundError {
 /// DrasiLib does not currently return it: a component whose producer is
 /// stopped waits for the producer and starts when it starts.
 #[derive(Debug, Error)]
-#[error("{} dependency {dependency} is explicitly stopped", component_noun(.component_type))]
+#[error("{} dependency {dependency} is explicitly stopped", component_noun(.role))]
 pub struct DependencyStoppedError {
-    /// The kind of the component that could not start.
-    pub component_type: &'static str,
+    /// The role of the component that could not start.
+    pub role: &'static str,
     /// The stopped dependency.
     pub dependency: ComponentId,
 }
@@ -177,19 +174,19 @@ pub struct DependencyStoppedError {
 #[derive(Error, Debug)]
 pub enum DrasiError {
     /// No component (source, query, reaction or other) has the requested name or ID.
-    #[error("{} '{subject}' not found", component_noun(.component_type))]
+    #[error("{} '{subject}' not found", component_noun(.role))]
     ComponentNotFound {
-        /// The type of component (e.g., "source", "query", "reaction")
-        component_type: String,
+        /// The requested component role, or `"component"` for any role.
+        role: String,
         /// The exact requested name or ID.
         subject: OperationSubject,
     },
 
     /// A component with the given name or ID already exists.
-    #[error("{} '{subject}' already exists", component_noun(.component_type))]
+    #[error("{} '{subject}' already exists", component_noun(.role))]
     AlreadyExists {
-        /// The type of component
-        component_type: String,
+        /// The component role.
+        role: String,
         /// The conflicting name or ID.
         subject: OperationSubject,
     },
@@ -216,10 +213,10 @@ pub enum DrasiError {
     },
 
     /// A component operation (start, stop, remove and others) failed.
-    #[error("Failed to {operation} {} '{subject}': {reason}", component_noun(.component_type))]
+    #[error("Failed to {operation} {} '{subject}': {reason}", component_noun(.role))]
     OperationFailed {
-        /// The type of component
-        component_type: String,
+        /// The component role, or the non-component owner's category.
+        role: String,
         /// The selected component or non-component owner.
         subject: OperationSubject,
         /// The operation that failed (e.g., "start", "stop", "delete")
@@ -298,23 +295,17 @@ impl DrasiError {
     /// let error = DrasiError::component_not_found_by_id("source", &source_id);
     /// assert!(matches!(error, DrasiError::ComponentNotFound { .. }));
     /// ```
-    pub fn component_not_found_by_id(
-        component_type: impl Into<String>,
-        component_id: &ComponentId,
-    ) -> Self {
+    pub fn component_not_found_by_id(role: impl Into<String>, component_id: &ComponentId) -> Self {
         DrasiError::ComponentNotFound {
-            component_type: component_type.into(),
+            role: role.into(),
             subject: OperationSubject::Id(component_id.clone()),
         }
     }
 
     /// Returns a [`Self::ComponentNotFound`] for a name.
-    pub fn component_not_found_by_name(
-        component_type: impl Into<String>,
-        name: &ComponentName,
-    ) -> Self {
+    pub fn component_not_found_by_name(role: impl Into<String>, name: &ComponentName) -> Self {
         Self::ComponentNotFound {
-            component_type: component_type.into(),
+            role: role.into(),
             subject: OperationSubject::Name(name.clone()),
         }
     }
@@ -328,20 +319,17 @@ impl DrasiError {
     /// let error = DrasiError::already_exists_by_id("query", &query_id);
     /// assert!(matches!(error, DrasiError::AlreadyExists { .. }));
     /// ```
-    pub fn already_exists_by_id(
-        component_type: impl Into<String>,
-        component_id: &ComponentId,
-    ) -> Self {
+    pub fn already_exists_by_id(role: impl Into<String>, component_id: &ComponentId) -> Self {
         DrasiError::AlreadyExists {
-            component_type: component_type.into(),
+            role: role.into(),
             subject: OperationSubject::Id(component_id.clone()),
         }
     }
 
     /// Returns a [`Self::AlreadyExists`] for a name.
-    pub fn already_exists_by_name(component_type: impl Into<String>, name: &ComponentName) -> Self {
+    pub fn already_exists_by_name(role: impl Into<String>, name: &ComponentName) -> Self {
         Self::AlreadyExists {
-            component_type: component_type.into(),
+            role: role.into(),
             subject: OperationSubject::Name(name.clone()),
         }
     }
@@ -410,13 +398,13 @@ impl DrasiError {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn operation_failed(
-        component_type: impl Into<String>,
+        role: impl Into<String>,
         subject: OperationSubject,
         operation: impl Into<String>,
         reason: impl Into<String>,
     ) -> Self {
         DrasiError::OperationFailed {
-            component_type: component_type.into(),
+            role: role.into(),
             subject,
             operation: operation.into(),
             reason: reason.into(),
@@ -530,8 +518,8 @@ mod tests {
         let error = DrasiError::from(anyhow::Error::new(error).context("outer operation"));
         assert!(matches!(
             error.classification(),
-            DrasiError::OperationFailed { component_type, subject: OperationSubject::Name(actual), operation, reason }
-                if component_type == "source" && actual == &name
+            DrasiError::OperationFailed { role, subject: OperationSubject::Name(actual), operation, reason }
+                if role == "source" && actual == &name
                     && operation == "stop" && reason == "saving checkpoint"
         ));
         assert_eq!(
@@ -621,10 +609,10 @@ mod tests {
 
         match err {
             DrasiError::ComponentNotFound {
-                component_type,
+                role,
                 subject: OperationSubject::Name(actual),
             } => {
-                assert_eq!(component_type, "source");
+                assert_eq!(role, "source");
                 assert_eq!(actual, name);
             }
             _ => panic!("Expected ComponentNotFound variant"),

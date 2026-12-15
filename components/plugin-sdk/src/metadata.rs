@@ -385,7 +385,7 @@ pub const MAX_PROVIDER_CONCURRENCY: u32 = 64;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderFactoryMetadata {
-    /// Provider kind (`drasi.<family>/<name>`) and implementation version.
+    /// Provider kind (`<publisher>.<role>/<name>`) and implementation version.
     /// The plugin's provenance is filled in by the plugin definition.
     pub implementation: ImplementationIdentity,
     /// The resource role its providers have.

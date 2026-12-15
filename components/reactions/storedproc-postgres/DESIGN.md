@@ -1,14 +1,14 @@
 # PostgreSQL stored-procedure reaction: design
 
 `drasi-reaction-storedproc-postgres` provides one
-ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
+ComputationGraph factory, `drasi.reaction/postgres-storedproc` (implementation `1`,
 configuration version `1`, plugin ABI 0.1). This document describes how it
 works. [CONFIGURATION.md](CONFIGURATION.md) lists every setting and how to
 operate the reaction.
 
 | Factory | Role | Completion profile |
 |---|---|---|
-| `drasi.postgres/storedproc` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` plus a destination cursor |
+| `drasi.reaction/postgres-storedproc` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` plus a destination cursor |
 
 It consumes the standard `GraphChangeCodec` schema on its `in` port from any
 producer: a source, a continuous model or a query

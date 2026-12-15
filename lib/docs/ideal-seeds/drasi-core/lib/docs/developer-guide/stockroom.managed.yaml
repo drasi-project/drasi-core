@@ -1,15 +1,15 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/managed.rs (instance stockroom-managed, mode managed)
-# App plugin: stockroom/file, stockroom/alerts
+# App plugin: stockroom.source/file, stockroom.reaction/alerts
 # Runtime-only (not in the seed): the first open accepts this definition with library-assigned component
 #   UUIDs; later opens restore it (a different threshold is rejected), reconcile and start; the reader
 #   edits inventory.json. The guide's tests rename inventory to warehouse-input, apply revision
 #   change-threshold (the query plugin plans its own query change) and apply revision relabel-alerts
 #   (alerts label -> reorder, in place).
-# Note: stockroom/file v1 (path: string, required) wraps the file source; stockroom/alerts v1 (label:
+# Note: stockroom.source/file v1 (path: string, required) wraps the file source; stockroom.reaction/alerts v1 (label:
 #   string, optional; completion handled) wraps the view sink and plans label-only changes in place.
 # Note: the query text is the threshold form of the guide's `managed ./state/managed stockroom.key 10`;
-#   without a threshold the query is the default lesson's low-stock text. The program still looks the
-#   query plugin's factory up by its former kind name, drasi.query/continuous (any version).
+#   without a threshold the query is the default lesson's low-stock text. The program selects
+#   the query plugin's drasi.continuous-model/query factory.
 # Note: the program stores `path` as the canonicalized absolute path of ./inventory.json; it is written
 #   relative here.
 # Note: the query-indexes resource ({kind: memory}, resolved by the program's MemoryResources) is the
@@ -28,13 +28,13 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: stockroom/file
+    kind: stockroom.source/file
     version: "1"
     config:
       path: inventory.json
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -42,7 +42,7 @@ continuousModels:
         MATCH (p:Product) WHERE p.quantity < 10 RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   alerts:
-    kind: stockroom/alerts
+    kind: stockroom.reaction/alerts
     version: "1"
     inputs: [low-stock]
     config:

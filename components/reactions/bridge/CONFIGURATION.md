@@ -1,7 +1,7 @@
 # Bridge reaction: configuration
 
 `drasi-reaction-bridge` is the sending endpoint of an inter-instance bridge:
-it sends the graph changes of its one input to a `drasi.bridge/source` in
+it sends the graph changes of its one input to a `drasi.source/bridge` in
 another DrasiLib instance and completes each input once the receiver has
 admitted it. The link contract is in the
 [shared bridge contract](../../bridge-common/README.md); what the reaction
@@ -12,7 +12,7 @@ does is in the [README](README.md); the checklist it meets is the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.bridge/reaction` | `1` | `1` | `in` (`drasi.graph-change`) |
+| `drasi.reaction/bridge` | `1` | `1` | `in` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -37,10 +37,10 @@ with it. The reaction has no `stream`: it sends the stream of its one input.
 
 ```yaml
 sources:
-  orders: {kind: drasi.sqlite/changes, config: {path: data/plant.db, tables: [orders]}}
+  orders: {kind: drasi.source/sqlite-changes, config: {path: data/plant.db, tables: [orders]}}
 reactions:
   to-analysis:
-    kind: drasi.bridge/reaction
+    kind: drasi.reaction/bridge
     id: 6f1c0d7e-2b1a-4c55-9a43-1f0e8b7d2c11
     inputs: [orders]
     config:
@@ -58,7 +58,7 @@ reactions:
 
 | Kind | Provides | May provide | May require | Inputs |
 |---|---|---|---|---|
-| `drasi.bridge/reaction` | none | `persistence` (the durable mapping file) | `exactlyOnceDelivery` of its input; `stableComponentIds` | one; a snapshot input when volatile |
+| `drasi.reaction/bridge` | none | `persistence` (the durable mapping file) | `exactlyOnceDelivery` of its input; `stableComponentIds` | one; a snapshot input when volatile |
 
 A durable sender keys its mapping on the producer's durable identity, so a
 volatile or unidentified producer is refused when the edge binds. A volatile

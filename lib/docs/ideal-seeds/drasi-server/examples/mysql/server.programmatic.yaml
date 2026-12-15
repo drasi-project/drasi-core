@@ -9,14 +9,15 @@
 #   "deployment") are dropped.
 # Note: DRASI_MYSQL_SINK_OUTPUTS maps output aliases to {component, port} for the procedure templates
 #   ({{param output.alias}}); qualify.py uses the input names (all-items, selected-items).
-# Note: the generator loads drasi.mysql/shared-changes and drasi.mysql/shared-row-bootstrap, which no longer exist. With
-#   qualify.py's startFrom: snapshot, the current equivalent is drasi.mysql/transactions paired with
-#   drasi.mysql/coordinated-bootstrap: drasi.mysql/changes refuses startFrom snapshot and pairs with no provider. The
+# Note: this programmatic snapshot uses startFrom: snapshot, so it selects
+#   drasi.source/mysql-transactions paired with
+#   drasi.bootstrap-provider/mysql-coordinated: drasi.source/mysql-changes refuses startFrom snapshot and pairs with no provider. The
 #   source now emits whole transactions, so each query sets sourceTransactions (the source's default transaction
 #   limits; the generator sets none).
-# Note: drasi.mysql/transactions requires durable progress, so the source keeps it in store `source-progress`, a
-#   temporary RocksDB store (durable within a run, empty in the next, like the generator's memoryIndexes with
-#   persistent: false). The source has no `persistent` setting.
+# Note: this snapshot retains its original temporary RocksDB `source-progress` store. It provides
+#   no persistence claim, so current drasi.source/mysql-transactions refuses that binding. A durable
+#   progress store must be selected before executing this snapshot; its lifecycle is not changed here.
+#   The source has no `persistent` setting.
 # Note: password and the reaction's password are secret settings, so they read the JSON values from the secret store
 #   (${secret-json:...}), as the tests do; an env-json reference is refused for a secret setting.
 # Note: mysql-procedures only acts on changes after it starts (the tests count only post-start effects), so `bootstrap: none`.
@@ -26,8 +27,8 @@
 # Note: dropped the generated plumbing: mysql-query-results (query-results outlet), mysql-results catalog, memory index
 #   resources, and the all-items/selected-items progress and mysql-consumers resources (derived from the stores).
 # Note: the recipe's fixed component IDs are not referenced outside the graph, so they are dropped.
-# Note: the identity test variant adds identityProviders.mysql-identity {kind: mysql-test-password (registered by the test),
-#   config: {username: native_identity, password: ${secret:MYSQL_ACTIVATION_PASSWORD}}} and `identity: mysql-identity` on
+# Note: the identity test variant adds identityProviders.mysql-identity with its test-registered identity-provider kind,
+#   config {username: native_identity, password: ${secret:MYSQL_ACTIVATION_PASSWORD}} and `identity: mysql-identity` on
 #   mysql-procedures without user/password; the tests read every DRASI_MYSQL_* JSON value from the secret store.
 
 version: 1
@@ -36,14 +37,14 @@ instance:
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   source-progress:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     temporary: true
 sources:
   mysql-source:
-    kind: drasi.mysql/transactions
-    storage: source-progress
+    kind: drasi.source/mysql-transactions
+    stateStore: source-progress
     bootstrap:
       provider: mysql-source-bootstrap
     config:
@@ -58,10 +59,10 @@ sources:
       startFrom: ${env-json:DRASI_MYSQL_START_FROM}
 bootstrapProviders:
   mysql-source-bootstrap:
-    kind: drasi.mysql/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/mysql-coordinated
 continuousModels:
   all-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [mysql-source]
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value
@@ -71,7 +72,7 @@ continuousModels:
         maxDurationMs: 300000
       outboxCapacity: 32
   selected-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [mysql-source]
     config:
       query: MATCH (n:items) WHERE n.id >= 2 RETURN n.id AS id,n.value AS value
@@ -79,7 +80,7 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   mysql-procedures:
-    kind: drasi.mysql/storedproc
+    kind: drasi.reaction/mysql-storedproc
     inputs: [all-items, selected-items]
     bootstrap: none
     delivery:

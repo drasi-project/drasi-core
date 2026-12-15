@@ -613,7 +613,7 @@ async fn instance_with(
         })
         .with_state_store(
             "main",
-            Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
+            Arc::new(drasi_state_store_rocksdb::testing::provider(store.path())),
         )
         .with_definition_yaml(yaml);
     let declared = GraphDefinition::from_yaml(yaml)?

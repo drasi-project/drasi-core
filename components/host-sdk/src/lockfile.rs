@@ -40,7 +40,7 @@ pub struct PluginLockfile {
 /// A single locked plugin entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LockedPlugin {
-    /// Fully qualified OCI reference with digest (e.g., ghcr.io/drasi-project/source/postgres@sha256:abc...).
+    /// Fully qualified OCI reference with digest (e.g., ghcr.io/drasi-project/plugin/source-postgres@sha256:abc...).
     pub reference: String,
     /// Resolved version tag.
     pub version: String,

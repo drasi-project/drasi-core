@@ -27,7 +27,7 @@ A reaction declares its Host services once, in `Capabilities::services`:
 `sink_batching` (Host-collected batches), `output_snapshot_reads`,
 `activation_credentials` (with `Factory::activation_credentials`) and
 `component_state` (durable key-value state kept by the Host in a `state`
-index-provider resource, erased by the Host on an erasing disposal; use it for
+state-store resource, erased by the Host on an erasing disposal; use it for
 application data such as remote task IDs, not for delivery progress, which
 the Host owns). Every bound
 service reaches `Factory::create` together in `ServiceBindings`. A delivery reaction
@@ -75,7 +75,7 @@ producers gave none), then the changes after it, with no gap and no
 duplicate. A
 reaction that declares none receives changes only, and may read current
 output on demand through the `output_snapshot_reads` service. The
-`drasi.test/results-view` test reaction (`components/testing`) and the bridge
+`drasi.reaction/test-results-view` test reaction (`components/testing`) and the bridge
 reaction, which carries its producer's contents to another instance, are
 examples.
 

@@ -10,7 +10,7 @@ reconstruction starts the sequence again. What it does is in the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/counter` | `1` | `1` | `out` (`drasi.graph-change`) |
+| `drasi.source/counter` | `1` | `1` | `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -35,14 +35,14 @@ null payload.
 
 ```yaml
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 100, start: 1, intervalMs: 500}}
+  ticks: {kind: drasi.source/counter, config: {count: 100, start: 1, intervalMs: 500}}
 ```
 
 ## Capabilities
 
 | Kind | Provides | Requires | Record namespace | Updates |
 |---|---|---|---|---|
-| `drasi.standard/counter` | none | none | the component's ID | in place: `intervalMs` |
+| `drasi.source/counter` | none | none | the component's ID | in place: `intervalMs` |
 
 It accepts control messages. Its output carries no persistent producer
 identity, so do not feed it to subscribers that need restart-stable input.

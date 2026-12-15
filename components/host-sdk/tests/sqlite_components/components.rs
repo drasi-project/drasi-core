@@ -6,12 +6,12 @@
 use anyhow::{Context, Result};
 use drasi_core::graph::{InMemoryStateStore, StateStore};
 use drasi_host_sdk::plugins::{self, PluginLibrary};
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{graph::*, DrasiLib};
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKey};
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use serde_json::{json, Value};
 use std::{
     num::{NonZeroU64, NonZeroUsize},
@@ -183,12 +183,12 @@ fn plugins(dynamic: bool) -> Result<Plugins> {
     let plugins = if dynamic {
         Plugins {
             source: load("drasi-source-sqlite")?,
-            bootstrap: load("drasi-bootstrap-sqlite")?,
+            bootstrap: load("drasi-bootstrap-provider-sqlite")?,
         }
     } else {
         Plugins {
             source: PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?,
-            bootstrap: PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?,
+            bootstrap: PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)?,
         }
     };
     anyhow::ensure!(
@@ -212,7 +212,7 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -229,7 +229,8 @@ fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .cloned()
         .context("indexed query factory")
@@ -309,7 +310,7 @@ async fn plain_graph(
     let mut handled = Vec::new();
     for name in ["first", "second"] {
         let bootstrap = plugins.bootstrap.bootstrap_factories().iter().find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
         }).context("SQLite file bootstrap")?.create_provider(
             id(name),
             json!({
@@ -457,7 +458,8 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .bootstrap_factories()
             .iter()
             .find(|f| {
-                f.metadata().implementation.name.as_ref() == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+                f.metadata().implementation.name.as_ref()
+                    == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
             })
             .context("SQLite file snapshot factory")?
             .clone();
@@ -909,7 +911,7 @@ async fn transaction_graph(
                 view.clone(),
                 QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(RocksDbGraphIndexProvider::new(
+                    Arc::new(RocksDbGraphStateStore::new(
                         indexes.join("source-view"),
                         RocksIndexOptions::new(
                             false,
@@ -935,7 +937,7 @@ async fn transaction_graph(
     // which restarts them (5.5, M1.a).
     let journal = ResourceId::try_new("journal")?;
     let channel = if mode == TransactionMode::Volatile {
-        let provider = RocksDbGraphIndexProvider::new(
+        let provider = RocksDbGraphStateStore::new(
             indexes.join("journal"),
             RocksIndexOptions::new(
                 false,
@@ -978,7 +980,7 @@ async fn transaction_graph(
     let mut handled = Vec::new();
     for (name, owner) in names.iter().zip(&owners) {
         let live = EdgeDefinition::new(endpoint("source", "out"), endpoint(name, "in"));
-        let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
+        let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
             indexes.join(name),
             RocksIndexOptions::new(
                 false,

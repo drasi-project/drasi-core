@@ -1834,9 +1834,9 @@ mod tests {
             .collect();
 
         for expected in [
-            ("drasi-index-garnet", "outbox_live_results_tests"),
-            ("drasi-index-garnet", "scenario_tests"),
-            ("drasi-index-garnet", "resources"),
+            ("drasi-state-store-garnet", "outbox_live_results_tests"),
+            ("drasi-state-store-garnet", "scenario_tests"),
+            ("drasi-state-store-garnet", "resources"),
             ("drasi-host-sdk", "mysql_components"),
             ("drasi-host-sdk", "storedproc_crash"),
             ("drasi-host-sdk", "postgres_http_bootstrap"),
@@ -2038,10 +2038,14 @@ mod tests {
             package(
                 "drasi-source-open511",
                 false,
-                vec![dependency("drasi-bootstrap-open511", "^0.1.0", Some("dev"))],
+                vec![dependency(
+                    "drasi-bootstrap-provider-open511",
+                    "^0.1.0",
+                    Some("dev"),
+                )],
             ),
             package(
-                "drasi-bootstrap-open511",
+                "drasi-bootstrap-provider-open511",
                 false,
                 vec![dependency("drasi-source-open511", "^0.1.1", None)],
             ),
@@ -3052,7 +3056,7 @@ exit 2
     fn plugin_build_batches_separate_transitive_plugin_dependencies() {
         let packages = vec![
             package(
-                "drasi-bootstrap-example",
+                "drasi-bootstrap-provider-example",
                 true,
                 vec![dependency("example-common", "*", None)],
             ),
@@ -3065,7 +3069,7 @@ exit 2
             package("drasi-reaction-example", true, Vec::new()),
         ];
         let plugin_names = BTreeSet::from([
-            "drasi-bootstrap-example".to_string(),
+            "drasi-bootstrap-provider-example".to_string(),
             "drasi-reaction-example".to_string(),
             "drasi-source-example".to_string(),
         ]);
@@ -3074,7 +3078,7 @@ exit 2
             plugin_build_batches(&packages, &plugin_names),
             [
                 vec![
-                    "drasi-bootstrap-example".to_string(),
+                    "drasi-bootstrap-provider-example".to_string(),
                     "drasi-reaction-example".to_string(),
                 ],
                 vec!["drasi-source-example".to_string()],
@@ -3086,21 +3090,21 @@ exit 2
     fn plugin_build_batches_ignore_dev_dependencies() {
         let packages = vec![
             package(
-                "drasi-bootstrap-example",
+                "drasi-bootstrap-provider-example",
                 true,
                 vec![dependency("drasi-source-example", "*", Some("dev"))],
             ),
             package("drasi-source-example", true, Vec::new()),
         ];
         let plugin_names = BTreeSet::from([
-            "drasi-bootstrap-example".to_string(),
+            "drasi-bootstrap-provider-example".to_string(),
             "drasi-source-example".to_string(),
         ]);
 
         assert_eq!(
             plugin_build_batches(&packages, &plugin_names),
             [vec![
-                "drasi-bootstrap-example".to_string(),
+                "drasi-bootstrap-provider-example".to_string(),
                 "drasi-source-example".to_string(),
             ]]
         );
@@ -3110,41 +3114,41 @@ exit 2
     fn plugin_build_batches_support_three_conflict_groups() {
         let packages = vec![
             package(
-                "drasi-bootstrap-a",
+                "drasi-bootstrap-provider-a",
                 true,
                 vec![
-                    dependency("drasi-bootstrap-b", "*", None),
-                    dependency("drasi-bootstrap-c", "*", None),
+                    dependency("drasi-bootstrap-provider-b", "*", None),
+                    dependency("drasi-bootstrap-provider-c", "*", None),
                 ],
             ),
             package(
-                "drasi-bootstrap-b",
+                "drasi-bootstrap-provider-b",
                 true,
-                vec![dependency("drasi-bootstrap-d", "*", None)],
+                vec![dependency("drasi-bootstrap-provider-d", "*", None)],
             ),
             package(
-                "drasi-bootstrap-c",
+                "drasi-bootstrap-provider-c",
                 true,
-                vec![dependency("drasi-bootstrap-d", "*", None)],
+                vec![dependency("drasi-bootstrap-provider-d", "*", None)],
             ),
-            package("drasi-bootstrap-d", true, Vec::new()),
+            package("drasi-bootstrap-provider-d", true, Vec::new()),
         ];
         let plugin_names = BTreeSet::from([
-            "drasi-bootstrap-a".to_string(),
-            "drasi-bootstrap-b".to_string(),
-            "drasi-bootstrap-c".to_string(),
-            "drasi-bootstrap-d".to_string(),
+            "drasi-bootstrap-provider-a".to_string(),
+            "drasi-bootstrap-provider-b".to_string(),
+            "drasi-bootstrap-provider-c".to_string(),
+            "drasi-bootstrap-provider-d".to_string(),
         ]);
 
         assert_eq!(
             plugin_build_batches(&packages, &plugin_names),
             [
-                vec!["drasi-bootstrap-a".to_string()],
+                vec!["drasi-bootstrap-provider-a".to_string()],
                 vec![
-                    "drasi-bootstrap-b".to_string(),
-                    "drasi-bootstrap-c".to_string(),
+                    "drasi-bootstrap-provider-b".to_string(),
+                    "drasi-bootstrap-provider-c".to_string(),
                 ],
-                vec!["drasi-bootstrap-d".to_string()],
+                vec!["drasi-bootstrap-provider-d".to_string()],
             ]
         );
     }

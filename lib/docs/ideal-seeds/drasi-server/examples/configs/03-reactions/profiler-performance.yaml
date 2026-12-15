@@ -6,21 +6,21 @@ instance:
   id: profiler-demo
 sources:
   high-volume:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 100
 continuousModels:
   simple-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-volume]
     config:
       query: |
         MATCH (g:Generic)
         RETURN g.value AS Value, g.message AS Message
   filtered-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-volume]
     config:
       query: |
@@ -28,7 +28,7 @@ continuousModels:
         WHERE g.value > 0
         RETURN g.value AS Value, g.timestamp AS Timestamp
   aggregation-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-volume]
     config:
       query: |
@@ -36,13 +36,13 @@ continuousModels:
         RETURN count(g) AS Count, avg(g.value) AS Average
 reactions:
   performance-profiler:
-    kind: drasi.standard/profiler
+    kind: drasi.reaction/profiler
     inputs: [simple-query, filtered-query, aggregation-query]
     config:
       windowSize: 200
-      reportIntervalSecs: 30
+      reportIntervalMs: 30000
   sample-output:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [aggregation-query]
     config:
       defaultTemplate:

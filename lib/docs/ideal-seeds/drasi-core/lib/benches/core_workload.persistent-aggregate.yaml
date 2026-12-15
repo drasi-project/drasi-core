@@ -2,7 +2,7 @@
 # Runtime-only (not in the seed): the workload and oracle of core_workload.plugins.yaml; each result is
 #   the running sum of the 64 keys' latest values.
 # Note: this workload requires plugins execution.
-# Note: every query's indexes use one RocksDB index provider (archive off, direct I/O off, 32 MiB total
+# Note: every query's indexes use one RocksDB state store (archive off, direct I/O off, 32 MiB total
 #   budget) in a fresh temporary directory per run (tempfile::tempdir): a temporary store. It measures
 #   throughput; it is not a recovery test.
 # Note: the program builds a standalone Graph named `core-workload` (Graph::builder), not a DrasiLib
@@ -17,9 +17,9 @@ instance:
   allowExternalComponentIds: true
 defaults:
   pipeCapacity: 32
-storage:
+stateStores:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     temporary: true
     config:
       enableArchive: false
@@ -27,35 +27,35 @@ storage:
       memoryBudgetBytes: 33554432
 sources:
   input:
-    kind: application
+    kind: drasi.source/application
     streams: {out: input}
     config:
       capacity: 32
 continuousModels:
   query-0:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e8
     inputs: [input]
     bootstrap: none
-    storage: indexes
+    stateStore: indexes
     config:
       query: MATCH (n:Bench) RETURN sum(n.value) AS value
       outboxCapacity: 32
   query-1:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e9
     inputs: [input]
     bootstrap: none
-    storage: indexes
+    stateStore: indexes
     config:
       query: MATCH (n:Bench) RETURN sum(n.value) AS value
       outboxCapacity: 32
 reactions:
   reaction-0:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [query-0]
     completion: accepted
   reaction-1:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [query-1]
     completion: accepted

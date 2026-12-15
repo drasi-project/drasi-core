@@ -25,8 +25,8 @@ state. It contains no component and depends on neither `drasi-lib` nor
 
 | Factory | Implementation/configuration version | Port | Host services |
 |---|---|---|---|
-| `drasi.bridge/source` | `"1"` / `1` | output `out` (with an output snapshot) | `source_admission` (bound for the durable profile) |
-| `drasi.bridge/reaction` | `"1"` / `1` | input `in` (a snapshot input) | none |
+| `drasi.source/bridge` | `"1"` / `1` | output `out` (with an output snapshot) | `source_admission` (bound for the durable profile) |
+| `drasi.reaction/bridge` | `"1"` / `1` | input `in` (a snapshot input) | none |
 
 Both ports require FIFO and backpressure. Plugin factory ports are fixed, so
 they no longer add the durable pipe requirements per profile: a durable link is

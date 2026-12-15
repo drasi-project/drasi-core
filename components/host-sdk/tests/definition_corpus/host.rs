@@ -33,14 +33,14 @@ pub fn host() -> &'static Host {
     HOST.get_or_init(|| {
         let mut plugins = PluginRegistry::new();
         for definition in [
-            drasi_bootstrap_http::plugin(),
-            drasi_bootstrap_mssql::plugin(),
-            drasi_bootstrap_mysql::plugin(),
-            drasi_bootstrap_postgres::plugin(),
-            drasi_bootstrap_sqlite::plugin(),
-            drasi_identity_test_fixture::plugin(),
-            drasi_index_garnet::provider::plugin(),
-            drasi_index_rocksdb::provider::plugin(),
+            drasi_bootstrap_provider_http::plugin(),
+            drasi_bootstrap_provider_mssql::plugin(),
+            drasi_bootstrap_provider_mysql::plugin(),
+            drasi_bootstrap_provider_postgres::plugin(),
+            drasi_bootstrap_provider_sqlite::plugin(),
+            drasi_identity_provider_test_fixture::plugin(),
+            drasi_state_store_garnet::provider::plugin(),
+            drasi_state_store_rocksdb::provider::plugin(),
             drasi_reaction_bridge::plugin(),
             drasi_reaction_capture::plugin(),
             drasi_reaction_grpc::plugin(),
@@ -62,13 +62,13 @@ pub fn host() -> &'static Host {
             drasi_source_otel::plugin(),
             drasi_source_postgres::plugin(),
             drasi_source_sqlite::plugin(),
-            drasi_continuous_arithmetic::plugin(),
-            drasi_continuous_geometry::plugin(),
-            drasi_continuous_middleware::plugin(),
-            drasi_continuous_optimizer::plugin(),
-            drasi_continuous_policy::plugin(),
-            drasi_continuous_query::plugin(),
-            drasi_continuous_view::plugin(),
+            drasi_continuous_model_arithmetic::plugin(),
+            drasi_continuous_model_geometry::plugin(),
+            drasi_continuous_model_middleware::plugin(),
+            drasi_continuous_model_optimizer::plugin(),
+            drasi_continuous_model_policy::plugin(),
+            drasi_continuous_model_query::plugin(),
+            drasi_continuous_model_view::plugin(),
         ] {
             let library = PluginLibrary::from_definition(definition.expect("plugin definition"))
                 .expect("plugin library");

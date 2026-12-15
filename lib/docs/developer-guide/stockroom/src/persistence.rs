@@ -2,10 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::{graph::IndexProvider, interface::FailureMode, models::ElementValue};
+use drasi_core::{graph::StateStore, interface::FailureMode, models::ElementValue};
 use drasi_host_sdk::{management::HostConfigurationResolver, plugins::PluginLibrary};
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use rand::{distributions::Alphanumeric, Rng};
 use std::num::{NonZeroU64, NonZeroUsize};
@@ -313,7 +313,7 @@ pub(super) struct PersistentStockroom {
 impl PersistentStockroom {
     async fn open(directory: &Path, hold: bool) -> anyhow::Result<Self> {
         tokio::fs::create_dir_all(directory).await?;
-        let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+        let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
             directory.join("indexes"),
             RocksIndexOptions::new(
                 false,
@@ -331,14 +331,14 @@ impl PersistentStockroom {
         let mut factories = FactoryRegistry::standard();
         PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
-        PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?
+        PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
         let source_factory = factories
             .get_by_name(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS, Some("1"))?
             .clone();
         let bootstrap_factory = factories
             .get_by_name(
-                drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
+                drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
                 Some("1"),
             )?
             .clone();
@@ -471,14 +471,14 @@ impl PersistentStockroom {
         let batch = ComponentBatch::builder()
             .declare_resource(ResourceSpecification {
                 id: secrets_id.clone(),
-                role: ResourceRole::SecretStore,
+                purpose: ResourcePurpose::SecretStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "inventory-secrets".into(),
             })?
             .provide_resource(
                 secrets_id,
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(
                         HostConfigurationResolver::new().with_secret("inventory-token", token),
                     ))),
@@ -486,17 +486,17 @@ impl PersistentStockroom {
             )?
             .declare_resource(ResourceSpecification {
                 id: view_id.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "inventory-view".into(),
             })?
             .provide_resource(
                 view_id,
-                QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
+                QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone()),
             )?
             .declare_resource(ResourceSpecification {
                 id: progress_id.clone(),
-                role: ResourceRole::Checkpoint,
+                purpose: ResourcePurpose::Checkpoint,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "inventory-progress".into(),
             })?
@@ -504,7 +504,7 @@ impl PersistentStockroom {
                 progress_id,
                 // The query keeps its progress in its RocksDB indexes.
                 ResourceHandle::new(
-                    ResourceRole::Checkpoint,
+                    ResourcePurpose::Checkpoint,
                     Arc::new(QuerySourceProgressResource(progress)),
                 )
                 .with_persistence(true),
@@ -537,7 +537,7 @@ impl PersistentStockroom {
             )
             .declare_resource(ResourceSpecification {
                 id: journal_id.clone(),
-                role: handle.role(),
+                purpose: handle.purpose(),
                 ownership: ResourceOwnership::Graph,
                 binding: "output-journal".into(),
             })?

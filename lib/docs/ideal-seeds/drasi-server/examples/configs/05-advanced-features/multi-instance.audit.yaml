@@ -1,36 +1,41 @@
 # Seed for drasi-server/examples/configs/05-advanced-features/multi-instance.yaml (instance audit)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
-# Note: Dropped the redb state store for sources and reactions: drasi-core has no plugin for it; each plugin keeps its state in its component's store.
+# Note: Instance host settings not in the seed: configurationStore
 
 version: 1
 instance:
   id: audit
 defaults:
-  storage:
+  stateStore:
     continuousModels: indexes
-storage:
+stateStores:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./data/audit/index
 sources:
   audit-events:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 2000
 continuousModels:
   all-audits:
-    kind: drasi.query/indexed
-    inputs: [audit-events]
+    kind: drasi.continuous-model/query
+    inputs:
+    - from: audit-events
+      pipe:
+        kind: qos
+        stateStore: indexes
+        capacity: 10000
     config:
       query: |
         MATCH (a:Audit)
         RETURN a.id AS AuditId, a.user AS User, a.action AS Action, a.timestamp AS Timestamp
 reactions:
   audit-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-audits]
     config:
       defaultTemplate:

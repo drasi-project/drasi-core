@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/reorder-priority`: a continuous model that maintains one
+//! `stockroom.continuous-model/reorder-priority`: a continuous model that maintains one
 //! Reorder node, with a priority, for each product below its minimum.
 
 use anyhow::Context as _;
@@ -22,7 +22,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
-const REORDER_PRIORITY: &str = "stockroom/reorder-priority";
+const REORDER_PRIORITY: &str = "stockroom.continuous-model/reorder-priority";
 
 // ANCHOR: priority-configuration
 fn urgent_percent() -> i64 {

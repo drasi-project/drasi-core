@@ -29,8 +29,8 @@
 //! https://releases.example.com/plugins/libdrasi_source_custom.so
 //!
 //! # OCI registry (default)
-//! source/postgres:0.1.8
-//! ghcr.io/drasi-project/source/postgres:0.1.8
+//! plugin/source-postgres:0.1.8
+//! ghcr.io/drasi-project/plugin/source-postgres:0.1.8
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -296,14 +296,17 @@ mod tests {
     #[test]
     fn test_parse_source_type_oci() {
         assert_eq!(
-            parse_source_type("source/postgres:0.1.8"),
+            parse_source_type("plugin/source-postgres:0.1.8"),
             PluginSourceType::Oci
         );
         assert_eq!(
-            parse_source_type("ghcr.io/drasi-project/source/postgres:0.1.8"),
+            parse_source_type("ghcr.io/drasi-project/plugin/source-postgres:0.1.8"),
             PluginSourceType::Oci
         );
-        assert_eq!(parse_source_type("source/postgres"), PluginSourceType::Oci);
+        assert_eq!(
+            parse_source_type("plugin/source-postgres"),
+            PluginSourceType::Oci
+        );
     }
 
     #[tokio::test]

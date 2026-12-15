@@ -4,7 +4,7 @@
 # Not in the seed (host settings): gpu-runtime's LISTEN_ADDRESS, its read-only Server v1 API and /health/ready;
 #   predictable component IDs, which both hosts turn on (the source's replication slot and the relay's store are found
 #   again by component ID); the plugin libraries a Drasi Server loads; Compose ports and volumes.
-# App plugin (the lab's crate shared/crates/plugin, libgpu_lab): gpu.lab/telemetry-simulator, a continuous model that
+# App plugin (the lab's crate shared/crates/plugin, libgpu_lab): gpu-lab.continuous-model/telemetry-simulator, a continuous model that
 #   stands in for the GPU fleet. Every other kind is a Drasi Core plugin.
 # Runtime-only (not in the seed): the lab's control service writes configuration changes, saved plans, decisions and its
 #   events to PostgreSQL, and resets a scenario in one transaction; the plan-proposals reaction posts each solver answer
@@ -27,9 +27,9 @@ defaults:
   snapshots:
     maxReaders: 16
     timeoutMs: 5000
-storage:
+stateStores:
   gpu-db-indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ${env:GPU_STATE_DIR}
       enableArchive: false
@@ -37,8 +37,8 @@ storage:
       memoryBudgetBytes: 67108864
 sources:
   postgres:
-    kind: drasi.postgres/transactions
-    storage: gpu-db-indexes
+    kind: drasi.source/postgres-transactions
+    stateStore: gpu-db-indexes
     bootstrap: {provider: postgres-bootstrap}
     config:
       host: ${env:PGHOST}
@@ -83,23 +83,23 @@ sources:
       coordinatedSnapshot: true
 bootstrapProviders:
   postgres-bootstrap:
-    kind: drasi.postgres/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated
 continuousModels:
   # The current rows of every published table, kept with the source position.
   # One committed transaction arrives and leaves as one change.
   tables:
-    kind: drasi.standard/stateful-middleware
+    kind: drasi.continuous-model/stateful-middleware
     inputs:
     - from: postgres
       pipe: {capacity: 1}
-    storage: gpu-db-indexes
+    stateStore: gpu-db-indexes
     config:
       middleware: []
       pipeline: []
       outboxCapacity: 128
   # One row per workload and cluster, with everything the policy reads.
   placement-pairs:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -139,7 +139,7 @@ continuousModels:
       outboxCapacity: 128
   # Evaluates eligibility.rego once per PlacementPair row.
   policy:
-    kind: drasi.standard/policy
+    kind: drasi.continuous-model/policy
     inputs:
     - from: placement-pairs
       pipe: {capacity: 32}
@@ -219,7 +219,7 @@ continuousModels:
   # Stands in for the GPU fleet: applies the saved plan, enforces policy
   # decisions and produces each GPU's reports.
   simulator:
-    kind: gpu.lab/telemetry-simulator
+    kind: gpu-lab.continuous-model/telemetry-simulator
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -228,7 +228,7 @@ continuousModels:
   # Each GPU's capacity for planning; a GPU without a report in the last five
   # seconds has none.
   placement-gpus:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -263,7 +263,7 @@ continuousModels:
       result: {label: PlacementGpu}
       outboxCapacity: 128
   placement-candidates:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -281,7 +281,7 @@ continuousModels:
   # The capacities and the policy decisions as one list each, for the
   # solver's context.
   capacity-evidence:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: placement-gpus
       pipe: {capacity: 32}
@@ -294,7 +294,7 @@ continuousModels:
       result: {label: CapacityEvidence}
       outboxCapacity: 128
   policy-evidence:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: policy
       pipe: {capacity: 32}
@@ -310,7 +310,7 @@ continuousModels:
   # What a solve is stamped with: the database's two counters and the evidence
   # the solver read.
   placement-context:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -340,7 +340,7 @@ continuousModels:
   # The policy-filtered placement model: minimum movement from the saved plan, then minimum peak utilisation,
   # plus worker and region loss scenarios.
   solver:
-    kind: drasi.standard/optimization
+    kind: drasi.continuous-model/optimization
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -464,7 +464,7 @@ continuousModels:
         properties: [fleet_id, config_revision, plan_version, capacities, policy]
   # The same resource model without policy: a read-only capacity diagnostic.
   capacity-check:
-    kind: drasi.standard/optimization
+    kind: drasi.continuous-model/optimization
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -507,7 +507,7 @@ continuousModels:
   # and the assignments. The control service decides what it means for the plan.
   # An answer solved without the fleet's stamps is not a proposal.
   placement-proposal:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: solver
       pipe: {capacity: 32}
@@ -525,7 +525,7 @@ continuousModels:
       outboxCapacity: 128
   # The saved plan as one list, and each decision's moves as one list.
   plan-view:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -540,7 +540,7 @@ continuousModels:
       result: {label: PlanView}
       outboxCapacity: 128
   decision-moves:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -555,7 +555,7 @@ continuousModels:
   # The replicas the configuration asks for, and the policy rules and data
   # profiles as one list each, for the UI's status row.
   fleet-demand:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -566,7 +566,7 @@ continuousModels:
       result: {label: FleetDemand}
       outboxCapacity: 128
   policy-rules:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -581,7 +581,7 @@ continuousModels:
       result: {label: PolicyRules}
       outboxCapacity: 128
   data-profiles:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -596,7 +596,7 @@ continuousModels:
       outboxCapacity: 128
   # The nine UI queries.
   ui-gpus:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator]
     config:
       query: |
@@ -644,7 +644,7 @@ continuousModels:
         - {label: gpu_telemetry, property: gpu_id}
       outboxCapacity: 128
   ui-clusters:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator]
     config:
       query: |
@@ -664,7 +664,7 @@ continuousModels:
       joins: *cluster-joins
       outboxCapacity: 128
   ui-workloads:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator, policy, plan-view, placement-proposal]
     config:
       query: |
@@ -733,7 +733,7 @@ continuousModels:
         - {label: PlacementEligibility, property: input_fingerprint}
       outboxCapacity: 128
   ui-placements:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator, policy, plan-view, placement-proposal, fleet-demand]
     config:
       query: |
@@ -812,7 +812,7 @@ continuousModels:
       joins: *execution-joins
       outboxCapacity: 128
   ui-status:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator, placement-proposal, policy-rules, data-profiles]
     config:
       query: |
@@ -832,7 +832,7 @@ continuousModels:
                  AND a.config_revision = toString(f.config_revision) THEN true ELSE false END AS policy_rules_current
       outboxCapacity: 128
   ui-policy:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [policy]
     config:
       query: |
@@ -846,7 +846,7 @@ continuousModels:
                coalesce(p.reasons, []) AS reasons, p.status = 'decided' AS current, p.error AS error
       outboxCapacity: 128
   ui-decisions:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, decision-moves]
     config:
       query: |
@@ -870,7 +870,7 @@ continuousModels:
   # The control service's events come from PostgreSQL and the simulator's from
   # the graph, under one label.
   ui-timeline:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator]
     config:
       query: |
@@ -880,7 +880,7 @@ continuousModels:
                e.decision_id AS decision_id, toString(e.plan_version) AS plan_version
       outboxCapacity: 128
   ui-resilience:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, solver, capacity-check]
     config:
       query: |
@@ -915,7 +915,7 @@ reactions:
   # Posts the solver's latest answer to the control service, which decides
   # whether it becomes the saved plan and records the decision in PostgreSQL.
   plan-proposals:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs:
     - from: placement-proposal
       pipe: {capacity: 32}
@@ -931,7 +931,7 @@ reactions:
           updated: {template: "{{json after}}"}
   # Streams the UI queries' changes; events and snapshot URLs use the input names.
   gpu-demo-ui:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs:
     - ui-gpus
     - ui-workloads

@@ -30,7 +30,7 @@ const STATE_SCOPE: &str = "component-state.__drasi_lib_runtime__";
 
 /// A RocksDB store whose listing and erasing a test can break.
 struct Faulty {
-    inner: Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider>,
+    inner: Arc<drasi_state_store_rocksdb::provider::RocksDbGraphStateStore>,
     unlisted: AtomicBool,
     block_inventory: AtomicBool,
     hang_erase: AtomicBool,

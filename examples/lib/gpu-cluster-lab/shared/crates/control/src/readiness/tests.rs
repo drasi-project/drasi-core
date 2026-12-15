@@ -173,9 +173,9 @@ fn every_source_model_and_reaction_must_be_running() {
     let running = json!([
         {"name": "postgres", "role": "source", "status": "Running"},
         {"name": "tables", "role": "continuousModel", "status": "Running"},
-        {"name": "ui-status", "role": "continuousQuery", "status": "Running"},
+        {"name": "ui-status", "role": "continuousModel", "continuousQuery": true, "status": "Running"},
         {"name": "plan-proposals", "role": "reaction", "status": "Running"},
-        {"name": "gpu-db-indexes", "role": "storage", "status": null},
+        {"name": "gpu-db-indexes", "role": "stateStore", "status": null},
         {"name": "unnamed-role", "status": "Stopped"},
     ]);
     assert_eq!(components(&listing(running.clone())), Ok(()));
@@ -210,7 +210,7 @@ fn every_source_model_and_reaction_must_be_running() {
     );
     assert_eq!(
         components(&listing(
-            json!([{"name": "gpu-db-indexes", "role": "storage"}])
+            json!([{"name": "gpu-db-indexes", "role": "stateStore"}])
         )),
         Err("the graph has no components".into())
     );

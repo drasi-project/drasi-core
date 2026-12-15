@@ -14,10 +14,10 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 | Factory | Emits | Progress | Guarantee |
 |---|---|---|---|
-| `drasi.postgres/transactions` | One `SourceTransactionCodec` envelope per committed transaction | Any number of subscribers; its port view (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
-| `drasi.postgres/changes` | One `GraphChangeCodec` envelope per row change | Any number of subscribers, memory or persistent; its port view (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
+| `drasi.source/postgres-transactions` | One `SourceTransactionCodec` envelope per committed transaction | Any number of subscribers; its port view (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
+| `drasi.source/postgres-changes` | One `GraphChangeCodec` envelope per row change | Any number of subscribers, memory or persistent; its port view (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
 
-Factory identity selects the output and cursor format; `persistent` (`drasi.postgres/changes`
+Factory identity selects the output and cursor format; `persistent` (`drasi.source/postgres-changes`
 only) and `coordinatedSnapshot` select whether cursors must survive a
 process restart, and the description declares it.
 
@@ -114,7 +114,7 @@ kinds.
   carries the source's own number for that position; earlier ones are
   numbered between its saved number and that one. When the main slot has
   confirmed past its position, it resets or fails alone. See the
-  [bootstrap library](../../bootstrap/postgres/README.md#catch-up-of-a-returning-subscriber).
+  [bootstrap library](../../bootstrap-providers/postgres/README.md#catch-up-of-a-returning-subscriber).
 - **Binding.** Every configuration declares catch-up in its coordination
   offer (`catch_up`), required with `coordinatedSnapshot` and optional
   without it. The source does not re-read for a returning subscriber, so the

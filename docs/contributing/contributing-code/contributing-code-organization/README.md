@@ -11,8 +11,8 @@ In general you should ask for guidance before creating a new top-level folder in
 | `core/`    | The main Drasi library that provides continuous queries that computes the diff of the query result when data changes |
 | `docs/`    | The documentation for contributing |
 | `examples/`| Basic usage examples of using Drasi as an embedded continuous query engine |
-| `index-garnet/`  | A Garnet/Redis storage implementation for Drasi |
-| `index-rocksdb/` | A RocksDb  storage implementation for Drasi |
+| `components/state-stores/garnet/` | A Garnet/Redis state store for Drasi |
+| `components/state-stores/rocksdb/` | A RocksDB state store for Drasi |
 | `middleware/` | Middleware implementations |
 | `query-ast/` | The abstract syntax tree for continuous queries |
 | `query-cypher/` | The Cypher parser, that produces the AST from a Cypher string |

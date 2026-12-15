@@ -1,6 +1,6 @@
 # Bridge source
 
-`drasi-source-bridge` is the plugin exporting the `drasi.bridge/source`
+`drasi-source-bridge` is the plugin exporting the `drasi.source/bridge`
 factory (implementation `"1"`, configuration `1`) and its `BridgeSource`
 (`PluginSource`). It emits the standard graph schema on `out`.
 

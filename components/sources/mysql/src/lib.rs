@@ -11,7 +11,7 @@
 //! `drasi.source/mysql-transactions`), and positional (`@N`) rows
 //! ([`MySqlPositionalChangesFactory`], `drasi.source/mysql-positional-changes`).
 //! Every factory takes one flat camelCase configuration (shared with the
-//! MySQL bootstrap providers in `drasi-bootstrap-mysql`), pauses at
+//! MySQL bootstrap providers in `drasi-bootstrap-provider-mysql`), pauses at
 //! transaction boundaries, reconnects after transport failures, supports
 //! managed updates, and declares an idempotent no-op erase because it owns
 //! no server-side state.

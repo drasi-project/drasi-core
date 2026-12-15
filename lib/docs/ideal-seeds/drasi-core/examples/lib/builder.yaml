@@ -1,7 +1,7 @@
 # Seed for drasi-core/examples/lib/builder (instance http-source-example)
 # Runtime-only (not in the seed): HTTP clients
 #   that post price changes to http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events (change.http)
-# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (kind application): the app reads the Node
+# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (role-qualified application kind): the app reads the Node
 #   records of bootstrap_data.jsonl from its crate directory and binds the provider to the query (query_bootstrap);
 #   ${seed:dir} finds the file beside the seed, as if the seed shipped in the example's directory.
 # Note: stock-prices keeps the app's fixed UUID: clients address the HTTP source's event routes by its UUID. The app
@@ -15,7 +15,7 @@ instance:
   allowExternalComponentIds: true
 sources:
   stock-prices:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     id: 5704c000-0000-4000-8000-000000000001
     config:
       host: 127.0.0.1
@@ -27,13 +27,13 @@ sources:
         maxWaitMs: 50
 bootstrapProviders:
   stock-prices-bootstrap:
-    kind: application
+    kind: drasi.bootstrap-provider/application
     description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
     config:
       path: ${seed:dir}/bootstrap_data.jsonl
 continuousModels:
   all-prices:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [stock-prices]
     bootstrap:
       provider: stock-prices-bootstrap
@@ -46,7 +46,7 @@ continuousModels:
                sp.volume AS volume
 reactions:
   console-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: all-prices
       pipe: {capacity: 64}

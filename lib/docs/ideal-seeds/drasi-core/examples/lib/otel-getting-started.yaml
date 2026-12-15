@@ -15,7 +15,7 @@ instance:
   id: otel-getting-started
 sources:
   otel:
-    kind: drasi.network/otel-source
+    kind: drasi.source/otel
     config:
       host: ${env:OTEL_HOST:-0.0.0.0}
       grpcPort: ${env:OTEL_GRPC_PORT:-14317}
@@ -25,14 +25,14 @@ sources:
       dependencyTtlMs: 60000
 continuousModels:
   checkout-latency:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [otel]
     bootstrap: none
     config:
       query: MATCH (s:Service)-[:REPORTS]->(m:Metric) RETURN s.name AS service, m.value AS latencyMs
 reactions:
   log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: checkout-latency
       pipe: {capacity: 64}

@@ -1,0 +1,37 @@
+[package]
+rust-version.workspace = true
+name = "drasi-bootstrap-provider-mssql"
+description = "SQL Server consistent CDC-barrier bootstrap"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = ["native-tls"]
+native-tls = ["drasi-mssql-common/native-tls"]
+rustls = ["drasi-mssql-common/rustls"]
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "bootstrap-provider-mssql"
+
+[dependencies]
+drasi-plugin-sdk.workspace = true
+drasi-mssql-common = { workspace = true }
+anyhow = "1"
+async-trait = "0.1"
+serde_json = "1"
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

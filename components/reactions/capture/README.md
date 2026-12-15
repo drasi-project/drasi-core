@@ -1,6 +1,6 @@
 # File capture reaction
 
-`drasi-reaction-capture` provides only `drasi.standard/capture`
+`drasi-reaction-capture` provides only `drasi.reaction/capture`
 (implementation `"1"`, configuration `1`).
 
 ```sh

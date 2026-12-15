@@ -160,7 +160,7 @@ graph.dispose().await?;
 The finite-source version of this arrangement is covered by the
 [continuous model tests](../../lib/tests/transactions/middleware.rs).
 In a `DrasiLib` instance, declare it in a graph definition as a continuous
-model of kind `drasi.lib/middleware`, with its producers as inputs; see
+model of kind `drasi.continuous-model/transactional-middleware`, with its producers as inputs; see
 [declarative construction](#declarative-construction-and-checks).
 
 ## Which middleware fits
@@ -204,7 +204,7 @@ the middleware's order, including child changes before their parent.
 
 ## Durable state and delivery
 
-Use `new_durable` with a persistent `IndexProvider`. The provider must
+Use `new_durable` with a persistent `StateStore`. The store must
 commit element changes, input progress and saved outputs together. An in-memory,
 incomplete or non-atomic provider is rejected; there is no fallback to memory.
 
@@ -217,7 +217,7 @@ use drasi_lib::graph::DurableMiddlewareOptions;
 let model = MiddlewareModel::new_durable(
     definition,
     registry,
-    provider, // Arc<dyn IndexProvider> backed by persistent storage
+    provider, // Arc<dyn StateStore> backed by persistent storage
     DurableMiddlewareOptions {
         graph_id: "normalization".into(),
         outbox_capacity: NonZeroUsize::new(1024).expect("positive capacity"),
@@ -225,7 +225,7 @@ let model = MiddlewareModel::new_durable(
 ).await?;
 ```
 
-Any persistent `IndexProvider`, such as the RocksDB index
+Any persistent `StateStore`, such as the RocksDB state
 provider, can be supplied. Use an isolated provider scope for each logical
 graph; the middleware exclusively owns its returned index bundle.
 
@@ -321,7 +321,7 @@ expands a very large array can still allocate a large result batch.
 
 `MiddlewareModelFactory` is in `FactoryRegistry::standard()`.
 `definition.specification(registry)` creates its specification, where
-`registry` is the ID of a `ResourceRole::Middleware` resource containing
+`registry` is the ID of a `ResourcePurpose::Middleware` resource containing
 `QueryMiddlewareResource(Arc<MiddlewareTypeRegistry>)`.
 
 Its settings are `middleware` (array), `pipeline` (array) and, when durable,
@@ -333,7 +333,7 @@ resource declaration and graph.
 For durable mode, use
 `definition.durable_specification(registry, indexes, options)`.
 It sets `volatile: false`, `graphId` and `outboxCapacity`, and adds an `indexes`
-dependency containing a `QueryIndexProviderResource`. An optional
+dependency containing a `QueryStateStoreResource`. An optional
 `source_progress` dependency can contain the middleware's
 `QuerySourceProgressResource`.
 

@@ -807,7 +807,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         management::{HostManagementResources, ProviderSelector},
         PluginRegistry,
     };
-    use drasi_identity_test_fixture::TEST_IDENTITY;
+    use drasi_identity_provider_test_fixture::TEST_IDENTITY;
     use drasi_lib::management::ManagementResourceResolver;
     use drasi_secret_store_file::FILE_SECRET_STORE;
     let directory = tempfile::tempdir()?;
@@ -815,7 +815,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     std::fs::write(&secrets_path, r#"{"database-user":"provider-user"}"#)?;
     let mut registry = PluginRegistry::new();
     registry.register_plugin(PluginLibrary::from_definition(
-        drasi_identity_test_fixture::plugin()?,
+        drasi_identity_provider_test_fixture::plugin()?,
     )?)?;
     registry.register_plugin(PluginLibrary::from_definition(
         drasi_secret_store_file::plugin()?,
@@ -1034,7 +1034,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
 /// limited in flight.
 async fn on_demand_matrix() -> anyhow::Result<()> {
     use futures::FutureExt as _;
-    let identity = PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?;
+    let identity = PluginLibrary::from_definition(drasi_identity_provider_test_fixture::plugin()?)?;
     for fixture in fixtures()? {
         (fixture.reset)();
         let factory = &fixture.plugin.factories()[0];

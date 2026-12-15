@@ -17,7 +17,7 @@ FORBIDDEN = {
     "drasi-functions-cypher",
     "drasi-functions-gql",
 }
-QUERY_PLUGIN = "drasi-continuous-query"
+QUERY_PLUGIN = "drasi-continuous-model-query"
 QUERY_ENGINE = {
     "drasi-core",
     "drasi-query-cypher",

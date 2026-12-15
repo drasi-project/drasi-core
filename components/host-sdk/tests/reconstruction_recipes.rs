@@ -415,7 +415,7 @@ impl StateStore for CountedProvider {
 
 fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn StateStore> {
     Arc::new(CountedProvider {
-        inner: Arc::new(drasi_index_rocksdb::testing::provider(path)),
+        inner: Arc::new(drasi_state_store_rocksdb::testing::provider(path)),
         open,
     })
 }

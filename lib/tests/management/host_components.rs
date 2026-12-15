@@ -838,7 +838,7 @@ async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()
         .source(definition::builder(DURABLE), "orders")
         .with_state_store(
             "main",
-            Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
+            Arc::new(drasi_state_store_rocksdb::testing::provider(store.path())),
         )
         .with_host_owner(OWNER)
         .build()

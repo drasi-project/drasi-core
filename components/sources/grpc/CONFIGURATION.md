@@ -1,6 +1,6 @@
 # gRPC source: configuration and management
 
-Implementation `drasi.network/grpc-source`, version `1`, configuration version
+Implementation `drasi.source/grpc`, version `1`, configuration version
 `1`. For how the source works, see [DESIGN.md](DESIGN.md).
 
 ```sh

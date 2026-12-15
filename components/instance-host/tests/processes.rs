@@ -784,12 +784,12 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
 fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     let package = match implementation {
         "drasi.source/counter" => "drasi-source-counter",
-        "drasi.continuous-model/middleware" => "drasi-continuous-middleware",
-        "drasi.continuous-model/arithmetic" => "drasi-continuous-arithmetic",
+        "drasi.continuous-model/middleware" => "drasi-continuous-model-middleware",
+        "drasi.continuous-model/arithmetic" => "drasi-continuous-model-arithmetic",
         "drasi.reaction/capture" => "drasi-reaction-capture",
         "drasi.source/sqlite-changes" => "drasi-source-sqlite",
-        "drasi.bootstrap-provider/sqlite-snapshot" => "drasi-bootstrap-sqlite",
-        "drasi.continuous-model/query" => "drasi-continuous-query",
+        "drasi.bootstrap-provider/sqlite-snapshot" => "drasi-bootstrap-provider-sqlite",
+        "drasi.continuous-model/query" => "drasi-continuous-model-query",
         "drasi.continuous-model/test-keyed-total" | "drasi.reaction/test-results-view" => {
             "drasi-test-components"
         }

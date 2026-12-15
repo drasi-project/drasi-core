@@ -18,10 +18,10 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::plugins;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -45,7 +45,7 @@ fn library() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     directory.join(format!(
-        "{}drasi_continuous_query{}",
+        "{}drasi_continuous_model_query{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ))
@@ -91,7 +91,8 @@ async fn run_query() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("query factory missing from loaded plugin")?;
     let configuration = json!({
@@ -175,13 +176,14 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -231,13 +233,14 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -317,13 +320,14 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -388,13 +392,14 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -460,13 +465,14 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -539,13 +545,14 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("f115fec1-9a5a-5abd-bedf-3617fffbe14f")?,
@@ -746,7 +753,8 @@ async fn graph_query(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("missing query factory")?
         .clone();
@@ -774,9 +782,9 @@ async fn graph_query(
         .dependencies
         .insert("processing".into(), vec![resource.clone()]);
     let provider: Arc<dyn drasi_core::graph::StateStore> = if persistent {
-        Arc::new(RocksDbGraphIndexProvider::new(
+        Arc::new(RocksDbGraphStateStore::new(
             directory.path(),
-            drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+            drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
         ))
     } else {
         Arc::new(drasi_core::graph::InMemoryStateStore)

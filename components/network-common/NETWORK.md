@@ -4,8 +4,8 @@ The six [independent network component crates](../PLUGINS.md) provide
 ComputationGraph HTTP/gRPC transport, HTTP bootstrap and browser SSE delivery. Each library
 registers its own factories and uses its package name as its plugin identity. The
 HTTP and gRPC reaction libraries register two each: the ordinary reaction and
-the opt-in delivery reaction, `drasi.network/http-delivery` and
-`drasi.network/grpc-delivery`.
+the opt-in delivery reaction, `drasi.reaction/http-delivery` and
+`drasi.reaction/grpc-delivery`.
 Plugin ABI is **0.1.0**, independently of the workspace package version.
 Wire version is **1**, using binary computation envelopes
 and bulk MessagePack buffers. Rebuild libraries built for another plugin ABI
@@ -14,14 +14,14 @@ Each implementation has version `"1"` and configuration version `1`.
 
 | Factory | Role | Port/schema |
 |---|---|---|
-| `drasi.network/http-source` | `Source` | `out`, `GraphChangeCodec::schema()` |
-| `drasi.network/grpc-source` | `Source` | `out`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-reaction` | `Reaction` | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/grpc-reaction` | `Reaction` | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/grpc-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/sse-reaction` | `Reaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
+| `drasi.source/http` | `Source` | `out`, `GraphChangeCodec::schema()` |
+| `drasi.source/grpc` | `Source` | `out`, `GraphChangeCodec::schema()` |
+| `drasi.reaction/http` | `Reaction` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.reaction/http-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
+| `drasi.reaction/grpc` | `Reaction` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.reaction/grpc-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
+| `drasi.reaction/sse` | `Reaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
+| `drasi.bootstrap-provider/http` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
 
 HTTP webhook/auth/mapping, REST bootstrap, HTTP/gRPC rendering and protocol
 helpers live in shared crates. The HTTP, gRPC and SSE reactions accept the standard graph-change
@@ -35,7 +35,7 @@ scheduler and fanout owner.
 
 ## Browser SSE
 
-[`drasi-reaction-sse`](../reactions/sse) supplies `drasi.network/sse-reaction`,
+[`drasi-reaction-sse`](../reactions/sse) supplies `drasi.reaction/sse`,
 consuming standard graph-change envelopes from any producer directly from graph edges:
 
 ```json
@@ -100,12 +100,12 @@ boundaries and the snapshot resource recipe.
 ## Opt-in HTTP completion service
 
 The `drasi_reaction_http::delivery` module provides `HttpDeliveryHandler` and
-`HttpDeliveryEndpoint`. The `drasi.network/http-delivery` factory constructs
+`HttpDeliveryEndpoint`. The `drasi.reaction/http-delivery` factory constructs
 `HttpDeliveryHandler` as a `DeliveryReactionMode::External` delivery reaction, so the host's shared
 [`DeliveryRunner`](../../docs/reference/pipe-qos.md#opt-in-operation-completion)
 drives it; configuration (URL, secret token, timeouts, message limit, client TLS)
 is listed in [the HTTP reaction configuration](../reactions/http/CONFIGURATION.md#http-delivery-reaction-fields).
-The ordinary `drasi.network/http-reaction` never uses it. `HttpDeliveryEndpoint` is a
+The ordinary `drasi.reaction/http` never uses it. `HttpDeliveryEndpoint` is a
 reference receiver that an application hosts itself (feature `delivery-receiver`).
 
 The handler can also be constructed directly: supply a reqwest client, the
@@ -523,7 +523,7 @@ handling instead of becoming an unsendable multi-input request.
 
 ## HTTP bootstrap
 
-The [HTTP bootstrap](../bootstrap/http/README.md) is a bootstrap-only
+The [HTTP bootstrap](../bootstrap-providers/http/README.md) is a bootstrap-only
 library with its own REST reader, authentication/OAuth, pagination,
 parsing and response mapping. Bind a provider to a query in the hosting DrasiLib
 graph, with the same source/element identity as its live source. Bounded output,

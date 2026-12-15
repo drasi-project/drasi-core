@@ -2,12 +2,12 @@
 version: 1
 sources:
   inventory:
-    kind: stockroom/warehouse-feed
+    kind: stockroom.source/warehouse-feed
     config:
       path: inventory.json
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     config:
       query: >-
@@ -15,7 +15,7 @@ continuousModels:
         RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   supplier:
-    kind: stockroom/reorder-notifier
+    kind: stockroom.reaction/reorder-notifier
     inputs: [low-stock]
     config:
       path: reorders.txt

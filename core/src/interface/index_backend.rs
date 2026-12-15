@@ -23,7 +23,7 @@
 //! - **Core** provides index traits (`ElementIndex`, `ResultIndex`, etc.) and a default
 //!   in-memory implementation
 //! - **Lib** uses this plugin trait but has no knowledge of specific implementations
-//! - **External plugins** (in `components/indexes/`) implement this trait
+//! - **External plugins** (in `components/state-stores/`) implement this trait
 //! - **Applications** optionally inject plugins; if none provided, the in-memory default is used
 
 use async_trait::async_trait;

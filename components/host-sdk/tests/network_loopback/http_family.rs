@@ -18,12 +18,14 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrar
             NETWORK_GRPC_SOURCE => drasi_source_grpc::plugin()?,
             NETWORK_HTTP_REACTION => drasi_reaction_http::plugin()?,
             NETWORK_GRPC_REACTION => drasi_reaction_grpc::plugin()?,
-            drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP => drasi_bootstrap_http::plugin()?,
+            drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP => {
+                drasi_bootstrap_provider_http::plugin()?
+            }
             _ => anyhow::bail!("unknown test family"),
         })
         .map_err(anyhow::Error::from);
     }
-    if kind != drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP {
+    if kind != drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP {
         return plugin(kind);
     }
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -38,7 +40,7 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrar
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     plugins::load(directory.join(format!(
-        "{}drasi_bootstrap_http{}",
+        "{}drasi_bootstrap_provider_http{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     )))
@@ -511,7 +513,10 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
     let server = rest().await?;
     for linked in [true, false] {
         server.state.truncate_first.store(1, Ordering::SeqCst);
-        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP, linked)?;
+        let bootstrap_plugin = family_plugin(
+            drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP,
+            linked,
+        )?;
         assert!(bootstrap_plugin.factories().is_empty());
         let core = drasi_lib::DrasiLib::builder()
             .with_query_factory(crate::query_factory())
@@ -663,7 +668,10 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
 async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_success() -> Result<()> {
     let server = rest().await?;
     for linked in [true, false] {
-        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP, linked)?;
+        let bootstrap_plugin = family_plugin(
+            drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP,
+            linked,
+        )?;
         for option in ["maxResponseBytes", "maxPages"] {
             let mut config = snapshot_config(server.address);
             if option == "maxPages" {

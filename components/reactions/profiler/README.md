@@ -1,6 +1,6 @@
 # Profiler reaction
 
-`drasi-reaction-profiler` provides `drasi.standard/profiler` as a
+`drasi-reaction-profiler` provides `drasi.reaction/profiler` as a
 ComputationGraph reaction.
 
 It reads profiling metadata from query envelopes, keeps a bounded sample

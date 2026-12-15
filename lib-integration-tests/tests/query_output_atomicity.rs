@@ -19,7 +19,7 @@
 //!
 //! Rollback at each write before the commit, and recovery after a process
 //! exit, are asserted at the provider and query plugin:
-//! `components/indexes/rocksdb/tests/result_transactions.rs` and
+//! `components/state-stores/rocksdb/tests/result_transactions.rs` and
 //! `components/host-sdk/tests/query_plugin/{durable,durable_shared}.rs`.
 
 mod index_observation;

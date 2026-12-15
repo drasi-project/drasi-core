@@ -19,10 +19,10 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{graph::*, DrasiLib};
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, Mutex};
 
@@ -219,7 +219,7 @@ impl Reaction for Alerts {
 
 async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     std::fs::create_dir_all(directory)?;
-    let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
         directory,
         RocksIndexOptions::new(
             false,
@@ -267,9 +267,10 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     // guide:end
     let admission = SourceAdmission::new(incoming.clone(), PortId::try_new("out")?).await?;
     // The continuous query plugin, loaded statically.
-    let query_factory =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
-            .query_factory()?;
+    let query_factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?
+    .query_factory()?;
     let mut query = query_factory.specification_from_config(
         named_component_id("low-stock"),
         serde_json::json!({

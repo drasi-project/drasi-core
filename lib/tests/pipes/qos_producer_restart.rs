@@ -135,7 +135,7 @@ async fn run(graph: &str, directory: &Path) -> Result<Run> {
         .with_predictable_component_ids(true)
         .with_state_store(
             "main",
-            Arc::new(drasi_index_rocksdb::testing::provider(directory)),
+            Arc::new(drasi_state_store_rocksdb::testing::provider(directory)),
         )
         .build()
         .await?;

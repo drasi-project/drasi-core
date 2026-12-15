@@ -37,7 +37,7 @@ reactions:
 fn query_plugins() -> anyhow::Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     plugins.register_plugin(PluginLibrary::from_definition(
-        drasi_continuous_query::plugin()?,
+        drasi_continuous_model_query::plugin()?,
     )?)?;
     Ok(plugins)
 }

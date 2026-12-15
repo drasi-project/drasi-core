@@ -2,7 +2,7 @@
 
 Every factory takes one flat camelCase object. The shared fields below are
 also accepted by the MySQL bootstrap providers
-([`drasi-bootstrap-mysql`](../../bootstrap/mysql)), which add
+([`drasi-bootstrap-provider-mysql`](../../bootstrap-providers/mysql)), which add
 `source` and `stream`. Unknown fields are rejected. Design: [DESIGN.md](DESIGN.md).
 
 ```json
@@ -41,7 +41,7 @@ before the source starts, as an `Incompatible` failure on the source node.
 With `startFrom: snapshot`, each subscriber takes its own coordinated
 snapshot, also while the source streams, and a returning subscriber catches
 up from the position it saved through a second binlog reader. The source
-requires its paired provider (`drasi.mysql/coordinated-bootstrap`) on its
+requires its paired provider (`drasi.bootstrap-provider/mysql-coordinated`) on its
 `bootstrap` input, and each query bootstraps through the source. A stopped
 subscriber does not hold the server's binlog: keep the binlogs long enough
 for the longest planned stop (`binlog_expire_logs_seconds`, 30 days by
@@ -53,7 +53,7 @@ never purges logs.
 With `startFrom: position`, a new subscriber takes no snapshot and starts
 with the live stream, and a returning subscriber catches up the same way,
 through a second binlog reader from the position it saved. The source
-declares the `drasi.mysql/coordinated-bootstrap` protocol without requiring
+declares the `drasi.bootstrap-provider/mysql-coordinated` protocol without requiring
 it: connect that provider to the source's `bootstrap` input and give durable
 queries `bootstrap: true`, or the graph refuses them when their edge binds
 (`CatchUpUnavailable`). A subscriber that saved no position yet resets or

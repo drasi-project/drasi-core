@@ -10,7 +10,7 @@
 # Note: examples/mssql/README.md still documents single DRASI_MSSQL_SETTINGS/DRASI_MSSQL_SINK_SETTINGS JSON values (stale).
 # Note: the generator's explicit items.snapshot -> all/high.bootstrap edges are the default `bootstrap: inputs` (current
 #   DrasiLib rejects them as explicit edges); items-bootstrap.snapshot -> items.bootstrap is the source's provider.
-# Note: the generator loads drasi.mssql/bootstrap, now drasi.mssql/coordinated-bootstrap; it binds the source to a
+# Note: the generator loads drasi.bootstrap-provider/mssql-coordinated, now drasi.bootstrap-provider/mssql-coordinated; it binds the source to a
 #   consumerProgress over both queries, which no longer exists: the source keeps its own progress from its subscribers'.
 # Note: dropped the generated plumbing: query-results (query-results outlet), the results catalog, the memory index resources,
 #   and all-progress/high-progress/consumers (DrasiLib derives the source's and queries' progress from the stores).
@@ -28,7 +28,7 @@ defaults:
   bootstrapPipeCapacity: 8
 sources:
   items:
-    kind: drasi.mssql/changes
+    kind: drasi.source/mssql-changes
     bootstrap:
       provider: items-bootstrap
     config:
@@ -43,23 +43,23 @@ sources:
       barrierTable: ${env-json:DRASI_MSSQL_BARRIER_TABLE}
 bootstrapProviders:
   items-bootstrap:
-    kind: drasi.mssql/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/mssql-coordinated
 continuousModels:
   all:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [items]
     config:
       query: MATCH (n:Items)  RETURN n.id AS id,n.value AS value
       outboxCapacity: 32
   high:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [items]
     config:
       query: MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value
       outboxCapacity: 32
 reactions:
   effect:
-    kind: drasi.mssql/storedproc
+    kind: drasi.reaction/mssql-storedproc
     inputs: [all]
     bootstrap: none
     delivery:

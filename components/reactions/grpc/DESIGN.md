@@ -1,6 +1,6 @@
 # gRPC reaction: design
 
-`drasi.network/grpc-reaction` sends graph changes to a gRPC receiver. This
+`drasi.reaction/grpc` sends graph changes to a gRPC receiver. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
 every setting and how to operate the reaction.
 
@@ -159,10 +159,10 @@ different range ids; a receiver that needs exact deduplication across such chang
 track per-change `(component, port, sequence, ordinal)` from the items
 themselves (`Change.sequence` plus position).
 
-`drasi.network/grpc-delivery` sends a different identity; see the next
+`drasi.reaction/grpc-delivery` sends a different identity; see the next
 section.
 
-## Delivery reaction (`drasi.network/grpc-delivery`)
+## Delivery reaction (`drasi.reaction/grpc-delivery`)
 
 The same projection, transport and classification, with the host's delivery
 tracking (`HostServices::delivery_reaction`, `External`). The host
@@ -306,7 +306,7 @@ metrics yet (X-11).
 ## Known limitations
 
 - The `ChangeService` acknowledgement does not echo a delivery identity.
-  `drasi.network/grpc-delivery` therefore confirms each operation by its own
+  `drasi.reaction/grpc-delivery` therefore confirms each operation by its own
   one-change request's exact acknowledgement, not by a batch identity the
   receiver returns, and sends one request per change.
 - An in-flight attempt is not interrupted by Pause; Pause waits for it, bounded

@@ -133,7 +133,7 @@ impl Run {
         let host = host();
         let mut resources = HostManagementResources::new(
             &host.plugins,
-            drasi_continuous_query::default_middleware_registry(),
+            drasi_continuous_model_query::default_middleware_registry(),
         )?
         .with_storage_root(self.directory.path().join("storage"));
         for (name, store) in &self.definition.state_stores {
@@ -141,7 +141,9 @@ impl Run {
                 resources = resources.with_application_provider(
                     name,
                     ApplicationProvider::StateStore(Arc::new(
-                        drasi_index_rocksdb::testing::provider(self.directory.path().join(name)),
+                        drasi_state_store_rocksdb::testing::provider(
+                            self.directory.path().join(name),
+                        ),
                     )),
                 )?;
             }

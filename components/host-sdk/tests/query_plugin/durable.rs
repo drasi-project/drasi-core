@@ -51,16 +51,17 @@ fn factory() -> Result<Arc<PluginComponentFactory>> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .cloned()
         .context("indexed query factory missing")
 }
 
-fn provider(path: &Path) -> Result<Arc<RocksDbGraphIndexProvider>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
+fn provider(path: &Path) -> Result<Arc<RocksDbGraphStateStore>> {
+    Ok(Arc::new(RocksDbGraphStateStore::new(
         path,
-        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
     )))
 }
 

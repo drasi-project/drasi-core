@@ -37,7 +37,7 @@ pub fn source_factory(implementation: &str) -> Result<Arc<PluginComponentFactory
 
 /// The shipped bootstrap factory named `implementation`.
 pub fn bootstrap_factory(implementation: &str) -> Result<Arc<PluginBootstrapFactory>> {
-    PluginLibrary::from_definition(drasi_bootstrap_mysql::plugin()?)?
+    PluginLibrary::from_definition(drasi_bootstrap_provider_mysql::plugin()?)?
         .bootstrap_factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)

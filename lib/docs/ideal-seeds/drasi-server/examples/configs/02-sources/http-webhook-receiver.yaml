@@ -6,21 +6,21 @@ instance:
   id: http-source-demo
 sources:
   webhook-receiver:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 9000
       timeoutMs: 30000
 continuousModels:
   all-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [webhook-receiver]
     config:
       query: |
         MATCH (e:Event)
         RETURN e.id AS EventId, e.type AS EventType, e.data AS Data
   high-value-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [webhook-receiver]
     config:
       query: |
@@ -29,7 +29,7 @@ continuousModels:
         RETURN e.id AS EventId, e.amount AS Amount
 reactions:
   event-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-events, high-value-events]
     config:
       routes:

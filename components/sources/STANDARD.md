@@ -53,7 +53,7 @@ A source whose only work is network admission refuses new input while paused
   the state lives with the admission journal; commit it with the input it
   describes (`HostAdmission::admit_with_state`/`admit_wait_with_state`), so
   state and input never diverge after a crash. Without admission, bind a
-  `state` index-provider resource. Restore state at Start. The Host erases it
+  `state` state-store resource. Restore state at Start. The Host erases it
   on an erasing disposal; Stop and restart keep it. Replay positions belong in
   committed source progress (`source_progress`), not in component state.
 - `source_progress` is the source's own port view: the oldest position its

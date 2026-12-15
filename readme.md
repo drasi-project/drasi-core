@@ -195,12 +195,23 @@ Drasi Core includes an `xtask` build tool for building, listing, and publishing 
 
 ### What Makes a Crate a Plugin?
 
-A crate is automatically discovered as a dynamic plugin if it meets **both** criteria:
+A crate is discovered as a dynamic plugin from its explicit declaration:
 
 1. **Has the `dynamic-plugin` feature** defined in its `Cargo.toml`
-2. **Follows the naming convention** `drasi-{type}-{kind}`, where `{type}` is one of `source`, `reaction`, or `bootstrap`
+2. **Declares `[package.metadata.drasi-plugin]`** with `abi-version` and `name`
 
-For example, `drasi-source-postgres`, `drasi-reaction-log`, `drasi-bootstrap-mssql`.
+`name` is its published name, the package name without `drasi-`, not a factory
+kind. Examples: `drasi-source-postgres`, `drasi-reaction-log`,
+`drasi-bootstrap-provider-mssql`, `drasi-continuous-model-query`.
+A role-named package may register only that role's kinds; a multi-role plugin
+uses a role-free name such as `drasi-mock` in `components/mock/`.
+
+A plugin is a library, a kind names an implementation
+(`<publisher>.<role>/<name>`), a role says what it does, and a component is an
+instance. For example `drasi.continuous-model/query` has role
+`continuousModel` and the `continuous_query` descriptor flag, not a separate
+query role. See the [glossary](docs/glossary.md),
+[identifier grammar](docs/identifiers.md) and [plugin catalogue](docs/reference/plugins.md).
 
 ### Prerequisites
 
@@ -212,7 +223,9 @@ For example, `drasi-source-postgres`, `drasi-reaction-log`, `drasi-bootstrap-mss
 
 #### `list-plugins` — Discover and list all dynamic plugins
 
-Scans the workspace for crates matching the plugin criteria and prints each plugin's type, kind, version, and manifest path. Also shows the workspace SDK, Core, and Lib versions.
+Scans the workspace for declared plugins and prints each package, published
+name, ABI, version and manifest path. Also shows the workspace SDK, Core,
+and Lib versions.
 
 ```bash
 cargo run -p xtask -- list-plugins
@@ -256,11 +269,12 @@ A JSON file is written alongside each plugin binary with the following fields:
 
 ```json
 {
-  "name": "drasi-source-postgres",
-  "kind": "postgres",
-  "type": "source",
+  "package": "drasi-source-postgres",
+  "name": "source-postgres",
+  "type": "plugin",
   "version": "0.1.8",
   "sdk_version": "0.1.0",
+  "abi_version": "0.1.0",
   "core_version": "0.1.0",
   "lib_version": "0.1.0",
   "target_triple": "x86_64-unknown-linux-gnu",
@@ -278,7 +292,12 @@ Publishes built plugins to an OCI container registry. Each plugin is pushed as a
 | Plugin binary (`.so`/`.dylib`/`.dll`) | `application/vnd.drasi.plugin.v1+binary` |
 | Metadata JSON | `application/vnd.drasi.plugin.v1+metadata` |
 
-After publishing all plugins, the command also updates the **plugin directory** — a special OCI package (`drasi-plugin-directory`) where each tag represents a known plugin (e.g. `source.postgres`, `reaction.storedproc-mssql`). This enables plugin discovery without knowing plugin names in advance.
+After publishing all plugins, the command also updates the **plugin directory** —
+a special OCI package (`drasi-plugin-directory`) where each tag represents a
+published plugin (for example `plugin.source-postgres` or
+`plugin.reaction-storedproc-mssql`). OCI annotation `io.drasi.plugin.name`
+carries the same published name. This enables discovery without knowing names
+in advance.
 
 **Flags:**
 
@@ -326,9 +345,9 @@ Plugins use **platform-suffixed tags** — the architecture is always appended a
 
 | Format | Example |
 |--------|---------|
-| Release | `ghcr.io/drasi-project/source/postgres:0.1.8-linux-amd64` |
-| Pre-release | `ghcr.io/drasi-project/source/postgres:0.1.8-dev.1-linux-amd64` |
-| Musl | `ghcr.io/drasi-project/source/postgres:0.1.8-linux-musl-amd64` |
+| Release | `ghcr.io/drasi-project/plugin/source-postgres:0.1.8-linux-amd64` |
+| Pre-release | `ghcr.io/drasi-project/plugin/source-postgres:0.1.8-dev.1-linux-amd64` |
+| Musl | `ghcr.io/drasi-project/plugin/source-postgres:0.1.8-linux-musl-amd64` |
 
 Supported architecture suffixes:
 
@@ -344,7 +363,11 @@ Supported architecture suffixes:
 
 ### Plugin Directory
 
-A special OCI package called `drasi-plugin-directory` is maintained in the registry. Each tag represents a known plugin using `{type}.{kind}` format (e.g. `source.postgres`, `reaction.storedproc-mssql`). The `.` separator is used because plugin types never contain dots, avoiding ambiguity with dashes in plugin kind names.
+A special OCI package called `drasi-plugin-directory` is maintained in the
+registry. Each tag uses `plugin.<name>`, where `<name>` is the published name
+(for example `plugin.source-postgres`). The artifact repository is
+`<registry>/plugin/<name>`. One artifact can register several kinds; directory
+tags never identify individual factory kinds.
 
 This enables the `plugin search` command in Drasi Server to discover available plugins by listing directory tags, then fetching version information from each matching plugin package.
 

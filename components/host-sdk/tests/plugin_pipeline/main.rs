@@ -25,8 +25,8 @@ use drasi_host_sdk::{
     plugin_registry::plugin_id,
     PluginLoader, PluginLoaderConfig, PluginRegistry, Role,
 };
-use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
+use drasi_state_store_rocksdb::{provider::RocksDbGraphStateStore, RocksIndexOptions};
 use serde_json::{json, Value};
 use std::{
     num::NonZeroUsize,
@@ -60,10 +60,10 @@ fn workspace() -> PathBuf {
 fn plugin_package(name: &str) -> &'static str {
     match name {
         STANDARD_COUNTER => "drasi-source-counter",
-        STANDARD_MIDDLEWARE => "drasi-continuous-middleware",
+        STANDARD_MIDDLEWARE => "drasi-continuous-model-middleware",
         STANDARD_CAPTURE => "drasi-reaction-capture",
-        STANDARD_ARITHMETIC => "drasi-continuous-arithmetic",
-        drasi_bootstrap_sqlite::SQLITE_SNAPSHOT => "drasi-bootstrap-sqlite",
+        STANDARD_ARITHMETIC => "drasi-continuous-model-arithmetic",
+        drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT => "drasi-bootstrap-provider-sqlite",
         _ => panic!("unknown test factory {name}"),
     }
 }
@@ -124,7 +124,7 @@ fn query_plugin() -> Arc<PluginLibrary> {
     PLUGIN
         .get_or_init(|| {
             PluginLibrary::from_definition(
-                drasi_continuous_query::plugin().expect("query plugin definition"),
+                drasi_continuous_model_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
         })
@@ -1253,13 +1253,13 @@ fn transaction_definition(plugin: &[Arc<PluginLibrary>]) -> Result<TransactionMo
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     })
 }
-fn rocksdb(root: impl Into<PathBuf>, archive: bool, direct_io: bool) -> RocksDbGraphIndexProvider {
-    RocksDbGraphIndexProvider::new(
+fn rocksdb(root: impl Into<PathBuf>, archive: bool, direct_io: bool) -> RocksDbGraphStateStore {
+    RocksDbGraphStateStore::new(
         root,
         RocksIndexOptions::new(archive, direct_io, Default::default()),
     )
 }
-fn storage(root: &Path) -> Arc<RocksDbGraphIndexProvider> {
+fn storage(root: &Path) -> Arc<RocksDbGraphStateStore> {
     Arc::new(rocksdb(root, false, false))
 }
 /// The resource handle binding `provider` as a state store.
@@ -1403,7 +1403,7 @@ impl Gate {
     }
 }
 struct FaultProvider {
-    inner: RocksDbGraphIndexProvider,
+    inner: RocksDbGraphStateStore,
     gate: Arc<Gate>,
 }
 #[async_trait]
@@ -1699,7 +1699,7 @@ fn custom_config<'a>(entry: &'a ResourceEntry, kind: &str) -> Result<&'a Value> 
     }
 }
 
-fn restore_indexes(recipe: &ResourceEntry) -> Result<Arc<RocksDbGraphIndexProvider>> {
+fn restore_indexes(recipe: &ResourceEntry) -> Result<Arc<RocksDbGraphStateStore>> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Recipe {

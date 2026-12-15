@@ -7,7 +7,7 @@
 # Note: the program derives each component's UUID from its name (ComponentId::derive_owned under the
 #   nil UUID); nothing outside the graph uses the UUIDs, so they are not pinned. The dashboard, metric
 #   checks and verifier scripts refer to components by name.
-# Note: the program also passes `sourceId: http` to drasi.network/http-source, meaning the ingest path
+# Note: the program also passes `sourceId: http` to drasi.source/http, meaning the ingest path
 #   /sources/http/events the dashboard posts to; the plugin declares no such setting (it rejects
 #   unknown keys) and serves /sources/<component UUID>/events, so it is left out.
 # Note: instance.telemetry holds the program's TelemetrySettings: TELEMETRY_PROFILE=off also turns
@@ -19,7 +19,7 @@
 #   drasi-observability-demo); the Prometheus recorder and its buckets; the OpenTelemetry context
 #   adapter and plugin span collector; static registration of the http source, postgres source and
 #   arithmetic plugins; JAEGER_URL (default http://127.0.0.1:16689).
-# Note: the query is built by the query plugin's authoring factory (in-memory index provider,
+# Note: the query is built by the query plugin's authoring factory (in-memory state store,
 #   outbox_capacity 32) and connected by data edges only: bootstrap: none (the demo has no bootstrap
 #   provider). Every connection is bounded with capacity 32; bound streams are the default <name>/out.
 
@@ -38,20 +38,20 @@ defaults:
   pipeCapacity: 32
 sources:
   http:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: ${env:HTTP_PORT:-19090}
 continuousModels:
   http-transform:
-    kind: drasi.standard/arithmetic
+    kind: drasi.continuous-model/arithmetic
     inputs: [http]
     config:
       field: value
       add: 0
       multiply: 2
   http-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [http-transform]
     bootstrap: none
     config:
@@ -59,7 +59,7 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   http-output:
-    kind: application
+    kind: drasi.reaction/application
     description: Callback that records each handled envelope and logs its result-change counts.
     inputs: [http-query]
     completion: handled

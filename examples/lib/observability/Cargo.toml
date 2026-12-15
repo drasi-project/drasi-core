@@ -16,8 +16,8 @@ drasi-host-sdk = { path = "../../../components/host-sdk", features = ["otel-cont
 drasi-network-common = { path = "../../../components/network-common", features = ["http-source"] }
 drasi-source-http = { path = "../../../components/sources/http" }
 drasi-source-postgres = { path = "../../../components/sources/postgres" }
-drasi-continuous-arithmetic = { path = "../../../components/continuous-models/arithmetic" }
-drasi-continuous-query = { path = "../../../components/continuous-models/query" }
+drasi-continuous-model-arithmetic = { path = "../../../components/continuous-models/arithmetic" }
+drasi-continuous-model-query = { path = "../../../components/continuous-models/query" }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client"] }

@@ -6,14 +6,14 @@ instance:
   id: mock-logging-demo
 sources:
   data-generator:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 3000
 continuousModels:
   track-all-changes:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [data-generator]
     config:
       query: |
@@ -21,7 +21,7 @@ continuousModels:
         RETURN n.value AS Value, n.message AS Message, n.timestamp AS Timestamp
 reactions:
   formatted-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [track-all-changes]
     config:
       defaultTemplate:

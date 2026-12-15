@@ -86,6 +86,8 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
         require(not publication.get("parentSpanId"), "source publication must be the trace root")
     require(text(publication, "component_id") == source, "wrong source identity")
     require(text(processing, "component_id") == f"{source}-query", "wrong query identity")
+    require(text(processing, "role") == "continuousModel", "wrong query role")
+    require(text(processing, "component_kind") == "drasi.continuous-model/query", "wrong query kind")
     require(processing.get("parentSpanId") == publication["spanId"], "query parent is not publication")
     transforming = component_span("continuous_model.process", "http-transform") if continuous_model else None
     if transforming:

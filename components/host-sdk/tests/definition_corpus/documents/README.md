@@ -33,12 +33,12 @@ line with it, keeping its intent:
   `maxEnvelopeBytes` is `maxEntryBytes`.
 - Bootstrap: a PostgreSQL snapshot provider named on its source without
   settings is the source's paired provider,
-  `drasi.postgres/coordinated-changes-bootstrap`, with `coordinatedSnapshot:
+  `drasi.bootstrap-provider/postgres-coordinated-changes`, with `coordinatedSnapshot:
   true` on the source; a slot name of a managed slot is left out.
 - Application components: `kind: application` takes no `config`; the settings
   the program builds a component with are a comment above it.
-- Renamed kinds: `drasi.standard/counter`,
-  `drasi.postgres/coordinated-changes-bootstrap`.
+- Renamed kinds: `drasi.source/counter`,
+  `drasi.bootstrap-provider/postgres-coordinated-changes`.
 - Left out: `enabled` and inputs chosen by pattern (3.15); a component that
   existed only when a variable was set is left out, as in the program's
   default run.

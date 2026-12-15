@@ -11,7 +11,7 @@ explains the internals.
 
 | Page | Contents |
 |---|---|
-| [Graph definition format](graph-definition.md) | The graph definition document, field by field: components, inputs, pipes, stores, providers, parameters and references, with defaults and refusals |
+| [Graph definition format](graph-definition.md) | The graph definition document, field by field: components, inputs, pipes, state stores, secret stores, identity providers, parameters and references, with defaults and refusals |
 | [Settings](settings.md) | Builder, instance and query settings, lifecycle deadlines, the configuration store and Host SDK settings, with their defaults |
 | [Managed configuration](managed-configuration.md) | Desired configuration, reconciliation and the optional persistent configuration store |
 | [Capabilities and compatibility](capabilities.md) | The capability set, the four lists each kind publishes, what `declare` returns, and when compatibility is checked |

@@ -1,6 +1,6 @@
 # Bridge reaction
 
-`drasi-reaction-bridge` is the plugin exporting the `drasi.bridge/reaction`
+`drasi-reaction-bridge` is the plugin exporting the `drasi.reaction/bridge`
 factory (implementation `"1"`, configuration `1`) and its `BridgeReaction`
 (`PluginReaction`). It consumes the standard graph schema on `in`.
 

@@ -83,7 +83,7 @@ object into a reconstruction recipe.
 
 ### Factory-owned construction
 
-`FactoryRegistry::standard()` includes `drasi.lib/source-time-merge`, implementation
+`FactoryRegistry::standard()` includes `drasi.continuous-model/source-time-merge`, implementation
 version `"1"` and configuration version `1`. It supports the graph-change
 schema, including `FailAndRetain`, `Route` and `Discard`. Custom executable
 schemas still use the object-based constructors.
@@ -125,10 +125,12 @@ implementation:
   version: "1"
 configurationVersion: 1
 component: merge
-indexes: indexes
+stateStore: indexes
 ```
 
-Declare `indexes` as this graph-owned resource's sole `IndexBackend` dependency,
+The `drasi.host/source-time-merge-storage` implementation ID is a resource
+recipe identifier, not a plugin factory kind. Declare `indexes` as this
+graph-owned resource's sole `StateStore` dependency,
 and bind the storage resource to the merger's `storage` slot. Server supplies
 the provider with `rocksdbIndexes`; an embedded Host supplies its registered
 `indexes` recipe. The merger requires persistent atomic checkpoints and

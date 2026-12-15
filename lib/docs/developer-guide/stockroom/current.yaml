@@ -1,30 +1,30 @@
 # The reorder list: a file that always holds the current reorders, rebuilt
 # from the persistent query's results at every start.
 version: 1
-storage:
+stateStores:
   shelf:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: state/shelf
 sources:
   inventory:
-    kind: stockroom/warehouse-feed
+    kind: stockroom.source/warehouse-feed
     config:
       path: inventory.json
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
-    storage: shelf
+    kind: drasi.continuous-model/query
+    stateStore: shelf
     inputs:
       - from: inventory
-        pipe: {kind: qos, capacity: 64, storage: shelf}
+        pipe: {kind: qos, capacity: 64, stateStore: shelf}
     config:
       query: >-
         MATCH (p:Product) WHERE p.quantity < p.minimum
         RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   reorder-list:
-    kind: stockroom/reorder-list
+    kind: stockroom.reaction/reorder-list
     inputs: [low-stock]
     config:
       path: reorder-list.txt

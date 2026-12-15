@@ -1,7 +1,7 @@
 # drasi-storedproc-common
 
-The stored-procedure reactions (`drasi.postgres/storedproc`,
-`drasi.mysql/storedproc`, `drasi.mssql/storedproc`) and their
+The stored-procedure reactions (`drasi.reaction/postgres-storedproc`,
+`drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc`) and their
 destination-cursor delivery protocol, implemented once. Each database supplies
 only a `reaction::StoredProcBackend` (its configuration, activation login,
 connector, placeholder style and conversion of bound values) and a

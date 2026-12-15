@@ -6,10 +6,10 @@ configuration version `1`:
 
 | Factory | Output |
 |---|---|
-| `drasi.mysql/changes` | Untracked row changes |
-| `drasi.mysql/untracked-transactions` | Untracked whole transactions |
-| `drasi.mysql/transactions` | Whole transactions for any number of subscribers |
-| `drasi.mysql/positional-changes` | Untracked `@N` rows (MySQL 5.7 / limited metadata) |
+| `drasi.source/mysql-changes` | Untracked row changes |
+| `drasi.source/mysql-untracked-transactions` | Untracked whole transactions |
+| `drasi.source/mysql-transactions` | Whole transactions for any number of subscribers |
+| `drasi.source/mysql-positional-changes` | Untracked `@N` rows (MySQL 5.7 / limited metadata) |
 
 Each factory declares its progress contract: `transactions` resumes from its
 own port view (the oldest position its running subscribers saved) and
@@ -50,7 +50,7 @@ it with the `out` port's stream; a host building the configuration by hand
 supplies it, as here.
 
 Initial data comes from the paired providers in
-[`drasi-bootstrap-mysql`](../../bootstrap/mysql), which take the
+[`drasi-bootstrap-provider-mysql`](../../bootstrap-providers/mysql), which take the
 same flat settings. MariaDB is not supported.
 
 ## Qualification

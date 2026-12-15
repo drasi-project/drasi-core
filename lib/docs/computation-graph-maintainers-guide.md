@@ -18,7 +18,7 @@ lifecycle. Components enter that one graph in three ways:
   `with_definition_file`, with `with_parameters` for its parameters), declares
   sources, continuous models, reactions, stores and connections. The
   configuration owner compiles it, and the registered factories build its
-  components. A query is a `drasi.query/indexed` continuous model.
+  components. A query is a `drasi.continuous-model/query` continuous model.
 - **Queries** declared with the `Query` builder or `add_continuous_model` and a
   `QueryConfig` are assembled into a component batch around the registered
   query factory.
@@ -103,7 +103,7 @@ relying on line numbers, which move with edits.
 | `drasi-core-types` | [`core-types/`](../../core-types/src/lib.rs) | Shared values: `ComponentId`, `ComponentName`, `StreamId`, element models and `DataValue` |
 | `drasi-core` | [`core/`](../../core/src/lib.rs) | The query evaluator, indexes and the [computation adapter](../../core/src/graph/query_adapter.rs) that binds an evaluator to transactional storage |
 | `drasi-query-common` | [`components/query-common/`](../../components/query-common/src/lib.rs) | Query execution, publication, recovery and output state shared by the query plugin and DrasiLib's query APIs |
-| `drasi-continuous-query` | [`components/continuous-models/query/`](../../components/continuous-models/query/src/lib.rs) | The query plugin: the Continuous Query kind `drasi.query/indexed` and the query factory `QueryConfig` queries use |
+| `drasi-continuous-model-query` | [`components/continuous-models/query/`](../../components/continuous-models/query/src/lib.rs) | The query plugin: the Continuous Query kind `drasi.continuous-model/query` and the query factory `QueryConfig` queries use |
 | `drasi-plugin-abi` | [`components/plugin-abi/`](../../components/plugin-abi/src/lib.rs) | The C ABI of plugin libraries: versions, tables and extension symbols |
 | `drasi-plugin-sdk` | [`components/plugin-sdk/`](../../components/plugin-sdk/README.md) | The traits plugin authors implement, the export machinery and the conformance kit |
 | `drasi-host-sdk` | [`components/host-sdk/`](../../components/host-sdk/README.md) | Loading plugin libraries, the proxies that drive them, Host services and managed recipes |
@@ -162,7 +162,7 @@ The graph's vocabulary:
 
 | Term | Meaning |
 |---|---|
-| Component | A lifecycle-owned unit with one execution role (`ComponentRole`): `Source`, `ContinuousModel`, `Reaction`, `Service` or `BootstrapProvider`. Its semantic kind (`ComponentSemanticKind`) says what it means to users, such as `ContinuousQuery` for a Continuous Query or `Reaction` for a reaction. |
+| Component | A lifecycle-owned unit with one role (`ComponentRole`): `Source`, `ContinuousModel`, `Reaction`, `Service` or `BootstrapProvider`, and an optional implementation kind (`<publisher>.<role>/<name>`). A Continuous Query is a continuous model with its descriptor's `continuous_query` flag set (`with_continuous_query`, `is_continuous_query()`). |
 | Port | A named input or output with a declared schema. Data ports carry the live change stream; bootstrap ports carry addressed bootstrap sessions (`PortKind`). |
 | Edge | A declared connection from an output port to an input port |
 | Pipe | The object that carries envelopes along an edge, with its own capacity and delivery policy |
@@ -171,6 +171,16 @@ The graph's vocabulary:
 | Controller | The graph's lifecycle coordinator ([`engine/controller.rs`](../src/graph/engine/controller.rs)) |
 | Node task | The graph-owned task that runs one component's processing |
 | Revision, generation, epoch | The version of the declared topology; one constructed instance of a component; one lifecycle operation on that instance |
+
+`Role` covers all eight roles; `ResourceRole` covers `StateStore`,
+`SecretStore` and `IdentityProvider`. The thirteen-value `ResourcePurpose`
+describes a resource's use, not its role: `StateStore` is the store itself,
+`State` is state kept in it. Definitions declare `stateStores` and select
+one with `stateStore` on components, admission, pipes and defaults.
+Slots `indexes`, `storage` and `processing` keep their names.
+Deliberate `Provider*` API names and query-engine index names remain.
+See the [glossary](../../docs/glossary.md) and
+[identifier grammar](../../docs/identifiers.md) for plugins, publishers and kinds.
 
 A resource name, a matching database path or a capability label is not proof
 that two users share one storage owner. Only the resolved `ResourceHandle` is.
@@ -189,7 +199,7 @@ turn readiness notifications into data records.
 
 Sources, continuous models and reactions are graph components at the root: built-in
 application components, in-process components and plugin proxies. A graph
-definition declares a query as a `drasi.query/indexed` continuous model, built
+definition declares a query as a `drasi.continuous-model/query` continuous model, built
 by that kind's factory from the registered component factories. The
 `QueryConfig` APIs assemble the selected query factory's component and its
 scheduled-work helper directly in the same graph; that
@@ -282,7 +292,7 @@ graph.
 
 [`pipeline.rs`](../src/graph/query/pipeline.rs) assembles configured queries
 (`PipelineBuilder::build` and, inside an ID allocation scope,
-`build_owned`). It selects the index provider, creates the ranked input queue
+`build_owned`). It selects the state store, creates the ranked input queue
 and the query's resources, and connects the query component, its
 scheduled-work helper and its bootstrap edges. A bug in how configured queries are wired usually
 belongs here or in their runtime adapter, not in the core evaluator.
@@ -904,7 +914,7 @@ The design is in [`time_merge.rs`](../src/graph/continuous_models/time_merge.rs)
 graph integration. The [feature guide](../../docs/reference/time-merge.md) defines
 the exact policies and administrative resolution of held events.
 `SourceTimeMergeDefinition::specification` supplies the standard
-`drasi.lib/source-time-merge` factory recipe, and Host and Server share the pinned
+`drasi.continuous-model/source-time-merge` factory recipe, and Host and Server share the pinned
 `sourceTimeMergeStorage` resource recipe. Custom schemas use direct Rust
 construction. There is no explicit source-watermark protocol or retroactive
 query correction, and the factory's canonical scope does not migrate state from
@@ -996,17 +1006,34 @@ component's `kind`. Tools read the lists without asking a factory
 | Plugin | The plugin's `Factory::declare(&DeclareRequest)`, which runs the factory's configuration parsing and validation minus construction | The SDK checks each declaration against the kind's lists; the Host adds the facts of the bootstrap ports it owns, validates the declaration, and refuses a Host-owned subscriber whose identity-keyed inputs are undeclared. It never interprets plugin configuration. |
 
 Resources declare their claims with `ResourceHandle::with_claims` or
-`with_persistence`, and a store's claims follow its durability
-(`storage_claims`: `persistence` exactly when committed data survives a
-process restart). DrasiLib's `QueryConfig` assembly declares its queries like
+`with_persistence`. A store provides `indexedState` and `keyValueState`
+(`state_store_claims`), and `persistence` exactly when committed data survives
+a process restart. A temporary store keeps both services, losing only
+`persistence`. Handles built by hand for storage-service slots must carry
+`.with_claims(drasi_lib::graph::state_store_claims(store.as_ref()))`;
+`QueryStateStoreResource::handle` already does. DrasiLib's `QueryConfig` assembly declares its queries like
 the query plugin does (`indexed_declaration` in [`query.rs`](../src/graph/query.rs)):
 every output provides `startingState`; on a store with `persistence`, the
 query provides `persistence`, its outputs a durable identity with `replay`
 (and `atomicCommit` under atomic publication), and it requires
 `restartableOutput` of each producer it reads and `stableComponentIds`; on
 another store its outputs have a volatile identity. The middleware continuous
-model requires `persistence` of its `indexes` slot and provides durable
+model requires `persistence` and `indexedState` of its `indexes` slot and provides durable
 outputs in durable mode, and volatile outputs otherwise.
+
+M1.h checks each slot capability independently. The Host adds requirements
+for what it reads and writes: `indexedState` of `processing`, `keyValueState`
+of `state`, `source_progress`, `input_progress` and `delivery`. Delivery's
+requirement is unconditional; the other service claims enter the kind's
+`mayRequire` and are declared when bound. A declared `QueryConfig` query
+requires `indexedState` of `indexes`; the configuration check uses its
+supplied batch handles' claims. Persistent middleware/transaction/merge
+models require `indexedState`; durable QoS, retained and admission journals
+and shared-storage/shared-QoS construction check their actual store too.
+An application component's `storage` slot imposes no automatic service
+requirement, because the program owns its use. See the
+[slot table](../../docs/reference/capabilities.md#state-store-services-and-slot-requirements).
+All current stores provide both services; key-value-only stores remain CW-178.
 
 ### When the graph compares them
 
@@ -1484,7 +1511,7 @@ recovery, both policies and batch isolation.
 
 ### The runtime wraps the evaluator; it does not replace it
 
-`drasi-continuous-query` handles graph input and output,
+`drasi-continuous-model-query` handles graph input and output,
 configuration, progress, recovery and publication through shared
 `drasi-query-common` helpers. Its Host adapter binds the processing resources
 and the ordinary read and catalogue facades. It is a separately loadable
@@ -1848,7 +1875,7 @@ cut. Pairing is declared. The source's description offers a coordination
 protocol (`ComponentDescription::coordination`, a named and versioned
 `BootstrapProtocol`), and the paired provider's bootstrap output requires the
 same protocol (`BootstrapOutputDescription::pairing`). The PostgreSQL,
-MySQL, SQL Server and SQLite sources implement pairing, and each family names its
+MySQL, SQL Server and SQLite sources implement pairing, and each database names its
 protocol in its `*-common` crate.
 
 A coordination-capable source declares
@@ -1881,7 +1908,7 @@ the source and the provider return their negotiated views. Matching IDs or
 paths are not enough. Constructors do no reads, subscriptions or network I/O.
 
 Exported-instance ownership belongs to the SDK; worker, client, snapshot and
-live leases stay in the family engine. Cleanup obligations survive dropped
+live leases stay in the database engine. Cleanup obligations survive dropped
 handles in bounded state records without owner-reference cycles. A failed or
 cancelled START or STOP cannot authorize a new source or provider. A stopped
 provider can be superseded while its old handle remains, but only after the
@@ -1893,8 +1920,8 @@ See the [SDK coordination contract](../../components/plugin-sdk/src/bootstrap/co
 [exported lifetime guards](../../components/plugin-sdk/src/export/bootstrap_coordination.rs),
 [Host coordinator](../../components/host-sdk/src/plugins/bootstrap/coordination.rs),
 [Host provider node](../../components/host-sdk/src/plugins/bootstrap/node.rs)
-and the [provider guide](../../components/bootstrap/STANDARD.md).
-Do not add a second family export-token map that can retire the old provider
+and the [bootstrap provider guide](../../components/bootstrap-providers/STANDARD.md).
+Do not add a second database-specific export-token map that can retire the old provider
 before SDK validation finishes.
 
 <a id="composite-bootstrap-retains-the-actual-child-lifecycles"></a>
@@ -2119,9 +2146,9 @@ processing failures still error. `relabel`, `decoder`, `parse_json` and
 `promote` forward removals and replacements, and `unwind` is the stage that uses
 retained previous elements. Do not add retained state to `map` or `jq`.
 
-The separate `drasi.standard/view` factory reconstructs complete input images
+The separate `drasi.continuous-model/view` factory reconstructs complete input images
 and applies its declared stateless middleware, the pipeline it shares with the
-`drasi.standard/middleware` continuous model, once to each affected final input. It
+`drasi.continuous-model/middleware` continuous model, once to each affected final input. It
 keeps its output associations, so filtering, removed children and key changes
 retract the previously emitted images without rerunning historical mapping.
 A rejected envelope leaves its state unchanged.
@@ -2304,7 +2331,7 @@ producer itself is refused. The graph keeps the view
   `forward_emissions` also refuses a new position (after the last one sent,
   by the rule) numbered at or below the last one.
 - **Persist, then publish.** Every change is saved (one `ComponentState`
-  commit in the `port-progress.<graph>` scope of the bound index provider)
+  commit in the `port-progress.<graph>` scope of the bound state store)
   before the view publishes it, so a crash never leaves the store behind what
   the producer confirmed upstream. A stored view is ready as soon as it is
   loaded at the producer's Start, so after a crash the producer starts at
@@ -2981,7 +3008,7 @@ entry's accepted directives, executed after the commit
 separate pending list: `CommittedConfiguration::pending_updates` and
 `pending_directives` are derived from the journal and its completion marks.
 
-The `drasi.lib/configuration-changes` source
+The `drasi.source/configuration-changes` source
 ([`management/change_source.rs`](../src/management/change_source.rs))
 publishes each journaled change as one change set
 (`ConfigurationChange::to_change_set`) numbered by its revision. It reads the
@@ -3140,9 +3167,9 @@ removes it:
   components whose factory offers `ComponentFactory::owned_state`. Only an
   owner the record names and the configuration no longer has is an orphan,
   so another instance's data in a shared store is never touched.
-- Stores list their partitions (`IndexProvider::inventory`; a store that
+- Stores list their partitions (`StateStore::inventory`; a store that
   cannot is reported `Unlisted` and nothing in it is pruned) and erase them
-  (`IndexProvider::erase_owner`). External state is listed and erased through
+  (`StateStore::erase_owner`). External state is listed and erased through
   a live component of its kind; a removed owner of a kind no live component
   can reach is reported `Unreachable`.
 - A journal holding admitted writes its subscriber has not completed, and
@@ -3257,7 +3284,7 @@ cover failures that a successful configuration round trip would miss.
 
 ## Plugin hosting without a second executor
 
-There is one plugin family, versioned by the plugin ABI (0.1.0). Plugins expose sources, continuous models, reactions, services,
+There is one plugin interface, versioned by the plugin ABI (0.1.0). Plugins expose sources, continuous models, reactions, services,
 bootstrap providers and provider factories directly; the Host refuses a library
 of any other ABI. See the [plugin architecture](../../components/plugin-architecture.md).
 
@@ -3422,11 +3449,11 @@ Refuse to convert a tracked instance into a transactional participant.
 A `sourceProgress` recipe names the owning query's index resource (`indexes`)
 and declares it as its only dependency. The progress handle declares that
 resource's durability. A query refuses a `source_progress` binding whose
-declared durability differs from its index provider's. A query binds its own
+declared durability differs from its state store's. A query binds its own
 owner to `source_progress`, and an eligible standalone continuous model or Handled
 reaction binds its own owner to `input_progress`. A source's `source_progress`
 binding is different: the Host creates the source's own port view and the
-optional binding names the IndexBackend resource that keeps it. The
+optional binding names the StateStore resource that keeps it. The
 [Host SDK guide](../../components/host-sdk/README.md#handled-input-progress-and-position-policy)
 also distinguishes canonical secret references from literal Server graph
 configuration. The Host's comparator handling lives in
@@ -3615,8 +3642,8 @@ library and its factories, and each plugin's `README.md`, `DESIGN.md` and
 A few boundaries matter to `drasi-lib` maintainers:
 
 - The database sources expose separate factories for row and whole-transaction
-  output, for example `drasi.postgres/changes` and
-  `drasi.postgres/transactions`. Row and whole-transaction positions stay
+  output, for example `drasi.source/postgres-changes` and
+  `drasi.source/postgres-transactions`. Row and whole-transaction positions stay
   distinct; a new factory identity is not permission to reinterpret stored
   state.
 - The PostgreSQL source never creates or drops an external replication slot;
@@ -3683,8 +3710,13 @@ Each component keeps 100 messages of log history and a live channel of 256, and
 the capture queue holds 10,000 records. `ComponentLogRuntime::shutdown(timeout)`
 closes admission, drains accepted records and joins the worker; `flush()` waits
 without closing; `losses()` reports records dropped because the queue was full or
-closed. Log capture, subscription and removal use the same component kind
-(`ComponentSemanticKind`), derived from the graph node. Plugins log through the `log` facade, and the
+closed. Log capture, subscription and removal use the same component role
+(`ComponentRole`), derived from the graph node; a query uses `ContinuousModel`.
+Events and graph inspection expose `role` and `kind`; metric labels are
+`component_role` and `component_kind` (the kind string or `none`).
+Operation spans carry the kind string in `component_kind`, not a separate
+implementation field; log-routing spans use `component_role`.
+Plugins log through the `log` facade, and the
 Host keeps each record's original timestamp, target, safe fields and trace
 context in `LogMessage::metadata`.
 
@@ -3829,7 +3861,7 @@ run on both Tokio flavors. Ordinary regression tests separately enforce
 structural sharing, one-member event selection, exact relationship ranges, weak
 ownership and metadata refreshes that do not change the desired revision.
 
-Query discovery uses the semantic role and the captured read capabilities, not a
+Query discovery uses the descriptor's Continuous Query flag and captured read capabilities, not a
 hard-coded factory name. Inspect
 [`runtime/graph_query.rs`](../src/graph/runtime/graph_query.rs) and
 [`api.rs`](../src/graph/query/api.rs) when a query is
@@ -3988,7 +4020,7 @@ bound to the UUID and generation. `GraphControl::rename_component`,
 `ComponentHandle::rename` and `DesiredMutation::RenameComponent` change metadata
 only: no plugin callback, replacement, new generation or rebinding.
 `GraphError::DuplicateComponentId` and `DuplicateComponentName` carry the
-existing component's safe metadata (UUID, name, semantic kind, implementation
+existing component's safe metadata (UUID, name, role, implementation kind
 and lifecycle), never its configuration or failure cause. Pending, failed and
 stopped declarations keep their names until their removal completes.
 
@@ -4550,7 +4582,7 @@ journal for the connecting pipes.
 | Familiar place or responsibility | Owner in ComputationGraph and first files to inspect |
 |---|---|
 | Manager registration and object lookup | The configuration owner ([`management/`](../src/management.rs)) accepts definitions; [`graph/runtime.rs`](../src/graph/runtime.rs) assembles declarations; [`engine/registry.rs`](../src/graph/engine/registry.rs) publishes the authoritative objects and state; components are addressed by ID or by name |
-| Query worker, subscription forwarders and future-queue reader | A graph definition's `drasi.query/indexed` entry, or [`pipeline.rs`](../src/graph/query/pipeline.rs) and the [Host query adapter](../../components/host-sdk/src/plugins/factory/query.rs) for `QueryConfig`, assemble resources and helpers; [`engine/processing.rs`](../src/graph/engine/processing.rs) runs nodes; the [query plugin](../../components/continuous-models/query/src/lib.rs) uses [shared execution](../../components/query-common/src/execution.rs) |
+| Query worker, subscription forwarders and future-queue reader | A graph definition's `drasi.continuous-model/query` entry, or [`pipeline.rs`](../src/graph/query/pipeline.rs) and the [Host query adapter](../../components/host-sdk/src/plugins/factory/query.rs) for `QueryConfig`, assemble resources and helpers; [`engine/processing.rs`](../src/graph/engine/processing.rs) runs nodes; the [query plugin](../../components/continuous-models/query/src/lib.rs) uses [shared execution](../../components/query-common/src/execution.rs) |
 | Query-language evaluation | [`core/src/graph/query_adapter.rs`](../../core/src/graph/query_adapter.rs) calls the shared [`QueryEvaluator`](../../core/src/query/evaluator.rs) |
 | Source and result channels | [`ranked.rs`](../src/graph/pipe/ranked.rs) merges a query's inputs; pipes own per-connection acceptance and handling; results leave the graph through reactions, and the [output catalogue](../src/graph/output/catalogue.rs) serves their starting state |
 | Component start, stop and status updates | [`engine/controller.rs`](../src/graph/engine/controller.rs) owns operations and the lifecycle hooks; registry publication drives [`runtime/events.rs`](../src/graph/runtime/events.rs) synchronously |

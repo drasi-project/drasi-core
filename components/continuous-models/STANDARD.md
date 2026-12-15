@@ -11,7 +11,7 @@ continuous models run on it. The stateless `middleware` continuous model is the 
 current state, and `arithmetic` for a transaction participant. The general rules in the
 [source standard](../sources/STANDARD.md) for
 configuration, errors and documentation apply unchanged, and the
-[bootstrap provider standard](../bootstrap/STANDARD.md)
+[bootstrap provider standard](../bootstrap-providers/STANDARD.md)
 describes the providers a continuous model's bootstrap input binds to. This guide
 records what is different for continuous models. For the SDK contracts themselves,
 see the [plugin SDK guide](../plugin-sdk/README.md).

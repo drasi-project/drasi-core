@@ -351,7 +351,7 @@ async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
     };
     let directory = tempfile::tempdir().expect("temp");
     let plugin = PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin().expect("RocksDB plugin definition"),
+        drasi_state_store_rocksdb::provider::plugin().expect("RocksDB plugin definition"),
     )
     .expect("RocksDB plugin");
     let entry = plugin

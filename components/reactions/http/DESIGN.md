@@ -6,8 +6,8 @@ lists every setting and how to operate them.
 
 | Factory | Role | Completion profile |
 |---|---|---|
-| `drasi.network/http-reaction` | `Component::Reaction` (plain `PluginReaction`) | `Handled` |
-| `drasi.network/http-delivery` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` through the host `DeliveryRunner` |
+| `drasi.reaction/http` | `Component::Reaction` (plain `PluginReaction`) | `Handled` |
+| `drasi.reaction/http-delivery` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` through the host `DeliveryRunner` |
 
 Both have implementation version `1`, configuration version `1` and plugin
 ABI 0.1, and both consume the standard `GraphChangeCodec` schema on their `in`
@@ -216,7 +216,7 @@ error for the failure policy. Rendering is strict, as in every reaction: a
 missing field is a render failure. Values are not HTML-escaped; use
 `{{json x}}` for a JSON value.
 
-## Delivery reaction (`drasi.network/http-delivery`)
+## Delivery reaction (`drasi.reaction/http-delivery`)
 
 The host `DeliveryRunner` records each input's identity before any effect and
 calls the delivery reaction once per operation. On the first operation of a batch the

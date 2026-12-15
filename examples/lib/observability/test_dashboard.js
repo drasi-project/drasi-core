@@ -78,7 +78,7 @@ test("the existing main demo shows the real continuous model without another sce
     assert.equal(vm.runInContext("Object.hasOwn(makeTargets, 'continuous_model')", renderer), false);
     assert.match(vm.runInContext("stories.follow[1]", renderer), /preserves input trace context/);
     assert.match(vm.runInContext("stories.follow[1]", renderer), /continuous_model\.process/);
-    assert.match(vm.runInContext("stories.follow[1]", renderer), /implementation=drasi\.standard\/arithmetic/);
+    assert.match(vm.runInContext("stories.follow[1]", renderer), /component_kind=drasi\.continuous-model\/arithmetic/);
     assert.equal(
         renderer.pipelineTopology({ scenario: "postgres", source: "postgres", continuous_model: false }),
         "PostgreSQL logical replication → continuous query → application reaction (handled callback)",

@@ -1,6 +1,6 @@
 # HTTP source: configuration and management
 
-Implementation `drasi.network/http-source`, version `1`, configuration version
+Implementation `drasi.source/http`, version `1`, configuration version
 `1`. For how the source works, see [DESIGN.md](DESIGN.md).
 
 ```sh

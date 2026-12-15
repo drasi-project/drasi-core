@@ -514,12 +514,20 @@ impl Driver {
             .chain(&local_binding_owners)
             .cloned()
             .collect();
-        let checked: Result<()> = async move {
+        let resources = self.resource_claims();
+        let checked: Result<_> = async move {
+            let mut resources = resources?;
             for (index, left) in owners.iter().enumerate() {
                 let left = left.lock().await?;
                 let left = left
                     .as_ref()
                     .ok_or_else(|| anyhow::anyhow!("component batch was already submitted"))?;
+                resources.extend(
+                    left.bindings
+                        .resources
+                        .iter()
+                        .map(|(id, handle)| (id.clone(), handle.claims().to_vec())),
+                );
                 for right in &owners[..index] {
                     let right = right.lock().await?;
                     let right = right
@@ -528,16 +536,16 @@ impl Driver {
                     left.bindings.validate_merge(&right.bindings)?;
                 }
             }
-            Ok(())
+            Ok(resources)
         }
         .await;
         // Check point 1 (5.5) for the requests that write the stored state
         // as a whole or by entry; a compiled definition was matched when it
         // was prepared, and process-local batches bind their objects at
         // creation.
-        let checked = checked.and_then(|()| {
+        let checked = checked.and_then(|resources| {
             if matched {
-                self.check_configuration(&desired)
+                self.check_configuration_with_resources(&desired, &resources)
             } else {
                 Ok(())
             }
@@ -675,13 +683,40 @@ impl Driver {
     /// process provides, with the plugin's own rules for what it adds or
     /// updates.
     pub(super) fn check_configuration(&self, desired: &DesiredInstance) -> Result<()> {
+        let resources = self.resource_claims()?;
+        self.check_configuration_with_resources(desired, &resources)
+    }
+
+    fn check_configuration_with_resources(
+        &self,
+        desired: &DesiredInstance,
+        resources: &BTreeMap<crate::graph::ResourceId, Vec<drasi_contracts::Claim>>,
+    ) -> Result<()> {
         let host = self.host_facts();
         let context =
             crate::definition::CheckContext::new(&self.factories, &self.temporary.providers, &host)
                 .with_current(&self.current.desired)
-                .with_declarations(&self.declarations);
+                .with_declarations(&self.declarations)
+                .with_resources(resources);
         crate::definition::check_configuration(desired, &context)?;
         Ok(())
+    }
+
+    pub(super) fn resource_claims(
+        &self,
+    ) -> Result<BTreeMap<crate::graph::ResourceId, Vec<drasi_contracts::Claim>>> {
+        let current = self.runtime.control()?.registry_snapshot();
+        Ok(current
+            .desired
+            .resources
+            .keys()
+            .filter_map(|id| {
+                current
+                    .resource(id)
+                    .ok()
+                    .map(|handle| (id.clone(), handle.claims().to_vec()))
+            })
+            .collect())
     }
 
     pub(super) fn normalize_desired(&self, desired: DesiredInstance) -> Result<DesiredInstance> {

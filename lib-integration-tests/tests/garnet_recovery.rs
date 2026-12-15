@@ -21,9 +21,9 @@ use drasi_core::{
     interface::OutputPartition,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_garnet::provider::GarnetGraphIndexProvider;
 use drasi_lib::graph::*;
 use drasi_lib::test_support::lifecycle_contexts;
+use drasi_state_store_garnet::provider::GarnetGraphStateStore;
 use std::sync::Arc;
 
 fn input(sequence: u64) -> InputEnvelope {
@@ -82,13 +82,15 @@ async fn query(
     changed: bool,
     recovery: QueryRecoveryPolicy,
 ) -> Result<Query> {
-    let plugin =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query")?;
     let mut query = factory.create_component_with_processing(
@@ -200,7 +202,7 @@ async fn exercise(provider: Arc<dyn StateStore>, graph: &str) -> Result<()> {
 async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let provider = Arc::new(
-        GarnetGraphIndexProvider::new(redis.url(), false)
+        GarnetGraphStateStore::new(redis.url(), false)
             .with_durability(drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART),
     );
     let result = exercise(provider, "declared-garnet").await;
@@ -213,16 +215,16 @@ async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() ->
 async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let result = async {
-        let provider = Arc::new(GarnetGraphIndexProvider::new(redis.url(), false));
+        let provider = Arc::new(GarnetGraphStateStore::new(redis.url(), false));
         let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_continuous_query::plugin()?,
+            drasi_continuous_model_query::plugin()?,
         )?;
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_continuous_query::QUERY_INDEXED
+                    == drasi_continuous_model_query::QUERY_INDEXED
             })
             .context("indexed query")?;
         let query_id = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?;

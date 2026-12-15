@@ -374,7 +374,7 @@ mod durable {
     use std::path::Path;
 
     async fn indexes(path: &Path) -> Result<IndexBundle> {
-        let provider = drasi_index_rocksdb::testing::provider(path);
+        let provider = drasi_state_store_rocksdb::testing::provider(path);
         Ok(provider
             .create_indexes("byte-budgets", &component(750))
             .await?)

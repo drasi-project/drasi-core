@@ -173,7 +173,7 @@ impl Graph {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP
+                    == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP
             })
             .context("missing coordinated SQLite bootstrap")?;
         let provider = bootstrap_factory.create_paired_subscriber_provider(

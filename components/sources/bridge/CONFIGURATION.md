@@ -1,7 +1,7 @@
 # Bridge source: configuration
 
 `drasi-source-bridge` is the receiving endpoint of an inter-instance bridge:
-it admits the graph changes a `drasi.bridge/reaction` in another DrasiLib
+it admits the graph changes a `drasi.reaction/bridge` in another DrasiLib
 instance sends over a Unix socket, a named pipe or mutual TLS, and emits them
 on `out` unchanged. The link contract is in the
 [shared bridge contract](../../bridge-common/README.md); what the source does
@@ -12,7 +12,7 @@ is in the [README](README.md); the checklist it meets is the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.bridge/source` | `1` | `1` | `out` (`drasi.graph-change`) |
+| `drasi.source/bridge` | `1` | `1` | `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -66,11 +66,11 @@ frames into a bounded queue.
 ## Example
 
 ```yaml
-storage:
-  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+stateStores:
+  main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   from-plant:
-    kind: drasi.bridge/source
+    kind: drasi.source/bridge
     admission: {storage: main, maxProducers: 1, receiptsPerProducer: 1}
     config:
       linkId: plant-to-analysis
@@ -86,7 +86,7 @@ sources:
 
 | Kind | Provides | May provide | May require | Record namespace | Services |
 |---|---|---|---|---|---|
-| `drasi.bridge/source` | volatile output identity | `persistence`; durable output identity, `restartableOutput`, `replay` and `startingState` on its output | `persistence` of the `admission` slot; `stableComponentIds` | from its input (the sender's) | `source_admission` |
+| `drasi.source/bridge` | volatile output identity | `persistence`; durable output identity, `restartableOutput`, `replay` and `startingState` on its output | `persistence` of the `admission` slot; `stableComponentIds` | from its input (the sender's) | `source_admission` |
 
 A volatile link's output gives a snapshot of the contents the link carries;
 a durable link's snapshot is refused.

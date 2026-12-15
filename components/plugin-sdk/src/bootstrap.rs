@@ -1265,7 +1265,7 @@ mod tests {
 
     fn test_io() -> Arc<crate::io_runtime::PluginIo> {
         Arc::new(crate::io_runtime::PluginIo::new(
-            "drasi-bootstrap-test".into(),
+            "drasi-bootstrap-provider-test".into(),
             crate::io_runtime::DEFAULT_IO_WORKERS,
         ))
     }

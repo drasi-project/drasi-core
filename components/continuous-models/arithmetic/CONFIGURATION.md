@@ -1,6 +1,6 @@
 # Continuous Arithmetic: configuration
 
-`drasi-continuous-arithmetic` transforms one integer property of each record
+`drasi-continuous-model-arithmetic` transforms one integer property of each record
 as `(value + add) * multiply` and counts the batches it has processed. Alone it
 keeps no state; as a step of a host transaction it keeps its counter in the
 transaction's state. What it does is in the [README](README.md); the checklist
@@ -10,7 +10,7 @@ it meets is the [continuous model standard](../STANDARD.md).
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/arithmetic` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
+| `drasi.continuous-model/arithmetic` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -34,10 +34,10 @@ with the element's previous state.
 
 ```yaml
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 10}}
+  ticks: {kind: drasi.source/counter, config: {count: 10}}
 continuousModels:
   scaled:
-    kind: drasi.standard/arithmetic
+    kind: drasi.continuous-model/arithmetic
     inputs: [ticks]
     config: {add: 2, multiply: 4, counterProperty: scaled_count}
 ```
@@ -46,7 +46,7 @@ continuousModels:
 
 | Kind | Provides | May provide | Requires | Record namespace | Other |
 |---|---|---|---|---|---|
-| `drasi.standard/arithmetic` | volatile output identity | none | none | from its input | transaction participant (`transactional`) |
+| `drasi.continuous-model/arithmetic` | volatile output identity | none | none | from its input | transaction participant (`transactional`) |
 
 As a step of a host transaction it stores `batches`, `last_value` and previous
 element images in that step's transaction namespace; the host commits state

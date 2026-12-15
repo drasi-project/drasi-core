@@ -15,8 +15,8 @@ its resource.
 ## Declaration
 
 - The factory returns
-  `ProviderFactoryMetadata::new(implementation, ProviderCategory::SecretStore, configuration_version, &schema)`.
-  The kind follows `drasi.<family>/<name>`.
+  `ProviderFactoryMetadata::new(implementation, ResourceRole::SecretStore, configuration_version, &schema)`.
+  The kind follows `drasi.secret-store/<name>`.
 - The kind's lists provide `secrets` and nothing else:
   `KindCapabilities::new().with_provides(Claim::component(Capability::Secrets))`.
 - `max_concurrency` (1 to 64, 16 by default) is the number of requests the

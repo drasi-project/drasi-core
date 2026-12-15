@@ -173,7 +173,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
                 generation: 1,
             },
             &crate::plugins::PluginProcessingResource::new(Arc::new(
-                drasi_index_rocksdb::testing::provider(path.join("query")),
+                drasi_state_store_rocksdb::testing::provider(path.join("query")),
             )),
             Some(progress),
         )

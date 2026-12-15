@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/reorder-notifier`: a reaction that writes one reorder line per
+//! `stockroom.reaction/reorder-notifier`: a reaction that writes one reorder line per
 //! change to a supplier's order file.
 
 use async_trait::async_trait;
@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
-const REORDER_NOTIFIER: &str = "stockroom/reorder-notifier";
+const REORDER_NOTIFIER: &str = "stockroom.reaction/reorder-notifier";
 
 // ANCHOR: notifier-configuration
 pub(super) fn schema() -> drasi_plugin_sdk::config::Schema {

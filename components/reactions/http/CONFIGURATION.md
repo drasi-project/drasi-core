@@ -1,6 +1,6 @@
 # HTTP reactions: configuration and management
 
-Implementations `drasi.network/http-reaction` and `drasi.network/http-delivery`,
+Implementations `drasi.reaction/http` and `drasi.reaction/http-delivery`,
 version `1`, configuration version `1`. For how they work, see
 [DESIGN.md](DESIGN.md).
 

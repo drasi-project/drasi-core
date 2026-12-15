@@ -195,7 +195,7 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     if !dynamic {
         return [
             drasi_source_mysql::plugin()?,
-            drasi_bootstrap_mysql::plugin()?,
+            drasi_bootstrap_provider_mysql::plugin()?,
             drasi_reaction_storedproc_mysql::plugin()?,
         ]
         .into_iter()
@@ -214,7 +214,7 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     };
     [
         "source_mysql",
-        "bootstrap_mysql",
+        "bootstrap_provider_mysql",
         "reaction_storedproc_mysql",
     ]
     .into_iter()
@@ -290,7 +290,7 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -342,7 +342,8 @@ fn plugin_query_bootstrapped(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .context("indexed query factory")?
         .create_component_with_processing_resource(
@@ -452,7 +453,7 @@ async fn tracked_graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP
         })
         .context("transaction bootstrap")?;
     let reaction_factory = plugin_libraries[2]
@@ -546,7 +547,7 @@ async fn tracked_graph(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
-    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(path));
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(path));
     let mut results = Vec::new();
     let mut outputs = Vec::new();
     for (label, owner) in names.into_iter().zip(&owners) {
@@ -904,7 +905,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             .component(name("procedures"), reaction, reaction_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
     // The subscriber reaction requires persistent producer identities.
-    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(
         path.path().join("queries"),
     ));
     let mut results = Vec::new();

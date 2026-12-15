@@ -2,12 +2,12 @@
 version: 1
 sources:
   inventory:
-    kind: stockroom/warehouse-feed
+    kind: stockroom.source/warehouse-feed
     config:
       path: inventory.json
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     config:
       query: >-
@@ -15,7 +15,7 @@ continuousModels:
         RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   webhook:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [low-stock]
     config:
       url: http://127.0.0.1:9082/reorders

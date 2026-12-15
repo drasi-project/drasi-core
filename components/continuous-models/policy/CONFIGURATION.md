@@ -1,6 +1,6 @@
 # Continuous Policy: configuration
 
-`drasi-continuous-policy` evaluates a Rego policy once for each current input
+`drasi-continuous-model-policy` evaluates a Rego policy once for each current input
 element and maintains one decision node per input. Policies, data and the
 entrypoint are all configuration; nothing is fetched at run time. What it does
 is in the [README](README.md); the checklist it meets is the
@@ -10,7 +10,7 @@ is in the [README](README.md); the checklist it meets is the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/policy` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
+| `drasi.continuous-model/policy` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -73,10 +73,10 @@ Date-time properties reach Rego as strings. The reserved output names are
 
 ```yaml
 sources:
-  pairs: {kind: drasi.sqlite/changes, config: {path: data/gpu.db, tables: [PlacementPair]}}
+  pairs: {kind: drasi.source/sqlite-changes, config: {path: data/gpu.db, tables: [PlacementPair]}}
 continuousModels:
   placement-eligibility:
-    kind: drasi.standard/policy
+    kind: drasi.continuous-model/policy
     inputs: [pairs]
     config:
       modules:
@@ -97,7 +97,7 @@ continuousModels:
 
 | Kind | Provides | May provide | Requires | Record namespace | Updates |
 |---|---|---|---|---|---|
-| `drasi.standard/policy` | volatile output identity; `startingState` on `out` | none | none | from its input | in place (`live` fields) |
+| `drasi.continuous-model/policy` | volatile output identity; `startingState` on `out` | none | none | from its input | in place (`live` fields) |
 
 State is in memory only: the retained inputs and published decisions. `out`
 serves a snapshot of the current decisions while running. With the derived

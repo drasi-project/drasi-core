@@ -540,7 +540,7 @@ mod tests {
             }
         }
         // A package that carries no role provides kinds of any role. A role
-        // is the whole word after `drasi-`, written as in a kind.
+        // uses its full spelling after `drasi-`, not an abbreviation.
         for package in [
             "drasi-mock",
             "drasi-kafka",

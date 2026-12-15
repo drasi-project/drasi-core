@@ -63,7 +63,7 @@ fn plugins() -> anyhow::Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     for definition in [
         drasi_source_counter::plugin()?,
-        drasi_continuous_query::plugin()?,
+        drasi_continuous_model_query::plugin()?,
         drasi_reaction_log::plugin()?,
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition)?)?;
@@ -165,7 +165,7 @@ async fn regenerate_the_yaml_pipeline_seed() -> anyhow::Result<()> {
 /// The pipeline of [`DEFINITION`] written with the plugins' settings
 /// structs, as `examples/settings_structs.rs` writes it.
 fn with_settings_structs(builder: drasi_lib::DrasiLibBuilder) -> drasi_lib::DrasiLibBuilder {
-    use drasi_continuous_query::settings::ContinuousQuery;
+    use drasi_continuous_model_query::settings::ContinuousQuery;
     use drasi_reaction_log::settings::{LogReaction, LogReactionFormat, LogReactionOutput};
     use drasi_source_counter::settings::CounterSource;
     builder

@@ -1,43 +1,54 @@
 # Seed for drasi-server/examples/configs/05-advanced-features/multi-instance.yaml (instance analytics)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+# Note: Instance host settings not in the seed: configurationStore
 
 version: 1
 instance:
   id: analytics
 defaults:
-  storage:
+  stateStore:
     continuousModels: indexes
-storage:
+stateStores:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./data/analytics/index
       memoryBudgetBytes: 536870912
 sources:
   analytics-events:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 1000
 continuousModels:
   event-count:
-    kind: drasi.query/indexed
-    inputs: [analytics-events]
+    kind: drasi.continuous-model/query
+    inputs:
+    - from: analytics-events
+      pipe:
+        kind: qos
+        stateStore: indexes
+        capacity: 10000
     config:
       query: |
         MATCH (e:Event)
         RETURN count(e) AS TotalEvents
   event-by-type:
-    kind: drasi.query/indexed
-    inputs: [analytics-events]
+    kind: drasi.continuous-model/query
+    inputs:
+    - from: analytics-events
+      pipe:
+        kind: qos
+        stateStore: indexes
+        capacity: 10000
     config:
       query: |
         MATCH (e:Event)
         RETURN e.type AS EventType, count(e) AS Count
 reactions:
   analytics-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [event-count, event-by-type]
     config:
       routes:

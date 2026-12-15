@@ -180,7 +180,7 @@ async fn http_webhook_and_bootstrap_secrets_resolve_from_secret_references() -> 
         &drasi_source_http::HttpSourceConfig::definition().published(),
     );
     let provider = drasi_host_sdk::plugins::runtime_configuration_schema(
-        &drasi_bootstrap_http::definition().published(),
+        &drasi_bootstrap_provider_http::definition().published(),
     );
     let secret = json!({"kind": "Secret", "name": "token"});
     for (schema, configuration, path) in [

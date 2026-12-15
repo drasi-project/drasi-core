@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/warehouse-feed`: a source that polls a warehouse's stock file
+//! `stockroom.source/warehouse-feed`: a source that polls a warehouse's stock file
 //! and publishes the difference since its last read as Product changes.
 
 use async_trait::async_trait;
@@ -25,7 +25,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const WAREHOUSE_FEED: &str = "stockroom/warehouse-feed";
+const WAREHOUSE_FEED: &str = "stockroom.source/warehouse-feed";
 
 // ANCHOR: feed-configuration
 fn poll_interval_ms() -> u64 {

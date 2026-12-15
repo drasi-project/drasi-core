@@ -15,7 +15,7 @@ use std::{
 };
 
 pub fn provider(path: &Path) -> Arc<dyn StateStore> {
-    Arc::new(drasi_index_rocksdb::testing::provider(path))
+    Arc::new(drasi_state_store_rocksdb::testing::provider(path))
 }
 
 #[derive(Default)]

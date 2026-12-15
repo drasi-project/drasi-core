@@ -89,6 +89,34 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn shared_storage_refuses_a_store_without_indexed_state_before_opening() -> Result<()> {
+    let mut resolver = HostManagementResources::new(
+        &crate::PluginRegistry::new(),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_state_store("main", Arc::new(drasi_core::graph::InMemoryStateStore))?;
+    resolver
+        .instances
+        .get_mut("main")
+        .expect("registered store")
+        .claims
+        .retain(|claim| claim.capability != drasi_lib::graph::Capability::IndexedState);
+    let specification = declaration("group", ResourcePurpose::StateStore)?;
+    let recipe = entry(json!({
+        "kind": "sharedStorage",
+        "provider": "main",
+        "component": component_id(46).as_str(),
+    }));
+    let error = resolver
+        .resolve("instance", "graph", &specification, &recipe)
+        .await
+        .err()
+        .context("shared storage requires indexed state")?;
+    assert!(error.to_string().contains("requires `indexedState`"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_identity() -> Result<()>
 {
     let directory = tempfile::tempdir()?;
@@ -98,7 +126,9 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     )?
     .with_state_store(
         "disk",
-        Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
+        Arc::new(drasi_state_store_rocksdb::testing::provider(
+            directory.path(),
+        )),
     )?;
     let group = ResourceSpecification {
         id: ResourceId::try_new("group")?,
@@ -263,7 +293,9 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
     )?
     .with_state_store(
         "disk",
-        Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
+        Arc::new(drasi_state_store_rocksdb::testing::provider(
+            directory.path(),
+        )),
     )?;
     let specification = ResourceSpecification {
         id: ResourceId::try_new("channel")?,
@@ -365,11 +397,9 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
         })
     };
     let indexes = |persistent: bool| {
-        ResourceHandle::new(
+        QueryStateStoreResource::handle(
             ResourcePurpose::StateStore,
-            Arc::new(drasi_lib::graph::QueryStateStoreResource(Arc::new(
-                drasi_core::graph::InMemoryStateStore,
-            ))),
+            Arc::new(drasi_core::graph::InMemoryStateStore),
         )
         .with_persistence(persistent)
     };
@@ -668,7 +698,9 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
     let store_id = ResourceId::try_new("state-store/main")?;
     let store = QueryStateStoreResource::handle(
         ResourcePurpose::StateStore,
-        Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
+        Arc::new(drasi_state_store_rocksdb::testing::provider(
+            directory.path(),
+        )),
     );
     let stores = BTreeMap::from([(store_id.clone(), store)]);
     let definition = QosChannelDefinition {

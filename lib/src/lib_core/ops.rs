@@ -15,7 +15,7 @@
 //! Core implementation modules for DrasiLib
 //!
 //! This module contains the implementation details for DrasiLib operations,
-//! organized by component type. The main `DrasiLib` struct delegates to
+//! organized by component role. The main `DrasiLib` struct delegates to
 //! these modules for specific functionality.
 //!
 //! # Module Organization

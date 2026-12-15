@@ -18,10 +18,10 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 | Factory | Emits | Progress | Guarantee |
 |---|---|---|---|
-| `drasi.mysql/changes` | One `GraphChangeCodec` envelope per row change | None | Live changes from `startFrom`; no recovery claim |
-| `drasi.mysql/untracked-transactions` | One `SourceTransactionCodec` envelope per transaction | None | Whole transactions; no recovery claim |
-| `drasi.mysql/transactions` | Whole transactions | Any number of subscribers; its port view (`source_progress`) | Whole commits; replay from the confirmed cursor |
-| `drasi.mysql/positional-changes` | Rows keyed by `@N` column offsets | None | MySQL 5.7 / limited row metadata profile |
+| `drasi.source/mysql-changes` | One `GraphChangeCodec` envelope per row change | None | Live changes from `startFrom`; no recovery claim |
+| `drasi.source/mysql-untracked-transactions` | One `SourceTransactionCodec` envelope per transaction | None | Whole transactions; no recovery claim |
+| `drasi.source/mysql-transactions` | Whole transactions | Any number of subscribers; its port view (`source_progress`) | Whole commits; replay from the confirmed cursor |
+| `drasi.source/mysql-positional-changes` | Rows keyed by `@N` column offsets | None | MySQL 5.7 / limited row metadata profile |
 
 Factory identity selects the contract. The mode field `retention` is
 accepted only by `transactions`; every other field is the shared flat
@@ -135,7 +135,7 @@ with the typed `SourceFailure::SchemaChanged`.
 ## Snapshot handover
 
 `startFrom: snapshot` pairs a `transactions` source with the coordinated
-bootstrap provider `drasi.mysql/coordinated-bootstrap`. The source declares
+bootstrap provider `drasi.bootstrap-provider/mysql-coordinated`. The source declares
 the matching coordination protocol
 (`drasi_mysql_common::capture::coordination`) and requires it; the graph
 refuses any other provider on its `bootstrap` input when the edge binds.

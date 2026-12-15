@@ -1,12 +1,13 @@
-# Seed for drasi-server/config/server-with-env-vars.yaml (instance ${SERVER_ID:-drasi-server-1})
+# Seed for drasi-server/config/server-with-env-vars.yaml (instance drasi-server-1)
 # Not in the seed (Drasi Server settings): apiVersion, host, logLevel, persistConfig, port
+# Note: Instance host settings not in the seed: predictableComponentIds
 
 version: 1
 instance:
-  id: ${env:SERVER_ID:-drasi-server-1}
+  id: drasi-server-1
 sources:
   my-postgres-db:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: my-postgres-db-bootstrap
     config:
@@ -15,17 +16,27 @@ sources:
       database: ${env:DB_NAME}
       user: ${env:DB_USER}
       password: ${env:DB_PASSWORD}
+      sslMode: prefer
+      publication: ${env:DB_PUBLICATION}
   webhook-receiver:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
-      host: ${env:WEBHOOK_HOST:-0.0.0.0}
+      host: ${env:WEBHOOK_HOST:-127.0.0.1}
       port: ${env:WEBHOOK_PORT:-9000}
 bootstrapProviders:
   my-postgres-db-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
+    config:
+      host: ${env:DB_HOST}
+      port: ${env:DB_PORT:-5432}
+      database: ${env:DB_NAME}
+      user: ${env:DB_USER}
+      password: ${env:DB_PASSWORD}
+      sslMode: prefer
+      tables: [Order]
 continuousModels:
   high-value-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [my-postgres-db]
     config:
       query: |
@@ -34,22 +45,23 @@ continuousModels:
         RETURN o.id AS order_id, o.total AS total, o.customer AS customer
 reactions:
   log-high-value-orders:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [high-value-orders]
   notify-high-value-orders:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [high-value-orders]
     config:
       baseUrl: ${env:WEBHOOK_URL}
-      routes:
-        high-value-orders:
-          added:
-            url: /notifications/high-value
-            method: POST
-            body: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
+      outputTemplates:
+        routes:
+          high-value-orders:
+            added:
+              url: /notifications/high-value
+              method: POST
+              template: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
   sse-high-value-orders:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [high-value-orders]
     config:
-      host: ${env:SSE_HOST:-0.0.0.0}
+      host: ${env:SSE_HOST:-127.0.0.1}
       port: ${env:SSE_PORT:-8081}

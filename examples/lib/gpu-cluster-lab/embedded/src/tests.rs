@@ -191,7 +191,7 @@ async fn proposal_endpoint(posted: Posted) -> Result<String> {
 fn definition(endpoint: &str) -> Result<Value> {
     let mut definition: Value = serde_yaml::from_str(DEFINITION)?;
     let object = definition.as_object_mut().context("the definition")?;
-    object.remove("storage");
+    object.remove("stateStores");
     object.remove("bootstrapProviders");
     object.insert(
         "sources".into(),
@@ -200,7 +200,7 @@ fn definition(endpoint: &str) -> Result<Value> {
     definition["continuousModels"]["tables"]
         .as_object_mut()
         .context("the relay")?
-        .remove("storage");
+        .remove("stateStore");
     let reactions = definition["reactions"]
         .as_object_mut()
         .context("the reactions")?;

@@ -52,7 +52,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     if !dynamic {
         return [
             drasi_source_mssql::plugin()?,
-            drasi_bootstrap_mssql::plugin()?,
+            drasi_bootstrap_provider_mssql::plugin()?,
             drasi_reaction_storedproc_mssql::plugin()?,
         ]
         .into_iter()
@@ -71,7 +71,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     };
     [
         "source_mssql",
-        "bootstrap_mssql",
+        "bootstrap_provider_mssql",
         "reaction_storedproc_mssql",
     ]
     .into_iter()
@@ -215,9 +215,9 @@ async fn create_reaction(
         .prefix("plugin-mssql-subscriber-")
         .tempdir()?;
     let provider = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+        drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
             state.path(),
-            drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+            drasi_state_store_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
     );
     let subscriber = factory
@@ -293,7 +293,7 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -310,7 +310,8 @@ fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_INDEXED
         })
         .cloned()
         .context("indexed query factory")
@@ -588,9 +589,9 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
         }),
         scope,
         &drasi_host_sdk::plugins::PluginProcessingResource::new(Arc::new(
-            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+            drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
                 state.path(),
-                drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+                drasi_state_store_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),
         )),
         Some(owner),

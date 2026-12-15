@@ -20,7 +20,7 @@ defaults:
   autoStart: false
 services:
   handles-0: &service
-    kind: application
+    kind: drasi.service/application
     description: Port-less service owning a temporary file and a loopback TCP listener until stopped.
   handles-1: *service
   handles-2: *service

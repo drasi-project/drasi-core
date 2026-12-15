@@ -725,14 +725,14 @@ impl LiveQuery {
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
         use drasi_lib::graph::{GraphQueryLanguage, QueryRecoveryPolicy};
         let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_continuous_query::plugin()?,
+            drasi_continuous_model_query::plugin()?,
         )?;
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_continuous_query::QUERY_INDEXED
+                    == drasi_continuous_model_query::QUERY_INDEXED
             })
             .context("indexed query factory")?;
         let definition = &settings.definition;
@@ -941,7 +941,7 @@ impl LiveResults {
 /// The query plugin's query factory.
 pub(crate) fn plugin_query_factory(
 ) -> Result<std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         .query_factory()
 }
 
@@ -972,7 +972,7 @@ async fn query_with_recovery(
             output_stream: StreamId::try_new("results")?,
             outbox_capacity: NonZeroUsize::new(20).unwrap(),
         },
-        std::sync::Arc::new(drasi_index_rocksdb::testing::provider(path)),
+        std::sync::Arc::new(drasi_state_store_rocksdb::testing::provider(path)),
     )?
     .configured(
         recovery,
@@ -1313,7 +1313,9 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             {
                 let provider_id = ComponentId::try_new("5f0a3c1e-8d2b-5c47-9e61-2a7b4d8c0f13")?;
                 let node = Arc::new(drasi_host_sdk::plugins::PluginBootstrapNodeFactory::new(
-                    plugin::bootstrap_factory(drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP)?,
+                    plugin::bootstrap_factory(
+                        drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP,
+                    )?,
                 ));
                 let provider = node
                     .specification_from_config(provider_id.clone(), serde_json::json!({}).into())?;

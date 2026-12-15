@@ -162,7 +162,7 @@ Query results leave DrasiLib only through a reaction; DrasiLib has no direct
 results read or subscription. A reaction that keeps a view of its inputs
 declares a **snapshot input**, as a plugin reaction does: wrap its constructor
 in `drasi_lib::application::snapshot_input` and declare it in a definition
-(`kind: application`, `completion: handled` or `accepted`).
+(`kind: drasi.reaction/application`, `completion: handled` or `accepted`).
 
 ```rust,ignore
 use drasi_lib::application::{snapshot_input, ApplicationContext, ApplicationReaction};
@@ -178,7 +178,7 @@ let core = DrasiLib::builder()
             Ok(ConstructedComponent::reaction(Box::new(reaction)))
         }),
     )
-    .with_definition_yaml(definition) // reactions: alerts: {kind: application, completion: accepted, inputs: [high-temp]}
+    .with_definition_yaml(definition) // reactions: alerts: {kind: drasi.reaction/application, completion: accepted, inputs: [high-temp]}
     .build()
     .await?;
 ```
@@ -194,7 +194,7 @@ A reaction without a snapshot input receives only changes made after it starts.
 
 ### Query wiring
 
-Queries a graph definition declares (`drasi.query/indexed` continuous models),
+Queries a graph definition declares (`drasi.continuous-model/query` continuous models),
 `DrasiLib::add_continuous_model` declarations and explicit query pipelines all create query
 components in the instance graph with declared `out` ports.
 Connect using the actual query component ID and its port, not a private graph.

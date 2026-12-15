@@ -19,6 +19,23 @@ use crate::graph::QueryChangeCodec;
 use std::sync::atomic::Ordering;
 
 #[tokio::test]
+async fn configuration_checks_use_a_declared_querys_process_local_store_claims() {
+    let core = builder().build().await.unwrap();
+    let handle = core
+        .add_continuous_model_with_handle(config(ComponentName::try_new("declared").unwrap(), None))
+        .await
+        .unwrap();
+    handle.wait_created().await.unwrap();
+    let current = core.desired_configuration().unwrap();
+    let receipt = core
+        .apply_desired_state(current.revision, "check-query-store", current.desired)
+        .await
+        .unwrap();
+    assert_eq!(receipt.revision, current.revision);
+    core.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn instance_start_does_not_activate_a_failed_manual_query() {
     let core = builder().build().await.unwrap();
     let mut definition = config(ComponentName::try_new("manual").unwrap(), None);

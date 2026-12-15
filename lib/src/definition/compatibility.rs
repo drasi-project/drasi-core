@@ -57,6 +57,8 @@ pub struct CheckContext<'a> {
     /// The declarations factories already gave, reused when a factory would
     /// be asked again with the same values.
     pub(crate) declarations: Option<&'a Declarations>,
+    /// Actual claims when a resource's stored recipe cannot describe them.
+    pub(crate) resources: Option<&'a BTreeMap<g::ResourceId, Vec<Claim>>>,
 }
 
 /// The declarations factories gave, by everything each was asked with: a
@@ -101,6 +103,7 @@ impl<'a> CheckContext<'a> {
             current: None,
             owner: None,
             declarations: None,
+            resources: None,
         }
     }
 
@@ -119,6 +122,14 @@ impl<'a> CheckContext<'a> {
     /// Reuses and keeps the declarations in `declarations`.
     pub(crate) fn with_declarations(mut self, declarations: &'a Declarations) -> Self {
         self.declarations = Some(declarations);
+        self
+    }
+
+    pub(crate) fn with_resources(
+        mut self,
+        resources: &'a BTreeMap<g::ResourceId, Vec<Claim>>,
+    ) -> Self {
+        self.resources = Some(resources);
         self
     }
 }
@@ -590,9 +601,23 @@ impl<'d, 'c> Matcher<'d, 'c> {
             Some(claims.unwrap_or_default())
         };
         let application = |name: &str| self.context.host.application_stores.get(name).cloned();
+        let process_local = || {
+            self.context
+                .resources
+                .and_then(|resources| resources.get(id))
+                .cloned()
+        };
         let claims = match topology.resource_configurations.get(id) {
-            None => Some(Vec::new()),
+            None => process_local(),
             Some(entry) => match entry {
+                g::ResourceEntry::Custom { .. }
+                    if self.context.current.is_some_and(|current| {
+                        current.topology.resource_configurations.get(id) != Some(entry)
+                    }) =>
+                {
+                    None
+                }
+                g::ResourceEntry::Custom { .. } => process_local(),
                 g::ResourceEntry::MemoryStateStore { .. } => {
                     Some(drasi_contracts::state_services().to_vec())
                 }
@@ -684,6 +709,27 @@ impl<'d, 'c> Matcher<'d, 'c> {
                  program gave no temporary directory: give one \
                  (`DrasiLibBuilder::with_temporary_directory`), or name a store that is not \
                  temporary",
+            );
+        }
+        let shared: Vec<_> = self
+            .desired
+            .topology
+            .resource_configurations
+            .iter()
+            .filter_map(|(id, entry)| {
+                (matches!(entry, g::ResourceEntry::SharedStorage { .. })
+                    && self.resource_claims(id).is_some_and(|claims| {
+                        !claims.contains(&Claim::component(Capability::IndexedState))
+                    }))
+                .then_some(id.clone())
+            })
+            .collect();
+        for id in shared {
+            self.issue(
+                None,
+                &Location::root().key("resources").key(id.as_str()),
+                "shared storage requires `indexedState` of its store [M1.h]; \
+                 name a store that provides `indexedState`",
             );
         }
     }
@@ -1566,12 +1612,13 @@ impl<'d, 'c> Matcher<'d, 'c> {
         )
     }
 
-    /// Whether `resource` is a durable journal (a `qos` channel or a retained
-    /// history) whose store is known not to provide `indexedState`.
+    /// Whether `resource` is a durable journal whose store is known not to
+    /// provide `indexedState`.
     fn journal_lacks_indexed_state(&self, resource: &g::ResourceId) -> bool {
         let durable = match self.desired.topology.resource_configurations.get(resource) {
             Some(g::ResourceEntry::Qos { channel, .. }) => channel.durable,
             Some(g::ResourceEntry::RetainedHistory { durable, .. }) => *durable,
+            Some(g::ResourceEntry::SharedQos(_)) => true,
             _ => false,
         };
         durable

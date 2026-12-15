@@ -2,7 +2,7 @@
 
 `drasi-source-mssql` streams SQL Server change data capture into a
 ComputationGraph (plugin ABI 0.1). It exports one factory,
-`drasi.mssql/changes`, at implementation and configuration version `1`: one
+`drasi.source/mssql-changes`, at implementation and configuration version `1`: one
 envelope per row change, replayed from the oldest committed cursor of its
 running subscribers, through its port view (`source_progress`). Any number of
 subscribers may subscribe, stop and return at any time; a returning
@@ -39,7 +39,7 @@ it with the `out` port's stream; a host building the configuration by hand
 supplies it, as here.
 
 Initial data comes from the paired providers in
-[`drasi-bootstrap-mssql`](../../bootstrap/mssql), which take
+[`drasi-bootstrap-provider-mssql`](../../bootstrap-providers/mssql), which take
 the same settings.
 
 ## Qualification

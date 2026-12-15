@@ -38,10 +38,10 @@ mod tests {
     #[ignore] // requires network access to GHCR
     async fn list_tags_returns_tags_for_known_plugin() {
         let c = client();
-        let tags = c.list_tags("source/postgres").await.unwrap();
+        let tags = c.list_tags("plugin/source-postgres").await.unwrap();
 
-        assert!(!tags.is_empty(), "expected tags for source/postgres");
-        println!("source/postgres: {} tags", tags.len());
+        assert!(!tags.is_empty(), "expected tags for plugin/source-postgres");
+        println!("plugin/source-postgres: {} tags", tags.len());
 
         // Should contain at least one platform-specific tag
         let has_platform = tags.iter().any(|t| t.contains("linux-amd64"));
@@ -81,27 +81,24 @@ mod tests {
         assert!(!tags.is_empty(), "expected directory tags");
         println!("directory package: {} tags", tags.len());
 
-        // Verify the tags look like plugin directory entries (type.kind format)
+        // Verify directory entries use the repository namespace and plugin name.
         let has_dot_format = tags.iter().any(|t| t.contains('.'));
         assert!(
             has_dot_format,
-            "expected tags in type.kind format, got: {:?}",
+            "expected tags in namespace.name format, got: {:?}",
             &tags[..tags.len().min(5)]
         );
     }
 
-    /// Verify that list_tags returns all tags, not just the first page.
-    /// source/postgres has >100 tags (versions + .sig tags), which exceeds
-    /// GHCR's default page size.
+    /// Exercise tag enumeration against a populated release repository.
+    /// This needs published taxonomy artifacts and enough release/signature tags.
     #[tokio::test]
     #[ignore = "requires network: GHCR OCI registry"]
     async fn list_tags_fetches_all_pages() {
         let c = client();
-        let tags = c.list_tags("source/postgres").await.unwrap();
+        let tags = c.list_tags("plugin/source-postgres").await.unwrap();
 
-        // As of writing, source/postgres has ~106 tags (above GHCR's default
-        // 100-per-page). If pagination didn't work, we'd get at most 100.
-        println!("source/postgres total tags: {}", tags.len());
+        println!("plugin/source-postgres total tags: {}", tags.len());
         // Use a conservative threshold — the exact count will grow over time
         assert!(
             tags.len() > 20,
@@ -127,15 +124,15 @@ mod tests {
             println!("  {} — {} versions", r.reference, r.versions.len());
         }
 
-        // Should discover well-known plugin types
+        // Should discover well-known plugin names.
         let refs: Vec<&str> = results.iter().map(|r| r.reference.as_str()).collect();
         assert!(
-            refs.contains(&"source/postgres"),
-            "expected source/postgres in results"
+            refs.contains(&"plugin/source-postgres"),
+            "expected plugin/source-postgres in results"
         );
         assert!(
-            refs.contains(&"reaction/log"),
-            "expected reaction/log in results"
+            refs.contains(&"plugin/reaction-log"),
+            "expected plugin/reaction-log in results"
         );
 
         // Each plugin should have at least one version
@@ -146,7 +143,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires network: GHCR OCI registry"]
-    async fn search_plugins_filters_by_kind() {
+    async fn search_plugins_filters_by_package_name() {
         let c = client();
         let results = c.search_plugins("postgres").await.unwrap();
 
@@ -167,19 +164,22 @@ mod tests {
 
         // Should include both source and bootstrap
         let refs: Vec<&str> = results.iter().map(|r| r.reference.as_str()).collect();
-        assert!(refs.contains(&"source/postgres"));
-        assert!(refs.contains(&"bootstrap/postgres"));
+        assert!(refs.contains(&"plugin/source-postgres"));
+        assert!(refs.contains(&"plugin/bootstrap-provider-postgres"));
     }
 
     #[tokio::test]
     #[ignore = "requires network: GHCR OCI registry"]
     async fn search_plugins_exact_match() {
         let c = client();
-        let results = c.search_plugins("source/postgres").await.unwrap();
+        let results = c.search_plugins("plugin/source-postgres").await.unwrap();
 
         assert_eq!(results.len(), 1, "expected exactly one exact match");
-        assert_eq!(results[0].reference, "source/postgres");
-        println!("source/postgres: {} versions", results[0].versions.len());
+        assert_eq!(results[0].reference, "plugin/source-postgres");
+        println!(
+            "plugin/source-postgres: {} versions",
+            results[0].versions.len()
+        );
 
         // Verify version info includes platform details
         for v in &results[0].versions {
@@ -209,16 +209,16 @@ mod tests {
     #[test]
     fn expand_reference_short_to_full() {
         let c = client();
-        let full = c.expand_reference("source/postgres").unwrap();
-        assert_eq!(full, "ghcr.io/drasi-project/source/postgres");
+        let full = c.expand_reference("plugin/source-postgres").unwrap();
+        assert_eq!(full, "ghcr.io/drasi-project/plugin/source-postgres");
     }
 
     #[test]
     fn expand_reference_already_full() {
         let c = client();
         let full = c
-            .expand_reference("ghcr.io/drasi-project/source/postgres")
+            .expand_reference("ghcr.io/drasi-project/plugin/source-postgres")
             .unwrap();
-        assert_eq!(full, "ghcr.io/drasi-project/source/postgres");
+        assert_eq!(full, "ghcr.io/drasi-project/plugin/source-postgres");
     }
 }

@@ -13,21 +13,33 @@ one plugin model. A plugin is a library of factories built with
 through the [Host SDK](host-sdk/README.md) and the graph constructs components
 from them when a definition needs one.
 
-| Plugin kind | What its factories produce | Package names | Loading |
+| Role | What its factories produce | Package names | Loading |
 |---|---|---|---|
 | Source | Components that publish graph changes from an external system | `drasi-source-<x>` | Static or dynamic |
-| Bootstrap provider | Components that supply initial data to a source's subscribers | `drasi-bootstrap-<x>` | Static or dynamic |
-| Continuous model | Components that turn input into output; the continuous query is the Continuous Query | `drasi-continuous-<x>` | Static or dynamic |
+| Bootstrap provider | Components that supply initial data to a source's subscribers | `drasi-bootstrap-provider-<x>` | Static or dynamic |
+| Continuous model | Components that turn input into output, including the Continuous Query | `drasi-continuous-model-<x>` | Static or dynamic |
 | Reaction | Reactions and delivery reactions that act on graph changes or query results | `drasi-reaction-<x>` | Static or dynamic |
-| Secret store | Provider resources that resolve secret references | `drasi-secret-store-<x>` | Static or dynamic |
-| Identity provider | Provider resources that issue credentials to components | `drasi-identity-<x>` | Static or dynamic |
-| Index provider | Query and journal storage (`ComputationIndexProvider`) | `drasi-index-<x>` | Static only |
+| Service | Components that run alongside the graph without data ports | `drasi-service-<x>` | Static or dynamic |
+| Secret store | Resources that resolve secret references | `drasi-secret-store-<x>` | Static or dynamic |
+| Identity provider | Resources that issue credentials to components | `drasi-identity-provider-<x>` | Static or dynamic |
+| State store | Indexed and key-value state (`StateStore`) | `drasi-state-store-<x>` | Static only |
 
 The [plugin catalogue](PLUGINS.md) lists the plugins in this repository.
 
+A plugin is a library, a kind identifies an implementation, a role says what
+it does, and a component is an instance. A kind is
+`<publisher>.<role>/<name>`: `drasi.source/postgres-changes`,
+`drasi.continuous-model/query`, `drasi.state-store/rocksdb`. The publisher
+owns the namespace; the SDK and Host check its grammar and factory role.
+`Role` has eight values, `ComponentRole` five graph roles, and `ResourceRole`
+three resource roles. A query is a continuous model with
+`Capabilities::continuous_query`, reflected in its descriptor's
+`continuous_query` flag, not a separate role. Events and inspection expose
+role and kind. See the [glossary](../docs/glossary.md).
+
 **Static linking and dynamic loading are packaging choices.** The same plugin
 definition is linked into a host with `PluginLibrary::from_definition` or built
-as a `cdylib` and loaded with `drasi_host_sdk::computation::load` or
+as a `cdylib` and loaded with `drasi_host_sdk::loader::load_plugin_from_path` or
 `PluginLoader`. Both paths go through the plugin interface's function tables
 and register the same factories. The `dynamic-plugin` feature of each plugin
 crate only adds the shared-library export entry points; static linking needs no
@@ -43,10 +55,10 @@ own. A host registers the query plugin's factory once
 (`PluginLibrary::query_factory` passed to `DrasiLibBuilder::with_query_factory`
 or `DrasiLib::register_query_factory`); an instance without a registered query
 factory refuses queries. The query plugin owns middleware selection
-(`drasi_continuous_query::default_middleware_registry()`). See the
+(`drasi_continuous_model_query::default_middleware_registry()`). See the
 [query plugin guide](continuous-models/query/README.md).
 
-**Durable state is graph-owned and stored through index providers.** Plugins do
+**Durable state is graph-owned and stored through state stores.** Plugins do
 not bring their own storage:
 
 - durable source admission: a source declaring `admission` publishes through a
@@ -56,9 +68,10 @@ not bring their own storage:
 - component state: sources and reactions keep their own resume or deduplication
   state with `HostServices::component_state`, committed atomically and, for a
   source with admission, together with an admitted event;
-- delivery progress: a reaction's delivery position is stored by the graph in the
-  query's index provider, atomically with the output it acknowledges;
-- query storage: a query names an index provider instance registered on its
+- delivery progress: the Host's delivery runner keeps its ledger in the
+  reaction's own bound store; transactional delivery commits its business
+  state with that ledger, not with a producer's independent transaction;
+- query storage: a query names a state store registered on its
   DrasiLib instance.
 
 ```mermaid
@@ -70,7 +83,7 @@ flowchart TD
     Plugin["Plugin library (static or dynamic)"]
     Query["Query plugin"]
     Engine["Core query evaluator"]
-    Providers["Secret store, identity and index provider resources"]
+    Resources["Secret store, identity provider and state store resources"]
 
     Application --> Host
     Application --> Graph
@@ -80,7 +93,7 @@ flowchart TD
     Graph -->|"Host proxy, bounded operations"| Plugin
     Graph -->|"Same continuous model contract"| Query
     Query --> Engine
-    Graph --> Providers
+    Graph --> Resources
 ```
 
 Graph processing runs in graph-owned tasks. A plugin's own I/O runtime does not
@@ -123,8 +136,8 @@ processing boundaries, including after rebinding. Snapshot replacement is
 declared per reaction input port and must match the handlers the reaction registers.
 
 Start with the [plugin SDK guide](plugin-sdk/README.md) and the guide for the
-component's type: [sources](sources/STANDARD.md),
-[bootstrap providers](bootstrap/STANDARD.md),
+component's role: [sources](sources/STANDARD.md),
+[bootstrap providers](bootstrap-providers/STANDARD.md),
 [continuous models](continuous-models/STANDARD.md) and
 [reactions](reactions/STANDARD.md). Network plugins share the
 [network contract and limits](network-common/NETWORK.md).
@@ -139,25 +152,29 @@ without a gap. The coordinator serves every subscriber of its source, and can
 also catch a returning subscriber up from the source's history. Delivery reaction factories use the `delivery_reaction` extension. An
 interface being available in the SDK does not mean every connector supports it.
 
-### Secret stores, identity providers and index providers
+### Secret stores, identity providers and state stores
 
 Plugins publish **provider factories** next to component factories
 (`PluginDefinition::with_providers`, `ProviderFactoryMetadata` with a
-`secretStore`, `identity` or `indexes` category). Secret stores and identity
-providers cross the `drasi_computation_plugin_providers_v1` extension (factory
+`ResourceRole`: `secretStore`, `identityProvider` or `stateStore`). Secret stores and identity
+providers cross the `drasi_plugin_providers` extension (factory
 list, pure `validate`, configuration-only `create`, and a provider handle with
 polled OPEN, concurrent REQUEST and CLOSE operations), so they load statically
-or dynamically. Index providers are linked in process only
-(`drasi_index_rocksdb::computation::plugin()`,
-`drasi_index_garnet::computation::plugin()`).
+or dynamically. State stores are linked in process only
+(`drasi_state_store_rocksdb::provider::plugin()`,
+`drasi_state_store_garnet::provider::plugin()`).
 
-The Host turns a provider into a resource of role `SecretStore`, `Identity` or
-`IndexBackend`, named by kind in `secretStore`, `identity` and `indexes`
+The Host turns each into a resource of purpose `SecretStore`, `Identity` or
+`StateStore`, named by kind in `secretStore`, `identityProvider` and `stateStore`
 recipes. An instance can have several named secret stores. Identity providers
 deliver username and password, token and certificate credentials at START and
 on demand (`HostServices::credentials`). Request and reply payloads are bounded
-named MessagePack defined per category (`plugin-abi/src/{secret_store,identity}.rs`).
-See [provider plugins](host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers).
+named MessagePack defined per resource role (`plugin-abi/src/{secret_store,identity}.rs`).
+`ProviderFactory`, `ProviderHandle` and related public type names, as well
+as the ABI `providers` extension, deliberately remain. Definitions declare
+`stateStores` and select one with `stateStore`; a store's purpose is
+`ResourcePurpose::StateStore`, state kept in it is `ResourcePurpose::State`.
+See [resource plugins](host-sdk/README.md#resource-plugins-secret-stores-identity-providers-and-state-stores).
 
 ## Loading
 
@@ -170,10 +187,10 @@ See [provider plugins](host-sdk/README.md#provider-plugins-secret-stores-identit
    metadata executes the library's code, so a metadata-only read is not a
    sandbox.
 3. The Host SDK reads the library's ABI marker and metadata and validates
-   family, target, versions and capability tables. A library of any other ABI
+   target, versions and capability tables. A library of any other ABI
    fails with an "unsupported plugin ABI" error; a malformed declaration is an
    error, never skipped.
-4. `PluginRegistry::register_computation_plugin` registers the component,
+4. `PluginRegistry::register_plugin` registers the component,
    bootstrap and provider factory proxies with their configuration schemas.
    Factories construct components when the graph needs them.
 5. The graph owns activation, processing, observations and cleanup. Libraries
@@ -186,22 +203,21 @@ See [directory loading](host-sdk/src/loader.rs),
 
 ### Entry points
 
-A plugin library exports `drasi_computation_plugin_metadata` and
-`drasi_computation_plugin_entry`, plus optional extensions negotiated
-separately: configuration, plugin information (`info_v1`: presentation and
+A plugin library exports `drasi_plugin_metadata` and
+`drasi_plugin_entry`, plus separate extension tables: configuration, plugin information (presentation and
 build provenance), providers, logging, management, activation credentials,
 recovery, position policy, bootstrap, bootstrap coordination, delivery reaction,
 batching, source schema, output reads, output follow and telemetry. Host
 services such as admission, component state and credentials are bound at
 construction (`ServiceBindings`). The [plugin ABI guide](plugin-abi/README.md)
-describes them. Use `export_computation_plugin!` rather than writing these by
+describes them. Use `export_plugin!` rather than writing these by
 hand.
 
-The optional `drasi_computation_plugin_info_v1` extension carries the plugin's
+The `drasi_plugin_info` extension carries the plugin's
 and its factories' display name, description and icon, and its build provenance
 (SDK and core versions, git commit, build time). Metadata-only scans read it
 without calling the entry; listings (`PluginKindEntry`,
-`PluginRegistry::computation_kinds`) include component, bootstrap and provider
+`PluginRegistry::kinds`) include component, bootstrap and resource
 kinds with their presentation.
 
 The telemetry extensions evolve through separate V1 to V4 exports: V3 adds
@@ -212,16 +228,19 @@ without changing earlier tables or persisted payloads.
 
 Package versions, component configuration versions and the binary interface
 version serve different purposes; do not substitute one for another. Every
-plugin declares `abi-family = "computation"` and its `abi-version` in
+plugin declares its published `name` and `abi-version` in
 `[package.metadata.drasi-plugin]`, and the export macro embeds the binary
-marker `drasi-computation-plugin-abi=<version>`. Publication and registry
-resolution use the declared family and the marker, never the package version.
+marker `drasi-plugin-abi=<version>`. Publication and registry
+resolution use the declared ABI and the marker, never the package version.
+Published metadata records `package` and `name`; OCI uses
+`io.drasi.plugin.name`. A role-named package may register only that role;
+a multi-role package such as `drasi-mock` carries no role in its name.
 
 | Host interface | Accepted plugin interface |
 |---|---|
 | Plugin ABI 0.1.0 | Same major and minor (0.1) while pre-1.0, matching target and wire version 1; rejected before any callback otherwise |
 | From version 1.0 of the ABI | Same major with an older or equal minor; tables grow only by appending fields |
-| Missing metadata, wrong target, other ABI family or unknown interface | Rejected; a compatible layout is never guessed |
+| Missing metadata, wrong target, other ABI or unknown interface | Rejected; a compatible layout is never guessed |
 
 The ABI stays at 0.1.0 until versioning needs managing. Advertised capabilities
 and extensions are validated separately and must match the implemented tables.
@@ -269,7 +288,7 @@ storage owners. A factory declares the services it needs once in
 | Service | What it provides | What it does not promise |
 |---|---|---|
 | Admission | Bounded publication through the outgoing journal, stable identity and uncertain outcomes | Arbitrary storage access or destination completion |
-| Component state | Durable component-scoped key-value state in the index provider, committed atomically, erased with the component | General shared storage |
+| Component state | Durable component-scoped key-value state in the state store, committed atomically, erased with the component | General shared storage |
 | Read-only source progress | The source's own port view of its subscribers' saved positions, and cancellation-safe subscriptions | Permission to advance another owner's progress |
 | Bootstrap | Query-owned providers, bounded snapshot polling and borrowed initialization-state requests | A second bootstrap executor, or partial snapshots treated as complete |
 | Source and bootstrap coordination | One source-owned initialization engine, query-scoped bootstrap handles and catch-up for returning subscribers | Application SQL access or a process-global registry |
@@ -282,6 +301,14 @@ storage owners. A factory declares the services it needs once in
 A transactional participant has no commit operation; the transaction owner
 commits or rolls back. The [plugin SDK guide](plugin-sdk/README.md#host-services)
 describes each service.
+
+Every current state store provides `indexedState` and `keyValueState`; a
+temporary store keeps both and loses only `persistence`. The Host adds
+`indexedState` requirements for `processing` and `keyValueState` for `state`,
+`source_progress`, `input_progress` and `delivery`. Resource handles built
+by hand must carry `drasi_lib::graph::state_store_claims(store.as_ref())`.
+The complete M1.h mapping, including declared queries and shared QoS, is in
+[capabilities](../docs/reference/capabilities.md#state-store-services-and-slot-requirements).
 
 ## Runtime model
 
@@ -325,11 +352,12 @@ never a no-op.
 - Failed initialization prevents start and still requires disposal. Failed,
   timed-out or cancelled cleanup keeps the owner and its unfinished work for
   retry and blocks conflicting restart or replacement.
-- Stop settles activation work according to the delivery contract; neither stop
-  nor dispose deletes persistent data. Committed-progress readers become not
+- Stop settles activation work according to the delivery contract; a preserving
+  dispose does not delete persistent data. Committed-progress readers become not
   ready during graceful cleanup.
 - Destructive removal runs stop, then dispose with `DisposeReason::Removal` and
-  `StateIntent::Erase`, only for components declaring `erases_owned_state`.
+  `StateIntent::Erase`, for every component. `erases_owned_state` declares
+  external state the plugin erases; it is not permission to remove a component.
   Erasure must be idempotent because a failed dispose is retried with the same
   reason and intent. Shutdown and initialization-failure disposal preserve
   state.
@@ -352,11 +380,11 @@ before replacement.
 
 ## Logging and tracing
 
-Plugins log through the `log` facade. `export_computation_plugin!` exports the
+Plugins log through the `log` facade. `export_plugin!` exports the
 logging extension (`abi::logging`): right after loading, the Host hands the
 library a forwarding callback with its current level, and the library returns
 a table whose `set_max_level` changes that level later.
-`drasi_host_sdk::computation::set_max_log_level` applies a new level to the
+`drasi_host_sdk::plugins::set_max_log_level` applies a new level to the
 Host's facade and every loaded library; statically linked plugins share the
 Host's facade. No plugin may replace the embedding application's global logging
 configuration. Spans and metrics use the telemetry extensions described in the
@@ -375,15 +403,14 @@ crate-type = ["lib", "cdylib"]
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-family = "computation"
 abi-version = "0.1.0"
-kind = "example"
+name = "example"
 ```
 
 Implement `PluginComponent` and the processing trait, then a
 configuration-only `Factory`. Register factories, schemas and providers in a
 `PluginDefinition` returned by a public `plugin()` function, and export it with
-`export_computation_plugin!` behind `#[cfg(feature = "dynamic-plugin")]` so a
+`export_plugin!` behind `#[cfg(feature = "dynamic-plugin")]` so a
 static build has no duplicate symbols. The [counter source](sources/counter/src/lib.rs)
 and the [SSE reaction](reactions/sse/src/lib.rs) are small complete examples.
 Package names follow the type folder (`drasi-source-<x>`,

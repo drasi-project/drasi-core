@@ -1,6 +1,6 @@
 # MySQL stored-procedure reaction: configuration and management
 
-Implementation `drasi.mysql/storedproc`, version `1`, configuration version
+Implementation `drasi.reaction/mysql-storedproc`, version `1`, configuration version
 `1`. The configuration is one flat camelCase object; unknown fields are
 rejected. The factory publishes every field with its default through its
 configuration schema (`Factory::configuration`). See [DESIGN.md](DESIGN.md) for the delivery model.

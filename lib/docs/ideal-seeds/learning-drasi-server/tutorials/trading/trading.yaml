@@ -20,12 +20,12 @@
 #   native-postgres settings are written out from the recipe here.
 # Note: price-feed-bootstrap's `settings` is the recipe's bootstrapProvider without `kind`, as native-postgres.rs
 #   builds it; the bundle's `source` and `stream` are graph-owned and dropped.
-# Note: native-postgres.rs pairs each source with drasi.postgres/shared-row-bootstrap (per-query snapshots beside a
-#   configured slot), which no longer exists. The paired drasi.postgres/coordinated-row-bootstrap takes a snapshot only
+# Note: this snapshot uses standalone snapshots rather than coordinated snapshots.
+#   The paired drasi.bootstrap-provider/postgres-coordinated-changes takes a snapshot only
 #   for a source with coordinatedSnapshot: true, which needs a managed slot, persistent: true and durable progress;
 #   with the recipe's external slots it would start every query with the live stream and no rows. The recipe's
 #   `bootstrapProvider: {kind: postgres}` asks for a table snapshot, so each source names a standalone
-#   drasi.postgres/snapshot with the source's connection, tables and keys. It is not gap-free: writes during startup
+#   drasi.bootstrap-provider/postgres-snapshot with the source's connection, tables and keys. It is not gap-free: writes during startup
 #   can be missed or repeated, and on a fresh database the slots (created before database/init.sql loads its rows)
 #   also replay those rows as inserts.
 # Note: password is a secret setting, so it reads ${secret:POSTGRES_PASSWORD}; the recipe's environment reference and
@@ -35,7 +35,7 @@
 #   native-postgres.rs (postgres_literals, then persistent: false); `publication` is the recipe's publicationName.
 # Note: dropped Drasi Server's generated plumbing: postgres-query-results (query-results outlet), the query-results
 #   catalog, the postgres-configuration store (its values become ${env:} references), and the per-query
-#   sourceProgress and per-source consumerProgress resources; query-indexes (memoryIndexes) becomes `storage: memory`.
+#   sourceProgress and per-source consumerProgress resources; query-indexes (memoryIndexes) becomes `stateStore: memory`.
 # Note: data connections have capacity 32 and bootstrap connections 8, as in the bundle.
 # Note: query text is queries.ts's template literal without its leading newline and 4-space indent (trailing
 #   spaces kept); descriptions come from queries.ts (the exporter drops them). The queries use Cypher, outboxCapacity 1000
@@ -54,12 +54,12 @@ version: 1
 instance:
   id: trading-server
 defaults:
-  storage: memory
+  stateStore: memory
   pipeCapacity: 32
   bootstrapPipeCapacity: 8
 sources:
   price-feed:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     bootstrap:
       provider: price-feed-bootstrap
     config:
@@ -67,7 +67,7 @@ sources:
       port: ${env:DRASI_HTTP_PRICE_FEED_PORT}
       timeoutMs: 10000
   postgres-stocks:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: postgres-stocks-bootstrap
     config:
@@ -93,7 +93,7 @@ sources:
       ioTimeoutMs: 10000
       feedbackIntervalMs: 1000
   postgres-broker:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: postgres-broker-bootstrap
     config:
@@ -118,7 +118,7 @@ sources:
       feedbackIntervalMs: 1000
 bootstrapProviders:
   price-feed-bootstrap:
-    kind: drasi.network/http-bootstrap
+    kind: drasi.bootstrap-provider/http
     config:
       settings:
         endpoints:
@@ -140,7 +140,7 @@ bootstrapProviders:
         maxRetries: 2
         retryDelayMs: 100
   postgres-stocks-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
     config:
       host: 127.0.0.1
       port: ${env:POSTGRES_PORT}
@@ -154,7 +154,7 @@ bootstrapProviders:
       - {table: portfolio, keyColumns: [id]}
       - {table: watchlist, keyColumns: [id]}
   postgres-broker-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
     config:
       host: 127.0.0.1
       port: ${env:POSTGRES_PORT}
@@ -167,7 +167,7 @@ bootstrapProviders:
       - {table: limit_orders, keyColumns: [id]}
 continuousModels:
   watchlist-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Real-time watchlist with prices from three-way join
     inputs: [postgres-stocks, price-feed]
     config:
@@ -190,7 +190,7 @@ continuousModels:
         - {label: stock_prices, property: symbol}
       outboxCapacity: 1000
   portfolio-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Portfolio positions with real-time P&L calculations
     inputs: [postgres-stocks, price-feed]
     config:
@@ -223,7 +223,7 @@ continuousModels:
       - *has_price
       outboxCapacity: 1000
   top-gainers-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Stocks with positive price change
     inputs: [postgres-stocks, price-feed]
     config:
@@ -238,7 +238,7 @@ continuousModels:
       joins: [*has_price]
       outboxCapacity: 1000
   top-losers-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Stocks with negative price change
     inputs: [postgres-stocks, price-feed]
     config:
@@ -253,7 +253,7 @@ continuousModels:
       joins: [*has_price]
       outboxCapacity: 1000
   high-volume-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Stocks with high trading volume
     inputs: [postgres-stocks, price-feed]
     config:
@@ -268,7 +268,7 @@ continuousModels:
       joins: [*has_price]
       outboxCapacity: 1000
   price-ticker-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Simple price feed for scrolling ticker
     inputs: [price-feed]
     config:
@@ -280,7 +280,7 @@ continuousModels:
                ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
       outboxCapacity: 1000
   sector-performance-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Real-time sector aggregations
     inputs: [postgres-stocks, price-feed]
     config:
@@ -295,7 +295,7 @@ continuousModels:
       joins: [*has_price]
       outboxCapacity: 1000
   portfolio-summary-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Real-time portfolio summary statistics
     inputs: [postgres-stocks, price-feed]
     config:
@@ -315,7 +315,7 @@ continuousModels:
       joins: [*owns_stock, *has_price]
       outboxCapacity: 1000
   active-orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Limit orders with real-time price comparison
     inputs: [postgres-broker, price-feed]
     config:
@@ -338,7 +338,7 @@ continuousModels:
         - {label: stock_prices, property: symbol}
       outboxCapacity: 1000
   stale-orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Pending orders past half their lifetime (drasi.trueFor demo)
     inputs: [postgres-broker]
     config:
@@ -358,7 +358,7 @@ continuousModels:
                'Order pending past halfway to expiry' AS alertMessage
       outboxCapacity: 1000
   expiring-orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: Orders that expired (drasi.trueFor demo)
     inputs: [postgres-broker]
     config:
@@ -379,7 +379,7 @@ continuousModels:
       outboxCapacity: 1000
 reactions:
   sse-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs:
     - watchlist-query
     - portfolio-query

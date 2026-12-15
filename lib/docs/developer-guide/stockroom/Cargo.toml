@@ -10,12 +10,12 @@ publish = false
 normalize = ["dep:drasi-middleware"]
 plugins = [
     "dep:drasi-plugin-sdk", "dep:drasi-source-postgres",
-    "dep:drasi-bootstrap-postgres", "dep:drasi-reaction-http", "dep:futures",
+    "dep:drasi-bootstrap-provider-postgres", "dep:drasi-reaction-http", "dep:futures",
 ]
 callbacks = []
 persistence = [
-    "dep:drasi-index-rocksdb", "dep:drasi-source-sqlite",
-    "dep:drasi-bootstrap-sqlite", "dep:reqwest", "drasi-plugin-sdk?/indexes",
+    "dep:drasi-state-store-rocksdb", "dep:drasi-source-sqlite",
+    "dep:drasi-bootstrap-provider-sqlite", "dep:reqwest", "drasi-plugin-sdk?/state-stores",
 ]
 management = ["dep:drasi-config-store-redb"]
 
@@ -30,16 +30,16 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 drasi-core = { path = "../drasi-core/core" }
 drasi-lib = { path = "../drasi-core/lib" }
 drasi-host-sdk = { path = "../drasi-core/components/host-sdk" }
-drasi-continuous-query = { path = "../drasi-core/components/continuous-models/query" }
+drasi-continuous-model-query = { path = "../drasi-core/components/continuous-models/query" }
 drasi-middleware = { path = "../drasi-core/middleware", features = ["parse_json", "promote"], optional = true }
-drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb", optional = true }
+drasi-state-store-rocksdb = { path = "../drasi-core/components/state-stores/rocksdb", optional = true }
 drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite", optional = true }
-drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrap/sqlite", optional = true }
+drasi-bootstrap-provider-sqlite = { path = "../drasi-core/components/bootstrap-providers/sqlite", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json"], optional = true }
 drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb", optional = true }
 drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk", optional = true }
 drasi-source-postgres = { path = "../drasi-core/components/sources/postgres", optional = true }
-drasi-bootstrap-postgres = { path = "../drasi-core/components/bootstrap/postgres", optional = true }
+drasi-bootstrap-provider-postgres = { path = "../drasi-core/components/bootstrap-providers/postgres", optional = true }
 drasi-reaction-http = { path = "../drasi-core/components/reactions/http", optional = true }
 futures = { version = "0.3", optional = true }
 
@@ -48,8 +48,8 @@ bytes = "1"
 drasi-contracts = { path = "../drasi-core/components/contracts" }
 # Lifecycle contexts for tests that drive a component directly.
 drasi-lib = { path = "../drasi-core/lib", features = ["test-support"] }
-# The conformance kit (`drasi_plugin_sdk::testing`) and index provider factories.
-drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk", features = ["test-support", "indexes"] }
+# The conformance kit (`drasi_plugin_sdk::testing`) and state store factories.
+drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk", features = ["test-support", "state-stores"] }
 drasi-secret-store-file = { path = "../drasi-core/components/secret_stores/file" }
 tempfile = "3.8"
 tokio = { version = "1", features = ["rt-multi-thread"] }

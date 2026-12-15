@@ -555,6 +555,128 @@ fn delivery_tracking_and_journals_require_a_storage_service_of_their_store() {
     );
 }
 
+#[test]
+fn a_declared_query_checks_its_process_local_and_custom_store_claims() {
+    let host = HostFacts::new();
+    let mut desired = compiled("version: 1\n", &host).unwrap();
+    let factory = g::test_query_factory();
+    let id = g::ComponentId::generate();
+    let resource = g::ResourceId::try_new("query-store").unwrap();
+    let mut specification = factory
+        .specification_from_config(
+            id,
+            g::ConfigurationValue::Literal(serde_json::json!({
+                "query": "MATCH (n) RETURN n",
+                "stream": "out"
+            })),
+        )
+        .unwrap();
+    specification
+        .dependencies
+        .insert("indexes".into(), vec![resource.clone()]);
+    desired.topology.components.push(g::DesiredComponent {
+        name: crate::ComponentName::try_new("declared").unwrap(),
+        descriptor: specification.descriptor.clone(),
+        role: g::ComponentRole::ContinuousModel,
+        completion: None,
+        streams: Default::default(),
+        lifecycle: Default::default(),
+        input_merge: Default::default(),
+        construction: g::ComponentConstruction::Factory(specification),
+    });
+    let mut factories = factories();
+    factories.register(factory).unwrap();
+    let providers = providers();
+    let valid = [(resource.clone(), drasi_contracts::state_services().to_vec())]
+        .into_iter()
+        .collect();
+    let invalid = [(
+        resource.clone(),
+        vec![Claim::component(Capability::KeyValueState)],
+    )]
+    .into_iter()
+    .collect();
+    for entry in [
+        None,
+        Some(g::ResourceEntry::custom("test.integration/store", serde_json::json!({})).unwrap()),
+    ] {
+        desired.topology.resource_configurations = entry
+            .into_iter()
+            .map(|entry| (resource.clone(), entry))
+            .collect();
+        check_configuration(&desired, &CheckContext::new(&factories, &providers, &host)).unwrap();
+        let context = CheckContext::new(&factories, &providers, &host).with_resources(&valid);
+        check_configuration(&desired, &context).unwrap();
+
+        let context = CheckContext::new(&factories, &providers, &host).with_resources(&invalid);
+        let error = check_configuration(&desired, &context).unwrap_err();
+        let issue = error
+            .at("continuousModels.declared.stateStore")
+            .unwrap_or_else(|| panic!("{error}"));
+        assert!(
+            issue
+                .message
+                .contains("requires `indexedState` of its `indexes`"),
+            "{error}"
+        );
+        assert!(issue.message.contains("[M1.h]"), "{error}");
+
+        if desired
+            .topology
+            .resource_configurations
+            .contains_key(&resource)
+        {
+            let mut changed = desired.clone();
+            changed.topology.resource_configurations.insert(
+                resource.clone(),
+                g::ResourceEntry::custom(
+                    "test.integration/store",
+                    serde_json::json!({"revision": 2}),
+                )
+                .unwrap(),
+            );
+            // The old handle cannot describe a replacement recipe.
+            let context = CheckContext::new(&factories, &providers, &host)
+                .with_current(&desired)
+                .with_resources(&invalid);
+            check_configuration(&changed, &context).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_shared_storage_group_checks_its_registered_store_claims() {
+    let resource = g::ResourceId::try_new("shared-group").unwrap();
+    let mut desired = compiled("version: 1\n", &HostFacts::new()).unwrap();
+    desired.topology.resource_configurations.insert(
+        resource,
+        g::ResourceEntry::SharedStorage {
+            provider: "shared".into(),
+            component: g::ComponentId::generate(),
+        },
+    );
+    let factories = factories();
+    let providers = providers();
+    let host = HostFacts::new()
+        .with_application_store("shared", vec![Claim::component(Capability::KeyValueState)]);
+    let error = check_configuration(&desired, &CheckContext::new(&factories, &providers, &host))
+        .unwrap_err();
+    let issue = error
+        .at("resources.shared-group")
+        .unwrap_or_else(|| panic!("{error}"));
+    assert!(
+        issue
+            .message
+            .contains("shared storage requires `indexedState`"),
+        "{error}"
+    );
+    assert!(issue.message.contains("[M1.h]"), "{error}");
+
+    let host = HostFacts::new()
+        .with_application_store("shared", drasi_contracts::state_services().to_vec());
+    check_configuration(&desired, &CheckContext::new(&factories, &providers, &host)).unwrap();
+}
+
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {

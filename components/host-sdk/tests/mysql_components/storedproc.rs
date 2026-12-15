@@ -25,7 +25,7 @@ pub(crate) fn delivery_options() -> DeliveryOptions {
 }
 
 fn rocks(path: &Path) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
+    Ok(Arc::new(drasi_state_store_rocksdb::testing::provider(path)))
 }
 
 /// Declares the graph-owned delivery resource every subscriber reaction needs.

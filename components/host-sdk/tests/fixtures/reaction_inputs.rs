@@ -75,7 +75,7 @@ pub async fn test_identity(
     configuration: Value,
 ) -> Result<std::sync::Arc<drasi_host_sdk::plugins::IdentityResource>> {
     use drasi_host_sdk::plugins::{IdentityResource, PluginLibrary};
-    let plugin = PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_identity_provider_test_fixture::plugin()?)?;
     let factory = &plugin.provider_factories()[0];
     let provider = factory
         .create(drasi_plugin_sdk::ProviderCreateRequest {

@@ -12,7 +12,7 @@ mod middleware;
 
 pub(crate) fn bootstrap_library() -> PathBuf {
     library().with_file_name(format!(
-        "{}drasi_bootstrap_sqlite{}",
+        "{}drasi_bootstrap_provider_sqlite{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ))

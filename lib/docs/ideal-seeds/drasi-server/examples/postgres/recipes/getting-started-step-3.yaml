@@ -6,7 +6,7 @@ instance:
   id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
 sources:
   my-postgres:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: my-postgres-bootstrap
     config:
@@ -24,10 +24,10 @@ sources:
         keyColumns: [MessageId]
 bootstrapProviders:
   my-postgres-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
 continuousModels:
   all-messages:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [my-postgres]
     config:
       query: |
@@ -36,7 +36,7 @@ continuousModels:
       language: gql
 reactions:
   log-reaction:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-messages]
     config:
       routes: {}

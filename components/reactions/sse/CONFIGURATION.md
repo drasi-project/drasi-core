@@ -1,6 +1,6 @@
 # SSE reaction: configuration and management
 
-Implementation `drasi.network/sse-reaction`, version `1`, configuration version
+Implementation `drasi.reaction/sse`, version `1`, configuration version
 `1`. For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh

@@ -22,15 +22,15 @@ use drasi_core::{
     query::QueryBuilder,
 };
 use drasi_functions_cypher::CypherFunctionSet;
-use drasi_index_garnet::{
+use drasi_query_cypher::CypherParser;
+use drasi_state_store_garnet::{
     element_index::GarnetElementIndex, result_index::GarnetResultIndex, GarnetSessionControl,
     GarnetSessionState,
 };
-use drasi_index_rocksdb::{
+use drasi_state_store_rocksdb::{
     element_index::RocksDbElementIndex, open_unified_db, result_index::RocksDbResultIndex,
     RocksDbMemoryBudget, RocksDbSessionControl, RocksDbSessionState, RocksIndexOptions,
 };
-use drasi_query_cypher::CypherParser;
 
 use test_run::{IndexType, TestRunArgs, TestRunConfig, TestRunResult};
 

@@ -10,7 +10,7 @@
 //! supports managed updates, and drops its managed slots on erasing removal.
 //! The factories are [`PostgresTransactionsFactory`] and
 //! [`PostgresChangesFactory`]; their paired bootstrap providers live in
-//! `drasi-bootstrap-postgres` and are opened by the source's coordinator
+//! `drasi-bootstrap-provider-postgres` and are opened by the source's coordinator
 //! ([`bootstrap`]).
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.

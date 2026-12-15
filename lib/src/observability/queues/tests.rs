@@ -211,7 +211,7 @@ async fn paged_retained_reconstruction_restores_current_depth_not_historical_cou
     use drasi_core::{graph::StateStore, interface::OutboxPageLimits};
     let directory = tempfile::TempDir::new().unwrap();
     let open = || async {
-        let provider = drasi_index_rocksdb::testing::provider(directory.path());
+        let provider = drasi_state_store_rocksdb::testing::provider(directory.path());
         let indexes = provider
             .create_indexes(
                 "graph",

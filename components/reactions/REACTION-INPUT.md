@@ -136,15 +136,15 @@ element is a no-op.
 
 | Reaction | Input handling | Delivery |
 |---|---|---|
-| `drasi.standard/capture` | Writes the complete envelope frame; needs no decoding | `Handled` after write and flush |
-| `drasi.network/http-reaction` | One request per ordered change (or one `{"batch":[…]}` request per output) | `Handled` after every request returns a configured success status (`202` is not success by default) or is deliberately skipped |
-| `drasi.network/http-delivery` | One batch-confirming request per delivery batch | Delivery reaction (`External`): completes only on an exact `200` echoing the batch identity |
-| `drasi.network/grpc-reaction` | One `ChangeService.ProcessChanges` item per ordered change, batched per output and rendered metadata | `Handled` after an exact acknowledgement |
-| `drasi.network/grpc-delivery` | One `ChangeService.ProcessChanges` request per operation, carrying the operation's delivery ID | Delivery reaction (`External`): each operation completes on an exact acknowledgement; only the one in flight at a failure can repeat |
-| `drasi.network/sse-reaction` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
-| `drasi.standard/log` | One line per change (template, `json` or `compact` format), optionally under a header line | `Handled` after the records are emitted (`log`) or written and flushed (`stdout`/`stderr`) |
-| `drasi.postgres/storedproc`, `drasi.mysql/storedproc`, `drasi.mssql/storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |
-| `drasi.bridge/reaction` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
+| `drasi.reaction/capture` | Writes the complete envelope frame; needs no decoding | `Handled` after write and flush |
+| `drasi.reaction/http` | One request per ordered change (or one `{"batch":[…]}` request per output) | `Handled` after every request returns a configured success status (`202` is not success by default) or is deliberately skipped |
+| `drasi.reaction/http-delivery` | One batch-confirming request per delivery batch | Delivery reaction (`External`): completes only on an exact `200` echoing the batch identity |
+| `drasi.reaction/grpc` | One `ChangeService.ProcessChanges` item per ordered change, batched per output and rendered metadata | `Handled` after an exact acknowledgement |
+| `drasi.reaction/grpc-delivery` | One `ChangeService.ProcessChanges` request per operation, carrying the operation's delivery ID | Delivery reaction (`External`): each operation completes on an exact acknowledgement; only the one in flight at a failure can repeat |
+| `drasi.reaction/sse` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
+| `drasi.reaction/log` | One line per change (template, `json` or `compact` format), optionally under a header line | `Handled` after the records are emitted (`log`) or written and flushed (`stdout`/`stderr`) |
+| `drasi.reaction/postgres-storedproc`, `drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |
+| `drasi.reaction/bridge` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
 
 PostgreSQL and MySQL live qualification against the new shapes is pending final
 qualification. SQL Server is compile- and unit-tested only; its live

@@ -1042,7 +1042,7 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
     match case.kind {
         Kind::Postgres => (
             drasi_source_postgres::POSTGRES_TRANSACTIONS,
-            drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+            drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"postgres","user":"postgres",
                 "sslMode":"disable","tables":["items"],"slotOwnership":"managed",
@@ -1054,7 +1054,7 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
         ),
         Kind::MySql => (
             drasi_source_mysql::MYSQL_TRANSACTIONS,
-            drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP,
+            drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"test","user":"root",
                 "sslMode":"disable","serverId":812,"heartbeatIntervalMs":100,
@@ -1066,7 +1066,7 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
         ),
         Kind::Sqlite => (
             drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS,
-            drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
+            drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
             json!({
                 "stream":STREAM,"path":case.file,"tables":["items"],"tableKeys":[],
                 "maxTransactionChanges":64,"maxTransactionBytes":1048576,
@@ -1136,9 +1136,9 @@ impl Graph {
 async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     let (source_name, bootstrap_name, configuration) = source_configuration(case);
     let (source_library, bootstrap_library) = match case.kind {
-        Kind::Postgres => ("source_postgres", "bootstrap_postgres"),
-        Kind::MySql => ("source_mysql", "bootstrap_mysql"),
-        Kind::Sqlite => ("source_sqlite", "bootstrap_sqlite"),
+        Kind::Postgres => ("source_postgres", "bootstrap_provider_postgres"),
+        Kind::MySql => ("source_mysql", "bootstrap_provider_mysql"),
+        Kind::Sqlite => ("source_sqlite", "bootstrap_provider_sqlite"),
     };
     let source_plugin = load(source_library)?;
     let bootstrap_plugin = load(bootstrap_library)?;
@@ -1213,7 +1213,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         provider.specification_from_config(id("provider"), json!({}).into())?;
 
     let rocks: Arc<dyn StateStore> =
-        Arc::new(drasi_index_rocksdb::testing::provider(&case.indexes));
+        Arc::new(drasi_state_store_rocksdb::testing::provider(&case.indexes));
     let indexes: Arc<dyn StateStore> = match &faults {
         Some(faults) => Arc::new(FaultIndexes {
             inner: rocks,
@@ -1298,9 +1298,10 @@ fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
     if let Some(factory) = FACTORY.get() {
         return Ok(factory.clone());
     }
-    let factory =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
-            .query_factory()?;
+    let factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?
+    .query_factory()?;
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 

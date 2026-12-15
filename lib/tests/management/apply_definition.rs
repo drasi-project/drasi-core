@@ -267,7 +267,7 @@ async fn keepers(yaml: &str) -> anyhow::Result<Keepers> {
         .with_management_resources(Arc::new(Unprotected(definition::host_resources())))
         .with_state_store(
             "main",
-            Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
+            Arc::new(drasi_state_store_rocksdb::testing::provider(store.path())),
         )
         .with_definition_yaml(yaml)
         .build()

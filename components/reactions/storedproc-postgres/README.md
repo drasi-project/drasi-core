@@ -1,7 +1,7 @@
 # PostgreSQL stored-procedure reaction
 
 `drasi-reaction-storedproc-postgres` exports one
-ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
+ComputationGraph factory, `drasi.reaction/postgres-storedproc` (implementation `1`,
 configuration version `1`, plugin ABI 0.1, delivery-reaction extension). Its `in` port
 accepts standard graph-change envelopes from any source, continuous model or query
 ([reaction input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
@@ -46,7 +46,7 @@ cargo test -p drasi-reaction-storedproc-postgres
 # the shared protocol table, commit classification and lost-COMMIT cases:
 cargo test -p drasi-reaction-storedproc-postgres --test live -- --ignored --test-threads=1
 cargo build --locked --features dynamic-plugin -p drasi-source-postgres \
-  -p drasi-bootstrap-postgres -p drasi-reaction-storedproc-postgres
+  -p drasi-bootstrap-provider-postgres -p drasi-reaction-storedproc-postgres
 # copy the three libraries into target/debug/plugins/, then:
 cargo test --locked -p drasi-source-postgres --test live_transactions -- --ignored \
   --test-threads=1 storedproc

@@ -6,8 +6,8 @@ factories, each at implementation and configuration version `1`:
 
 | Factory | Output |
 |---|---|
-| `drasi.postgres/transactions` | Whole committed transactions, for any number of atomic persistent subscribers |
-| `drasi.postgres/changes` | One envelope per row change, for any number of memory or persistent subscribers |
+| `drasi.source/postgres-transactions` | Whole committed transactions, for any number of atomic persistent subscribers |
+| `drasi.source/postgres-changes` | One envelope per row change, for any number of memory or persistent subscribers |
 
 Subscribers subscribe, stop, return and unsubscribe while the source streams;
 none of these restarts the walsender or affects the other subscribers. With
@@ -43,7 +43,7 @@ it with the `out` port's stream; a host building the configuration by hand
 supplies it, as here.
 
 Initial data comes from the paired providers in
-[`drasi-bootstrap-postgres`](../../bootstrap/postgres), which
+[`drasi-bootstrap-provider-postgres`](../../bootstrap-providers/postgres), which
 take the same settings.
 
 ## Qualification

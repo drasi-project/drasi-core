@@ -14,8 +14,8 @@ use std::sync::{
 };
 
 pub(super) struct SplitOutputProvider {
-    indexes: Arc<RocksDbGraphIndexProvider>,
-    output: Arc<RocksDbGraphIndexProvider>,
+    indexes: Arc<RocksDbGraphStateStore>,
+    output: Arc<RocksDbGraphStateStore>,
     failure: Arc<AtomicBool>,
     exit: Arc<AtomicU8>,
     checkpoints: Mutex<Option<Weak<dyn CheckpointStore>>>,
@@ -40,10 +40,7 @@ impl SplitOutputProvider {
 
     pub(super) fn storage_providers(
         &self,
-    ) -> (
-        Arc<RocksDbGraphIndexProvider>,
-        Arc<RocksDbGraphIndexProvider>,
-    ) {
+    ) -> (Arc<RocksDbGraphStateStore>, Arc<RocksDbGraphStateStore>) {
         (self.indexes.clone(), self.output.clone())
     }
 

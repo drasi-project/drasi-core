@@ -82,7 +82,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
     FACTORY
         .get_or_init(|| {
             PluginLibrary::from_definition(
-                drasi_continuous_query::plugin().expect("query plugin definition"),
+                drasi_continuous_model_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
             .query_factory()

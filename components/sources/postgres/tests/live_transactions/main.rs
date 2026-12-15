@@ -16,14 +16,14 @@ use anyhow::{Context, Result};
 use direct::DirectSource;
 use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::PluginLibrary;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{
     graph::*,
     workers::{join_owned_worker, spawn_owned_scoped_worker, WorkerCompletion},
 };
 use drasi_source_postgres::{PostgresTransactionConfig, TlsMode};
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use shared_tests::databases::{
     postgres, ContainerPort, DatabaseContainer, ImageExt, POSTGRES_PASSWORD,
 };
@@ -297,7 +297,7 @@ fn paired_provider(
     scope: drasi_plugin_sdk::wire::Scope,
     owner: Arc<QuerySourceProgress>,
 ) -> Result<Arc<drasi_host_sdk::plugins::PluginBootstrapProxy>> {
-    use drasi_bootstrap_postgres as bootstrap_plugin;
+    use drasi_bootstrap_provider_postgres as bootstrap_plugin;
     use drasi_host_sdk::plugins::PluginSourceBootstrapProgress;
     let source = ComponentId::try_new(source.into())?;
     let (implementation, extra) = match bootstrap.metadata().implementation.name.as_ref() {
@@ -369,7 +369,7 @@ fn progress() -> Arc<QuerySourceProgress> {
 }
 /// The query plugin's query factory.
 pub(crate) fn plugin_query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()
+    PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?.query_factory()
 }
 
 /// A continuous query built from the query plugin's indexed query factory.
@@ -433,13 +433,13 @@ impl PluginQuery {
         &self,
         provider: &Arc<dyn StateStore>,
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
-        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?;
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_continuous_query::QUERY_INDEXED
+                    == drasi_continuous_model_query::QUERY_INDEXED
             })
             .context("indexed query factory")?;
         let mut configuration = serde_json::json!({
@@ -635,7 +635,7 @@ impl QueryResults {
 }
 
 fn rocksdb(path: &Path) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
+    Ok(Arc::new(RocksDbGraphStateStore::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -1001,7 +1001,7 @@ fn paired_node(
     Arc<drasi_host_sdk::plugins::PluginBootstrapNodeFactory>,
     EdgeDefinition,
 )> {
-    let bootstrap = PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?;
+    let bootstrap = PluginLibrary::from_definition(drasi_bootstrap_provider_postgres::plugin()?)?;
     let factory = bootstrap
         .bootstrap_factories()
         .iter()
@@ -1196,7 +1196,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     factory,
                 );
             let (specification, node, edge) = paired_node(
-                drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+                drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
                 &component_id(77),
             )?;
             graph

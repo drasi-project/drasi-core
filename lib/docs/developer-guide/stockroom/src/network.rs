@@ -44,7 +44,7 @@ pub(super) fn connect(
     for (package, implementation, name, id, configuration) in [
         (
             "drasi_source_http",
-            "drasi.network/http-source",
+            "drasi.source/http",
             "inventory",
             component_id(758),
             serde_json::json!({
@@ -55,7 +55,7 @@ pub(super) fn connect(
         ),
         (
             "drasi_reaction_sse",
-            "drasi.network/sse-reaction",
+            "drasi.reaction/sse",
             "notifications",
             component_id(765),
             serde_json::json!({
@@ -84,11 +84,7 @@ pub(super) async fn add_webhook(
     directory: &Path,
     url: &str,
 ) -> anyhow::Result<()> {
-    let factory = load_factory(
-        directory,
-        "drasi_reaction_http",
-        "drasi.network/http-reaction",
-    )?;
+    let factory = load_factory(directory, "drasi_reaction_http", "drasi.reaction/http")?;
     let query_id = core
         .component_by_name(&ComponentName::try_new("low-stock")?)?
         .id()

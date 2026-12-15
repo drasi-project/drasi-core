@@ -7,9 +7,9 @@ when the store opens, and kept in memory. What it is is in the
 
 ## Kinds
 
-| Kind | Implementation | Configuration version | Category |
+| Kind | Implementation | Configuration version | Role |
 |---|---|---|---|
-| `drasi.file/secret-store` | `1` | `1` | secret store |
+| `drasi.secret-store/file` | `1` | `1` | secret store |
 
 ## Fields
 
@@ -35,12 +35,12 @@ Changes to the file take effect when the store is built again.
 
 ```yaml
 secretStores:
-  vault: {kind: drasi.file/secret-store, config: {path: ./secrets.json}}
+  vault: {kind: drasi.secret-store/file, config: {path: ./secrets.json}}
 sources:
-  orders: {kind: drasi.sqlite/changes, config: {path: data/shop.db, tables: [orders]}}
+  orders: {kind: drasi.source/sqlite-changes, config: {path: data/shop.db, tables: [orders]}}
 reactions:
   notify:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [orders]
     config:
       baseUrl: https://hooks.example.com
@@ -57,4 +57,4 @@ reactions:
 
 | Kind | Provides | Requires | Most concurrent requests |
 |---|---|---|---|
-| `drasi.file/secret-store` | `secrets` | none | 16 |
+| `drasi.secret-store/file` | `secrets` | none | 16 |

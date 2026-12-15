@@ -14,7 +14,7 @@ To run the lab, and for how the parts work together, read the
 | [gpu-demo.yaml](gpu-demo.yaml) | The graph: the definition of the `gpu-demo` instance, with every component, its settings and its inputs. |
 | [crates/contracts](crates/contracts) | Package `gpu-contracts`: the domain types and their validation, the serving profiles, the starting scenarios, policy assessment and plan validation. |
 | [crates/simulator](crates/simulator) | Package `gpu-simulator`: the model of the fleet (plan application, policy enforcement, GPU reports), with no Drasi dependency. |
-| [crates/plugin](crates/plugin) | Package `gpu-lab`: the lab's one plugin, the continuous model `gpu.lab/telemetry-simulator`, on the Drasi plugin SDK. |
+| [crates/plugin](crates/plugin) | Package `gpu-lab`: the lab's one plugin, the continuous model `gpu-lab.continuous-model/telemetry-simulator`, on the Drasi plugin SDK. |
 | [crates/control](crates/control) | Package `gpu-control`: the control service's library (database operations, proposal evaluation, readiness). Its executable's source is [../embedded/control/main.rs](../embedded/control/main.rs). |
 | [migrations](migrations) | The database schema, triggers and publication (`0001_fleet.sql`) and the role grants (`0002_roles.sql`). |
 | [policies](policies) | The two Rego modules the definition embeds: `placement.rego` and `eligibility.rego`. |
@@ -28,16 +28,16 @@ settings, so any host that has the plugins can run it:
 
 | Kind | Plugin crate | Used for |
 |---|---|---|
-| `drasi.rocksdb/indexes` | `drasi-index-rocksdb`, which Drasi Server registers itself | The store `gpu-db-indexes`. |
-| `drasi.postgres/transactions` | `drasi-source-postgres` | The source `postgres`. |
-| `drasi.postgres/coordinated-bootstrap` | `drasi-bootstrap-postgres` | The bootstrap provider `postgres-bootstrap`. |
-| `drasi.standard/stateful-middleware` | `drasi-continuous-middleware` | The relay `tables`. |
-| `drasi.query/indexed` | `drasi-continuous-query` | 21 Continuous Queries. |
-| `drasi.standard/policy` | `drasi-continuous-policy` | `policy`. |
-| `drasi.standard/optimization` | `drasi-continuous-optimizer` | `solver` and `capacity-check`. |
-| `gpu.lab/telemetry-simulator` | `gpu-lab` (this directory) | `simulator`. |
-| `drasi.network/http-reaction` | `drasi-reaction-http` | `plan-proposals`. |
-| `drasi.network/sse-reaction` | `drasi-reaction-sse` | `gpu-demo-ui`. |
+| `drasi.state-store/rocksdb` | `drasi-state-store-rocksdb`, which Drasi Server registers itself | The store `gpu-db-indexes`. |
+| `drasi.source/postgres-transactions` | `drasi-source-postgres` | The source `postgres`. |
+| `drasi.bootstrap-provider/postgres-coordinated` | `drasi-bootstrap-provider-postgres` | The bootstrap provider `postgres-bootstrap`. |
+| `drasi.continuous-model/stateful-middleware` | `drasi-continuous-model-middleware` | The relay `tables`. |
+| `drasi.continuous-model/query` | `drasi-continuous-model-query` | 21 Continuous Queries. |
+| `drasi.continuous-model/policy` | `drasi-continuous-model-policy` | `policy`. |
+| `drasi.continuous-model/optimization` | `drasi-continuous-model-optimizer` | `solver` and `capacity-check`. |
+| `gpu-lab.continuous-model/telemetry-simulator` | `gpu-lab` (this directory) | `simulator`. |
+| `drasi.reaction/http` | `drasi-reaction-http` | `plan-proposals`. |
+| `drasi.reaction/sse` | `drasi-reaction-sse` | `gpu-demo-ui`. |
 
 The definition reads `PGHOST`, `PGPORT`, `REPLICATION_PASSWORD`, `GPU_STATE_DIR`,
 `PLAN_ENDPOINT`, `INTERNAL_TOKEN`, `GPU_SSE_HOST` and `GPU_SSE_PORT` from the
@@ -70,7 +70,7 @@ ignored unless you run them against a dedicated `gpu_demo_test` database.
 
 [crates/plugin](crates/plugin) is a standalone crate with its own lockfile,
 because it depends on Drasi Core's plugin SDK by path. It provides one factory,
-`gpu.lab/telemetry-simulator`, and builds two ways:
+`gpu-lab.continuous-model/telemetry-simulator`, and builds two ways:
 
 | Use | Build | Result |
 |---|---|---|

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/secrets-file`: a secret store that reads `NAME=value` lines
+//! `stockroom.secret-store/secrets-file`: a secret store that reads `NAME=value` lines
 //! from a file at every request.
 
 use async_trait::async_trait;
@@ -9,12 +9,12 @@ use drasi_plugin_sdk::contracts::{
     Capability, ChangeClass, Claim, ConfigurationRefusal, KindCapabilities,
 };
 use drasi_plugin_sdk::{
-    ProviderCategory, ProviderCreateRequest, ProviderError, ProviderFactoryMetadata, SecretStore,
+    ProviderCreateRequest, ProviderError, ProviderFactoryMetadata, ResourceRole, SecretStore,
     SecretStoreFactory, SecretValue,
 };
 use std::sync::Arc;
 
-pub(super) const SECRETS_FILE: &str = "stockroom/secrets-file";
+pub(super) const SECRETS_FILE: &str = "stockroom.secret-store/secrets-file";
 
 // ANCHOR: secrets-factory
 pub(crate) struct SecretsFileFactory;
@@ -32,7 +32,7 @@ impl SecretStoreFactory for SecretsFileFactory {
         .change(ChangeClass::Runtime)]);
         ProviderFactoryMetadata::new(
             drasi_plugin_sdk::implementation(SECRETS_FILE),
-            ProviderCategory::SecretStore,
+            ResourceRole::SecretStore,
             1,
             &schema,
         )

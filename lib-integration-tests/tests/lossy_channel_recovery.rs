@@ -88,7 +88,7 @@ impl Source for Restartable {
 }
 
 async fn indexes(root: &Path) -> Result<Arc<dyn StateStore>> {
-    let plugin = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_state_store_rocksdb::provider::plugin()?)?;
     let entry = plugin
         .state_stores()
         .first()

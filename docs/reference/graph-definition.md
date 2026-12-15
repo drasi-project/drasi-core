@@ -52,7 +52,7 @@ parameters: {}           # the parameters ${param:NAME} refers to
 instance: {}             # instance settings
 defaults: {}             # graph-wide defaults
 isolation: {}            # settings of isolation groups
-storage: {}              # named stores
+stateStores: {}          # named state stores
 secretStores: {}         # named secret stores
 identityProviders: {}    # named identity providers
 sources: {}              # role sections: maps keyed by component name
@@ -80,12 +80,12 @@ services: {}
 | Item | Rule | Refused with |
 |---|---|---|
 | Component name (the map key) | Non-empty, no whitespace or control characters. Unique across all five role sections | "invalid component name", "component `…` is also declared under …" |
-| Store, secret store and identity provider name | As a component name, and no `/`. Unique across the three provider sections. `memory` is reserved | "a store, secret store or identity provider name contains no `/`", "`memory` is reserved" |
+| State store, secret store and identity provider name | As a component name, and no `/`. Unique across the three resource sections. `memory` is reserved | "a store, secret store or identity provider name contains no `/`", "`memory` is reserved" |
 | Host-reserved names | When the program declares a host with `DrasiLibBuilder::with_host_owner`, names that begin with `<owner>.` belong to that host | "names beginning with `<owner>.` are reserved for the components host `<owner>` adds" |
-| `kind` | A registered factory kind, matched exactly; or `application` (the program supplies the component, see [Application components](#application-components)). There are no aliases | "kind `…` is not registered"; for a kind DrasiLib generates (`drasi.lib/query-scheduled-source`): "kind `…` is internal" |
+| `kind` | A registered factory kind, matched exactly; or `drasi.<role>/application` (the program supplies the component, see [Application components](#application-components)). There are no aliases | "kind `…` is not registered"; for a kind DrasiLib generates (`drasi.source/query-scheduled`): "kind `…` is internal" |
 | `version` | The factory's implementation version. Optional when the host registers one version of the kind; required when it registers several | "kind `…` has several registered versions (…); write `version`", "kind `…` has no registered version `…`" |
 
-Factory kinds have the form `drasi.<family>/<name>`; see the
+Factory kinds have the form `<publisher>.<role>/<name>`; see the
 [identifier grammar](../identifiers.md#factory-kinds). The kinds each plugin
 registers are in [`components/PLUGINS.md`](../../components/PLUGINS.md).
 
@@ -104,7 +104,7 @@ Each entry of `sources`, `bootstrapProviders`, `continuousModels`,
 | `inputs` | list | components with input ports | none |
 | `controlInputs` | list of names | all | none |
 | `bootstrap` | `inputs`, `none` or `{provider, pipe}` | components with a bootstrap input port | `inputs` |
-| `storage` | store name | components that keep state | `defaults.storage`, else `memory`; for a source with `admission`, its journal's store; for an `application` component without `delivery`, no store |
+| `stateStore` | store name | components that keep state | `defaults.stateStore`, else `memory`; for a source with `admission`, its journal's store; for an application component without `delivery`, no store |
 | `publication` | `atomic` or `nonAtomic` | components with indexed processing | `atomic` |
 | `identity` | identity provider name, or `none` | components that take credentials | `defaults.identity`, else none |
 | `admission` | map | sources that admit outside writes | none |
@@ -131,9 +131,9 @@ What each field means, and what is refused:
 - **`controlInputs`.** Components that may send this one control
   notifications, by name. Each must be declared in the definition; a
   component cannot be its own control input.
-- **`storage`.** The store the component's state is kept in. Refused on a
+- **`stateStore`.** The store the component's state is kept in. Refused on a
   kind that keeps no state ("kind `…` keeps no state"). A source with
-  `admission` and no `storage` keeps its own state in its journal's store.
+  `admission` and no `stateStore` keeps its own state in its journal's store.
   A component on a store that provides `persistence` requires stable
   component IDs; see [Capabilities](capabilities.md#scope-requirements).
 - **`publication`.** Whether output is published in the same commit as the
@@ -167,7 +167,7 @@ What each field means, and what is refused:
   [Isolation groups](#isolation-groups).
 
 A field that does not apply to a component is refused at the field, naming
-the reason, for example `delivery`: "kind `drasi.standard/log` has no
+the reason, for example `delivery`: "kind `drasi.reaction/log` has no
 delivery tracking", `snapshots`: "kind `…` reads no current output".
 
 The kind's factory may also declare dependency slots the definition binds:
@@ -224,7 +224,7 @@ or its last dotted segment, is refused at the key: "`…` selects no input of
 
 `pipe` says how one connection delivers. `kind` defaults to `bounded`; each
 kind takes only its own settings, and another is refused: "`…` does not
-apply to a … pipe". Settings outside `kind` and `storage` may take a
+apply to a … pipe". Settings outside `kind` and `stateStore` may take a
 [reference](#values-and-references).
 
 | Setting | `bounded` | `broadcast` | `retained` | `qos` | Default |
@@ -232,7 +232,7 @@ apply to a … pipe". Settings outside `kind` and `storage` may take a
 | `capacity` | yes | yes | required | required | `defaults.pipeCapacity` (32) for `bounded` and `broadcast`; at least 1 |
 | `maxBytes` | yes | | | | none: bounded by count only |
 | `lagPolicy` | | yes | | | `report` |
-| `storage` | | | required | required | |
+| `stateStore` | | | required | required | |
 | `retention` | | | yes | yes | `backpressure` |
 | `gapPolicy` | | | yes | yes | `strict` |
 | `maxEntryBytes` | | | | yes | 67108864 (64 MiB) |
@@ -326,7 +326,7 @@ naming it. The guide explains these relationships in
 - On a source, a provider supplies the starting state of the source's
   subscribers. A source has no inputs, so its `bootstrap` is absent or names
   a provider. A provider paired with its source (for example
-  `drasi.postgres/coordinated-changes-bootstrap`) is named on the source and
+  `drasi.bootstrap-provider/postgres-coordinated-changes`) is named on the source and
   takes no `config`; the source's subscribers leave `bootstrap` at `inputs`.
 - A provider that does not pair with what it serves is refused when the
   definition is matched, naming the mismatch.
@@ -343,9 +343,9 @@ retried after a lost reply is not added twice.
 ```yaml
 sources:
   orders-api:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     admission:
-      storage: main              # required
+      stateStore: main           # required
       capacity: 10000
       maxProducers: 64
       receiptsPerProducer: 128
@@ -354,7 +354,7 @@ sources:
 
 | Field | Default | Notes |
 |---|---|---|
-| `storage` | required | A declared store that provides `persistence`. A volatile store is refused |
+| `stateStore` | required | A declared store that provides `persistence` and `indexedState`. A volatile store is refused |
 | `capacity` | 10000 | At least 1 |
 | `maxProducers` | 64 | The writers the journal keeps sessions for |
 | `receiptsPerProducer` | 128 | The receipts kept per writer |
@@ -418,56 +418,57 @@ See
 ## Stores, secret stores and identity providers
 
 ```yaml
-storage:
+stateStores:
   main:
-    kind: drasi.rocksdb/indexes      # an index provider kind, `memory` or `application`
+    kind: drasi.state-store/rocksdb  # a state-store kind
     version: "1"                     # optional, as for a component
     description: Durable indexes.
     temporary: false
     config: {path: ./data/indexes}
   history:
-    kind: memory
+    kind: drasi.state-store/memory
     config: {enableArchive: true}
 secretStores:
   vault:
-    kind: drasi.file/secret-store
+    kind: drasi.secret-store/file
     config: {path: /run/secrets/drasi.json}
 identityProviders:
   db-login:
-    kind: drasi.test/identity
+    kind: drasi.identity-provider/test
     config: {}
     context: {tenant: shop}
 ```
 
 | Field | Entry | Type | Default | Notes |
 |---|---|---|---|---|
-| `kind` | all | string | required | A provider kind the host registers ([`with_provider_registry`](settings.md#builder-settings)), `application`, or for a store `memory` |
-| `version` | all | string | the single registered version | Refused on `application` and `memory` |
+| `kind` | all | string | required | A resource kind the host registers ([`with_provider_registry`](settings.md#builder-settings)), `drasi.<role>/application`, or for a store `drasi.state-store/memory` |
+| `version` | all | string | the single registered version | Refused on application and memory kinds |
 | `description` | all | string | none | |
-| `config` | all | map | `{}` | Validated by the provider's published schema. Refused on `application`. A secret store's `config` cannot read a secret from that store |
+| `config` | all | map | `{}` | Validated by the resource kind's published schema. Refused on application kinds. A secret store's `config` cannot read a secret from that store |
 | `temporary` | stores | boolean | `false` | A private, empty location removed at shutdown |
 | `context` | identity providers | map of strings | `{}` | Properties fixed by the operator; they override properties components supply |
 
 **Stores.**
 
 - `memory` always exists, needs no declaration and is volatile.
-- `kind: memory` declares a further memory store. Its one setting is
+- `kind: drasi.state-store/memory` declares a further memory store. Its one setting is
   `enableArchive` (default `false`): keep each element's history, which
   past-value query functions need. Any other setting is refused.
 - A store **provides `persistence`** when its committed data survives a
-  process restart; its provider's declaration says when it does
-  (`drasi.rocksdb/indexes` unless temporary, `drasi.garnet/indexes` when its
+  process restart; its kind's declaration says when it does
+  (`drasi.state-store/rocksdb` unless temporary, `drasi.state-store/garnet` when its
   configuration says the server keeps data across a restart). `memory`, a
   temporary store and an application store whose object declares no such
-  durability provide none. See [Capabilities](capabilities.md#providers).
-- `kind: application` declares a store the program builds and supplies under
-  the same name: through `DrasiLibBuilder::with_index_provider(name, …)`, or
+  durability provide no `persistence`; all keep `indexedState` and
+  `keyValueState`. See [Capabilities](capabilities.md#resource-kinds).
+- `kind: drasi.state-store/application` declares a store the program builds and supplies under
+  the same name: through `DrasiLibBuilder::with_state_store(name, …)`, or
   the host resolver's application stores. A start whose configuration has an
   application store neither supplies is refused.
 - `temporary: true` asks for a new subdirectory of the instance's temporary
   directory (`DrasiLibBuilder::with_temporary_directory`). DrasiLib fills the
-  setting the provider marks as its location (`x-drasi-location`); an author
-  who writes it is refused. Refused on `memory`, on `application`, on a kind
+  setting the state-store kind marks as its location (`x-drasi-location`); an author
+  who writes it is refused. Refused on memory and application kinds, on a kind
   that marks no location setting, and in an instance without a temporary
   directory.
 
@@ -525,7 +526,7 @@ same defaults.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `storage` | store name, or `{sources, bootstrapProviders, continuousModels, reactions, services}` with a store per role | `memory` | Must name a declared store |
+| `stateStore` | store name, or `{sources, bootstrapProviders, continuousModels, reactions, services}` with a store per role | `memory` | Must name a declared store |
 | `identity` | identity provider name | none | The provider of every component that takes credentials and names none |
 | `autoStart` | boolean | `true` | |
 | `pipeCapacity` | integer ≥ 1 | 32 | The capacity of a `bounded` or `broadcast` pipe that names none |
@@ -545,7 +546,7 @@ isolation:
     description: Untrusted parsing plugins.
 continuousModels:
   parse:
-    kind: drasi.standard/view
+    kind: drasi.continuous-model/view
     isolation: parsers
 ```
 
@@ -588,8 +589,8 @@ Where a reference may appear:
 | Position | Takes |
 |---|---|
 | Anywhere inside a `config` block (component, input, store or provider) | any reference, as the whole value; a parameter also inside a longer string |
-| A setting outside `config`: a capacity, size, count or timeout; `instance` timeouts and `feedbackShutdown`; `telemetry`'s settings; `defaults.pipeCapacity`, `bootstrapPipeCapacity` and `snapshots`; a pipe's settings other than `kind` and `storage`; a `policy` key other than `stateTransfer` (whose `maxFileBytes` takes one); `bootstrapWindow`; `admission`'s numbers; `delivery`; `snapshots`' numbers; a bootstrap pipe's `capacity` | `${env:…}` or `${param:…}` as the whole value; a parameter also inside a longer string setting |
-| The graph's shape: names, `kind`, `version`, `id`, `instance.id`, `from`, `port`, `toPort`, `as`, `storage`, `identity`, a bootstrap provider, `controlInputs`, `streams`, `inputMerge`, `completion`, `autoStart`, a pipe's `kind`, a `qos` recovery's `kind`, `recovery`, `publication`, `waitForSubscribers`, `isolation`, `temporary`, `defaults.pipeRequirements`, `allowExternalComponentIds`, `context`, `description`, `stateTransfer` | no reference: "`…` takes no reference: it is part of the graph's shape" |
+| A setting outside `config`: a capacity, size, count or timeout; `instance` timeouts and `feedbackShutdown`; `telemetry`'s settings; `defaults.pipeCapacity`, `bootstrapPipeCapacity` and `snapshots`; a pipe's settings other than `kind` and `stateStore`; a `policy` key other than `stateTransfer` (whose `maxFileBytes` takes one); `bootstrapWindow`; `admission`'s numbers; `delivery`; `snapshots`' numbers; a bootstrap pipe's `capacity` | `${env:…}` or `${param:…}` as the whole value; a parameter also inside a longer string setting |
+| The graph's shape: names, `kind`, `version`, `id`, `instance.id`, `from`, `port`, `toPort`, `as`, `stateStore`, `identity`, a bootstrap provider, `controlInputs`, `streams`, `inputMerge`, `completion`, `autoStart`, a pipe's `kind`, a `qos` recovery's `kind`, `recovery`, `publication`, `waitForSubscribers`, `isolation`, `temporary`, `defaults.pipeRequirements`, `allowExternalComponentIds`, `context`, `description`, `stateTransfer` | no reference: "`…` takes no reference: it is part of the graph's shape" |
 
 Rules:
 
@@ -687,11 +688,11 @@ ignored. A plugin's ports cannot depend on a derived setting.
 
 ## Application components
 
-`kind: application` declares a component the program constructs and supplies
+`kind: drasi.<role>/application` declares a component the program constructs and supplies
 by name (`DrasiLibBuilder::with_application_component`). Its ports follow
 from its role: a source has `out`, a continuous model `in` and `out`, a
 reaction `in`, a bootstrap provider `snapshot`, a service none. It takes no
-`config` and no `version`. `storage`, `identity`, `admission` (on a source)
+`config` and no `version`. `stateStore`, `identity`, `admission` (on a source)
 and `delivery` (on a reaction) are allowed whenever they are written; a
 reaction needs `completion`. A declared name with no constructor, or a
 constructor for a name that is not declared, is refused at build. See
@@ -797,13 +798,13 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: ${env:INVENTORY_PORT:-9080}
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -813,11 +814,11 @@ continuousModels:
         RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs: [low-stock]
   webhook:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [low-stock]
     config:
       url: http://127.0.0.1:9082/reorders

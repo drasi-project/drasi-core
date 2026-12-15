@@ -1,7 +1,7 @@
 # Browser SSE reaction
 
 `drasi-reaction-sse` contains the configuration, factory, implementation
-and plugin export for **one** component: `drasi.network/sse-reaction`
+and plugin export for **one** component: `drasi.reaction/sse`
 (implementation `"1"`, configuration `1`, plugin ABI 0.1).
 
 It serves graph changes from any output (source, continuous model or query) to

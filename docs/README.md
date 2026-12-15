@@ -17,7 +17,7 @@ material in the home that fits it and link to it from the others.
 
 The standards beside the plugin code are the checklists a plugin of each type
 must meet: [sources](../components/sources/STANDARD.md),
-[bootstrap providers](../components/bootstrap/STANDARD.md),
+[bootstrap providers](../components/bootstrap-providers/STANDARD.md),
 [continuous models](../components/continuous-models/STANDARD.md) and
 [reactions](../components/reactions/STANDARD.md).
 

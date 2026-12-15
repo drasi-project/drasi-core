@@ -35,7 +35,7 @@ const labels = {
   },
   role: {
     source: 'Sources', bootstrapProvider: 'Initial load', continuousModel: 'Continuous models',
-    continuousQuery: 'Continuous queries', reaction: 'Reactions', service: 'Services',
+    reaction: 'Reactions', service: 'Services',
   },
   lifecycle: {
     Added: 'Added, not started', Starting: 'Starting', Running: 'Running', Stopping: 'Stopping', Stopped: 'Stopped',

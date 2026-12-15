@@ -1,18 +1,22 @@
 # Seed for learning-drasi-server/tutorials/otel-observability/server-config.yaml (instance otel-observability-server)
-# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, pluginRegistry, port, telemetry (except its profile), verifyPlugins
-# No plugin yet: drasi.kubernetes/changes, drasi.kubernetes/snapshot, drasi.network/dashboard
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, port, telemetry (except its profile)
+# Note: Instance host settings not in the seed: predictableComponentIds
 # Note: Only the telemetry profile is DrasiLib's; exporters, inspection and sampling stay with the host.
 
 version: 1
 instance:
   id: otel-observability-server
-  allowExternalComponentIds: true
   telemetry:
     profile: basic
+stateStores:
+  durable:
+    kind: drasi.state-store/rocksdb
+    config:
+      path: ./data/durable
 sources:
   slo:
-    kind: drasi.postgres/changes
-    id: d0b24e57-1f5e-4855-98e8-fcf797dc34e5
+    kind: drasi.source/postgres-changes
+    stateStore: durable
     bootstrap:
       provider: slo-bootstrap
     config:
@@ -20,54 +24,58 @@ sources:
       port: ${env:POSTGRES_PORT:-5732}
       database: otel_observability
       user: drasi_user
-      password: drasi_password
-      sslMode: prefer
+      password: ${env:POSTGRES_PASSWORD}
+      sslMode: disable
+      publication: drasi_otel_observability_pub
+      coordinatedSnapshot: true
+      persistent: true
       tables: [service_slo_policy]
-      slotName: drasi_otel_observability_slot
-      publicationName: drasi_otel_observability_pub
       tableKeys:
       - table: service_slo_policy
         keyColumns: [service_name, metric_name]
   k8s:
-    kind: drasi.kubernetes/changes
-    id: 36a47b94-1435-4e1c-87cd-2a1270883f52
-    bootstrap:
-      provider: k8s-bootstrap
+    kind: drasi.source/http
     config:
-      resources:
-      - apiVersion: apps/v1
-        kind: Deployment
-      namespaces: ['${env:K8S_NAMESPACE:-otel-observability}']
-      authMode: kubeconfig
-      kubeconfigPath: ${env:KUBECONFIG_PATH}
+      host: 127.0.0.1
+      port: ${env:K8S_SOURCE_PORT:-8382}
   otel:
-    kind: drasi.network/otel-source
-    id: 7de527cf-aed8-478b-93a3-c4008991ade1
+    kind: drasi.source/otel
     config:
-      grpcBind: ${env:OTEL_GRPC_BIND:-0.0.0.0:14317}
-      httpBind: ${env:OTEL_HTTP_BIND:-0.0.0.0:14318}
+      host: 0.0.0.0
+      protocols: [grpc]
+      grpcPort: ${env:OTEL_GRPC_PORT:-14317}
+      authToken: ${env:OTEL_AUTH_TOKEN}
       metricAllowlist: [latency_p99_ms, health.heartbeat]
       heartbeatMetric: health.heartbeat
       destinationAttributes: [peer.service]
       spanKinds: [CLIENT]
-      dependencyTtlSecs: 60
+      dependencyTtlMs: 60000
 bootstrapProviders:
   slo-bootstrap:
-    kind: drasi.postgres/snapshot
-  k8s-bootstrap:
-    kind: drasi.kubernetes/snapshot
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   current-health:
-    kind: drasi.query/indexed
-    id: 97471d43-3175-45e4-a663-0cbf726b2739
+    kind: drasi.continuous-model/query
     inputs:
     - from: k8s
-      nodes: [Deployment]
       pipeline: [promote-version]
-    - from: otel
-      nodes: [Service, Metric]
-      relations: [REPORTS]
+    - otel
     config:
+      middleware:
+      - kind: promote
+        name: promote-version
+        config:
+          mappings:
+          - path: $.labels.version
+            targetName: version
+          onError: skip
+      joins:
+      - id: RUNS
+        keys:
+        - label: Deployment
+          property: name
+        - label: Service
+          property: name
       query: |
         MATCH (d:Deployment)-[:RUNS]->(s:Service)-[:REPORTS]->(m:Metric)
         WHERE m.name = 'latency_p99_ms'
@@ -77,26 +85,10 @@ continuousModels:
           s.name AS service,
           m.name AS metricName,
           m.value AS latencyMs
-      joins:
-      - id: RUNS
-        keys:
-        - label: Deployment
-          property: name
-        - label: Service
-          property: name
       result:
         label: ServiceHealth
-      middleware:
-      - kind: promote
-        name: promote-version
-        config:
-          mappings:
-          - path: $.labels.version
-            target_name: version
-          on_error: skip
   checkout-health:
-    kind: drasi.query/indexed
-    id: 0569fc47-5ba8-470d-87d1-eb007dadeb5e
+    kind: drasi.continuous-model/query
     inputs: [current-health]
     config:
       query: |
@@ -109,13 +101,16 @@ continuousModels:
       result:
         label: CheckoutHealth
   slo-alert:
-    kind: drasi.query/indexed
-    id: 7b55919e-aefa-4510-8f9e-4fe4b05fbf33
-    inputs:
-    - current-health
-    - from: slo
-      nodes: [service_slo_policy]
+    kind: drasi.continuous-model/query
+    inputs: [current-health, slo]
     config:
+      joins:
+      - id: GOVERNED_BY
+        keys:
+        - label: ServiceHealth
+          property: service
+        - label: service_slo_policy
+          property: service_name
       query: |
         MATCH (h:ServiceHealth)-[:GOVERNED_BY]->(p:service_slo_policy)
         WHERE h.metricName = p.metric_name
@@ -128,18 +123,10 @@ continuousModels:
           h.service AS service,
           h.latencyMs AS latencyMs,
           p.threshold_ms AS thresholdMs
-      joins:
-      - id: GOVERNED_BY
-        keys:
-        - label: ServiceHealth
-          property: service
-        - label: service_slo_policy
-          property: service_name
       result:
         label: SloAlert
   slo-alert-notices:
-    kind: drasi.query/indexed
-    id: 3f0c1a52-7d0e-4c55-9a51-2b8f1f3e6a10
+    kind: drasi.continuous-model/query
     inputs: [slo-alert]
     config:
       query: |
@@ -149,12 +136,8 @@ continuousModels:
           a.deployVersion AS deployVersion,
           a.thresholdMs AS thresholdMs
   service-dependencies:
-    kind: drasi.query/indexed
-    id: d37d4c90-e044-4e98-a66b-6b7a6c2b7f21
-    inputs:
-    - from: otel
-      nodes: [Service]
-      relations: [DEPENDS_ON]
+    kind: drasi.continuous-model/query
+    inputs: [otel]
     config:
       query: |
         MATCH (a:Service)-[:DEPENDS_ON]->(b:Service)
@@ -162,12 +145,8 @@ continuousModels:
       result:
         label: ServiceDependency
   checkout-heartbeat:
-    kind: drasi.query/indexed
-    id: a7024e87-9e2a-4d9e-b65f-99df9c471a26
-    inputs:
-    - from: otel
-      nodes: [Service, Metric]
-      relations: [REPORTS]
+    kind: drasi.continuous-model/query
+    inputs: [otel]
     config:
       query: |
         MATCH (svc:Service)-[:REPORTS]->(m:Metric)
@@ -180,8 +159,7 @@ continuousModels:
       result:
         label: CheckoutHeartbeat
   missing-heartbeat:
-    kind: drasi.query/indexed
-    id: fd251a01-8e67-453b-ac4a-50d6ffb1b6b3
+    kind: drasi.continuous-model/query
     inputs: [checkout-heartbeat]
     config:
       query: |
@@ -197,166 +175,43 @@ continuousModels:
       result:
         label: MissingHeartbeat
 reactions:
-  otel-observability-dashboard:
-    kind: drasi.network/dashboard
-    id: 94ac6021-1d21-4211-ae7a-bbac3158a8b7
+  dashboard:
+    kind: drasi.reaction/sse
     inputs:
     - current-health
     - checkout-health
-    - checkout-heartbeat
     - slo-alert
+    - slo-alert-notices
     - service-dependencies
+    - checkout-heartbeat
     - missing-heartbeat
     config:
-      host: ${env:DASHBOARD_HOST:-127.0.0.1}
-      port: ${env:DASHBOARD_PORT:-3000}
+      host: 127.0.0.1
+      port: ${env:DASHBOARD_SSE_PORT:-8381}
       heartbeatIntervalMs: 15000
-      predefinedDashboards:
-      - id: otel-observability
-        name: OTel Observability
-        gridOptions:
-          columns: 12
-          rowHeight: 60
-          margin: 10
-        widgets:
-        - id: alert-count
-          type: kpi
-          title: Active SLO Alerts
-          grid:
-            x: 0
-            y: 0
-            w: 3
-            h: 3
-          config:
-            queryId: 7b55919e-aefa-4510-8f9e-4fe4b05fbf33
-            valueField: service
-            aggregation: count
-            label: Firing
-        - id: latency-kpi
-          type: kpi
-          title: Checkout p99
-          grid:
-            x: 3
-            y: 0
-            w: 3
-            h: 3
-          config:
-            queryId: 0569fc47-5ba8-470d-87d1-eb007dadeb5e
-            valueField: latencyMs
-            aggregation: max
-            label: ms
-        - id: latency-gauge
-          type: gauge
-          title: Checkout Latency
-          grid:
-            x: 6
-            y: 0
-            w: 3
-            h: 4
-          config:
-            queryId: 0569fc47-5ba8-470d-87d1-eb007dadeb5e
-            valueField: latencyMs
-            aggregation: max
-            min: 0
-            max: 1500
-        - id: missing-count
-          type: kpi
-          title: Missing Heartbeats
-          grid:
-            x: 9
-            y: 0
-            w: 3
-            h: 3
-          config:
-            queryId: fd251a01-8e67-453b-ac4a-50d6ffb1b6b3
-            valueField: service
-            aggregation: count
-            label: Stale
-        - id: health-table
-          type: table
-          title: Current Health
-          grid:
-            x: 0
-            y: 3
-            w: 6
-            h: 4
-          config:
-            queryId: 97471d43-3175-45e4-a663-0cbf726b2739
-            columns: [deployVersion, service, latencyMs]
-        - id: slo-alerts
-          type: text
-          title: SLO Alerts
-          grid:
-            x: 9
-            y: 3
-            w: 3
-            h: 4
-          config:
-            queryId: 7b55919e-aefa-4510-8f9e-4fe4b05fbf33
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - ⚠️ **{{this.service}}** `{{this.deployVersion}}` — {{this.latencyMs}} ms > {{this.thresholdMs}} ms
-              {{/each}}
-              {{else}}
-              ✅ No SLO alerts.
-              {{/if}}
-        - id: dependencies
-          type: graph
-          title: Service Dependencies
-          grid:
-            x: 0
-            y: 7
-            w: 6
-            h: 5
-          config:
-            queryId: d37d4c90-e044-4e98-a66b-6b7a6c2b7f21
-            nodeField: fromService
-            connectsToField: toService
-            layout: force
-        - id: missing-heartbeats
-          type: text
-          title: Checkout heartbeat
-          grid:
-            x: 6
-            y: 4
-            w: 3
-            h: 7
-          config:
-            queryId: a7024e87-9e2a-4d9e-b65f-99df9c471a26
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              {{#if this.pulse}}
-              ✅ **{{this.service}}** last seen `{{this.lastSeen}}`
-              {{else}}
-              💔 **{{this.service}}** heartbeat disabled
-              {{/if}}
-              {{/each}}
-              {{else}}
-              ⏳ No heartbeat received yet.
-              {{/if}}
+      corsAllowedOrigins:
+      - ${env:DASHBOARD_ORIGIN:-http://127.0.0.1:3000}
   console-log:
-    kind: drasi.standard/log
-    id: c51cd132-93fb-4a07-b4d9-7e14d120ae41
+    kind: drasi.reaction/log
     inputs: [slo-alert, service-dependencies, missing-heartbeat]
     config:
+      output: stdout
       routes:
-        7b55919e-aefa-4510-8f9e-4fe4b05fbf33:
+        slo-alert:
           added:
             template: 'SLO ALERT {{after.service}} {{after.deployVersion}}: p99 {{after.latencyMs}} ms > {{after.thresholdMs}} ms'
           updated:
             template: 'SLO ALERT {{after.service}} {{after.deployVersion}}: p99 {{after.latencyMs}} ms > {{after.thresholdMs}} ms'
           deleted:
             template: SLO RECOVERED {{before.service}} {{before.deployVersion}}
-        d37d4c90-e044-4e98-a66b-6b7a6c2b7f21:
+        service-dependencies:
           added:
             template: DEPENDENCY {{after.fromService}} -> {{after.toService}}
           updated:
             template: DEPENDENCY {{after.fromService}} -> {{after.toService}}
           deleted:
             template: DEPENDENCY EXPIRED {{before.fromService}} -> {{before.toService}}
-        fd251a01-8e67-453b-ac4a-50d6ffb1b6b3:
+        missing-heartbeat:
           added:
             template: HEARTBEAT MISSING {{after.service}}
           updated:

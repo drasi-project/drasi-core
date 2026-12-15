@@ -28,8 +28,8 @@
     "defaults": {
       "$ref": "#/$defs/defaults"
     },
-    "storage": {
-      "description": "Named stores; 'memory' always exists. Each other store names a storage provider plugin.",
+    "stateStores": {
+      "description": "Named stores; 'memory' always exists. Each other store names a state store plugin.",
       "type": "object",
       "propertyNames": {
         "allOf": [
@@ -49,7 +49,7 @@
       }
     },
     "secretStores": {
-      "description": "Named secret store providers; ${secret:NAME} reads the only one, ${secret:<store>/NAME} a named one.",
+      "description": "Named secret stores; ${secret:NAME} reads the only one, ${secret:<store>/NAME} a named one.",
       "type": "object",
       "propertyNames": {
         "$ref": "#/$defs/name"
@@ -59,7 +59,7 @@
       }
     },
     "identityProviders": {
-      "description": "Named credential providers.",
+      "description": "Named identity providers.",
       "type": "object",
       "propertyNames": {
         "$ref": "#/$defs/name"
@@ -122,7 +122,7 @@
   "additionalProperties": false,
   "$defs": {
     "name": {
-      "description": "A component, store, provider or middleware name: letters, digits, '-' and '_'.",
+      "description": "A component, state store, secret store, identity provider or middleware name: letters, digits, '-' and '_'.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$",
       "patternErrorMessage": "Names use only letters, digits, '-' and '_'."
@@ -184,10 +184,10 @@
       "patternErrorMessage": "Must be a UUID."
     },
     "kind": {
-      "description": "Plugin implementation, e.g. drasi.standard/log, or 'application' for a component the embedding program supplies.",
+      "description": "A factory kind: <publisher>.<role>/<name>, including role-qualified application kinds.",
       "type": "string",
-      "pattern": "^\\S+$",
-      "patternErrorMessage": "A plugin kind such as drasi.standard/log, with no spaces."
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*\\.(?:source|bootstrap-provider|continuous-model|reaction|service|state-store|secret-store|identity-provider)/[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "patternErrorMessage": "Use <publisher>.<role>/<name>, for example drasi.reaction/log; publisher and name use lowercase ASCII letters, digits and single hyphens."
     },
     "version": {
       "description": "Implementation version, only to choose between loaded versions.",
@@ -461,7 +461,7 @@
               "kind": {
                 "const": "qos"
               },
-              "storage": {
+              "stateStore": {
                 "description": "The store that keeps the queue.",
                 "$ref": "#/$defs/name"
               },
@@ -604,7 +604,7 @@
         ]
       }
     },
-    "componentStorage": {
+    "componentStateStore": {
       "description": "The store that keeps the component's state.",
       "$ref": "#/$defs/name"
     },
@@ -647,14 +647,14 @@
       "additionalProperties": false
     },
     "store": {
-      "description": "A named store: a storage provider plugin (e.g. drasi.rocksdb/indexes) and its config, or kind: application for one the embedding program supplies.",
+      "description": "A named state store: a plugin (e.g. drasi.state-store/rocksdb) and its config, or drasi.state-store/application for one the embedding program supplies.",
       "type": "object",
       "required": [
         "kind"
       ],
       "properties": {
         "kind": {
-          "description": "A storage provider plugin such as drasi.rocksdb/indexes or drasi.garnet/indexes, or application.",
+          "description": "A state store kind such as drasi.state-store/rocksdb, drasi.state-store/garnet or drasi.state-store/application.",
           "$ref": "#/$defs/kind"
         },
         "version": {
@@ -664,7 +664,7 @@
           "type": "string"
         },
         "temporary": {
-          "description": "A fresh directory under the system's temporary directory, used as the provider's path for one run.",
+          "description": "A fresh directory under the system's temporary directory, used as the state store's path for one run; it provides no persistence claim.",
           "const": true
         },
         "config": {
@@ -677,7 +677,7 @@
           "if": {
             "properties": {
               "kind": {
-                "const": "application"
+                "const": "drasi.state-store/application"
               }
             }
           },
@@ -857,7 +857,7 @@
       "type": "object",
       "description": "Settings every component inherits.",
       "properties": {
-        "storage": {
+        "stateStore": {
           "description": "One store for every component, or a store per section.",
           "if": {
             "type": "object"
@@ -957,8 +957,8 @@
         "bootstrap": {
           "$ref": "#/$defs/bootstrap"
         },
-        "storage": {
-          "$ref": "#/$defs/componentStorage"
+        "stateStore": {
+          "$ref": "#/$defs/componentStateStore"
         },
         "streams": {
           "$ref": "#/$defs/streams"
@@ -1009,8 +1009,8 @@
           "description": "Components that may send it control notifications.",
           "$ref": "#/$defs/nameList"
         },
-        "storage": {
-          "$ref": "#/$defs/componentStorage"
+        "stateStore": {
+          "$ref": "#/$defs/componentStateStore"
         }
       },
       "additionalProperties": false,
@@ -1022,7 +1022,7 @@
     },
     "continuousModel": {
       "type": "object",
-      "description": "A component that reads inputs and writes outputs; a continuous query (drasi.query/indexed) is one.",
+      "description": "A component that reads inputs and writes outputs; a continuous query (drasi.continuous-model/query) is one.",
       "required": [
         "kind",
         "inputs"
@@ -1065,8 +1065,8 @@
         "bootstrap": {
           "$ref": "#/$defs/bootstrap"
         },
-        "storage": {
-          "$ref": "#/$defs/componentStorage"
+        "stateStore": {
+          "$ref": "#/$defs/componentStateStore"
         },
         "streams": {
           "$ref": "#/$defs/streams"
@@ -1123,11 +1123,11 @@
         "bootstrap": {
           "$ref": "#/$defs/bootstrap"
         },
-        "storage": {
-          "$ref": "#/$defs/componentStorage"
+        "stateStore": {
+          "$ref": "#/$defs/componentStateStore"
         },
         "completion": {
-          "description": "For kind: application only: when an input counts as done. A plugin declares its own.",
+          "description": "For drasi.reaction/application only: when an input counts as done. A plugin declares its own.",
           "enum": [
             "handled",
             "accepted"
@@ -1143,7 +1143,7 @@
           "if": {
             "properties": {
               "kind": {
-                "const": "application"
+                "const": "drasi.reaction/application"
               }
             },
             "required": [
@@ -1202,8 +1202,8 @@
           "description": "Components that may send it control notifications.",
           "$ref": "#/$defs/nameList"
         },
-        "storage": {
-          "$ref": "#/$defs/componentStorage"
+        "stateStore": {
+          "$ref": "#/$defs/componentStateStore"
         }
       },
       "additionalProperties": false,
@@ -1230,7 +1230,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "A provider plugin and its settings, or kind: application for one the embedding program supplies.",
+      "description": "A secret store or identity provider kind and its settings, including the corresponding drasi.<role>/application kind for a program-supplied resource.",
       "allOf": [
         {
           "$ref": "#/$defs/pluginConfigs"

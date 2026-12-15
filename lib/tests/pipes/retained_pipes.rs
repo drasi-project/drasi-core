@@ -732,7 +732,7 @@ mod durable {
     }
 
     async fn resources(path: &std::path::Path) -> IndexBundle {
-        let provider = drasi_index_rocksdb::testing::provider(path);
+        let provider = drasi_state_store_rocksdb::testing::provider(path);
         provider
             .create_indexes("retained-pipe", &fixture_support::component_id(751))
             .await

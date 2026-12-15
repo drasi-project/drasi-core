@@ -33,14 +33,16 @@ fn markdown_under(directory: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-/// The plugin type folders and the shared plugin libraries under `components/`.
+/// The plugin folders and the shared plugin libraries under `components/`.
 const PLUGIN_DIRECTORIES: &[&str] = &[
     "sources",
-    "bootstrap",
+    "bootstrap-providers",
     "continuous-models",
     "reactions",
     "secret_stores",
-    "identity",
+    "identity-providers",
+    "state-stores",
+    "mock",
     "bridge-common",
     "middleware-common",
     "network-common",

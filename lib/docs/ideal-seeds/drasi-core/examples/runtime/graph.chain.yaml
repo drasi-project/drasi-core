@@ -6,7 +6,7 @@
 # Note: all four components are in-process objects (kind: application) over the program's own record
 #   schema `example.reading` v1 (reading-u16be). `double` and `add-one` are the program's continuous model
 #   (value * multiply + add, overflow-checked; appends a `stage` context entry), not
-#   drasi.standard/arithmetic, which computes (value + add) * multiply over graph changes.
+#   drasi.continuous-model/arithmetic, which computes (value + add) * multiply over graph changes.
 # Note: explicit connections become inputs; every bounded pipe has capacity 1 (defaults.pipeCapacity).
 #   The bound streams (<name>/out) are the default names. Fixture UUIDs (cid(1) to cid(4)) are not
 #   pinned.
@@ -18,20 +18,20 @@ defaults:
   pipeCapacity: 1
 sources:
   source:
-    kind: application
+    kind: drasi.source/application
     description: Finite readings; emits one reading per value, then is exhausted.
     config:
       values: [2, 4, 6]
 continuousModels:
   double:
-    kind: application
+    kind: drasi.continuous-model/application
     description: Replaces each reading's value with value * multiply + add.
     inputs: [source]
     config:
       multiply: 2
       add: 0
   add-one:
-    kind: application
+    kind: drasi.continuous-model/application
     description: Replaces each reading's value with value * multiply + add.
     inputs: [double]
     config:
@@ -39,7 +39,7 @@ continuousModels:
       add: 1
 reactions:
   reaction:
-    kind: application
+    kind: drasi.reaction/application
     description: Collects the reading values in memory.
     inputs: [add-one]
     completion: handled

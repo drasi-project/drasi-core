@@ -1,14 +1,12 @@
 # Seed for drasi-server/examples/getting-started/server-config.yaml (instance getting-started-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, hotReloadDebounceMs, hotReloadPlugins, logLevel, persistConfig, pluginRegistry, port, verifyPlugins
-# Renamed kinds: drasi.postgres/shared-changes is now drasi.postgres/changes; drasi.postgres/shared-row-bootstrap is now drasi.postgres/coordinated-row-bootstrap; drasi.query/continuous is now drasi.query/indexed
-# Note: Dropped Drasi Server's generated plumbing: postgres-query-results (query-results outlet), and its generated progress, index and catalog resources.
 
 version: 1
 instance:
   id: getting-started-server
 sources:
   postgres-messages:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: postgres-messages-bootstrap
     config:
@@ -34,24 +32,35 @@ sources:
       user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
 bootstrapProviders:
   postgres-messages-bootstrap:
-    kind: drasi.postgres/coordinated-row-bootstrap
+    kind: drasi.bootstrap-provider/postgres-snapshot
+    config:
+      database: ${env:DRASI_PG_POSTGRES_MESSAGES_DATABASE}
+      host: ${env:DRASI_PG_POSTGRES_MESSAGES_HOST}
+      password: ${env:DRASI_PG_POSTGRES_MESSAGES_PASSWORD}
+      port: ${env:DRASI_PG_POSTGRES_MESSAGES_PORT}
+      sslMode: ${env:DRASI_PG_POSTGRES_MESSAGES_SSL_MODE}
+      tableKeys:
+      - keyColumns: [messageid]
+        table: message
+      tables: [message]
+      user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
 continuousModels:
   hello-world-from:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
         MATCH (m:message {message: 'Hello World'})
         RETURN m.messageid AS MessageId, m.from AS MessageFrom
   message-count:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
         MATCH (m:message)
         RETURN m.message AS Message, count(m) AS Frequency
   inactive-people:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
@@ -65,7 +74,7 @@ continuousModels:
         RETURN MessageFrom, LastMessageTimestamp
 reactions:
   log-all-queries:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       defaultTemplate:
@@ -76,10 +85,11 @@ reactions:
         updated:
           template: '[{{query_name}}] ~ {{before}} -> {{after}}'
   sse-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       heartbeatIntervalMs: 30000
-      host: ${env:SSE_HOST:-0.0.0.0}
+      host: ${env:SSE_HOST:-127.0.0.1}
       port: ${env:SSE_PORT:-8081}
       ssePath: /events
+      corsAllowedOrigins: ['http://localhost:5173']

@@ -8,7 +8,7 @@ use drasi_plugin_sdk::wire::Scope;
 use futures::{StreamExt, TryStreamExt};
 use std::collections::BTreeMap;
 
-use drasi_bootstrap_sqlite::SQLITE_SNAPSHOT;
+use drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT;
 const INSTANCE: &str = "plugin-file-bootstrap";
 const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
@@ -79,7 +79,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     let expected = BTreeMap::from([
         (SQLITE_SNAPSHOT.to_owned(), (false, false)),
         (
-            drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP.to_owned(),
+            drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP.to_owned(),
             (true, true),
         ),
     ]);

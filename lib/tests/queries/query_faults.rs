@@ -372,7 +372,7 @@ impl StateStore for Provider {
     }
 }
 fn provider(path: &std::path::Path) -> Arc<dyn StateStore> {
-    Arc::new(drasi_index_rocksdb::testing::provider(path))
+    Arc::new(drasi_state_store_rocksdb::testing::provider(path))
 }
 fn definition(temporal: bool) -> ContinuousQueryDefinition {
     ContinuousQueryDefinition {

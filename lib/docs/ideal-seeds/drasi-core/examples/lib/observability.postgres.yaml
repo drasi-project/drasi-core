@@ -12,15 +12,15 @@
 #   other settings are written inline.
 # Note: the example's settings are stale: it nests them under `settings` with snake_case keys and passes
 #   auto_create_slot, start_from_slot, slot_name, publication_name and reconnect_attempts, which
-#   drasi.postgres/changes rejects. They are mapped to its flat camelCase settings: publication_name ->
+#   drasi.source/postgres-changes rejects. They are mapped to its flat camelCase settings: publication_name ->
 #   publication; transactions.max_* -> maxTransaction*; reconnect_attempts 0 -> reconnectBudgetMs 0;
 #   auto_create_slot -> the default managed slotOwnership, whose slot name is derived, so demo.sh's
 #   wait for an active slot named drasi_trace_demo (slot_name) no longer matches; start_from_slot has
 #   no setting.
 # Note: a Checkpoint resource shares one in-memory QuerySourceProgress between the source
 #   (`source_progress`) and postgres-query; the seed leaves that pairing to DrasiLib.
-# Note: no other continuous model; the query is built by the query plugin's authoring factory (in-memory index
-#   provider, outbox_capacity 32) and connected by data edges only: bootstrap: none. Every connection is
+# Note: no other continuous model; the query is built by the query plugin's authoring factory (in-memory state
+#   store, outbox_capacity 32) and connected by data edges only: bootstrap: none. Every connection is
 #   bounded with capacity 32.
 
 version: 1
@@ -38,10 +38,10 @@ defaults:
   pipeCapacity: 32
 secretStores:
   postgres-settings:
-    kind: application
+    kind: drasi.secret-store/application
 sources:
   postgres:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     config:
       host: 127.0.0.1
       port: ${env:PGPORT:-15437}
@@ -65,7 +65,7 @@ sources:
       persistent: false
 continuousModels:
   postgres-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres]
     bootstrap: none
     config:
@@ -73,7 +73,7 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   postgres-output:
-    kind: application
+    kind: drasi.reaction/application
     description: Callback that records each handled envelope and logs its result-change counts.
     inputs: [postgres-query]
     completion: handled

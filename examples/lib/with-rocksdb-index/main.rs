@@ -14,14 +14,14 @@
 
 //! # DrasiLib with RocksDB Index Example
 //!
-//! This example demonstrates how to use an index provider plugin (RocksDB)
+//! This example demonstrates how to use a state store plugin (RocksDB)
 //! with drasi-lib. By default, queries use in-memory indexes which are
 //! volatile. For use cases requiring persistence, a query can keep its
-//! indexes and results in an index provider such as RocksDB or Garnet.
+//! indexes and results in a state store such as RocksDB or Garnet.
 //!
 //! ## Key Concepts
 //!
-//! - **Default behavior**: Without an index provider, queries use in-memory indexes
+//! - **Default behavior**: Without a configured state store, queries use in-memory indexes
 //! - **With the RocksDB plugin**: The query keeps its indexes and results on
 //!   disk and recovers them when the instance restarts
 //! - **Durable input**: A persistent query must be able to recover its input,
@@ -56,7 +56,7 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::plugins::{
-    StateStoreRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
+    PluginLibrary, ProviderCreateRequest, ProviderScope, StateStoreRequest,
 };
 use drasi_host_sdk::PluginRegistry;
 use drasi_lib::application::ApplicationBootstrapProvider;
@@ -99,9 +99,9 @@ async fn main() -> Result<()> {
     println!("Using RocksDB data directory: {}", data_dir.display());
 
     // =========================================================================
-    // Step 1: Create the RocksDB index provider
+    // Step 1: Create the RocksDB state store
     // =========================================================================
-    // The RocksDB plugin publishes an index provider factory. The provider it
+    // The RocksDB plugin publishes a state store factory. The store it
     // creates stores indexes under the given storage directory;
     // `enableArchive` supports the past() function.
 
@@ -146,7 +146,7 @@ async fn main() -> Result<()> {
     for plugin in [
         drasi_source_http::plugin()?,
         drasi_reaction_log::plugin()?,
-        drasi_continuous_query::plugin()?,
+        drasi_continuous_model_query::plugin()?,
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
@@ -185,11 +185,11 @@ async fn main() -> Result<()> {
 }
 
 async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn StateStore>> {
-    let rocksdb = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
+    let rocksdb = PluginLibrary::from_definition(drasi_state_store_rocksdb::provider::plugin()?)?;
     let entry = rocksdb
         .state_stores()
         .first()
-        .context("the RocksDB plugin publishes an index provider")?
+        .context("the RocksDB plugin publishes a state store")?
         .clone();
     entry
         .create(&StateStoreRequest {
@@ -266,7 +266,7 @@ fn components(
     )?;
 
     let mut batch = ComponentBatch::builder();
-    for (dependency, role, handle) in [
+    for (dependency, purpose, handle) in [
         (
             "indexes",
             ResourcePurpose::StateStore,
@@ -288,7 +288,7 @@ fn components(
         batch = batch
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role,
+                purpose,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(id.as_str()),
             })?
@@ -350,7 +350,7 @@ async fn run(core: &Arc<DrasiLib>, data_dir: &Path) -> Result<()> {
     println!("\n----------------------------------------");
     println!(" RocksDB Index Example Started!");
     println!("----------------------------------------");
-    println!(" Index Backend: RocksDB (persistent)");
+    println!(" State Store: RocksDB (persistent)");
     println!(" Data Dir: {}", data_dir.display());
     println!("----------------------------------------");
     println!(" HTTP Source: http://localhost:9000"); // DevSkim: ignore DS162092

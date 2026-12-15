@@ -6,7 +6,7 @@ cursor protocol only. The live scenarios in
 `components/host-sdk/tests/mssql_components/` compile and stay
 ignored; do not seek or run a database without renewed approval.
 
-`drasi.mssql/storedproc` is a ComputationGraph reaction for the
+`drasi.reaction/mssql-storedproc` is a ComputationGraph reaction for the
 plugin ABI 0.1.0. `plugin()` and the gated dynamic entry point
 (`dynamic-plugin` feature) export the same factory.
 

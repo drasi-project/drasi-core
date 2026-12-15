@@ -111,7 +111,7 @@ fn delivery_options(config: &DeliveryReactionConfig) -> DeliveryOptions {
     }
 }
 
-/// A `deliveryReaction` entry needs a graph-owned index-backend declaration
+/// A `deliveryReaction` entry needs a graph-owned state-store declaration
 /// and exactly one state-store dependency.
 fn validate_delivery_reaction(
     config: &DeliveryReactionConfig,
@@ -121,7 +121,7 @@ fn validate_delivery_reaction(
     anyhow::ensure!(
         specification.purpose == ResourcePurpose::StateStore
             && specification.ownership == ResourceOwnership::Graph,
-        "delivery reaction requires a graph-owned index-backend declaration"
+        "delivery reaction requires a graph-owned state-store declaration"
     );
     delivery_options(config).validate()?;
     anyhow::ensure!(
@@ -247,15 +247,18 @@ fn store_provider(
         .values()
         .next()
         .context("the journal's store dependency is unavailable")?;
+    require_indexed_state(store.claims())?;
+    Ok(store.get::<QueryStateStoreResource>()?.0.clone())
+}
+
+fn require_indexed_state(claims: &[drasi_lib::graph::Claim]) -> Result<()> {
     anyhow::ensure!(
-        store
-            .claims()
+        claims
             .iter()
             .any(|claim| claim.capability == drasi_lib::graph::Capability::IndexedState),
-        "a durable journal is kept in its store's indexes and requires `indexedState` of its \
-         store [M1.h], which does not provide it"
+        "indexed storage requires `indexedState` of its store [M1.h], which does not provide it"
     );
-    Ok(store.get::<QueryStateStoreResource>()?.0.clone())
+    Ok(())
 }
 
 fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> RetentionPolicy {
@@ -750,10 +753,16 @@ impl HostManagementResources {
         anyhow::ensure!(
             specification.purpose == ResourcePurpose::StateStore
                 && specification.ownership == ResourceOwnership::Graph,
-            "shared storage requires a graph-owned index-backend declaration"
+            "shared storage requires a graph-owned state-store declaration"
         );
-        let provider = self
-            .state_store(provider)
+        let registered = self
+            .instances
+            .get(provider)
+            .filter(|registered| registered.indexes().is_some())
+            .context("shared storage state store is not registered")?;
+        require_indexed_state(&registered.claims)?;
+        let provider = registered
+            .indexes()
             .context("shared storage state store is not registered")?;
         let scope = format!("shared/{}/{instance}/{graph}", instance.len());
         let indexes = provider.create_indexes(&scope, component).await?;

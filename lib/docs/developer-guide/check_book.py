@@ -160,7 +160,7 @@ def compile_contexts(project):
     illustrations = {block[2]: block[3] for block in blocks if block[1] == "illustration"}
     if len(illustrations) != sum(block[1] == "illustration" for block in blocks):
         raise SystemExit("Illustration IDs must be unique.")
-    provider = "provider: Arc<dyn drasi_core::graph::IndexProvider>"
+    provider = "provider: Arc<dyn drasi_core::graph::StateStore>"
     query = "query: PluginQuery"
     batch = "mut batch: ComponentBatchBuilder"
     contexts = {
@@ -174,7 +174,7 @@ def compile_contexts(project):
         "continuation-chunk": "items",
         "byte-pipe": "expression",
         "time-merge": "",
-        "index-provider-plugin": "",
+        "state-store-plugin": "",
         "delivery-tracking": query,
         "recovery-requirement": "",
         "sqlite-bootstrap": f"{query}, mut source: ComponentSpecification, bootstrap: ComponentSpecification, source_factory: Arc<dyn ComponentFactory>, bootstrap_factory: Arc<dyn ComponentFactory>",
@@ -192,7 +192,7 @@ def compile_contexts(project):
         "shared-pipe": "channel: Arc<QosChannel>, journal_resource_id: ResourceId, group_resource_id: ResourceId",
         "query-factory": "",
         "provider-resource": f"{provider}, {batch}, indexes: ResourceId, specification: ComponentSpecification, factory: Arc<dyn ComponentFactory>",
-        "index-owner-inventory": "items",
+        "state-owner-inventory": "items",
         "provider-instances": "secrets_file: &Path",
         "secret-reference": "",
         "credential-request": "service: drasi_plugin_sdk::CredentialService",
@@ -245,7 +245,9 @@ def test_starter(test, network):
     environment = dict(os.environ)
     environment.setdefault("CARGO_TARGET_DIR", str(REPOSITORY / "target"))
     environment["RUST_LOG"] = "error"
-    with tempfile.TemporaryDirectory(prefix="drasi-book-") as directory:
+    work = REPOSITORY / "target"
+    work.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="drasi-book-", dir=work) as directory:
         root = Path(directory)
         (root / "drasi-core").symlink_to(REPOSITORY, target_is_directory=True)
         project = root / "stockroom"

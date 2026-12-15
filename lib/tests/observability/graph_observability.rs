@@ -583,7 +583,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
         }
     }
     let directory = tempfile::TempDir::new().unwrap();
-    let provider = drasi_index_rocksdb::testing::provider(directory.path());
+    let provider = drasi_state_store_rocksdb::testing::provider(directory.path());
     let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).unwrap());
     codec
         .register_schema(Arc::new(Schema::new(

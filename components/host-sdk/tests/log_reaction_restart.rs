@@ -42,8 +42,8 @@ fn builder(directory: &std::path::Path) -> anyhow::Result<drasi_lib::DrasiLibBui
     let mut plugins = PluginRegistry::new();
     for definition in [
         drasi_test_components::plugin(),
-        drasi_index_rocksdb::provider::plugin(),
-        drasi_continuous_query::plugin(),
+        drasi_state_store_rocksdb::provider::plugin(),
+        drasi_continuous_model_query::plugin(),
         drasi_reaction_log::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;

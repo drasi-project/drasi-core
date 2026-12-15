@@ -431,9 +431,9 @@ impl OciRegistryClient {
 /// Result of a plugin search.
 #[derive(Debug, Clone)]
 pub struct PluginSearchResult {
-    /// Short plugin reference (e.g., "source/postgres").
+    /// Short plugin reference (e.g., "plugin/source-postgres").
     pub reference: String,
-    /// Full OCI reference (e.g., "ghcr.io/drasi-project/source/postgres").
+    /// Full OCI reference (e.g., "ghcr.io/drasi-project/plugin/source-postgres").
     pub full_reference: String,
     /// Available versions with their platform suffixes.
     pub versions: Vec<PluginVersionInfo>,

@@ -22,7 +22,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-name = "continuous-telemetry-simulator"
+name = "continuous-model-telemetry-simulator"
 
 [dependencies]
 drasi-plugin-sdk = { path = "../../../../../../components/plugin-sdk" }
@@ -42,8 +42,8 @@ uuid = { version = "1", features = ["serde"] }
 drasi-plugin-sdk = { path = "../../../../../../components/plugin-sdk", features = ["test-support"] }
 drasi-lib = { path = "../../../../../../lib", features = ["test-support"] }
 drasi-host-sdk = { path = "../../../../../../components/host-sdk" }
-drasi-continuous-query = { path = "../../../../../../components/continuous-models/query" }
-drasi-continuous-middleware = { path = "../../../../../../components/continuous-models/middleware" }
+drasi-continuous-model-query = { path = "../../../../../../components/continuous-models/query" }
+drasi-continuous-model-middleware = { path = "../../../../../../components/continuous-models/middleware" }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
 
 [profile.dev]

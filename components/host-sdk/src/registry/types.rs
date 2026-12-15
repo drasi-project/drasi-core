@@ -68,7 +68,7 @@ impl HostVersionInfo {
 /// A fully resolved plugin reference, ready to download.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedPlugin {
-    /// Full OCI reference with digest (e.g., "ghcr.io/drasi-project/source/postgres@sha256:abc123").
+    /// Full OCI reference with digest (e.g., "ghcr.io/drasi-project/plugin/source-postgres@sha256:abc123").
     pub reference: String,
     /// Plugin version (e.g., "0.1.8").
     pub version: String,
@@ -129,7 +129,7 @@ pub struct PluginMetadataJson {
 pub struct PluginReference {
     /// Full registry host (e.g., "ghcr.io").
     pub registry: String,
-    /// Repository path (e.g., "drasi/source/postgres").
+    /// Repository path (e.g., "drasi/plugin/source-postgres").
     pub repository: String,
     /// Tag or digest (e.g., "0.1.8" or "sha256:abc123").
     pub tag: Option<String>,
@@ -139,9 +139,9 @@ impl PluginReference {
     /// Parse a plugin reference string.
     ///
     /// Supports:
-    /// - Full: `ghcr.io/drasi-project/source/postgres:0.1.8`
-    /// - Short: `source/postgres:0.1.8` (uses default registry)
-    /// - No tag: `source/postgres` (latest compatible)
+    /// - Full: `ghcr.io/drasi-project/plugin/source-postgres:0.1.8`
+    /// - Short: `plugin/source-postgres:0.1.8` (uses default registry)
+    /// - No tag: `plugin/source-postgres` (latest compatible)
     pub fn parse(reference: &str, default_registry: &str) -> Result<Self, crate::HostError> {
         let (ref_without_tag, tag) = if let Some(at_pos) = reference.rfind('@') {
             (
@@ -168,11 +168,11 @@ impl PluginReference {
             .split_once('/')
             .filter(|(first, _)| first.contains('.'));
         let (registry, repository) = if let Some((registry, repository)) = full {
-            // Full reference: ghcr.io/drasi-project/source/postgres
+            // Full reference: ghcr.io/drasi-project/plugin/source-postgres
             // Registry is first segment with dot, repository is the rest
             (registry.to_string(), repository.to_string())
         } else {
-            // Short reference: source/postgres or drasi/source/postgres
+            // Short reference: plugin/source-postgres or drasi/plugin/source-postgres
             // Expand with default registry
             let (reg, ns) = if let Some(slash) = default_registry.find('/') {
                 (
@@ -342,28 +342,29 @@ mod tests {
     #[test]
     fn test_parse_full_reference() {
         let p = PluginReference::parse(
-            "ghcr.io/drasi-project/source/postgres:0.1.8",
+            "ghcr.io/drasi-project/plugin/source-postgres:0.1.8",
             "ghcr.io/drasi-project",
         )
         .unwrap();
         assert_eq!(p.registry, "ghcr.io");
-        assert_eq!(p.repository, "drasi-project/source/postgres");
+        assert_eq!(p.repository, "drasi-project/plugin/source-postgres");
         assert_eq!(p.tag, Some("0.1.8".to_string()));
     }
 
     #[test]
     fn test_parse_short_reference() {
-        let p = PluginReference::parse("source/postgres:0.1.8", "ghcr.io/drasi-project").unwrap();
+        let p = PluginReference::parse("plugin/source-postgres:0.1.8", "ghcr.io/drasi-project")
+            .unwrap();
         assert_eq!(p.registry, "ghcr.io");
-        assert_eq!(p.repository, "drasi-project/source/postgres");
+        assert_eq!(p.repository, "drasi-project/plugin/source-postgres");
         assert_eq!(p.tag, Some("0.1.8".to_string()));
     }
 
     #[test]
     fn test_parse_no_tag() {
-        let p = PluginReference::parse("source/postgres", "ghcr.io/drasi-project").unwrap();
+        let p = PluginReference::parse("plugin/source-postgres", "ghcr.io/drasi-project").unwrap();
         assert_eq!(p.registry, "ghcr.io");
-        assert_eq!(p.repository, "drasi-project/source/postgres");
+        assert_eq!(p.repository, "drasi-project/plugin/source-postgres");
         assert_eq!(p.tag, None);
     }
 
@@ -381,19 +382,20 @@ mod tests {
 
     #[test]
     fn test_to_oci_reference() {
-        let p = PluginReference::parse("source/postgres:0.1.8", "ghcr.io/drasi-project").unwrap();
+        let p = PluginReference::parse("plugin/source-postgres:0.1.8", "ghcr.io/drasi-project")
+            .unwrap();
         assert_eq!(
             p.to_oci_reference(),
-            "ghcr.io/drasi-project/source/postgres:0.1.8"
+            "ghcr.io/drasi-project/plugin/source-postgres:0.1.8"
         );
     }
 
     #[test]
     fn test_to_oci_reference_no_tag() {
-        let p = PluginReference::parse("source/postgres", "ghcr.io/drasi-project").unwrap();
+        let p = PluginReference::parse("plugin/source-postgres", "ghcr.io/drasi-project").unwrap();
         assert_eq!(
             p.to_oci_reference(),
-            "ghcr.io/drasi-project/source/postgres"
+            "ghcr.io/drasi-project/plugin/source-postgres"
         );
     }
 

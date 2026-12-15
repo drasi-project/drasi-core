@@ -19,11 +19,11 @@ gpu-lab = { path = "../shared/crates/plugin" }
 drasi-lib = { path = "../../../../lib" }
 drasi-host-sdk = { path = "../../../../components/host-sdk" }
 drasi-source-postgres = { path = "../../../../components/sources/postgres" }
-drasi-bootstrap-postgres = { path = "../../../../components/bootstrap/postgres" }
-drasi-continuous-middleware = { path = "../../../../components/continuous-models/middleware" }
-drasi-continuous-query = { path = "../../../../components/continuous-models/query" }
-drasi-continuous-policy = { path = "../../../../components/continuous-models/policy" }
-drasi-continuous-optimizer = { path = "../../../../components/continuous-models/optimizer" }
+drasi-bootstrap-provider-postgres = { path = "../../../../components/bootstrap-providers/postgres" }
+drasi-continuous-model-middleware = { path = "../../../../components/continuous-models/middleware" }
+drasi-continuous-model-query = { path = "../../../../components/continuous-models/query" }
+drasi-continuous-model-policy = { path = "../../../../components/continuous-models/policy" }
+drasi-continuous-model-optimizer = { path = "../../../../components/continuous-models/optimizer" }
 drasi-reaction-http = { path = "../../../../components/reactions/http" }
 drasi-reaction-sse = { path = "../../../../components/reactions/sse" }
 # Drasi Server as a library: its management API, admin UI and RocksDB store

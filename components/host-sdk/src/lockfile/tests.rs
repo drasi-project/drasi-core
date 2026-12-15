@@ -6,7 +6,7 @@ use tempfile::TempDir;
 
 fn sample_entry() -> LockedPlugin {
     LockedPlugin {
-        reference: "ghcr.io/drasi-project/source/postgres@sha256:abc123".to_string(),
+        reference: "ghcr.io/drasi-project/plugin/source-postgres@sha256:abc123".to_string(),
         version: "0.1.8".to_string(),
         digest: "sha256:abc123".to_string(),
         sdk_version: "0.3.1".to_string(),
@@ -26,11 +26,11 @@ fn sample_entry() -> LockedPlugin {
 fn test_lockfile_roundtrip() {
     let dir = TempDir::new().unwrap();
     let mut lockfile = PluginLockfile::new();
-    lockfile.insert("source/postgres".to_string(), sample_entry());
+    lockfile.insert("plugin/source-postgres".to_string(), sample_entry());
     lockfile.insert(
-        "reaction/log".to_string(),
+        "plugin/reaction-log".to_string(),
         LockedPlugin {
-            reference: "ghcr.io/drasi-project/reaction/log@sha256:def456".to_string(),
+            reference: "ghcr.io/drasi-project/plugin/reaction-log@sha256:def456".to_string(),
             version: "0.1.7".to_string(),
             digest: "sha256:def456".to_string(),
             sdk_version: "0.3.1".to_string(),
@@ -51,7 +51,10 @@ fn test_lockfile_roundtrip() {
     let loaded = PluginLockfile::read(dir.path()).unwrap().unwrap();
     assert_eq!(loaded.version, 1);
     assert_eq!(loaded.plugins.len(), 2);
-    assert_eq!(loaded.get("source/postgres").unwrap(), &sample_entry());
+    assert_eq!(
+        loaded.get("plugin/source-postgres").unwrap(),
+        &sample_entry()
+    );
 }
 
 #[test]
@@ -60,7 +63,7 @@ fn an_entry_without_an_abi_does_not_infer_one_from_the_sdk_package_version() {
     let mut lockfile = PluginLockfile::new();
     let mut entry = sample_entry();
     entry.abi_version = None;
-    lockfile.insert("source/postgres".to_string(), entry);
+    lockfile.insert("plugin/source-postgres".to_string(), entry);
     lockfile.write(dir.path()).expect("lockfile without an ABI");
     let content =
         std::fs::read_to_string(dir.path().join("plugins.lock")).expect("lockfile contents");
@@ -68,7 +71,7 @@ fn an_entry_without_an_abi_does_not_infer_one_from_the_sdk_package_version() {
     let loaded = PluginLockfile::read(dir.path())
         .expect("read lockfile without an ABI")
         .expect("existing lockfile");
-    let locked = loaded.get("source/postgres").expect("locked plugin");
+    let locked = loaded.get("plugin/source-postgres").expect("locked plugin");
     assert_eq!(locked.abi_version, None);
     assert_eq!(locked.sdk_version, "0.3.1");
 }
@@ -82,9 +85,9 @@ fn test_lockfile_missing_returns_none() {
 #[test]
 fn test_lockfile_toml_format() {
     let mut lockfile = PluginLockfile::new();
-    lockfile.insert("source/postgres".to_string(), sample_entry());
+    lockfile.insert("plugin/source-postgres".to_string(), sample_entry());
     let mut signed = sample_entry();
-    signed.reference = "ghcr.io/drasi-project/reaction/log@sha256:def456".to_string();
+    signed.reference = "ghcr.io/drasi-project/plugin/reaction-log@sha256:def456".to_string();
     signed.filename = "libdrasi_reaction_log.so".to_string();
     signed.file_hash = Some("0f".repeat(32));
     signed.git_commit = Some("4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string());
@@ -94,7 +97,7 @@ fn test_lockfile_toml_format() {
         issuer: "https://token.actions.githubusercontent.com".to_string(),
         subject: "https://github.com/drasi-project/drasi-core/.github/workflows/publish.yml@refs/heads/main".to_string(),
     });
-    lockfile.insert("reaction/log".to_string(), signed);
+    lockfile.insert("plugin/reaction-log".to_string(), signed);
 
     // `plugins.lock` is written with this exact layout.
     let content = toml::to_string_pretty(&lockfile).unwrap();
@@ -102,8 +105,8 @@ fn test_lockfile_toml_format() {
         content,
         r#"version = 1
 
-[plugins."reaction/log"]
-reference = "ghcr.io/drasi-project/reaction/log@sha256:def456"
+[plugins."plugin/reaction-log"]
+reference = "ghcr.io/drasi-project/plugin/reaction-log@sha256:def456"
 version = "0.1.8"
 digest = "sha256:abc123"
 sdk_version = "0.3.1"
@@ -116,13 +119,13 @@ file_hash = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
 git_commit = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 build_timestamp = "2026-01-02T03:04:05Z"
 
-[plugins."reaction/log".signature]
+[plugins."plugin/reaction-log".signature]
 verified = true
 issuer = "https://token.actions.githubusercontent.com"
 subject = "https://github.com/drasi-project/drasi-core/.github/workflows/publish.yml@refs/heads/main"
 
-[plugins."source/postgres"]
-reference = "ghcr.io/drasi-project/source/postgres@sha256:abc123"
+[plugins."plugin/source-postgres"]
+reference = "ghcr.io/drasi-project/plugin/source-postgres@sha256:abc123"
 version = "0.1.8"
 digest = "sha256:abc123"
 sdk_version = "0.3.1"
@@ -138,11 +141,11 @@ filename = "libdrasi_source_postgres.so"
 #[test]
 fn test_lockfile_remove() {
     let mut lockfile = PluginLockfile::new();
-    lockfile.insert("source/postgres".to_string(), sample_entry());
-    assert!(lockfile.get("source/postgres").is_some());
+    lockfile.insert("plugin/source-postgres".to_string(), sample_entry());
+    assert!(lockfile.get("plugin/source-postgres").is_some());
 
-    lockfile.remove("source/postgres");
-    assert!(lockfile.get("source/postgres").is_none());
+    lockfile.remove("plugin/source-postgres");
+    assert!(lockfile.get("plugin/source-postgres").is_none());
 }
 
 #[test]
@@ -171,9 +174,9 @@ fn test_lockfile_deduplicates_by_filename() {
     assert_eq!(lockfile.plugins.len(), 1);
 
     // Install same plugin from OCI — should replace the file entry
-    lockfile.insert("source/postgres".to_string(), sample_entry());
+    lockfile.insert("plugin/source-postgres".to_string(), sample_entry());
     assert_eq!(lockfile.plugins.len(), 1);
-    assert!(lockfile.get("source/postgres").is_some());
+    assert!(lockfile.get("plugin/source-postgres").is_some());
     assert!(lockfile
         .get("file:///path/to/libdrasi_source_postgres.so")
         .is_none());
@@ -212,7 +215,7 @@ fn test_verify_file_integrity_ok() {
     let mut lockfile = PluginLockfile::new();
     let mut entry = sample_entry();
     entry.file_hash = Some(hash);
-    lockfile.insert("source/postgres".to_string(), entry);
+    lockfile.insert("plugin/source-postgres".to_string(), entry);
 
     let results = lockfile.verify_file_integrity(dir.path());
     assert_eq!(
@@ -232,7 +235,7 @@ fn test_verify_file_integrity_tampered() {
     let mut lockfile = PluginLockfile::new();
     let mut entry = sample_entry();
     entry.file_hash = Some(original_hash.clone());
-    lockfile.insert("source/postgres".to_string(), entry);
+    lockfile.insert("plugin/source-postgres".to_string(), entry);
 
     // Tamper with the file
     std::fs::write(&file_path, b"tampered content").unwrap();
@@ -254,7 +257,7 @@ fn test_verify_file_integrity_missing() {
     let mut lockfile = PluginLockfile::new();
     let mut entry = sample_entry();
     entry.file_hash = Some("abc123".to_string());
-    lockfile.insert("source/postgres".to_string(), entry);
+    lockfile.insert("plugin/source-postgres".to_string(), entry);
 
     let results = lockfile.verify_file_integrity(dir.path());
     assert_eq!(
@@ -270,7 +273,7 @@ fn test_verify_file_integrity_no_hash() {
     std::fs::write(&file_path, b"plugin content").unwrap();
 
     let mut lockfile = PluginLockfile::new();
-    lockfile.insert("source/postgres".to_string(), sample_entry());
+    lockfile.insert("plugin/source-postgres".to_string(), sample_entry());
 
     let results = lockfile.verify_file_integrity(dir.path());
     assert_eq!(
@@ -286,19 +289,19 @@ fn test_file_hash_roundtrip_in_lockfile() {
     let mut lockfile = PluginLockfile::new();
     let mut entry = sample_entry();
     entry.file_hash = Some("abcdef1234567890".to_string());
-    lockfile.insert("source/postgres".to_string(), entry);
+    lockfile.insert("plugin/source-postgres".to_string(), entry);
 
     lockfile.write(dir.path()).unwrap();
 
     let loaded = PluginLockfile::read(dir.path()).unwrap().unwrap();
-    let loaded_entry = loaded.get("source/postgres").unwrap();
+    let loaded_entry = loaded.get("plugin/source-postgres").unwrap();
     assert_eq!(loaded_entry.file_hash.as_deref(), Some("abcdef1234567890"));
 }
 
 #[test]
 fn test_file_hash_none_not_serialized() {
     let mut lockfile = PluginLockfile::new();
-    lockfile.insert("source/postgres".to_string(), sample_entry());
+    lockfile.insert("plugin/source-postgres".to_string(), sample_entry());
 
     let content = toml::to_string_pretty(&lockfile).unwrap();
     assert!(!content.contains("file_hash"));
@@ -309,7 +312,7 @@ fn test_file_hash_some_is_serialized() {
     let mut lockfile = PluginLockfile::new();
     let mut entry = sample_entry();
     entry.file_hash = Some("deadbeef".to_string());
-    lockfile.insert("source/postgres".to_string(), entry);
+    lockfile.insert("plugin/source-postgres".to_string(), entry);
 
     let content = toml::to_string_pretty(&lockfile).unwrap();
     assert!(content.contains("file_hash = \"deadbeef\""));

@@ -1,23 +1,22 @@
 # Seed for learning-drasi-server/tutorials/getting-started/server-config.yaml (instance getting-started-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
-# No plugin yet: drasi.standard/script-file-bootstrap
+# Note: Instance host settings not in the seed: configurationStore
 
 version: 1
 instance:
   id: getting-started-server
-  allowExternalComponentIds: true
 defaults:
-  storage:
-    continuousModels: indexes
-storage:
-  indexes:
-    kind: drasi.rocksdb/indexes
+  stateStore:
+    continuousModels: durable
+stateStores:
+  durable:
+    kind: drasi.state-store/rocksdb
     config:
-      path: ./data/getting-started-server/index
+      path: ./data/durable
 sources:
   my-postgres:
-    kind: drasi.postgres/changes
-    id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
+    kind: drasi.source/postgres-changes
+    stateStore: durable
     bootstrap:
       provider: my-postgres-bootstrap
     config:
@@ -25,60 +24,55 @@ sources:
       port: ${env:POSTGRES_PORT:-5532}
       database: getting_started
       user: drasi_user
-      password: drasi_password
-      tables: [Message]
-      slotName: drasi_slot
-      publicationName: drasi_pub
+      password: ${env:POSTGRES_PASSWORD}
       sslMode: disable
+      publication: drasi_pub
+      coordinatedSnapshot: true
+      persistent: true
+      tables: [Message]
       tableKeys:
       - table: Message
         keyColumns: [MessageId]
   location-tracker:
-    kind: drasi.network/http-source
-    id: 9b42f663-9f3d-4655-9843-47120021c01d
-    bootstrap:
-      provider: location-tracker-bootstrap
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: ${env:HTTP_PORT:-8182}
 bootstrapProviders:
   my-postgres-bootstrap:
-    kind: drasi.postgres/snapshot
-  location-tracker-bootstrap:
-    kind: drasi.standard/script-file-bootstrap
-    config:
-      filePaths: [../../locations.jsonl]
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   all-messages:
-    kind: drasi.query/indexed
-    id: 67ff1d64-e938-4a9b-b80e-074666bdef95
+    kind: drasi.continuous-model/query
     inputs: [my-postgres]
     config:
+      language: gql
       query: |
         MATCH (m:Message)
         RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
-      language: gql
       result:
         label: Message
   hello-world-senders:
-    kind: drasi.query/indexed
-    id: 420bc6f5-d87a-4f99-9c79-7f88a7f0a88e
+    kind: drasi.continuous-model/query
     inputs: [all-messages]
     config:
-      query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
+      query: |
+        MATCH (m:Message)
+        WHERE m.Message = 'Hello World'
+        RETURN m.MessageId AS Id, m.From AS Sender
       result:
         label: HelloWorldSender
   message-counts:
-    kind: drasi.query/indexed
-    id: ac1a10bb-59c8-4572-9bf7-c610f166c19d
+    kind: drasi.continuous-model/query
     inputs: [all-messages]
     config:
-      query: MATCH (m:Message) RETURN m.Message AS MessageText, count(m) AS Count
+      query: |
+        MATCH (m:Message)
+        RETURN m.Message AS MessageText, count(m) AS Count
       result:
         label: MessageCount
   inactive-senders:
-    kind: drasi.query/indexed
-    id: 193fae0b-7cc9-4cfc-bc87-1672662fa02c
+    kind: drasi.continuous-model/query
     inputs: [my-postgres]
     config:
       query: |
@@ -91,10 +85,9 @@ continuousModels:
       result:
         label: InactiveSender
   messages-with-location:
-    kind: drasi.query/indexed
-    id: 1261cc70-9cbe-47b9-8ab3-eada717ac2b3
+    kind: drasi.continuous-model/query
     inputs: [all-messages, location-tracker]
-    storage: memory
+    stateStore: memory
     config:
       query: |
         MATCH (m:Message)-[:FROM_USER]->(u:UserLocation)
@@ -111,6 +104,9 @@ continuousModels:
         label: LocatedMessage
 reactions:
   log-reaction:
-    kind: drasi.standard/log
-    id: 92e8fa7a-bd91-46a3-95ff-8c364677f077
+    kind: drasi.reaction/log
     inputs: [all-messages, hello-world-senders]
+    config:
+      output: stdout
+      format: compact
+      includeHeader: true

@@ -45,7 +45,7 @@ fn event(sequence: u64) -> Result<ChangeEnvelope> {
 }
 
 async fn journal(path: &Path) -> Result<Arc<QosChannel>> {
-    let provider = drasi_index_rocksdb::testing::provider(path);
+    let provider = drasi_state_store_rocksdb::testing::provider(path);
     Ok(QosChannel::persistent_with_recovery(
         QosChannelDefinition {
             stream: StreamId::try_new("ingress/out")?,

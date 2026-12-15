@@ -1,6 +1,6 @@
 # MySQL stored-procedure reaction: design
 
-`drasi.mysql/storedproc` (crate `drasi-reaction-storedproc-mysql`,
+`drasi.reaction/mysql-storedproc` (crate `drasi-reaction-storedproc-mysql`,
 implementation `1`, configuration version `1`, plugin ABI 0.1) calls MySQL
 stored procedures for standard graph changes from any source, continuous model or
 query. It is an **external delivery reaction** of the host `DeliveryRunner`

@@ -721,7 +721,9 @@ async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
     use crate::graph::*;
     let directory = tempfile::tempdir().unwrap();
     let provider = || -> Arc<dyn drasi_core::graph::StateStore> {
-        Arc::new(drasi_index_rocksdb::testing::provider(directory.path()))
+        Arc::new(drasi_state_store_rocksdb::testing::provider(
+            directory.path(),
+        ))
     };
     let metrics = RecordingMetrics::default();
     let owner = owner(

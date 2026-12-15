@@ -255,16 +255,16 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
             "TRUNCATE stocks; INSERT INTO stocks SELECT n, 10*n FROM generate_series(1,5) n;",
         )?;
         let plugin = if dynamic {
-            load_plugin("bootstrap_postgres")?
+            load_plugin("bootstrap_provider_postgres")?
         } else {
-            PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?
+            PluginLibrary::from_definition(drasi_bootstrap_provider_postgres::plugin()?)?
         };
         let factory = plugin
             .bootstrap_factories()
             .iter()
             .find(|f| {
                 f.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_postgres::POSTGRES_SNAPSHOT
+                    == drasi_bootstrap_provider_postgres::POSTGRES_SNAPSHOT
             })
             .context("standalone PostgreSQL bootstrap")?
             .clone();
@@ -387,9 +387,9 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     if !dynamic {
         return [
             drasi_source_postgres::plugin()?,
-            drasi_bootstrap_postgres::plugin()?,
+            drasi_bootstrap_provider_postgres::plugin()?,
             drasi_source_http::plugin()?,
-            drasi_bootstrap_http::plugin()?,
+            drasi_bootstrap_provider_http::plugin()?,
         ]
         .into_iter()
         .map(|definition| PluginLibrary::from_definition(definition).map_err(anyhow::Error::from))
@@ -397,9 +397,9 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     }
     [
         "source_postgres",
-        "bootstrap_postgres",
+        "bootstrap_provider_postgres",
         "source_http",
-        "bootstrap_http",
+        "bootstrap_provider_http",
     ]
     .into_iter()
     .map(load_plugin)
@@ -414,12 +414,12 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
         return Ok(factory.clone());
     }
     let factory =
-        PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?;
+        PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?.query_factory()?;
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 
 fn rocksdb(path: &Path) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
+    Ok(Arc::new(drasi_state_store_rocksdb::testing::provider(path)))
 }
 
 fn factory<'a>(
@@ -612,10 +612,10 @@ async fn composition(dynamic: bool) -> Result<()> {
             drasi_source_postgres::PROGRESS_DEPENDENCY.into(),
             vec![resource("view")],
         );
-        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP)?;
+        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP)?;
         let price_port = drasi_plugin_sdk::testing::network::free_port();
         let prices = factory(&libraries[2], drasi_source_http::NETWORK_HTTP_SOURCE)?.clone();
-        let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP)?;
+        let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP)?;
         let mut builder = ComponentBatch::builder();
         for (name, role, ownership, handle) in [
             (

@@ -9,7 +9,7 @@
 #   window is the source channel's capacity, every pipe's capacity and every query's outbox capacity.
 #   Other workloads: see core_workload.application.yaml and core_workload.persistent-aggregate.yaml.
 # Note: query ids are pinned: the oracle maps each result's query ID to its index as cid(1000 + i).
-# Note: the queries are built by the query plugin's authoring factory (in-memory index provider) and
+# Note: the queries are built by the query plugin's authoring factory (in-memory state store) and
 #   connected by data edges only: bootstrap: none. `input` stamps its envelopes with stream `input`,
 #   which the program binds to its output. Each reaction decodes query changes and completes on
 #   acceptance. Fixture UUIDs of input (cid(113)) and reaction-<i> (cid(2000 + i)) are not pinned.
@@ -22,13 +22,13 @@ defaults:
   pipeCapacity: 32
 sources:
   input:
-    kind: application
+    kind: drasi.source/application
     streams: {out: input}
     config:
       capacity: 32
 continuousModels:
   query-0:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e8
     inputs: [input]
     bootstrap: none
@@ -36,7 +36,7 @@ continuousModels:
       query: MATCH (n:Bench) RETURN n.value AS value, n.payload AS payload
       outboxCapacity: 32
   query-1:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e9
     inputs: [input]
     bootstrap: none
@@ -45,10 +45,10 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   reaction-0:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [query-0]
     completion: accepted
   reaction-1:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [query-1]
     completion: accepted

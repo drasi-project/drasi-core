@@ -1,6 +1,6 @@
 [package]
 rust-version.workspace = true
-name = "drasi-continuous-policy"
+name = "drasi-continuous-model-policy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-name = "continuous-policy"
+name = "continuous-model-policy"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

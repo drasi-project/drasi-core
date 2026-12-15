@@ -17,7 +17,7 @@ drasi-bridge-common = { workspace = true }
 drasi-source-bridge = { workspace = true }
 drasi-reaction-bridge = { workspace = true }
 drasi-lib = { workspace = true }
-drasi-index-rocksdb = { workspace = true }
+drasi-state-store-rocksdb = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 drasi-middleware = { workspace = true, features = ["map", "relabel"] }
 libc = "0.2"
@@ -28,7 +28,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
-drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
+drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-plugin-sdk = { workspace = true }
 tempfile = "3"
 

@@ -18,7 +18,7 @@ persistence = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0" # the value of drasi_plugin_abi::ABI_VERSION
-kind = "stockroom-plugins"
+name = "stockroom-plugins"
 
 [dependencies]
 anyhow = "1"

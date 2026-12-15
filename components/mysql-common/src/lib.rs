@@ -18,7 +18,7 @@
 //! configuration ([`capture`]), row-event decoding ([`decoder`]), key
 //! formatting ([`keys`]), identifier validation ([`identifiers`]) and
 //! value-formatting helpers ([`types`]) used by both `drasi-source-mysql` and
-//! `drasi-bootstrap-mysql`. The `storedproc` feature adds the
+//! `drasi-bootstrap-provider-mysql`. The `storedproc` feature adds the
 //! stored-procedure reaction's connection and session (`storedproc`).
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

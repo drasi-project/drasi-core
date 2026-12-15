@@ -704,7 +704,7 @@ mod persistent {
     use std::path::Path;
 
     async fn indexes(path: &Path) -> Result<IndexBundle> {
-        Ok(drasi_index_rocksdb::testing::provider(path)
+        Ok(drasi_state_store_rocksdb::testing::provider(path)
             .create_indexes("reaction-batches", &fixture_support::component_id(201))
             .await?)
     }

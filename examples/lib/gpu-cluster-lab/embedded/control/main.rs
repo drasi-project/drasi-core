@@ -894,7 +894,7 @@ mod tests {
     async fn running() -> Json<Value> {
         Json(json!({"data": {"running": true, "components": [
             {"name": "postgres", "role": "source", "status": "Running"},
-            {"name": "ui-status", "role": "continuousQuery", "status": "Running"},
+            {"name": "ui-status", "role": "continuousModel", "continuousQuery": true, "status": "Running"},
             {"name": "gpu-demo-ui", "role": "reaction", "status": "Running"},
         ]}}))
     }

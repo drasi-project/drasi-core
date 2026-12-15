@@ -117,7 +117,7 @@ pub mod registry;
 pub mod watcher;
 
 pub use loader::{
-    default_plugin_file_patterns, is_plugin_binary, plugin_kind_from_filename,
+    default_plugin_file_patterns, is_plugin_binary, plugin_reference_from_filename,
     scan_plugin_metadata, LoadedPlugin, PluginLoadBatch, PluginLoader, PluginLoaderConfig,
     PluginMetadataSummary, DEFAULT_PLUGIN_FILE_PATTERNS, PLUGIN_BINARY_EXTENSIONS,
 };

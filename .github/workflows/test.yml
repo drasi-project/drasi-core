@@ -58,16 +58,16 @@ jobs:
             --features drasi-lib/otel-context --lib --test observability
           # jq middleware against the system libjq (bundled-jq stays unbuilt: flaky source build).
           - >-
-            cargo nextest run --locked -p drasi-middleware -p drasi-continuous-query
-            --features drasi-middleware/all,drasi-continuous-query/middleware-jq
-            && cargo test --locked -p drasi-middleware -p drasi-continuous-query
-            --features drasi-middleware/all,drasi-continuous-query/middleware-jq --doc
+            cargo nextest run --locked -p drasi-middleware -p drasi-continuous-model-query
+            --features drasi-middleware/all,drasi-continuous-model-query/middleware-jq
+            && cargo test --locked -p drasi-middleware -p drasi-continuous-model-query
+            --features drasi-middleware/all,drasi-continuous-model-query/middleware-jq --doc
           # SQL Server plugins with the rustls TLS backend instead of the default native-tls.
           - >-
             cargo nextest run --locked -p drasi-mssql-common -p drasi-source-mssql
-            -p drasi-bootstrap-mssql -p drasi-reaction-storedproc-mssql
+            -p drasi-bootstrap-provider-mssql -p drasi-reaction-storedproc-mssql
             --no-default-features
-            --features drasi-mssql-common/rustls,drasi-source-mssql/rustls,drasi-bootstrap-mssql/rustls,drasi-reaction-storedproc-mssql/rustls
+            --features drasi-mssql-common/rustls,drasi-source-mssql/rustls,drasi-bootstrap-provider-mssql/rustls,drasi-reaction-storedproc-mssql/rustls
             --lib
           # Plugin unit tests with the dynamic-library exports compiled in.
           - make test-dynamic-plugins

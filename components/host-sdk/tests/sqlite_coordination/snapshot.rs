@@ -52,15 +52,16 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
         Vec::new(),
     )?;
     source.initialize(&hooks::initialize()).await?;
-    let provider = bootstrap_factory(drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP)?
-        .create_paired_subscriber_provider(
-            owner.component_id().clone(),
-            json!({}),
-            scope(),
-            owner,
-            coordinator.clone(),
-            None,
-        )?;
+    let provider =
+        bootstrap_factory(drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP)?
+            .create_paired_subscriber_provider(
+                owner.component_id().clone(),
+                json!({}),
+                scope(),
+                owner,
+                coordinator.clone(),
+                None,
+            )?;
     Ok(Paired {
         source,
         provider,

@@ -19,12 +19,12 @@ use drasi_lib::test_support::BuildWithQueries as _;
 
 use anyhow::Result;
 use drasi_core::graph::StateStore;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::ComponentStatus;
 use drasi_lib::{DrasiLib, Query, StateStoreRef};
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -216,7 +216,7 @@ async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
 
 async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHandle)> {
     let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
-    let rocks: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
+    let rocks: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
         tmp.path(),
         RocksIndexOptions::new(
             false,

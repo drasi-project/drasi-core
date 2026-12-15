@@ -2076,12 +2076,12 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
 /// that state.
 async fn persistent_query_incarnation(store: &std::path::Path) -> u64 {
     let provider: Arc<dyn drasi_core::graph::StateStore> = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+        drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
             store,
-            drasi_index_rocksdb::RocksIndexOptions::new(
+            drasi_state_store_rocksdb::RocksIndexOptions::new(
                 false,
                 false,
-                drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
+                drasi_state_store_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
                     .unwrap(),
             ),
         ),
@@ -2173,12 +2173,12 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(MarkInputFactory));
     let provider: Arc<dyn drasi_core::graph::StateStore> = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+        drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
             directory.path(),
-            drasi_index_rocksdb::RocksIndexOptions::new(
+            drasi_state_store_rocksdb::RocksIndexOptions::new(
                 false,
                 false,
-                drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
+                drasi_state_store_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
                     .unwrap(),
             ),
         ),

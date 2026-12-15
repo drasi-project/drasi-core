@@ -16,11 +16,11 @@ instance:
   id: process-monitor
 sources:
   system:
-    kind: application
+    kind: drasi.source/application
     description: The program pushes one update per running process every second.
 continuousModels:
   high-cpu:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [system]
     bootstrap: none
     config:
@@ -34,7 +34,7 @@ continuousModels:
             p.cpu_usage AS process_cpu_usage
 reactions:
   console:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [high-cpu]
     config:
       output: stdout

@@ -10,7 +10,7 @@ is in the [README](README.md); the checklist it meets is the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/profiler` | `1` | `1` | `in` (`drasi.graph-change`) |
+| `drasi.reaction/profiler` | `1` | `1` | `in` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -28,15 +28,15 @@ a change builds the reaction again
 
 ```yaml
 sources:
-  orders: {kind: drasi.sqlite/changes, config: {path: data/shop.db, tables: [Order]}}
+  orders: {kind: drasi.source/sqlite-changes, config: {path: data/shop.db, tables: [Order]}}
 continuousModels:
   late-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
 reactions:
   latency:
-    kind: drasi.standard/profiler
+    kind: drasi.reaction/profiler
     inputs: [late-orders]
     config: {windowSize: 500, reportIntervalMs: 10000}
 ```
@@ -45,6 +45,6 @@ reactions:
 
 | Kind | Provides | Requires | Updates |
 |---|---|---|---|
-| `drasi.standard/profiler` | none | none | none in place |
+| `drasi.reaction/profiler` | none | none | none in place |
 
 Inputs complete as handled; the reaction keeps no checkpoint.

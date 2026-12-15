@@ -243,25 +243,25 @@ environment.
 
 | Component | Kind | Inputs | Produces |
 |---|---|---|---|
-| `gpu-db-indexes` (store) | `drasi.rocksdb/indexes` | | RocksDB at `GPU_STATE_DIR`. Holds the source's position and the relay's rows. |
-| `postgres` (source) | `drasi.postgres/transactions` | publication `gpu_demo_publication` | One change per committed transaction. Each row is a node labeled with its table's name. |
-| `postgres-bootstrap` (bootstrap provider) | `drasi.postgres/coordinated-bootstrap` | | The tables' initial rows, handed over to the source's change stream without a gap. |
-| `tables` | `drasi.standard/stateful-middleware` | `postgres` | The current rows of every published table (the relay). Its pipeline is empty: it stores and republishes. |
-| `placement-pairs` | `drasi.query/indexed` | `tables` | `PlacementPair`: one row per workload and region with the policy's inputs and a `context_key` built from the revisions of every row involved. |
-| `policy` | `drasi.standard/policy` | `placement-pairs` | `PlacementEligibility`: one decision per pair (`authorization` `allow`, `deny` or `unknown`, with `reasons`). |
-| `simulator` | `gpu.lab/telemetry-simulator` | `tables`, `policy` | `GpuSample`, `PolicyEnforcement`, `AppliedPlan` and `fleet_events` records. |
-| `placement-gpus` | `drasi.query/indexed` | `tables`, `simulator` | `PlacementGpu`: each GPU's free memory and compute, and whether it is `eligible`. |
-| `placement-candidates` | `drasi.query/indexed` | `tables` | `PlacementCandidate`: every workload and GPU pair whose GPU model the workload accepts. |
-| `capacity-evidence` | `drasi.query/indexed` | `placement-gpus` | `CapacityEvidence`: all capacities as one list. |
-| `policy-evidence` | `drasi.query/indexed` | `policy` | `PolicyEvidence`: all policy decisions as one list. |
-| `placement-context` | `drasi.query/indexed` | `tables`, `capacity-evidence`, `policy-evidence` | `PlacementContext`: the two stamps with both evidence lists. |
-| `solver` | `drasi.standard/optimization` | `tables`, `policy`, `placement-gpus`, `placement-candidates`, `placement-context` | `PlacementAssignment`, `PlacementStatus` (with the whole solution and its `provenance`) and `PlacementScenario`. |
-| `capacity-check` | `drasi.standard/optimization` | `tables`, `placement-gpus`, `placement-candidates` | `CapacityStatus`: whether capacity alone could place every replica. |
-| `placement-proposal` | `drasi.query/indexed` | `solver` | `PlacementProposal`: the solver's answer as one row. |
-| `plan-view`, `decision-moves`, `fleet-demand`, `policy-rules`, `data-profiles` | `drasi.query/indexed` | `tables` | `PlanView`, `DecisionMoves`, `FleetDemand`, `PolicyRules`, `DataProfiles`: lists and totals the UI queries join. |
-| nine `ui-` queries | `drasi.query/indexed` | see [The UI queries](#the-ui-queries) | The rows the UI shows. |
-| `plan-proposals` (reaction) | `drasi.network/http-reaction` | `placement-proposal` | A `POST` to `PLAN_ENDPOINT` for every added or updated proposal row. |
-| `gpu-demo-ui` (reaction) | `drasi.network/sse-reaction` | the nine `ui-` queries | An event stream at `/events` and a snapshot per query at `/snapshot/<query>`, on port 8081. |
+| `gpu-db-indexes` (store) | `drasi.state-store/rocksdb` | | RocksDB at `GPU_STATE_DIR`. Holds the source's position and the relay's rows. |
+| `postgres` (source) | `drasi.source/postgres-transactions` | publication `gpu_demo_publication` | One change per committed transaction. Each row is a node labeled with its table's name. |
+| `postgres-bootstrap` (bootstrap provider) | `drasi.bootstrap-provider/postgres-coordinated` | | The tables' initial rows, handed over to the source's change stream without a gap. |
+| `tables` | `drasi.continuous-model/stateful-middleware` | `postgres` | The current rows of every published table (the relay). Its pipeline is empty: it stores and republishes. |
+| `placement-pairs` | `drasi.continuous-model/query` | `tables` | `PlacementPair`: one row per workload and region with the policy's inputs and a `context_key` built from the revisions of every row involved. |
+| `policy` | `drasi.continuous-model/policy` | `placement-pairs` | `PlacementEligibility`: one decision per pair (`authorization` `allow`, `deny` or `unknown`, with `reasons`). |
+| `simulator` | `gpu-lab.continuous-model/telemetry-simulator` | `tables`, `policy` | `GpuSample`, `PolicyEnforcement`, `AppliedPlan` and `fleet_events` records. |
+| `placement-gpus` | `drasi.continuous-model/query` | `tables`, `simulator` | `PlacementGpu`: each GPU's free memory and compute, and whether it is `eligible`. |
+| `placement-candidates` | `drasi.continuous-model/query` | `tables` | `PlacementCandidate`: every workload and GPU pair whose GPU model the workload accepts. |
+| `capacity-evidence` | `drasi.continuous-model/query` | `placement-gpus` | `CapacityEvidence`: all capacities as one list. |
+| `policy-evidence` | `drasi.continuous-model/query` | `policy` | `PolicyEvidence`: all policy decisions as one list. |
+| `placement-context` | `drasi.continuous-model/query` | `tables`, `capacity-evidence`, `policy-evidence` | `PlacementContext`: the two stamps with both evidence lists. |
+| `solver` | `drasi.continuous-model/optimization` | `tables`, `policy`, `placement-gpus`, `placement-candidates`, `placement-context` | `PlacementAssignment`, `PlacementStatus` (with the whole solution and its `provenance`) and `PlacementScenario`. |
+| `capacity-check` | `drasi.continuous-model/optimization` | `tables`, `placement-gpus`, `placement-candidates` | `CapacityStatus`: whether capacity alone could place every replica. |
+| `placement-proposal` | `drasi.continuous-model/query` | `solver` | `PlacementProposal`: the solver's answer as one row. |
+| `plan-view`, `decision-moves`, `fleet-demand`, `policy-rules`, `data-profiles` | `drasi.continuous-model/query` | `tables` | `PlanView`, `DecisionMoves`, `FleetDemand`, `PolicyRules`, `DataProfiles`: lists and totals the UI queries join. |
+| nine `ui-` queries | `drasi.continuous-model/query` | see [The UI queries](#the-ui-queries) | The rows the UI shows. |
+| `plan-proposals` (reaction) | `drasi.reaction/http` | `placement-proposal` | A `POST` to `PLAN_ENDPOINT` for every added or updated proposal row. |
+| `gpu-demo-ui` (reaction) | `drasi.reaction/sse` | the nine `ui-` queries | An event stream at `/events` and a snapshot per query at `/snapshot/<query>`, on port 8081. |
 
 ### The relay
 
@@ -321,7 +321,7 @@ state it was solved for.
 
 ### The simulator
 
-`gpu.lab/telemetry-simulator` is the lab's one plugin
+`gpu-lab.continuous-model/telemetry-simulator` is the lab's one plugin
 ([../shared/crates/plugin](../shared/crates/plugin)), built on the Drasi plugin
 SDK. The definition writes no settings for it. It reads the rows of eight
 tables and the policy decisions from its two inputs, and wakes itself when the

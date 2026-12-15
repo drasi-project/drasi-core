@@ -1,6 +1,6 @@
 # Continuous Policy (Rego)
 
-`drasi-continuous-policy` provides `drasi.standard/policy`
+`drasi-continuous-model-policy` provides `drasi.continuous-model/policy`
 (implementation `"1"`, configuration version `1`). It evaluates user-supplied
 [Rego](https://www.openpolicyagent.org/docs/latest/policy-language/) policies
 with the embedded [regorus](https://github.com/microsoft/regorus) engine
@@ -9,7 +9,7 @@ decision record per input. Both `in` and `out` use the standard
 `GraphChangeCodec`.
 
 ```sh
-cargo build -p drasi-continuous-policy --features dynamic-plugin
+cargo build -p drasi-continuous-model-policy --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /

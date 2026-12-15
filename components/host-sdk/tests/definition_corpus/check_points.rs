@@ -132,7 +132,7 @@ fn resource(id: &str, purpose: ResourcePurpose) -> anyhow::Result<ResourceSpecif
 async fn delivery_tracking(store: Arc<dyn StateStore>) -> anyhow::Result<ResourceHandle> {
     let resources = HostManagementResources::new(
         &host().plugins,
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
     )?;
     let store = QueryStateStoreResource::handle(ResourcePurpose::StateStore, store);
     resources
@@ -267,7 +267,9 @@ async fn the_graph_binds_delivery_tracking_only_on_a_persistent_store() -> anyho
     let notify = factory("drasi.reaction/http-delivery");
     for persistent in [false, true] {
         let store: Arc<dyn StateStore> = if persistent {
-            Arc::new(drasi_index_rocksdb::testing::provider(directory.path()))
+            Arc::new(drasi_state_store_rocksdb::testing::provider(
+                directory.path(),
+            ))
         } else {
             Arc::new(drasi_core::graph::InMemoryStateStore)
         };
@@ -398,7 +400,7 @@ impl Reaction for Declared {
 /// An identity resource of the test identity provider.
 async fn identity() -> anyhow::Result<ResourceHandle> {
     let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_identity_test_fixture::plugin()?,
+        drasi_identity_provider_test_fixture::plugin()?,
     )?;
     let factory = &plugin.provider_factories()[0];
     let provider = factory
@@ -450,7 +452,7 @@ async fn a_construction_time_declaration_sees_the_bound_identity() -> anyhow::Re
             .insert("delivery".into(), vec![ResourceId::try_new("delivery")?]);
         let mut resources = vec![(
             resource("delivery", ResourcePurpose::StateStore)?,
-            delivery_tracking(Arc::new(drasi_index_rocksdb::testing::provider(
+            delivery_tracking(Arc::new(drasi_state_store_rocksdb::testing::provider(
                 directory.path(),
             )))
             .await?,

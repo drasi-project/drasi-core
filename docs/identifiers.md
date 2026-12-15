@@ -2,81 +2,120 @@
 
 Drasi stores and exchanges several kinds of string identifiers: factory kinds,
 protocol identifiers, schema IDs and contract IDs. This page is the reference
-for their form. New identifiers follow it; existing stored identifiers change
-only together with a format version (see [Changing an identifier](#changing-an-identifier)).
+for their form. Kind identifiers and persisted contract identifiers have
+different rules (see [Changing an identifier](#changing-an-identifier)).
 
 ## Factory kinds
 
-A factory kind names a component or provider implementation. It is the
+A factory kind names a graph-component or resource implementation. It is the
 `ImplementationIdentity` name in graph definitions, configuration snapshots,
 plugin metadata and lockfiles, and the key a host uses to find a factory.
 
 ```text
-drasi.<family>/<name>
+<publisher>.<role>/<name>
 ```
 
-- `<family>` is one lowercase word naming the system the implementation
-  belongs to:
-  - a database: `postgres`, `mysql`, `mssql`, `sqlite`, `garnet`, `rocksdb`;
-  - `network` for network transports (HTTP, gRPC, SSE, OpenTelemetry);
-  - `standard` for the built-in plugins without an external system;
-  - `bridge` for the cross-instance bridge;
-  - `file` for file-backed services;
-  - `query` for the query plugin;
-  - a host service: `lib` for components built into DrasiLib, `host` for
-    components built into the Host SDK and its instance host;
-  - `test` for fixtures in tests only.
-- `<name>` is lowercase kebab-case. It names what the implementation produces
-  or does (`changes`, `transactions`, `snapshot`, `coordinated-bootstrap`,
-  `storedproc`, `indexes`, `counter`).
-- A role suffix (`-source`, `-reaction`, `-bootstrap`, ...) is used in two
-  cases only. In the `network` family every kind names its transport and its
-  role (`http-source`, `http-reaction`, `otel-source`, `sse-reaction`), because
-  the family has several transports and one transport can serve several
-  roles. In any other family, a suffix tells apart kinds that would otherwise
-  share a name in different roles (`drasi.standard/mock` and
-  `drasi.standard/mock-bootstrap`). A kind whose name is a role
-  (`drasi.bridge/source`, `drasi.file/secret-store`) takes no further suffix.
-- One plugin output has one name: the kind, its factory, the component type,
-  its modules, its protocol identifiers and its paired bootstrap kind say the
-  same word (`drasi.postgres/changes`, `PostgresChangesFactory`,
+- `<publisher>` owns the namespace. It and `<name>` are nonempty lowercase
+  ASCII words of letters or digits joined by single hyphens; neither allows
+  dots, underscores, empty words or leading/trailing hyphens. `drasi` is the
+  publisher of every kind in this repository, including built-in and test kinds.
+- `<role>` is exactly one of `source`, `bootstrap-provider`,
+  `continuous-model`, `reaction`, `service`, `state-store`, `secret-store`,
+  `identity-provider`. It must match the factory's declared role.
+- `<name>` identifies the implementation within that publisher and role:
+  `postgres-changes`, `postgres-transactions`, `postgres-snapshot`, `http`,
+  `query`, `rocksdb`. The role is already explicit; names need no role suffix.
+- A paired source and bootstrap provider name what they do:
+  `drasi.source/postgres-changes`, `PostgresChangesFactory`,
   `PostgresChangesSource`, `drasi.protocol.postgres.coordinated-changes`,
-  `drasi.postgres/coordinated-changes-bootstrap`).
+  `drasi.bootstrap-provider/postgres-coordinated-changes`.
 - The implementation version is the separate `ImplementationIdentity` version
   field, never part of the kind.
 
-Examples: `drasi.postgres/transactions`, `drasi.mssql/coordinated-bootstrap`,
-`drasi.sqlite/snapshot`, `drasi.network/http-source`,
-`drasi.standard/capture`, `drasi.rocksdb/indexes`, `drasi.lib/source-time-merge`,
-`drasi.query/indexed`.
+Examples: `drasi.source/postgres-transactions`,
+`drasi.bootstrap-provider/mssql-coordinated`,
+`drasi.bootstrap-provider/sqlite-snapshot`, `drasi.source/http`,
+`drasi.reaction/capture`, `drasi.state-store/rocksdb`,
+`drasi.continuous-model/source-time-merge`, `drasi.continuous-model/query`.
 
-A plugin has one kind per output it produces; a host never derives a kind
-from another. The query plugin has one kind, `drasi.query/indexed`: through
+A plugin registers one kind per factory, not per output port; a host never
+derives a kind from another. The query plugin has one kind,
+`drasi.continuous-model/query`: through
 the Host SDK the same factory accepts declared queries (`QueryConfig`) and
 their graph resources, including the result catalog.
 
-A Rust constant holding a kind is named after the kind: the family and name
-in upper snake case (`drasi.postgres/transactions` is `POSTGRES_TRANSACTIONS`,
-`drasi.network/http-source` is `NETWORK_HTTP_SOURCE`,
-`drasi.standard/capture` is `STANDARD_CAPTURE`, `drasi.lib/middleware`
-is `LIB_MIDDLEWARE`). Every built-in kind has one such constant,
-and code uses it instead of repeating the string.
+A Rust constant holding a kind names its implementation:
+`POSTGRES_TRANSACTIONS`, `NETWORK_HTTP_SOURCE`, `STANDARD_CAPTURE`,
+`LIB_MIDDLEWARE`, `ROCKSDB_STATE_STORE`. Existing constant names are not
+parsed to discover kinds or roles. Code uses a kind's constant instead of
+repeating the string.
 
 A plugin's factory type is named after the same kind, so the crate, the kind
 and the factory type say one name:
 
-- a database family's factory is `<System><Name>Factory`, because its kinds
-  name their output (`drasi.mysql/changes` is `MySqlChangesFactory`,
-  `drasi.mssql/snapshot` is `MsSqlSnapshotFactory`);
+- a database factory is `<System><Name>Factory`, because its kinds
+  name their output (`drasi.source/mysql-changes` is `MySqlChangesFactory`,
+  `drasi.bootstrap-provider/mssql-snapshot` is `MsSqlSnapshotFactory`);
 - every other plugin crate `drasi-<role>-<name>` names its factory
-  `<Name><Role>Factory` (`drasi-reaction-capture`, `drasi.standard/capture`,
+  `<Name><Role>Factory` (`drasi-reaction-capture`, `drasi.reaction/capture`,
   `CaptureReactionFactory`), a continuous model crate
-  `drasi-continuous-<name>` names it `Continuous<Name>Factory` after the
-  derived name (`drasi-continuous-view`, `drasi.standard/view`,
+  `drasi-continuous-model-<name>` names it `Continuous<Name>Factory` after the
+  derived name (`drasi-continuous-model-view`, `drasi.continuous-model/view`,
   `ContinuousViewFactory`), and a second kind in the same crate uses its own
-  name (`drasi.network/http-delivery` is `HttpDeliveryReactionFactory`).
+  name (`drasi.reaction/http-delivery` is `HttpDeliveryReactionFactory`).
 
 A host refuses a kind it does not know. Renamed kinds have no aliases.
+
+`drasi_contracts::Kind::parse` checks the grammar; `parse_as` also checks the
+role. SDK plugin definition, DrasiLib factory registration and definition
+compilation all enforce it. `Role` spans all eight roles; `ComponentRole`
+spans the five graph-component roles, `ResourceRole` the three resource roles.
+Serialized role values are camelCase (`bootstrapProvider`, `stateStore`);
+kinds and package names use the kebab spelling above. A Continuous Query
+is a `continuousModel` with the `continuous_query` descriptor flag, not a
+separate role or semantic-kind enum.
+
+## Plugin packaging
+
+A plugin is a library, not a kind or a component. A role-specific package
+is `drasi-<role>-<name>` with the role spelled exactly as in a kind:
+`drasi-bootstrap-provider-postgres`, `drasi-continuous-model-query`,
+`drasi-state-store-rocksdb`, `drasi-identity-provider-test-fixture`.
+`check_package_role` refuses a kind of a different role in such a package;
+hosts do not infer a kind's role from a package name.
+
+A multi-role plugin carries no role in its package name: `drasi-mock` in
+`components/mock/` registers `drasi.source/mock` and
+`drasi.bootstrap-provider/mock`. One library may also register several
+kinds of one role.
+
+`[package.metadata.drasi-plugin]` declares `abi-version` and `name`, the
+published plugin name (the package name without `drasi-`), never a factory
+kind. A published `metadata.json` records `package` (Cargo package) and
+`name` (published name); the OCI annotation is `io.drasi.plugin.name`.
+Registry paths use `<registry>/plugin/<name>` and directory tags
+`plugin.<name>`. See [Plugin interface](reference/plugin-interface.md).
+
+Local registry references use the same `plugin/<name>` identity.
+`plugin_reference_from_filename` preserves the full package suffix, so
+`libdrasi_mock.dylib` maps to `plugin/mock`, not `plugin/source-mock`.
+The kinds registered by a library do not determine its repository reference.
+
+## Resource identifiers and purposes
+
+A definition declares `stateStores`, `secretStores` and `identityProviders`;
+their resource IDs are `state-store/<name>`, `secret-store/<name>` and
+`identity-provider/<name>`. It selects a state store with `stateStore` on
+components, admissions, pipes and defaults (`defaults.stateStore.<role section>`).
+Built-in kinds include `drasi.state-store/memory` and the program-supplied
+`drasi.<role>/application` kinds.
+
+`ResourceRole` describes a declared resource's role. DrasiLib's thirteen-value
+`ResourcePurpose` describes how a bound resource is used: `Bootstrap`,
+`Middleware`, `Inspection`, `Identity`, `StateStore`, `SecretStore`, `State`,
+`Pipe`, `Checkpoint`, `Outbox`, `FutureQueue`, `OutputCatalogue`, `Component`.
+`StateStore` is a store; `State` is data kept in a store. Dependency slots
+`indexes`, `storage` and `processing` retain their names.
 
 ## Protocol identifiers
 
@@ -90,7 +129,10 @@ two cannot be confused.
 drasi.protocol.<family>.<name>
 ```
 
-- `<family>` and `<name>` follow the factory-kind rules.
+- `<family>` names the system (for example `postgres`, `mysql`, `sqlite`),
+  not the kind's publisher or role; `<name>` names the protocol. Both use
+  lowercase words joined by hyphens. This protocol-specific segment is not
+  a plugin classification.
 - When the carrying type has its own version field (`BootstrapProtocol::version`),
   the version stays there. Otherwise the version is a `.v<N>` suffix
   (`drasi.protocol.sqlite.elements.v1`).

@@ -6,21 +6,21 @@ instance:
   id: 1be50fe6-0dbf-4341-8836-73b23dbee2a1
 sources:
   vehicle-location-source:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       intervalMs: 5000
       dataType:
         type: sensorReading
         sensorCount: 10
   order-status-source:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 3000
 continuousModels:
   available-drivers-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [vehicle-location-source]
     config:
       query: |
@@ -29,7 +29,7 @@ continuousModels:
         RETURN elementId(d) AS driverId, d.driver_name AS driverName,
                d.latitude AS lat, d.longitude AS lng, d.status AS status
   pending-orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [vehicle-location-source]
     config:
       query: |
@@ -39,15 +39,16 @@ continuousModels:
                o.restaurant AS restaurant, o.delivery_address AS address
 reactions:
   driver-availability-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [available-drivers-query]
   order-notification-handler:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [available-drivers-query]
     config:
       baseUrl: http://localhost:9000
-      routes:
-        available-drivers-query:
-          added:
-            url: /notifications
-            method: POST
+      outputTemplates:
+        routes:
+          available-drivers-query:
+            added:
+              url: /notifications
+              method: POST

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/reorder-summary`: a service that reports how many reorders the
+//! `stockroom.service/reorder-summary`: a service that reports how many reorders the
 //! supplier's order file holds whenever the number changes.
 
 use async_trait::async_trait;
@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-const REORDER_SUMMARY: &str = "stockroom/reorder-summary";
+const REORDER_SUMMARY: &str = "stockroom.service/reorder-summary";
 
 fn interval_ms() -> u64 {
     2000

@@ -134,7 +134,7 @@ source.publish                    (http)
 
 - `source.publish`: framework publication of the available source envelope.
 - `continuous_model.process`: the Continuous Arithmetic's actual processing callback;
-  its `implementation=drasi.standard/arithmetic` attribute identifies the type.
+  its `component_kind=drasi.continuous-model/arithmetic` attribute identifies the kind.
 - `query.process`: the query component's complete transformation callback.
 - `query.prepare_input`: progress validation, decoding and preparation/capacity waits.
 - `query.evaluate`: actual evaluation, not the whole transformation.

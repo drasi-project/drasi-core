@@ -1,6 +1,6 @@
 [package]
 rust-version.workspace = true
-name = "drasi-continuous-query"
+name = "drasi-continuous-model-query"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,7 +23,7 @@ middleware-jq = ["drasi-middleware/jq"]
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-name = "continuous-query"
+name = "continuous-model-query"
 
 [dependencies]
 anyhow = "1"

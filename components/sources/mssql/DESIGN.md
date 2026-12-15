@@ -2,7 +2,7 @@
 
 `drasi-source-mssql` streams SQL Server change data capture
 (CDC) into a ComputationGraph. It is a plugin (ABI 0.1) with one
-factory, `drasi.mssql/changes`, at implementation and configuration version
+factory, `drasi.source/mssql-changes`, at implementation and configuration version
 `1`. The CDC engine (settings, catalog and binding, value mapping, paging,
 snapshots and owned markers) lives in `drasi-mssql-common::cdc`, shared
 with the SQL Server bootstrap providers; the SQL Server client (TLS, trust,
@@ -27,7 +27,7 @@ One envelope per CDC row change (`GraphChangeCodec`), replayed from the
 source's port view (`source_progress`): the oldest committed cursor of its
 running subscribers. Initial data comes from the
 paired providers in
-[`drasi-bootstrap-mssql`](../../bootstrap/mssql), which take
+[`drasi-bootstrap-provider-mssql`](../../bootstrap-providers/mssql), which take
 the same settings.
 
 ## Architecture
@@ -237,7 +237,7 @@ source and its other subscribers are not restarted, delayed or renumbered.
   its provider starts a new subscriber with the live stream, without a
   snapshot (`LiveStartProvider`), and catches it up the same way when it
   returns. A committed-progress subscriber must reach the paired
-  `drasi.mssql/coordinated-bootstrap` provider on its bootstrap lane, or the graph
+  `drasi.bootstrap-provider/mssql-coordinated` provider on its bootstrap lane, or the graph
   refuses its edge (`CatchUpUnavailable`).
 - Catch-up replays every selected table's changes, as the live stream does;
   the subscriber ignores labels it does not read.

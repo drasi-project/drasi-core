@@ -1,5 +1,10 @@
 # DrasiLib seed format
 
+This is the corpus's proposed seed format, including the seed-specific
+features in [PLAN.md](PLAN.md), not a claim that every feature is implemented.
+The [shipped graph definition](../../../docs/reference/graph-definition.md)
+shares its role-qualified kinds and `stateStores`/`stateStore` terminology.
+
 A seed is one YAML file that describes one DrasiLib instance: its components,
 the plugin that implements each one, what each component reads, where state
 is kept, and each plugin's own settings. A host passes the seed to a new
@@ -20,9 +25,9 @@ version: 1                 # required
 parameters: {}             # values a host supplies when it applies the seed
 instance: {}               # instance settings
 defaults: {}               # settings every component inherits
-storage: {}                # named stores; `memory` always exists
-secretStores: {}           # named secret store providers
-identityProviders: {}      # named credential providers
+stateStores: {}            # named state stores; `memory` always exists
+secretStores: {}           # named secret stores
+identityProviders: {}      # named identity providers
 sources: {}                # components that bring data in
 bootstrapProviders: {}     # components that supply a starting state
 continuousModels: {}           # continuous models: components that keep state from their inputs and write changes (a Continuous Query is one)
@@ -34,11 +39,19 @@ Every component section is a map keyed by component name. The section is the
 component's role and must match the role its plugin declares. Names are
 unique across the file and use letters, digits, `-` and `_` (no dots).
 
+Kinds use `<publisher>.<role>/<name>`: the role is one of `source`,
+`bootstrap-provider`, `continuous-model`, `reaction`, `service`, `state-store`,
+`secret-store` or `identity-provider`. Publisher and name use lowercase ASCII
+letters or digits joined by single hyphens. A plugin is a library that
+registers factories for one or more kinds, not a component or a publisher.
+A Continuous Query is a continuous model with its `continuous_query` flag
+set, not a separate role. See the [identifier grammar](../../../docs/identifiers.md).
+
 ```yaml
 version: 1
 sources:
   orders-db:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap: {provider: orders-snapshot}
     config:
       host: ${env:PG_HOST}
@@ -48,16 +61,16 @@ sources:
       tables: [public.orders]
 bootstrapProviders:
   orders-snapshot:
-    kind: drasi.postgres/coordinated-row-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   late-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: MATCH (o:orders) WHERE o.status = 'late' RETURN o.id AS id, o.customer AS customer
 reactions:
   alerts:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [late-orders]
     config: {port: 8081}
 ```
@@ -84,7 +97,7 @@ checks `config` against it before anything runs.
   takes component names; DrasiLib resolves them to IDs. Nothing else in
   `config` is read or rewritten.
 
-A Continuous Query is the `drasi.query/indexed` continuous model. Its settings are
+A Continuous Query is the `drasi.continuous-model/query` continuous model. Its settings are
 `query`, `language` (`cypher` or `gql`), `joins`, `middleware`, `result`,
 `sourceTransactions`, `recovery` (`strict` or `autoReset`), `publication`,
 `outboxCapacity` and `resetConfiguration`:
@@ -92,12 +105,12 @@ A Continuous Query is the `drasi.query/indexed` continuous model. Its settings a
 ```yaml
 continuousModels:
   busy-rooms:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
       - from: building
         nodes: [Room]
         pipeline: [sensors]
-    storage: durable
+    stateStore: durable
     config:
       query: |
         MATCH (r:Room)-[:HAS]->(s:Sensor)
@@ -119,7 +132,7 @@ These are the graph's settings for a component. Everything else is in
 
 | Field | Applies to | Meaning |
 |---|---|---|
-| `kind` | all | Plugin implementation, e.g. `drasi.standard/log`, or `application` (below). |
+| `kind` | all | Implementation kind, e.g. `drasi.reaction/log`, or the role-qualified application kind (below). |
 | `version` | all | Implementation version, only to choose between loaded versions of `kind`. |
 | `id` | all | Fixed UUID, only when something outside the graph refers to the component. Needs `instance.allowExternalComponentIds`. |
 | `description` | all | Free text. |
@@ -128,11 +141,11 @@ These are the graph's settings for a component. Everything else is in
 | `inputs` | continuous models, reactions; sources that consume | What the component reads. See Inputs. |
 | `controlInputs` | any | Components that may send it control notifications (for example pause, resume or a completion signal). |
 | `bootstrap` | sources, continuous models, reactions | Where its starting state comes from. See Bootstrap. |
-| `storage` | stateful components | The store that keeps its state. Default from `defaults.storage`, otherwise `memory`. |
+| `stateStore` | stateful components | The state store that keeps its state. Default from `defaults.stateStore`, otherwise `memory`. |
 | `identity` | any | An identity provider that supplies its credentials. |
 | `streams` | sources, continuous models | Rarely needed: a fixed stream name per output port, e.g. `{out: facilities-db}`, when something outside the graph expects it. |
 | `delivery` | reactions | Durable delivery tracking, kept in the reaction's store: `failureScope` (the failure it must survive: `processRestart`, `powerLoss` or `storageLoss`), `maxStreams`, `receiptsPerStream`. |
-| `completion` | `application` reactions | When an input counts as done: `handled` (the reaction finished acting) or `accepted` (it took ownership). A plugin declares its own. |
+| `completion` | `drasi.reaction/application` | When an input counts as done: `handled` (the reaction finished acting) or `accepted` (it took ownership). A plugin declares its own. |
 | `config` | all | The plugin's own settings. See Plugin settings. |
 
 ## Inputs
@@ -178,7 +191,7 @@ inputs:
   receiver falls behind: `report` (it fails, saying how much it missed) or
   `skipWithNotification` (the miss is logged and counted, and it keeps
   receiving).
-- `qos`: a durable queue kept in `storage`, with `capacity`, `maxBytes`,
+- `qos`: a durable queue kept in `stateStore`, with `capacity`, `maxBytes`,
   `maxEnvelopeBytes` (the largest single entry), and:
   - `retention`: `backpressure` (a full queue makes the producer wait) or
     `pruneOldest` (the oldest entries are dropped; a receiver that still
@@ -216,7 +229,7 @@ list. A reaction cannot be an input.
 
 A source can name a provider too: its subscribers' starting state, and a
 returning subscriber's catch-up, come from that provider. A coordinated
-provider (for example `drasi.postgres/coordinated-row-bootstrap`) pairs with
+provider (for example `drasi.bootstrap-provider/postgres-coordinated-changes`) pairs with
 its source this way.
 
 An input that keeps no current state by design (for example a mock or counter
@@ -224,19 +237,19 @@ source, or an HTTP source without a provider) supplies an empty starting
 state. `bootstrap: none` is needed only to skip state an input does keep; an
 input that should supply state but cannot is an error.
 
-## Storage and defaults
+## State stores and defaults
 
 ```yaml
-storage:
+stateStores:
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config: {path: ./data/app/index, enableArchive: false, memoryBudgetBytes: 536870912}
   shared:
-    kind: drasi.garnet/indexes
-    config: {connectionString: ${secret:garnet-url}}
+    kind: drasi.state-store/garnet
+    config: {connectionString: "${secret:garnet-url}"}
 defaults:
-  storage: durable                  # one store for everything, or per section:
-  # storage: {continuousModels: durable, reactions: durable}
+  stateStore: durable                  # one store for everything, or per section:
+  # stateStore: {continuousModels: durable, reactions: durable}
   autoStart: true
   pipeCapacity: 64
   bootstrapPipeCapacity: 8
@@ -244,11 +257,15 @@ defaults:
 ```
 
 `memory` is always available and is volatile. Any other store names a
-storage provider plugin (`drasi.rocksdb/indexes`, `drasi.garnet/indexes`)
-and its `config`, checked against that provider's schema like a component's.
+state store plugin (`drasi.state-store/rocksdb`, `drasi.state-store/garnet`)
+and its `config`, checked against that store's schema like a component's.
 A store with `temporary: true` and no `path` gets a fresh directory under the
-system's temporary directory at start, deleted at shutdown: durable within a
-run, empty in the next. `kind: application` is a store the embedding program
+system's temporary directory at start, deleted at shutdown: data remains
+within that run but is empty in the next. It still provides `indexedState`
+and `keyValueState`, but no `persistence` claim; a component requiring
+persistence cannot use it. These [capability contracts](../../../docs/reference/capabilities.md#state-store-services-and-slot-requirements)
+are checked by graph compilation, not the corpus's structural validator.
+`kind: drasi.state-store/application` is a store the embedding program
 supplies by name. A component's durability follows from its store.
 
 `snapshots` limits readers of a component's current output (the host's
@@ -284,27 +301,28 @@ metrics are sent is the host's choice.
 
 ## Secret stores and identity providers
 
-Both are provider plugins, declared like components:
+Both are resource roles, declared separately from graph components:
 
 ```yaml
 secretStores:
   local:
-    kind: drasi.file/secret-store
+    kind: drasi.secret-store/file
     config: {path: ./secrets.json}
 identityProviders:
   db-login:
-    kind: drasi.identity/azure-ad
+    kind: drasi.identity-provider/azure-ad
     config: {tenantId: ..., clientId: ...}
 sources:
   shop-db:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     identity: db-login
 ```
 
 `${secret:NAME}` reads the seed's only secret store, or the host's when the
-seed declares none; `${secret:<store>/NAME}` names one of several. A provider
-with `kind: application` is supplied by the embedding program, for example a
-function that returns credentials.
+seed declares none; `${secret:<store>/NAME}` names one of several.
+`drasi.secret-store/application` and `drasi.identity-provider/application`
+name resources supplied by the embedding program, for example a function
+that returns credentials.
 
 ## Values and references
 
@@ -349,7 +367,7 @@ parameters:
     description: Temperature threshold in °C
 continuousModels:
   high-temp-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sensor-feed]
     config:
       query: MATCH (s:SensorReading) WHERE s.temperature > ${param:TEMP_THRESHOLD} RETURN s.temperature
@@ -361,12 +379,13 @@ parameter without a default is required.
 
 ## Application components
 
-`kind: application` declares a component that the embedding program supplies
+`kind: drasi.<role>/application`, with the component's actual role, declares
+a component that the embedding program supplies
 at startup, by name, instead of a plugin: for example a source it pushes
 changes into, or a reaction that calls back into the program. The seed still
 declares its role, inputs and graph settings, so the graph is complete and
 checked; its `config` is not checked. Plugins compiled into the program
-register their own kinds (for example `stockroom/file`) and are used like any
+register their own kinds (for example `stockroom.source/file`) and are used like any
 other plugin.
 
 A program that runs several separate graphs uses one seed per instance.

@@ -1,8 +1,8 @@
 # drasi-middleware-common
 
 The middleware implementation shared by the
-[`drasi.standard/middleware`](../continuous-models/middleware) and
-[`drasi.standard/view`](../continuous-models/view) continuous models. It exports no
+[`drasi.continuous-model/middleware`](../continuous-models/middleware) and
+[`drasi.continuous-model/view`](../continuous-models/view) continuous models. It exports no
 factories.
 
 - `STATELESS_KINDS`: the kinds both continuous models declare (`decoder`, `map`,

@@ -2,7 +2,7 @@
 
 Every factory takes one flat camelCase object: the mode fields, plus the
 shared settings below. The coordinated bootstrap providers in
-[`drasi-bootstrap-postgres`](../../bootstrap/postgres) take the
+[`drasi-bootstrap-provider-postgres`](../../bootstrap-providers/postgres) take the
 same settings beside their `source` and `stream`, so the source and its
 provider compute one binding and one managed slot identity.
 
@@ -28,21 +28,21 @@ credentials (username and password or token), which then replace `user` and
 
 | Factory | Output | Progress binding | Mode fields |
 |---|---|---|---|
-| `drasi.postgres/transactions` | `SourceTransactionCodec`: whole commits | `source_progress` (atomic persistent query) | `coordinatedSnapshot` |
-| `drasi.postgres/changes` | `GraphChangeCodec`: one envelope per row change | `source_progress` | `coordinatedSnapshot`, `persistent` |
+| `drasi.source/postgres-transactions` | `SourceTransactionCodec`: whole commits | `source_progress` (atomic persistent query) | `coordinatedSnapshot` |
+| `drasi.source/postgres-changes` | `GraphChangeCodec`: one envelope per row change | `source_progress` | `coordinatedSnapshot`, `persistent` |
 
 | Field | Type | Default | Notes | Update |
 |---|---|---|---|---|
 | `stream` | string | derived | Output stream identifier on every change. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | state |
-| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider: the first one creates and hands over the managed main slot, later subscribers' snapshots use temporary slots while the source streams. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings; the provider also catches a returning subscriber up from a temporary copy of the main slot. A persistent subscriber must bootstrap through the source (the provider on the source's `bootstrap` input), or the graph refuses it at binding. Requires managed slot ownership and no `startLsn`; `drasi.postgres/changes` also requires `persistent`. Without it the source starts on its own slot and still declares catch-up, without requiring its provider: a persistent subscriber bootstraps through the same provider node, which starts it with the live stream (no snapshot) and catches it up from a temporary copy of the source's slot when it returns. | state |
-| `persistent` | boolean | `false` | `drasi.postgres/changes` only. Committed changes survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | state |
+| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider: the first one creates and hands over the managed main slot, later subscribers' snapshots use temporary slots while the source streams. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings; the provider also catches a returning subscriber up from a temporary copy of the main slot. A persistent subscriber must bootstrap through the source (the provider on the source's `bootstrap` input), or the graph refuses it at binding. Requires managed slot ownership and no `startLsn`; `drasi.source/postgres-changes` also requires `persistent`. Without it the source starts on its own slot and still declares catch-up, without requiring its provider: a persistent subscriber bootstraps through the same provider node, which starts it with the live stream (no snapshot) and catches it up from a temporary copy of the source's slot when it returns. | state |
+| `persistent` | boolean | `false` | `drasi.source/postgres-changes` only. Committed changes survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | state |
 
 The source's progress is its own port view, which the graph keeps from the
 progress its subscribers save: it resumes after the oldest position its running
 subscribers saved, numbers its changes above the view's reserved floor, and
 serves any number of subscribers. The optional `source_progress` binding names the
 IndexBackend resource that keeps the view across a crash. The transactions
-factory and persistent or coordinated `drasi.postgres/changes` sources declare a durable requirement on
+factory and persistent or coordinated `drasi.source/postgres-changes` sources declare a durable requirement on
 it: bind storage that declares durability (persistent indexes); volatile or
 undeclared storage is refused at binding, before the source starts, as an
 `Incompatible` failure on the source node. Without the binding the view lasts

@@ -179,9 +179,17 @@ impl PipeProvider for QosPipeConfig {
                 ));
             }
             if let Some(storage) = &self.shared_storage {
-                let provider = resources
+                let resource = resources
                     .get(storage)
-                    .ok_or_else(|| backend("shared QoS storage resource is unavailable"))?
+                    .ok_or_else(|| backend("shared QoS storage resource is unavailable"))?;
+                let required =
+                    drasi_contracts::InstanceClaims::new().requiring(drasi_contracts::Claim::slot(
+                        drasi_contracts::Capability::IndexedState,
+                        "shared_storage",
+                    ));
+                drasi_contracts::check_dependency(&required, "shared_storage", resource.claims())
+                    .map_err(|error| PipeError::Backend(error.into()))?;
+                let provider = resource
                     .get::<crate::graph::QueryStateStoreResource>()
                     .map_err(|error| PipeError::Backend(error.into()))?;
                 let store = channel.storage()?.ok_or(PipeError::Closed)?;

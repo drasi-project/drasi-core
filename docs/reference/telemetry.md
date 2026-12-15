@@ -78,8 +78,7 @@ the table:
 |---|---|
 | `instance_id`, `graph_id` | The DrasiLib instance and its graph |
 | `component_id` | The component's UUID |
-| `component_kind` | `ComponentSemanticKind`: `source`, `continuousModel`, `continuousQuery`, `reaction`, `service`, `bootstrapProvider` |
-| `implementation` | The factory kind (for example `drasi.standard/arithmetic`); absent for a component built without a registered factory |
+| `component_kind` | The factory kind (for example `drasi.continuous-model/arithmetic`); absent for a component built without a registered factory |
 | `role` | The execution role |
 | `generation` | The component generation |
 | `operation` | The `operation` value of the [metric labels](#label-values) |
@@ -133,7 +132,7 @@ UCUM metadata (`MetricUnit::as_str`). The host appends identity labels:
 
 | Scope | Labels |
 |---|---|
-| Component metric | `instance_id`, `graph_id`, `component_id`, `component_kind` |
+| Component metric | `instance_id`, `graph_id`, `component_id`, `component_role`, `component_kind` |
 | Graph metric (queues) | `instance_id`, `graph_id` |
 
 `generation`, trace and span IDs, sequences and error messages are never metric
@@ -178,6 +177,8 @@ when their binding ends.
 
 | Label | Values |
 |---|---|
+| `component_role` | `source`, `bootstrapProvider`, `continuousModel`, `reaction`, `service`; queries use `continuousModel` |
+| `component_kind` | The implementation kind (`<publisher>.<role>/<name>`), or `none` for a component constructed without a factory |
 | `phase` | `bootstrap`, `steady` |
 | `change_kind` | `add`, `update`, `delete` |
 | `outcome` | `success`, `error`, `cancelled` |
@@ -198,7 +199,7 @@ drasi.plugin.<namespace>.<leaf>
 
 `<namespace>` is the factory kind with ASCII letters lowercased and every
 character other than a letter, digit, `-` or `_` replaced by `-`
-(`drasi.network/http-source` gives `drasi-network-http-source`). `<leaf>`
+(`drasi.source/http` gives `drasi-source-http`). `<leaf>`
 starts with a lowercase letter and uses lowercase letters, digits, `_`, `-`
 and `.`. The labels are the component labels, `plugin_kind`, and the plugin's
 own labels, which may not use a reserved name. No plugin in this repository
@@ -263,7 +264,7 @@ the process's default logging unless the host supplies a composed
 
 A record made inside a component's task is routed to that component: each
 component runs in a `graph_component` span carrying `instance_id`,
-`component_id`, `component_type` and `generation`, and the log layer keeps the
+`component_id`, `component_role` and `generation`, and the log layer keeps the
 record for the component. Read them with `subscribe_source_logs_by_name`,
 `subscribe_continuous_model_logs_by_name` and `subscribe_reaction_logs_by_name`
 (and the `_by_id` forms), which return the recent history and a live receiver.
@@ -275,7 +276,7 @@ record for the component. Read them with `subscribe_source_logs_by_name`,
 | `message` | The text |
 | `instance_id` | The owning DrasiLib instance |
 | `component_id` | The component's UUID |
-| `semantic_kind` | The component kind |
+| `role` | The component's `ComponentRole`; a Continuous Query uses `ContinuousModel` |
 | `metadata` | `LogMetadata`, for a record a plugin library forwards: `graph_id`, `plugin_kind`, `generation`, `target`, `attributes`, `context` (its trace context) |
 
 | Limit | Default |
@@ -309,9 +310,9 @@ Drasi crates log under their module paths (for example
 |---|---|---|---|
 | `drasi::telemetry` | — | DrasiLib | The [operation spans](#spans); no log events |
 | `drasi::telemetry_loss` | warn | Telemetry bindings | `Telemetry records rejected: reason=<reason>, total=<n>`, at most once a second per reason. Reasons: `full`, `invalid`, `closed`, `shutdown_timeout`, `capture`, `metric`, `unattributed`, `exporter`. `PluginSpanCollector::losses()` returns the counts. |
-| `drasi::providers` | debug | Host SDK | Secret-store, identity and index provider operations; never resolved values |
+| `drasi::providers` | debug | Host SDK | Secret-store, identity-provider and state-store operations; never resolved values |
 | `drasi_plugin` | — | — | Excluded from component routing |
-| `drasi.log` | per record | Log reaction (`drasi.standard/log`) | The default target of the reaction's output lines; its `target` setting replaces it |
+| `drasi.log` | per record | Log reaction (`drasi.reaction/log`) | The default target of the reaction's output lines; its `target` setting replaces it |
 | `drasi.profiler` | info | Profiler reaction | Profiling reports, one line per statistic, prefixed `[<component>]` |
 
 A plugin library logs through the `log` facade; the Host installs a forwarding

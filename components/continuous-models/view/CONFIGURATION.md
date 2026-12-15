@@ -1,6 +1,6 @@
 # Continuous View: configuration
 
-`drasi-continuous-view` maintains a transformed dataset: it applies a
+`drasi-continuous-model-view` maintains a transformed dataset: it applies a
 middleware pipeline to each input's complete current image and publishes the
 difference between the previous and the new projection. It is a stateful
 continuous model. What it does is in the [README](README.md); the checklist
@@ -10,7 +10,7 @@ it meets is the [continuous model standard](../STANDARD.md).
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/view` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
+| `drasi.continuous-model/view` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -26,7 +26,7 @@ Retained state is reused only with the same `middleware` and `pipeline`.
 | `pipeline` | array of names | required | state | Declared names applied in order. An empty pipeline is an identity view |
 | `stream` | string, derived | the `out` stream | — | DrasiLib fills it (`<component id>/out` unless `streams` names one) and refuses a definition that writes it |
 | `bootstrap` | boolean, derived | — | — | True when the component's `bootstrap` names a provider or an input supplies starting state |
-| `volatile` | boolean, derived | — | — | True when the component's `storage` is volatile (`memory`) |
+| `volatile` | boolean, derived | — | — | True when the component's `stateStore` is volatile (`memory`) |
 | `publication` | `atomic` or `nonAtomic`, derived | `atomic` | — | The component's `publication` |
 | `recovery` | `strict` or `autoReset` | `strict` | runtime | What happens to retained state that cannot be reused. `autoReset` requires `bootstrap` |
 | `resetConfiguration` | boolean | `false` | runtime | Reset retained state when the configuration changed |
@@ -43,10 +43,10 @@ Every step receives a complete image and must return complete images, so a
 
 ```yaml
 sources:
-  parents: {kind: drasi.sqlite/changes, config: {path: data/family.db, tables: [Parent]}}
+  parents: {kind: drasi.source/sqlite-changes, config: {path: data/family.db, tables: [Parent]}}
 continuousModels:
   active-children:
-    kind: drasi.standard/view
+    kind: drasi.continuous-model/view
     inputs: [parents]
     config:
       middleware:
@@ -71,7 +71,7 @@ whose output survives a restart
 
 | Kind | Provides | May provide | May require | Record namespace | Updates |
 |---|---|---|---|---|---|
-| `drasi.standard/view` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | from its input | none in place |
+| `drasi.continuous-model/view` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | from its input | none in place |
 
 In memory the view has a volatile output identity and every initialization
 publishes a new output epoch. On a persistent store it has a durable identity

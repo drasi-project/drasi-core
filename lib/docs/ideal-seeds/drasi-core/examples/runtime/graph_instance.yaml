@@ -15,18 +15,18 @@ instance:
   id: parallel-example
 sources:
   orders:
-    kind: application
+    kind: drasi.source/application
     config:
       capacity: 16
 continuousModels:
   primary:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     bootstrap: none
     config:
       query: MATCH (o:Order) RETURN o.name AS name
   observer:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     bootstrap: none
     config:

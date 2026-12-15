@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn linked_middleware_matches_the_statically_linked_query_plugin() {
         let linked = crate::management::linked_middleware_registry();
-        let plugin = drasi_continuous_query::default_middleware_registry();
+        let plugin = drasi_continuous_model_query::default_middleware_registry();
         let mut kinds = linked.kinds();
         kinds.sort_unstable();
         let mut expected = plugin.kinds();
@@ -416,16 +416,16 @@ mod tests {
         let mut registry = PluginRegistry::new();
         assert!(PluginSet::query_factory(&registry)?.is_none());
         registry.register_plugin(crate::plugins::PluginLibrary::from_definition(
-            drasi_continuous_query::plugin()?,
+            drasi_continuous_model_query::plugin()?,
         )?)?;
         let factory = PluginSet::query_factory(&registry)?.expect("the query plugin's factory");
         assert_eq!(
             factory.descriptor().implementation.name.to_string(),
-            drasi_continuous_query::QUERY_INDEXED
+            drasi_continuous_model_query::QUERY_INDEXED
         );
         assert!(registry
             .component_factories()?
-            .get_by_name(drasi_continuous_query::QUERY_INDEXED, None)
+            .get_by_name(drasi_continuous_model_query::QUERY_INDEXED, None)
             .is_ok());
         registry.provider_factories()?;
         registry.management_resources()?;

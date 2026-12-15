@@ -476,7 +476,7 @@ impl DrasiLibBuilder {
     ///
     /// # async fn example() -> anyhow::Result<()> {
     /// let mut plugins = PluginRegistry::new();
-    /// plugins.register_plugin(PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?)?;
+    /// plugins.register_plugin(PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?)?;
     /// let core = DrasiLib::builder()
     ///     .with_plugins(&plugins)
     ///     .with_definition_yaml(
@@ -690,7 +690,7 @@ impl DrasiLibBuilder {
     ///
     /// State stores are static-only plugins: the host constructs the
     /// provider from a provider plugin's factory (for example
-    /// `drasi_index_rocksdb::provider::plugin()`, through the Host SDK's
+    /// `drasi_state_store_rocksdb::provider::plugin()`, through the Host SDK's
     /// provider registry) or directly, and registers it here under a name. A
     /// query selects it by that name through its `state_store`
     /// ([`crate::state_stores::StateStoreRef::Named`]). Each query uses its own
@@ -707,15 +707,15 @@ impl DrasiLibBuilder {
     ///
     /// # Example
     /// ```no_run
-    /// use drasi_index_rocksdb::{
-    ///     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    /// use drasi_state_store_rocksdb::{
+    ///     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> anyhow::Result<()> {
     /// let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-    /// let provider = RocksDbGraphIndexProvider::new(
+    /// let provider = RocksDbGraphStateStore::new(
     ///     "/data/drasi",
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
@@ -749,15 +749,15 @@ impl DrasiLibBuilder {
     ///
     /// # Example
     /// ```no_run
-    /// use drasi_index_rocksdb::{
-    ///     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    /// use drasi_state_store_rocksdb::{
+    ///     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> anyhow::Result<()> {
     /// let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-    /// let provider = RocksDbGraphIndexProvider::new(
+    /// let provider = RocksDbGraphStateStore::new(
     ///     "/data/drasi",
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
@@ -874,7 +874,7 @@ impl DrasiLibBuilder {
     ///   combined with builder components, the configuration or the
     ///   telemetry settings are invalid, or two test controls name one query.
     /// * [`DrasiError::Validation`] if a timeout is zero or unrepresentable,
-    ///   or the default index backend names no registered provider.
+    ///   or the default state store names no registered store.
     /// * [`DrasiError::InvalidState`] if the component logging runtime is
     ///   closed or the default logging service cannot be installed.
     /// * An error if opening the configuration store or accepting the initial

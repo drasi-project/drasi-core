@@ -97,7 +97,7 @@ volatile pipes or to per-message processing.
 
 Supply a dedicated, proven persistent `IndexBundle` bundle to
 `SharedStorageGroup::new(graph_id, producer_id, indexes)`. Its `resource()` is
-the producer's graph-owned `IndexBackend`. The continuous-query, durable
+the producer's graph-owned `StateStore` resource. The continuous-query, durable
 middleware and linear-transaction factories all accept it through their existing
 index dependency.
 
@@ -124,7 +124,7 @@ Both hosts provide `sharedStorage` and `sharedQos` recipes. `sharedStorage` name
 its producer `component` and uses a registered `provider` in Host SDK or a
 RocksDB `path` in Server. `sharedQos` supplies its channel `definition` and
 `recovery: {kind: replay, receiptCapacity: 64}`.
-Its single `IndexBackend` dependency selects the actual group; there is no
+Its single `StateStore` dependency selects the actual group; there is no
 second provider open or hidden host cache. The producer still binds that
 group as its indexes, and each pipe retains its `shared_storage` setting.
 Both resources must be graph-owned. Shared QoS does not accept client admission.
@@ -297,7 +297,7 @@ let definition = QosChannelDefinition {
 let channel = QosChannel::volatile(definition.clone())?;
 let resource = ResourceId::try_new("output-channel")?;
 
-// Declare/provide channel.resource() with ResourceRole::StateStore.
+// Declare/provide channel.resource() with ResourcePurpose::State.
 // Each edge has a distinct subscriber and its own start, but shares the
 // producer and resource.
 let first = definition.pipe(resource.clone(), "first", SubscriptionStart::Earliest);
@@ -343,7 +343,7 @@ required subscriber remains unavailable.
 ## Persistent storage
 
 Storage implementations remain external. Obtain an isolated `IndexBundle`
-bundle from a `IndexProvider`, then construct the channel:
+bundle from a `StateStore`, then construct the channel:
 
 ```rust,ignore
 let mut definition = definition;
@@ -802,7 +802,7 @@ of the edge's description, so changing one edge's start rebinds only that edge.
 }
 ```
 
-Register `processing-storage` with `HostManagementResources::with_index_provider`.
+Register `processing-storage` with `HostManagementResources::with_state_store`.
 For volatile channels omit `provider`. `maxEntryBytes` bounds one journal entry
 and defaults to 64 MiB. `QosChannelDefinition::settings` converts a channel
 definition into the entry's `channel`.

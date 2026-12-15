@@ -19,7 +19,9 @@ fn definition() -> Result<PluginDefinition> {
         "test/presented",
         "1.2.3",
         vec![Arc::new(drasi_source_http::HttpSourceFactory)],
-        vec![Arc::new(drasi_bootstrap_http::HttpBootstrapFactory)],
+        vec![Arc::new(
+            drasi_bootstrap_provider_http::HttpBootstrapFactory,
+        )],
         vec![GraphChangeCodec::schema()],
     )?
     .with_presentation(
@@ -61,7 +63,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(source.icon.as_deref(), Some("https://example.com/http.svg"));
     let bootstrap = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP)
+        .find(|kind| kind.kind == drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP)
         .expect("bootstrap kind listed");
     assert_eq!(bootstrap.role, Role::BootstrapProvider);
     assert_eq!(bootstrap.config_version, "1");

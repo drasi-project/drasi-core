@@ -33,11 +33,11 @@ serde_json = "1"
 # The live tests (`tests/live_replication.rs`) drive the shared engine through
 # test-only DrasiLib adapters and build graphs from this plugin's factories
 # through the Host SDK.
-drasi-bootstrap-mysql.workspace = true
-drasi-continuous-query = { path = "../../continuous-models/query" }
+drasi-bootstrap-provider-mysql.workspace = true
+drasi-continuous-model-query = { path = "../../continuous-models/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
-drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
+drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-mysql-common = { workspace = true, features = ["storedproc"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }

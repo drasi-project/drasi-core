@@ -491,7 +491,7 @@ async fn seeded_instance(
     let host = host();
     let mut resources = HostManagementResources::new(
         &host.plugins,
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
     )?
     .with_storage_root(directory.join("storage"));
     for (name, store) in &definition.state_stores {
@@ -499,7 +499,7 @@ async fn seeded_instance(
             resources = resources.with_application_provider(
                 name,
                 ApplicationProvider::StateStore(std::sync::Arc::new(
-                    drasi_index_rocksdb::testing::provider(directory.join(name)),
+                    drasi_state_store_rocksdb::testing::provider(directory.join(name)),
                 )),
             )?;
         }

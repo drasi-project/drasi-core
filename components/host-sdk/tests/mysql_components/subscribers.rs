@@ -451,7 +451,7 @@ fn source_settings(port: u16) -> Value {
 }
 
 fn rocks(path: PathBuf) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
+    Ok(Arc::new(drasi_state_store_rocksdb::testing::provider(path)))
 }
 
 fn provide(
@@ -674,7 +674,7 @@ async fn build_at(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP
         })
         .cloned()
         .context("coordinated bootstrap")?;

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/warehouse-snapshot`: a bootstrap provider that reads the
+//! `stockroom.bootstrap-provider/warehouse-snapshot`: a bootstrap provider that reads the
 //! warehouse's stock file once and serves its products as the starting state
 //! of the source it is connected to.
 
@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{
 };
 use serde::Deserialize;
 
-const WAREHOUSE_SNAPSHOT: &str = "stockroom/warehouse-snapshot";
+const WAREHOUSE_SNAPSHOT: &str = "stockroom.bootstrap-provider/warehouse-snapshot";
 
 // ANCHOR: snapshot-configuration
 /// Both settings decide the starting state a subscriber gets, so both are

@@ -25,13 +25,15 @@ The Rust types are in `drasi_contracts` (`Capability`, `Claim`, `Site`,
 - [When checks run](#when-checks-run)
 - [Connection rules](#connection-rules)
 - [Scope requirements](#scope-requirements)
+- [State-store services and slot requirements](#state-store-services-and-slot-requirements)
 - [Standard kinds](#standard-kinds)
-- [Providers](#providers)
+- [Resource kinds](#resource-kinds)
 
 ## The capability set
 
 The set is closed: it ships with DrasiLib, is versioned with the plugin ABI
-and contains only general properties. Each capability is asked in one
+and contains 23 entries (counting both output-identity grades), all general
+properties. Each capability is asked in one
 **dimension**: of a connected producer's output and the connection, of the
 resource bound to a slot, or of the component's scope.
 
@@ -51,6 +53,8 @@ resource bound to a slot, or of the component's scope.
 | `transactions` | connection (transport) | Atomic delivery and acknowledgement in a negotiated scope |
 | `retainedHistory` | connection (transport) | Retained history within the declared storage lifetime |
 | `persistence` | binding | Committed data survives a process restart |
+| `indexedState` | binding | A store maintains indexed graph elements and relations, versions, aggregation state, scheduled work, current results, retained output and progress |
+| `keyValueState` | binding | A store keeps values by key, such as a component's own entries or saved positions |
 | `stableComponentIds` | scope | A component keeps its ID across restarts |
 | `configurationPersistence` | scope | The instance's configuration, its allocated IDs and change history survive a process restart |
 | `reconstructible` | scope | The component can be built again from its stored configuration |
@@ -90,6 +94,8 @@ Where each capability can be claimed:
   `exactlyOnceDelivery` also of the component itself).
 - `persistence` is provided by the component, and required of a slot or of
   the component's own state.
+- `indexedState` and `keyValueState` are provided by a resource at its
+  component site and required of a dependency slot.
 - A scope capability is provided and required by the component.
 
 A claim anywhere else is a defect of the kind, refused when its plugin loads
@@ -275,7 +281,7 @@ Further rules on connections:
 
 ## Scope requirements
 
-The **environment** of a scope is what its providers provide. DrasiLib derives
+The **environment** of a scope is what its resources and host provide. DrasiLib derives
 it; nobody writes it.
 
 | Capability | Provided by |
@@ -293,6 +299,72 @@ external state keyed by its ID, requires `stableComponentIds`: "configure a
 persistent configuration store, turn on predictable component IDs, give `…`
 an `id`, or keep `…` on a store without persistence".
 
+## State-store services and slot requirements
+
+Rule **M1.h** matches every capability required of a slot against the resource
+bound to it, independently. It covers `indexedState` and `keyValueState` as
+well as `persistence`; one missing service must not be reported as though all
+the slot's requirements were absent. A refusal names the component, slot,
+required service and store, for example:
+
+```text
+`late-orders` requires `indexedState` of its `processing` [M1.h]; store `positions` provides none: name a store that provides `indexedState`
+```
+
+Whoever reads and writes the store states the requirement. Plugin authors
+declare Host services, not storage-service requirements by hand. The Host
+adds the following requirements to a kind's lists and to a declaration while
+its slot is bound:
+
+| Host service | Slot | Required service |
+|---|---|---|
+| Indexed processing | `processing` | `indexedState` |
+| Component state | `state` | `keyValueState` |
+| Source progress | `source_progress` | `keyValueState` |
+| Handled input progress | `input_progress` | `keyValueState` |
+| Delivery reaction | `delivery` | `keyValueState` (and `persistence`) |
+| Source admission | `admission` | No direct store requirement: the slot contains a journal, whose store is checked separately |
+
+`delivery` is always bound: its requirements are in `requires`. The other
+storage-service requirements are in `mayRequire`; a declaration adds them
+only when the slot is bound, even for an in-memory store.
+
+| DrasiLib-owned user | Slot or setting | Required service |
+|---|---|---|
+| Middleware and transaction models | `indexes` | `indexedState` when persistent |
+| Source time merge | `storage` | `indexedState` when persistent |
+| Declared `QueryConfig` query | `indexes` | `indexedState` |
+| Durable QoS or retained journal | `inputs[n].pipe.stateStore` | `indexedState` |
+| Source admission journal | `admission.stateStore` | `indexedState` |
+| Shared-storage QoS group | Its bound state store | `indexedState` |
+| Application component | `storage` | No automatic requirement: the program owns its use |
+| Delivery tracking for any component | `delivery` | `keyValueState` |
+
+The declared-query and shared-storage rows include the CW-176 corrections to
+the original handover's two omissions. Shared storage is programmatic, not a
+graph-definition section. A graph definition's query uses the plugin form
+and the Host's `processing` row instead.
+
+Every current state store provides **both** services, independently of
+durability (`KindCapabilities::state_store()`, `state_services`,
+`drasi_contracts::state_store_claims`). A temporary store loses only
+`persistence`, not either service. A key-value-only store is not currently
+supported; its interface and owner-record requirements remain CW-178.
+
+A resource built by hand must carry its store's claims, or binding fails.
+`drasi_lib::graph::state_store_claims` takes a store object; the contracts
+helper of the same name takes its `StorageDurability`.
+
+```rust,ignore
+let resource = ResourceHandle::new(
+    ResourcePurpose::State,
+    Arc::new(PluginProcessingResource::new(store.clone())),
+)
+.with_claims(drasi_lib::graph::state_store_claims(store.as_ref()));
+```
+
+`QueryStateStoreResource::handle` already supplies the store's claims.
+
 ## Standard kinds
 
 The lists below are each kind's published lists after the laws are applied.
@@ -304,37 +376,35 @@ uses; the built-in kinds' lists were read from their `kind_capabilities` in
 `lib/src`. Sites: "outputs" and "inputs" mean every data output or input;
 "slot" names a dependency slot; a claim without a site is at the component.
 
-In addition, the Host adds `persistence` of the `delivery` slot to the
-requirements of every delivery reaction (`drasi.network/http-delivery`,
-`drasi.network/grpc-delivery` and the three stored-procedure reactions): the
-delivery tracking it binds keeps progress across a restart.
+The tables include the Host's storage-service additions described above.
 
 **Sources**
 
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
-| `drasi.postgres/transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | — |
-| `drasi.postgres/changes` | — | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` |
-| `drasi.mysql/transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | — |
-| `drasi.mysql/changes`, `drasi.mysql/positional-changes`, `drasi.mysql/untracked-transactions` | — | — | — | — |
-| `drasi.mssql/changes` | — | `restartableOutput` (outputs), `persistence` | — | `stableComponentIds` |
-| `drasi.sqlite/replay-transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | — |
-| `drasi.sqlite/changes`, `drasi.sqlite/transactions` | — | — | — | — |
-| `drasi.network/http-source`, `drasi.network/grpc-source`, `drasi.network/otel-source` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds` |
-| `drasi.bridge/source` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |
-| `drasi.standard/counter`, `drasi.standard/mock` | — | — | — | — |
+| `drasi.source/postgres-transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `keyValueState` (slot `source_progress`) |
+| `drasi.source/postgres-changes` | — | `restartableOutput` (outputs), `persistence` | — | `persistence`, `keyValueState` (slot `source_progress`), `stableComponentIds` |
+| `drasi.source/mysql-transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `keyValueState` (slot `source_progress`) |
+| `drasi.source/mysql-changes`, `drasi.source/mysql-positional-changes`, `drasi.source/mysql-untracked-transactions` | — | — | — | — |
+| `drasi.source/mssql-changes` | — | `restartableOutput` (outputs), `persistence` | — | `stableComponentIds`, `keyValueState` (slot `source_progress`) |
+| `drasi.source/sqlite-replay-transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `keyValueState` (slot `source_progress`) |
+| `drasi.source/sqlite-changes`, `drasi.source/sqlite-transactions` | — | — | — | — |
+| `drasi.source/http`, `drasi.source/grpc` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds` |
+| `drasi.source/otel` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds`, `keyValueState` (slot `state`) |
+| `drasi.source/bridge` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |
+| `drasi.source/counter`, `drasi.source/mock` | — | — | — | — |
 
 A network source with `admission` on a store that provides `persistence`
 provides a durable output identity, `replay` and `persistence`; without
 `admission`, a volatile identity.
 
 **Bootstrap providers.** Every bootstrap provider kind publishes empty lists:
-`drasi.postgres/snapshot`, `drasi.postgres/coordinated-bootstrap`,
-`drasi.postgres/coordinated-changes-bootstrap`, `drasi.mysql/snapshot`,
-`drasi.mysql/coordinated-bootstrap`, `drasi.mssql/snapshot`,
-`drasi.mssql/coordinated-bootstrap`, `drasi.sqlite/snapshot`,
-`drasi.sqlite/coordinated-bootstrap`, `drasi.network/http-bootstrap`,
-`drasi.standard/mock-bootstrap`. Their compatibility is their bootstrap
+`drasi.bootstrap-provider/postgres-snapshot`, `drasi.bootstrap-provider/postgres-coordinated`,
+`drasi.bootstrap-provider/postgres-coordinated-changes`, `drasi.bootstrap-provider/mysql-snapshot`,
+`drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot`,
+`drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/sqlite-snapshot`,
+`drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/http`,
+`drasi.bootstrap-provider/mock`. Their compatibility is their bootstrap
 description (completion, pairing protocol, element namespace and identity),
 matched at the bootstrap edge.
 
@@ -342,10 +412,10 @@ matched at the bootstrap edge.
 
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
-| `drasi.query/indexed`, `drasi.standard/view`, `drasi.standard/geometry`, `drasi.standard/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `stableComponentIds` |
-| `drasi.standard/middleware` | `outputIdentity(volatile)` (outputs) | `startingState` (`out`) | — | — |
-| `drasi.standard/optimization`, `drasi.standard/policy` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | — | — | — |
-| `drasi.standard/arithmetic` | `outputIdentity(volatile)` (outputs) | — | — | — |
+| `drasi.continuous-model/query`, `drasi.continuous-model/view`, `drasi.continuous-model/geometry`, `drasi.continuous-model/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence`, `indexedState` (slot `processing`), `stableComponentIds` |
+| `drasi.continuous-model/middleware` | `outputIdentity(volatile)` (outputs) | `startingState` (`out`) | — | `keyValueState` (slot `input_progress`) |
+| `drasi.continuous-model/optimization`, `drasi.continuous-model/policy` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | — | — | `keyValueState` (slot `input_progress`) |
+| `drasi.continuous-model/arithmetic` | `outputIdentity(volatile)` (outputs) | — | — | `keyValueState` (slot `input_progress`) |
 
 A stateful continuous model (the first row) always gives starting state. On a
 volatile store its output carries a volatile identity. On a store that
@@ -358,10 +428,11 @@ and `stableComponentIds`.
 
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
-| `drasi.network/http-delivery`, `drasi.network/grpc-delivery` | — | — | `exactlyOnceDelivery` (inputs), `persistence` (slot `delivery`) | — |
-| `drasi.postgres/storedproc`, `drasi.mysql/storedproc`, `drasi.mssql/storedproc` | — | `exactlyOnceDelivery` | `stableComponentIds`, `persistence` (slot `delivery`) | `outputIdentity(volatile)` (inputs), `exactlyOnceDelivery` (inputs), `identity` |
-| `drasi.bridge/reaction` | — | `persistence` | — | `exactlyOnceDelivery` (inputs), `stableComponentIds` |
-| `drasi.network/http-reaction`, `drasi.network/grpc-reaction`, `drasi.network/sse-reaction`, `drasi.standard/log`, `drasi.standard/capture`, `drasi.standard/profiler` | — | — | — | — |
+| `drasi.reaction/http-delivery`, `drasi.reaction/grpc-delivery` | — | — | `exactlyOnceDelivery` (inputs), `persistence`, `keyValueState` (slot `delivery`) | — |
+| `drasi.reaction/postgres-storedproc`, `drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc` | — | `exactlyOnceDelivery` | `stableComponentIds`, `persistence`, `keyValueState` (slot `delivery`) | `outputIdentity(volatile)` (inputs), `exactlyOnceDelivery` (inputs), `identity` |
+| `drasi.reaction/bridge` | — | `persistence` | — | `exactlyOnceDelivery` (inputs), `stableComponentIds`, `keyValueState` (slot `input_progress`) |
+| `drasi.reaction/http`, `drasi.reaction/grpc`, `drasi.reaction/log`, `drasi.reaction/capture`, `drasi.reaction/profiler` | — | — | — | `keyValueState` (slot `input_progress`) |
+| `drasi.reaction/sse` | — | — | — | — |
 
 A stored-procedure reaction requires `exactlyOnceDelivery` of its inputs, or
 with `deliveryGuarantee: atLeastOnce` an output identity.
@@ -372,34 +443,37 @@ with `deliveryGuarantee: atLeastOnce` an output identity.
 
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
-| `drasi.lib/transaction` | `persistence`; `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs) | — | `persistence` (slot `indexes`), `restartableOutput` (inputs), `stableComponentIds` | — |
-| `drasi.lib/middleware` | `outputIdentity(volatile)` (outputs) | `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `persistence` (slot `indexes`), `restartableOutput` (inputs), `stableComponentIds` |
-| `drasi.lib/source-time-merge` | `outputIdentity(volatile)` (outputs) | `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `persistence` (slot `storage`), `restartableOutput` (inputs), `stableComponentIds` |
-| `drasi.lib/configuration-changes` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | — |
-| `drasi.lib/topology` | — | — | — | — |
-| `drasi.lib/query-scheduled-source` (internal) | `restartableOutput` (outputs) | — | — | — |
-| `drasi.lib/application-source` | `outputIdentity(volatile)` (outputs) | `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | — |
-| `drasi.lib/application-reaction` | — | — | — | `startingState` (inputs) |
-| `drasi.lib/application-continuous-model`, `-bootstrap-provider`, `-service` | — | — | — | — |
+| `drasi.continuous-model/transaction` | `persistence`; `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs) | — | `persistence`, `indexedState` (slot `indexes`), `restartableOutput` (inputs), `stableComponentIds` | — |
+| `drasi.continuous-model/transactional-middleware` | `outputIdentity(volatile)` (outputs) | `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `persistence`, `indexedState` (slot `indexes`), `restartableOutput` (inputs), `stableComponentIds` |
+| `drasi.continuous-model/source-time-merge` | `outputIdentity(volatile)` (outputs) | `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `persistence`, `indexedState` (slot `storage`), `restartableOutput` (inputs), `stableComponentIds` |
+| `drasi.source/configuration-changes` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | — |
+| `drasi.source/topology` | — | — | — | — |
+| `drasi.source/query-scheduled` (internal) | `restartableOutput` (outputs) | — | — | — |
+| `drasi.source/application` | `outputIdentity(volatile)` (outputs) | `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | — |
+| `drasi.reaction/application` | — | — | — | `startingState` (inputs) |
+| `drasi.continuous-model/application`, `drasi.bootstrap-provider/application`, `drasi.service/application` | — | — | — | — |
 
 The laws add `outputIdentity(volatile)` and `restartableOutput` wherever
 `outputIdentity(durable)` is provided, and `stableComponentIds` to the
 requirements wherever `persistence` is provided.
 
-## Providers
+<a id="providers"></a>
+
+## Resource kinds
 
 | Kind | Provides | May provide | May require |
 |---|---|---|---|
-| `drasi.rocksdb/indexes` | — | `persistence` (every non-temporary store) | `temporaryStorage`, `stableComponentIds` |
-| `drasi.garnet/indexes` | — | `persistence` (when its configuration declares that the server keeps data across a restart) | `stableComponentIds` |
-| `memory` stores | nothing | — | — |
-| `kind: application` stores | `persistence` when the object's declared durability survives a process restart | | |
-| `drasi.file/secret-store` | `secrets` | — | — |
-| `drasi.test/identity` | `identity` | — | — |
+| `drasi.state-store/rocksdb` | `indexedState`, `keyValueState` | `persistence` (every non-temporary store) | `temporaryStorage`, `stableComponentIds` |
+| `drasi.state-store/garnet` | `indexedState`, `keyValueState` | `persistence` (when its configuration declares that the server keeps data across a restart) | `stableComponentIds` |
+| `drasi.state-store/memory` | `indexedState`, `keyValueState` | — | — |
+| `drasi.state-store/application` | `indexedState`, `keyValueState` | `persistence` when the object's declared durability survives a process restart | — |
+| `drasi.secret-store/file` | `secrets` | — | — |
+| `drasi.identity-provider/test` | `identity` | — | — |
 | the memory configuration store | nothing | — | — |
 | `RedbConfigurationStore` | `configurationPersistence` (and so `stableComponentIds`); requires `reconstructible` of every component | — | — |
 
-A temporary store provides no `persistence`, whatever its kind: its data is
+A temporary store keeps `indexedState` and `keyValueState` but provides no
+`persistence`, whatever its kind: its data is
 removed at shutdown. A store provides `persistence` exactly when its declared
 `StorageDurability` guarantees surviving a process restart
-(`drasi_contracts::storage_claims`).
+(`drasi_contracts::state_store_claims`).

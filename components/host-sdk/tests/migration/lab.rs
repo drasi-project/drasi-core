@@ -38,7 +38,7 @@ pub fn host() -> &'static Host {
         let mut plugins = PluginRegistry::new();
         for definition in [
             drasi_test_components::plugin(),
-            drasi_index_rocksdb::provider::plugin(),
+            drasi_state_store_rocksdb::provider::plugin(),
         ] {
             plugins
                 .register_plugin(

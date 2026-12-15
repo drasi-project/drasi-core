@@ -1,0 +1,96 @@
+# Mock source: configuration
+
+## `drasi.source/mock`
+
+Implementation `1`, configuration version `1`. Keys are lowerCamelCase at
+every level; unknown keys, including snake_case spellings, are refused.
+
+| Field | Type | Default | Range | Required | Update boundary |
+|---|---|---|---|---|---|
+| `stream` | string | — | nonempty stream identifier | derived | new component |
+| `dataType` | object | `{"type": "generic"}` | see below | no | new component |
+| `intervalMs` | integer | `5000` | `1..=86400000` | no | in place (Pause) |
+
+`stream` is derived: when the source is declared in a graph definition,
+DrasiLib fills it with the stream of the `out` port (`<component id>/out`
+unless the definition's `streams` field names one), and a definition that
+writes it is refused. A host that builds the configuration by hand outside a
+definition supplies it.
+
+`dataType` selects the generator with `type`:
+
+| `type` | Further fields |
+|---|---|
+| `generic` | none |
+| `counter` | none |
+| `sensorReading` | `sensorCount` (integer, default `5`, `1..=100000`); `mesh` (boolean, default `false`) |
+
+No field is secret. `configuration()` returns the complete configuration,
+including defaults (for example `{"type": "sensorReading", "sensorCount": 5,
+"mesh": false}`).
+
+### Examples
+
+```json
+{"stream": "mock"}
+```
+
+Generic nodes every five seconds.
+
+```json
+{"stream": "counter", "dataType": {"type": "counter"}, "intervalMs": 100}
+```
+
+Counter nodes ten times a second.
+
+```json
+{
+  "stream": "sensors",
+  "dataType": {"type": "sensorReading", "sensorCount": 5, "mesh": true},
+  "intervalMs": 1000
+}
+```
+
+Five sensor nodes, then the `CONNECTED_TO` mesh, sensor updates and mesh
+updates and rewiring.
+
+### Wire format
+
+The `out` port carries `GraphChangeCodec` envelopes, one change per
+envelope, on `stream`, sequence 1, 2, ... per component object. See
+[DESIGN.md](DESIGN.md#data-mapping) for labels, element IDs and properties.
+
+### External prerequisites
+
+None.
+
+### Update rules
+
+Only `intervalMs` changes in place: the Host pauses the source, applies the
+new interval and resumes it; element IDs, inserted sensors and sequence
+numbers are kept and the next tick is immediate. A stopped source also
+accepts the update. Changing `stream` (through the definition's `streams`
+field or the component ID) or `dataType` is unsupported; replace the
+component.
+
+### Removal and erase
+
+The source owns no state. Removal with erase succeeds and repeats safely.
+
+## `drasi.bootstrap-provider/mock`
+
+Implementation `1`, configuration version `1`. The configuration is the empty
+object `{}`; every key is refused. Connect the provider's `snapshot` output to
+the mock source's bootstrap input (or to a query reading that one source).
+Each bootstrap session emits ten `Bootstrap` nodes `bootstrap_1` …
+`bootstrap_10` (`value` = sequence, `name` = element ID) in the source's
+namespace and stream, unless the query's labels exclude `Bootstrap`.
+
+## Operations runbook
+
+| Symptom | Cause |
+|---|---|
+| Creation fails with an unknown field | A snake_case key (`interval_ms`, `data_type`, `sensor_count`) or an unsupported data type name such as `sensor_reading`; use the camelCase forms. |
+| `mock intervalMs must be between 1 and 86400000` | `intervalMs` is 0 or too large. |
+| No relations with `mesh: true` | Fewer than two sensors, or not every sensor has been inserted yet (the first `sensorCount` ticks). |
+| `counter_1` appears again | The component was reconstructed; the source is volatile. |

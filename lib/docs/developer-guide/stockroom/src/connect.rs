@@ -13,7 +13,7 @@ use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 fn register_integrations(factories: &mut FactoryRegistry) -> anyhow::Result<()> {
     for plugin in [
         drasi_source_postgres::plugin()?,
-        drasi_bootstrap_postgres::plugin()?,
+        drasi_bootstrap_provider_postgres::plugin()?,
         drasi_reaction_http::plugin()?,
     ] {
         PluginLibrary::from_definition(plugin)?.register_factories(factories)?;
@@ -53,16 +53,16 @@ fn factories(stockroom: &PluginLibrary) -> anyhow::Result<FactoryRegistry> {
 // ANCHOR_END: register-stockroom-plugin
 
 // ANCHOR: provider-plugins
-/// The plugins whose providers a definition can name: Stockroom's secret
+/// The plugins whose resources a definition can name: Stockroom's secret
 /// store and identity provider and, with `persistence`, the RocksDB store and
-/// Stockroom's own index provider.
+/// Stockroom's own state store.
 fn provider_plugins(stockroom: Arc<PluginLibrary>) -> anyhow::Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     plugins.register_plugin(stockroom)?;
     #[cfg(feature = "persistence")]
     for plugin in [
-        drasi_index_rocksdb::provider::plugin()?,
-        crate::ledger::ledger_plugin(drasi_index_rocksdb::RocksDbMemoryBudget::default())?,
+        drasi_state_store_rocksdb::provider::plugin()?,
+        crate::ledger::ledger_plugin(drasi_state_store_rocksdb::RocksDbMemoryBudget::default())?,
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
@@ -71,7 +71,7 @@ fn provider_plugins(stockroom: Arc<PluginLibrary>) -> anyhow::Result<PluginRegis
 // ANCHOR_END: provider-plugins
 
 /// The resources a definition can name: the standard stores, such as
-/// `memory`, and the providers of `plugins`.
+/// `drasi.state-store/memory`, and the resources of `plugins`.
 fn resources(plugins: &PluginRegistry) -> anyhow::Result<Arc<HostManagementResources>> {
     Ok(Arc::new(HostManagementResources::new(
         plugins,
@@ -321,7 +321,7 @@ mod tests {
     #[cfg(feature = "persistence")]
     #[tokio::test(flavor = "current_thread")]
     async fn reorder_list_restores_from_its_starting_state() -> anyhow::Result<()> {
-        restores_reorder_list("current.yaml", "bolts: 3 on hand\n").await
+        restores_reorder_list("current.yaml", "bolts: 3 on hand\n", None).await
     }
 
     /// The stored priority model keeps its reorders in its store, so the
@@ -329,13 +329,28 @@ mod tests {
     #[cfg(feature = "persistence")]
     #[tokio::test(flavor = "current_thread")]
     async fn stored_priority_survives_a_restart() -> anyhow::Result<()> {
-        restores_reorder_list("stored.yaml", "bolts: 3 on hand (normal)\n").await
+        restores_reorder_list("stored.yaml", "bolts: 3 on hand (normal)\n", None).await
+    }
+
+    #[cfg(feature = "persistence")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn ledger_store_restores_reorder_list() -> anyhow::Result<()> {
+        restores_reorder_list(
+            "current.yaml",
+            "bolts: 3 on hand\n",
+            Some("stockroom.state-store/ledger"),
+        )
+        .await
     }
 
     /// Runs `file` twice on one store, with low bolts and the reorder list's
     /// file deleted before each run, and expects `expected` in it both times.
     #[cfg(feature = "persistence")]
-    async fn restores_reorder_list(file: &str, expected: &str) -> anyhow::Result<()> {
+    async fn restores_reorder_list(
+        file: &str,
+        expected: &str,
+        store_kind: Option<&str>,
+    ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let inventory = directory.path().join("inventory.json");
         let list = directory.path().join("reorder-list.txt");
@@ -346,10 +361,16 @@ mod tests {
         let mut definition = GraphDefinition::from_path(file)?;
         set_path(&mut definition.sources, "inventory", &inventory)?;
         set_path(&mut definition.reactions, "reorder-list", &list)?;
-        definition
-            .storage
+        let store = definition
+            .state_stores
             .get_mut("shelf")
-            .and_then(|store| store.config.as_mut())
+            .context("the shelf is declared")?;
+        if let Some(kind) = store_kind {
+            store.kind = kind.into();
+        }
+        store
+            .config
+            .as_mut()
             .context("the shelf has a configuration")?
             .insert(
                 "path".into(),
@@ -389,7 +410,7 @@ mod tests {
         set_path(&mut definition.sources, "inventory", &inventory)?;
         set_path(&mut definition.reactions, "supplier", &reorders)?;
         definition
-            .storage
+            .state_stores
             .get_mut("ledger")
             .and_then(|store| store.config.as_mut())
             .context("the ledger has a configuration")?
@@ -466,7 +487,7 @@ mod tests {
             .get_mut("inventory")
             .context("connect.yaml has an inventory source")?;
         *inventory = drasi_lib::definition::ComponentEntry {
-            kind: "application".into(),
+            kind: "drasi.source/application".into(),
             ..Default::default()
         };
         definition

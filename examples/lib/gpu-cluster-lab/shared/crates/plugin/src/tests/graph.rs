@@ -112,8 +112,8 @@ impl Graph {
     async fn start(definition: &str) -> Result<Self> {
         let mut plugins = PluginRegistry::new();
         for definition in [
-            drasi_continuous_query::plugin(),
-            drasi_continuous_middleware::plugin(),
+            drasi_continuous_model_query::plugin(),
+            drasi_continuous_model_middleware::plugin(),
             crate::plugin(),
         ] {
             plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
@@ -123,7 +123,7 @@ impl Graph {
             .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
             .with_management_resources(Arc::new(HostManagementResources::new(
                 &plugins,
-                drasi_continuous_query::default_middleware_registry(),
+                drasi_continuous_model_query::default_middleware_registry(),
             )?))
             .with_definition(GraphDefinition::from_yaml(definition)?);
         let mut slots = Vec::new();

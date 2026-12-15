@@ -9,7 +9,7 @@
 use super::*;
 use drasi_core::graph::StateStore;
 use drasi_core::models::{ElementMetadata, ElementReference};
-use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
+use drasi_state_store_rocksdb::{provider::RocksDbGraphStateStore, RocksIndexOptions};
 use std::{io::Write, num::NonZeroUsize};
 
 const SOURCE_ID: &str = "00000000-0000-0000-0000-000000000c01";
@@ -31,7 +31,7 @@ fn crash_definition() -> QosChannelDefinition {
 }
 
 async fn crash_journal(root: &Path) -> Result<Arc<QosChannel>> {
-    let provider = RocksDbGraphIndexProvider::new(
+    let provider = RocksDbGraphStateStore::new(
         root.join("journal"),
         RocksIndexOptions::new(false, false, Default::default()),
     );
@@ -372,7 +372,7 @@ async fn reactions_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<
         let mut definition = crash_definition();
         definition.capacity = NonZeroUsize::new(2).expect("capacity");
         definition.retention = RetentionPolicy::PruneOldest;
-        let provider = RocksDbGraphIndexProvider::new(
+        let provider = RocksDbGraphStateStore::new(
             directory.path().join("journal"),
             RocksIndexOptions::new(false, false, Default::default()),
         );

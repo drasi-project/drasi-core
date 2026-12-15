@@ -53,7 +53,9 @@ impl OwnedState {
         })
     }
     fn provider(&self) -> Result<Arc<dyn StateStore>> {
-        Ok(Arc::new(drasi_index_rocksdb::testing::provider(&self.path)))
+        Ok(Arc::new(drasi_state_store_rocksdb::testing::provider(
+            &self.path,
+        )))
     }
     fn remove(&mut self) -> Result<()> {
         if !self.removed {

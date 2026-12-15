@@ -50,13 +50,13 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
     let plugins = if dynamic {
         Plugins {
             source: load("drasi-source-postgres")?,
-            bootstrap: load("drasi-bootstrap-postgres")?,
+            bootstrap: load("drasi-bootstrap-provider-postgres")?,
             reaction: load("drasi-reaction-storedproc-postgres")?,
         }
     } else {
         Plugins {
             source: PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?,
-            bootstrap: PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?,
+            bootstrap: PluginLibrary::from_definition(drasi_bootstrap_provider_postgres::plugin()?)?,
             reaction: PluginLibrary::from_definition(drasi_reaction_storedproc_postgres::plugin()?)?,
         }
     };
@@ -82,9 +82,9 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
             .map(|factory| factory.metadata().implementation.name.as_ref())
             .collect::<Vec<_>>(),
         [
-            drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
-            drasi_bootstrap_postgres::POSTGRES_SNAPSHOT,
-            drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP
+            drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+            drasi_bootstrap_provider_postgres::POSTGRES_SNAPSHOT,
+            drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP
         ],
     );
     assert_eq!(plugins.reaction.factories().len(), 1);
@@ -105,7 +105,7 @@ pub(super) fn scope(graph: &str) -> Scope {
 }
 
 pub(super) fn indexes(path: &Path) -> Result<Arc<dyn StateStore>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
+    Ok(Arc::new(RocksDbGraphStateStore::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -211,7 +211,7 @@ async fn open(
         .with_recovery_scope(INSTANCE)?
         .with_lane()?;
     let (provider, node, pairing) = paired_node(
-        drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+        drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
         &component_id(77),
     )?;
     let results = query.results();

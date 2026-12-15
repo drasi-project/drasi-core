@@ -13,13 +13,13 @@ Every kind's fields, defaults and an example definition are in
 
 | Kind | Role | What it does |
 |---|---|---|
-| `drasi.test/sequence` | source | Emits a scripted sequence of row inserts, updates and deletes, one step at a time when a test asks |
-| `drasi.test/sequence-bootstrap` | bootstrap provider | Serves the rows of its source's last emitted step |
-| `drasi.test/keyed-total` | continuous model | A per-group running total on the SDK's stateful continuous model runtime |
-| `drasi.test/map-filter` | continuous model | A stateless filter and map |
-| `drasi.test/recorder` | reaction | Records every change it receives, then completes it (`handled`) |
-| `drasi.test/delivery-recorder` | reaction | The same, with the host's delivery tracking (`delivery`) |
-| `drasi.test/results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents |
+| `drasi.source/test-sequence` | source | Emits a scripted sequence of row inserts, updates and deletes, one step at a time when a test asks |
+| `drasi.bootstrap-provider/test-sequence` | bootstrap provider | Serves the rows of its source's last emitted step |
+| `drasi.continuous-model/test-keyed-total` | continuous model | A per-group running total on the SDK's stateful continuous model runtime |
+| `drasi.continuous-model/test-map-filter` | continuous model | A stateless filter and map |
+| `drasi.reaction/test-recorder` | reaction | Records every change it receives, then completes it (`handled`) |
+| `drasi.reaction/test-delivery-recorder` | reaction | The same, with the host's delivery tracking (`delivery`) |
+| `drasi.reaction/test-results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents |
 
 ## Claims
 
@@ -28,11 +28,11 @@ plan tables below are the change marks its fingerprints follow.
 
 | Kind | Provides | Requires |
 |---|---|---|
-| `drasi.test/sequence` | `outputIdentity(volatile)` on `out`; with its state on a store with `persistence`, also `persistence`; through a persistent `admission` journal instead `persistence` and `outputIdentity(durable)` and `replay` on `out` | — |
-| `drasi.test/keyed-total` | the SDK stateful continuous model's (`continuous_model::declare`): on persistent processing `persistence`, `outputIdentity(durable)`, `replay`; on volatile processing `outputIdentity(volatile)` | — |
-| `drasi.test/map-filter` | `outputIdentity(volatile)` on `out` | — |
-| `drasi.test/recorder`, `drasi.test/results-view` | — | — (a results view takes its producers' contents when they have them) |
-| `drasi.test/delivery-recorder` | — (its progress is in the resource bound to `delivery`) | `exactlyOnceDelivery` on `in` |
+| `drasi.source/test-sequence` | `outputIdentity(volatile)` on `out`; with its state on a store with `persistence`, also `persistence`; through a persistent `admission` journal instead `persistence` and `outputIdentity(durable)` and `replay` on `out` | — |
+| `drasi.continuous-model/test-keyed-total` | the SDK stateful continuous model's (`continuous_model::declare`): on persistent processing `persistence`, `outputIdentity(durable)`, `replay`; on volatile processing `outputIdentity(volatile)` | — |
+| `drasi.continuous-model/test-map-filter` | `outputIdentity(volatile)` on `out` | — |
+| `drasi.reaction/test-recorder`, `drasi.reaction/test-results-view` | — | — (a results view takes its producers' contents when they have them) |
+| `drasi.reaction/test-delivery-recorder` | — (its progress is in the resource bound to `delivery`) | `exactlyOnceDelivery` on `in` |
 
 ## The script
 
@@ -70,7 +70,7 @@ Each step is one envelope; its record namespace is its component ID.
   position and rows in its component state; when that state does not survive
   (a memory store), a recreated source resumes at the position it last
   published, as a live reader resumes at its external system's head. A
-  subscriber's starting state comes from `drasi.test/sequence-bootstrap`, named
+  subscriber's starting state comes from `drasi.bootstrap-provider/test-sequence`, named
   as the source's `bootstrap` provider, which serves the rows of the last
   emitted step.
 - With `admission`, a worker admits each step to the source's journal under

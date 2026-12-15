@@ -7,7 +7,7 @@
 //! Runs a Cypher (default) or GQL continuous query with the Drasi Core
 //! evaluator as a stateful continuous model: the SDK's stateful continuous model
 //! runtime owns storage, bootstrap, recovery and the output, and the query's
-//! indexes live in the index provider bound as its `processing` resource.
+//! indexes live in the state store bound as its `processing` resource.
 //! A query's source middleware is declared in its configuration and must
 //! name a kind of the factory's middleware registry ([`plugin`] uses
 //! [`default_middleware_registry`]). See `README.md` in this crate.

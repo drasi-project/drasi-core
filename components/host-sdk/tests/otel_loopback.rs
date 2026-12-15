@@ -314,7 +314,7 @@ mod durable {
     use super::*;
     use async_trait::async_trait;
     use drasi_core::graph::StateStore;
-    use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
+    use drasi_state_store_rocksdb::{provider::RocksDbGraphStateStore, RocksIndexOptions};
     use std::{num::NonZeroUsize, sync::Mutex};
 
     const REACTION_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";
@@ -363,7 +363,7 @@ mod durable {
     }
 
     async fn channel(path: &Path) -> Result<Arc<QosChannel>> {
-        let provider = RocksDbGraphIndexProvider::new(
+        let provider = RocksDbGraphStateStore::new(
             path,
             RocksIndexOptions::new(false, false, Default::default()),
         );

@@ -199,7 +199,7 @@ let definition = TransactionModelDefinition {
         TransactionStepDefinition {
             name: "decode".into(),
             id: ComponentId::derive_owned(&transaction_id, "decode")?,
-            implementation: ImplementationIdentity::try_new("drasi.lib/middleware", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.continuous-model/transactional-middleware", "1")?,
             configuration_version: 1,
             configuration: serde_json::json!({
                 "middleware": [{
@@ -218,7 +218,7 @@ let definition = TransactionModelDefinition {
         TransactionStepDefinition {
             name: "parse".into(),
             id: ComponentId::derive_owned(&transaction_id, "parse")?,
-            implementation: ImplementationIdentity::try_new("drasi.lib/middleware", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.continuous-model/transactional-middleware", "1")?,
             configuration_version: 1,
             configuration: serde_json::json!({
                 "middleware": [{
@@ -239,7 +239,7 @@ let definition = TransactionModelDefinition {
 let model = TransactionModel::new(
     definition,
     registry,
-    provider, // Arc<dyn IndexProvider>
+    provider, // Arc<dyn StateStore>
 ).await?;
 ```
 
@@ -296,7 +296,7 @@ let specification = definition.specification(
 ```
 
 Provide `TransactionalContinuousModelRegistryResource` with role `Component` and
-`QueryIndexProviderResource` with role `IndexBackend`. The latter is the existing
+`QueryStateStoreResource` with purpose `StateStore`. The latter is the existing
 provider wrapper; no hidden query is created. An optional `source_progress`
 dependency can supply the container's `QuerySourceProgressResource`.
 

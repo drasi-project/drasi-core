@@ -765,13 +765,13 @@ pub(crate) async fn provider_resources(
     if config
         .providers
         .values()
-        .any(|selector| selector.kind == drasi_index_rocksdb::provider::ROCKSDB_INDEXES)
+        .any(|selector| selector.kind == drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE)
     {
-        let budget = drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
+        let budget = drasi_state_store_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
             config.runtime.index_memory_bytes,
         )?;
         plugins.register_plugin(PluginLibrary::from_definition(
-            drasi_index_rocksdb::provider::plugin_with(budget)?,
+            drasi_state_store_rocksdb::provider::plugin_with(budget)?,
         )?)?;
     }
     let mut resources = HostManagementResources::new(plugins, Arc::new(middleware))?

@@ -1,6 +1,6 @@
 # SSE reaction: design
 
-Implementation `drasi.network/sse-reaction`, version `1`, configuration version
+Implementation `drasi.reaction/sse`, version `1`, configuration version
 `1`. For every field, default and update boundary, see
 [CONFIGURATION.md](CONFIGURATION.md).
 

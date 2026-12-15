@@ -80,13 +80,14 @@ async fn snapshot_then_live(
     let source_factory = factories
         .get_by_name(drasi_source_sqlite::SQLITE_CHANGES, Some("1"))?
         .clone();
-    let bootstrap_plugin = PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?;
+    let bootstrap_plugin =
+        PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)?;
     let file_bootstrap = bootstrap_plugin
         .bootstrap_factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
         })
         .context("missing SQLite file bootstrap factory")?;
     let instance = format!("sqlite-file-{name}");

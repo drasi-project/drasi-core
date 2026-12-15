@@ -902,7 +902,7 @@ describe('mock controls and evidence interactions', () => {
     await click('System status');
     expect(document.querySelectorAll('dialog .component')).toHaveLength(29);
     expect([...document.querySelectorAll('dialog .component-group h5')].map(node => node.textContent))
-      .toEqual(['Sources', 'Continuous models', 'Continuous queries', 'Reactions']);
+      .toEqual(['Sources', 'Continuous models', 'Reactions']);
     expect([...document.querySelectorAll('dialog .component b')].some(node => node.textContent?.includes(state))).toBe(true);
   });
   it('removes only the optional demo panel when showing the live interface, including open dialogs', async () => {

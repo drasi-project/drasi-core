@@ -25,9 +25,9 @@ A source is a plugin built with the plugin SDK: a `PluginComponent` + `PluginSou
 
 - `components/plugin-architecture.md` - the plugin model, host services and lifecycle
 - `components/sources/STANDARD.md` - what every production source must do (lifecycle hooks, declared services, management, configuration, tests, documentation)
-- `components/bootstrap/STANDARD.md` - declaration, pairing, watermarks, labels and namespace of bootstrap providers
+- `components/bootstrap-providers/STANDARD.md` - declaration, pairing, watermarks, labels and namespace of bootstrap providers
 - `components/plugin-sdk/README.md` - the SDK contracts
-- Reference plugins: `components/sources/postgres` (CDC with committed progress and a paired bootstrap provider), `components/sources/mysql`, `components/sources/http` and `components/sources/grpc` (network admission), `components/sources/mock` (a worker-driven source), and their `DESIGN.md` and `CONFIGURATION.md`
+- Reference plugins: `components/sources/postgres` (CDC with committed progress and a paired bootstrap provider), `components/sources/mysql`, `components/sources/http` and `components/sources/grpc` (network admission), `components/mock` (a worker-driven source), and their `DESIGN.md` and `CONFIGURATION.md`
 - If the system had a legacy source, its crate under `components/legacy/sources/` shows the behaviour users rely on. Use it for behaviour and tests, not for architecture; it does not build.
 
 Verify every API you cite against the code: documentation may lag.
@@ -72,7 +72,7 @@ For **Protocol/Local** sources:
 ### 3.5. Credentials and Secrets
 
 - **Secrets in configuration:** mark secret fields with `Field::secret()`. The host resolves secret references (from a `secretStore` resource) at any depth before the plugin sees its configuration; a secret field never accepts a literal.
-- **Identity providers:** when the system authenticates with tokens, rotating passwords or certificates, declare `activation_credentials` in `Capabilities::services`. The host binds an `identity` resource backed by an identity provider plugin (`components/identity/`) and delivers `Credentials` (username/password, token or certificate) at each START; `HostServices::credentials` requests fresh ones during the activation (for example after a token expires), with context properties such as an OAuth `scope`.
+- **Identity providers:** when the system authenticates with tokens, rotating passwords or certificates, declare `activation_credentials` in `Capabilities::services`. The host binds an `identity` resource backed by an identity provider plugin (`components/identity-providers/`) and delivers `Credentials` (username/password, token or certificate) at each START; `HostServices::credentials` requests fresh ones during the activation (for example after a token expires), with context properties such as an OAuth `scope`.
 - Fall back to configured credentials (secret references) when no identity is bound. Only implement custom authentication if neither fits.
 
 **Reference implementations:** the MySQL and SQL Server sources and the stored-procedure reactions (`activation_credentials`), and `components/plugin-sdk/README.md` "Optional activation credentials".
@@ -139,7 +139,7 @@ Write a comprehensive plan in markdown format with the following sections:
 ## 5. Architecture & Components
 
 ### Crates
-- `components/sources/<name>` (`drasi-source-<name>`), `components/bootstrap/<name>` (`drasi-bootstrap-<name>`), `components/<name>-common` (`drasi-<name>-common`)
+- `components/sources/<name>` (`drasi-source-<name>`), `components/bootstrap-providers/<name>` (`drasi-bootstrap-provider-<name>`), `components/<name>-common` (`drasi-<name>-common`)
 - Plugin kind identifiers (for example `drasi.<system>/changes`)
 
 ### Source plugin

@@ -57,9 +57,9 @@ If anything is missing, request clarification.
 
 Implement the plugins **exactly as specified** in the plan:
 
-- Follow `components/sources/STANDARD.md` and `components/bootstrap/STANDARD.md`; they are the standard every source and bootstrap provider must meet
+- Follow `components/sources/STANDARD.md` and `components/bootstrap-providers/STANDARD.md`; they are the standard every source and bootstrap provider must meet
 - Refer to the **PostgreSQL source** (`components/sources/postgres/`) and its paired bootstrap provider for committed progress, coordinated bootstrap and erase of owned state; to the **HTTP and gRPC sources** for durable admission; to the **mock source** for a worker-driven source
-- Package names follow the folders: `drasi-source-<name>`, `drasi-bootstrap-<name>`, `drasi-<name>-common`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts` and `drasi-core-types`, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
+- Package names follow the folders: `drasi-source-<name>`, `drasi-bootstrap-provider-<name>`, `drasi-<name>-common`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts` and `drasi-core-types`, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
 - **Error handling:** return typed, classified failures (`LifecycleError` kinds, `SourceFailure`, `IngressErrorKind`) with their causes; never `unwrap`/`expect` on a path reachable from the plugin interface
 - Log through the `log` facade
 - No deviations without documenting rationale
@@ -110,7 +110,7 @@ Implement the plugins **exactly as specified** in the plan:
 
 #### Unit Tests and conformance
 ```bash
-cargo test -p drasi-source-[name] -p drasi-bootstrap-[name]
+cargo test -p drasi-source-[name] -p drasi-bootstrap-provider-[name]
 ```
 Run the SDK conformance kit (`drasi_plugin_sdk::testing::SourceConformance`, feature `test-support`) on both Tokio flavours: lifecycle with a probe, cancelled start, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `drasi_host_sdk::plugins::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
 
@@ -121,7 +121,7 @@ Run the SDK conformance kit (`drasi_plugin_sdk::testing::SourceConformance`, fea
 Wire the plugins into a real graph and assert end-to-end results:
 
 1. Register the plugins statically: `PluginLibrary::from_definition(drasi_source_[name]::plugin()?)?.register_factories(&mut factories)?`, and the same for the bootstrap provider
-2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?`
+2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?.query_factory()?`
 3. Build `DrasiLib` with `with_component_factories`, `with_query_factory` and a `ComponentBatch` declaring the source (and its paired provider on the source's `bootstrap` input)
 4. Add a simple query reading the source and read its results in process through a reaction (the built-in application reaction in `drasi_lib::application`, declared with `snapshot_input` to start from the query's current contents)
 5. Perform **INSERT**, **UPDATE** and **DELETE** (or the harness equivalents) and **ASSERT** each change in the query results
@@ -246,7 +246,7 @@ cargo fmt -- --check
 make clippy
 make check-plugin-dependencies
 make check-code-names
-cargo test -p drasi-source-[name] -p drasi-bootstrap-[name]
+cargo test -p drasi-source-[name] -p drasi-bootstrap-provider-[name]
 cargo test -p drasi-source-[name] -- --ignored
 make test-dynamic-plugins
 ```

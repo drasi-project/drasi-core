@@ -33,10 +33,10 @@ use drasi_core::{
         SourceMiddlewareConfig,
     },
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use std::{
     collections::VecDeque,
     num::{NonZeroU64, NonZeroUsize},
@@ -62,7 +62,7 @@ fn execution(count: usize) -> QueryExecutionSettings {
 }
 
 fn provider(path: &Path) -> Arc<dyn StateStore> {
-    Arc::new(RocksDbGraphIndexProvider::new(
+    Arc::new(RocksDbGraphStateStore::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -678,7 +678,7 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
     settings.source_transactions = Some(limits(1, 25));
     let event = envelope(1, vec![change("one", "one", false, 1000)]);
     let factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_continuous_query::plugin_with_middleware_registry(registry)
+        drasi_continuous_model_query::plugin_with_middleware_registry(registry)
             .expect("query plugin definition"),
     )
     .expect("query plugin ABI")

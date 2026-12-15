@@ -74,7 +74,7 @@ pub enum Ready {
 }
 
 /// The roles whose components carry the lab's data.
-const GRAPH_ROLES: [&str; 4] = ["source", "continuousModel", "continuousQuery", "reaction"];
+const GRAPH_ROLES: [&str; 3] = ["source", "continuousModel", "reaction"];
 
 /// Decides whether the management API's listing of the running graph shows
 /// every source, continuous model and reaction running. The error names the

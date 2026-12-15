@@ -1,6 +1,6 @@
-# drasi-continuous-optimizer
+# drasi-continuous-model-optimizer
 
-The Continuous Optimizer `drasi.standard/optimization`: a declarative
+The Continuous Optimizer `drasi.continuous-model/optimization`: a declarative
 mixed-integer/linear model over its current input dataset. The model
 is re-solved in the background whenever inputs change. Solution, status and
 scenario rows are maintained incrementally on a volatile output stream.
@@ -110,8 +110,8 @@ placement and resilience solver purely through configuration. It uses:
 ## Validation
 
 ```sh
-cargo fmt -p drasi-continuous-optimizer -- --check
-cargo clippy -p drasi-continuous-optimizer --all-targets -- -D warnings
-cargo test -p drasi-continuous-optimizer
-cargo build -p drasi-continuous-optimizer --features dynamic-plugin --lib
+cargo fmt -p drasi-continuous-model-optimizer -- --check
+cargo clippy -p drasi-continuous-model-optimizer --all-targets -- -D warnings
+cargo test -p drasi-continuous-model-optimizer
+cargo build -p drasi-continuous-model-optimizer --features dynamic-plugin --lib
 ```

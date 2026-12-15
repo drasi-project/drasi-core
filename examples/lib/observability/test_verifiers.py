@@ -107,7 +107,7 @@ class TraceProfileTests(unittest.TestCase):
             return result
         spans = [
             span("source.publish", 1, None, component_id="http", output_count=1),
-            span("query.process", 2, 1, component_id="http-query", input_count=1, output_count=1),
+            span("query.process", 2, 1, component_id="http-query", role="continuousModel", component_kind="drasi.continuous-model/query", input_count=1, output_count=1),
             span("reaction.handle", 3, 2, component_id="http-output", role="reaction", completion="handled", input_count=1, change_count=1),
         ]
         if continuous_model:
@@ -164,6 +164,18 @@ class TraceProfileTests(unittest.TestCase):
         data["result"]["resourceSpans"][0]["scopeSpans"][0]["spans"][1]["name"] = "component.process"
         with self.assertRaisesRegex(ValueError, "span counts"):
             verify(data, "http", trace_id, "basic")
+
+    def test_query_reports_a_continuous_model_role_and_its_registered_kind(self):
+        for key, value, reason in [
+            ("role", "reaction", "query role"),
+            ("component_kind", "drasi.continuous-model/arithmetic", "query kind"),
+        ]:
+            with self.subTest(key=key):
+                data, trace_id = self.trace()
+                processing = data["result"]["resourceSpans"][0]["scopeSpans"][0]["spans"][1]
+                next(field for field in processing["attributes"] if field["key"] == key)["value"]["stringValue"] = value
+                with self.assertRaisesRegex(ValueError, reason):
+                    verify(data, "http", trace_id, "basic")
 
     def test_exported_service_name_is_verified(self):
         data, trace_id = self.trace()

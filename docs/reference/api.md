@@ -23,7 +23,7 @@ Replace `drasi-lib` with the package name from the table below. Add
 
 | Package | Import as | Start at | Main entry types |
 |---|---|---|---|
-| `drasi-lib` | `drasi_lib` | The crate page's "Choosing an interface" table | `DrasiLib`, `DrasiLibBuilder`, `Query`, `DrasiError`; `graph` (`ComponentHandle`, `FactoryRegistry`, `ConstructedComponent`, `QueryChangeCodec`); `application` (`ApplicationSource`, `ApplicationReaction`, `ApplicationContext`); `definition` (`GraphDefinition`, `GraphDefinitionExt`); `management`; `observability` (`TelemetryOptions`, `TelemetrySettings`, `LogMessage`); `indexes` (`StorageBackendRef`) |
+| `drasi-lib` | `drasi_lib` | The crate page's "Choosing an interface" table | `DrasiLib`, `DrasiLibBuilder`, `Query`, `DrasiError`; `graph` (`ComponentHandle`, `FactoryRegistry`, `ConstructedComponent`, `QueryChangeCodec`); `application` (`ApplicationSource`, `ApplicationReaction`, `ApplicationContext`); `definition` (`GraphDefinition`, `GraphDefinitionExt`); `management`; `observability` (`TelemetryOptions`, `TelemetrySettings`, `LogMessage`); `state_stores` (`StateStoreRef`) |
 | `drasi-contracts` | `drasi_contracts` | The crate root's re-exports | `ComponentId`, `ComponentName`, `ChangeEnvelope`, `GraphChangeCodec`, `QueryChangeCodec`, `QueryResult`, `ResultDiff`, `FailureKind`, `ConfigurationRefusal`; `definition::GraphDefinition`; `telemetry` (the span and metric catalogue) |
 | `drasi-plugin-sdk` | `drasi_plugin_sdk` | The crate page, then `prelude` | `PluginDefinition`, `Factory`, `FactoryMetadata`, `Capabilities`, `HostServices`, `ServiceBindings`, `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `BootstrapFactory`, `ProviderFactory`, `config::Schema`, `export_plugin!` |
 | `drasi-host-sdk` | `drasi_host_sdk` | The crate page's "Loading plugins" section | `PluginLoader`, `PluginLoaderConfig`, `PluginRegistry`, `plugins::PluginLibrary`, `management::HostManagementResources`, `PluginLifecycleManager`, `HostError` |
@@ -103,10 +103,17 @@ Stopping a component that is already stopped returns an error.
 | Field | Meaning |
 |---|---|
 | `component_id` | The component's UUID |
-| `semantic_kind` | `ComponentSemanticKind`: `Source`, `ContinuousModel`, `ContinuousQuery`, `Reaction`, `Service` or `BootstrapProvider` |
+| `role` | `ComponentRole`: `Source`, `ContinuousModel`, `Reaction`, `Service` or `BootstrapProvider` |
+| `kind` | The implementation kind (`<publisher>.<role>/<name>`), absent for a component constructed without a factory |
 | `status` | The new `ComponentStatus` |
 | `timestamp` | When the graph published the change |
 | `message` | A description, such as a failure message |
+
+Inspection and graph nodes report the same role and kind. Runtime snapshots
+use `kind`, not per-role type fields. A Continuous Query is a continuous
+model whose descriptor has `continuous_query: true`
+(`with_continuous_query`, `is_continuous_query()`); it is not another role.
+Log subscription takes `ComponentRole`, so query logs use `ContinuousModel`.
 
 ## Query results
 

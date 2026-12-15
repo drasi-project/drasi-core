@@ -1,6 +1,6 @@
 # Log reaction: design
 
-`drasi.standard/log` writes each graph change it receives as one text line. This
+`drasi.reaction/log` writes each graph change it receives as one text line. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
 every setting and the template reference.
 

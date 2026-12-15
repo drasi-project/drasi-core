@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/tracked-notifier`: the reorder notifier as a delivery
+//! `stockroom.reaction/tracked-notifier`: the reorder notifier as a delivery
 //! reaction. The host's delivery runner records each completed operation in
 //! the store bound to the reaction's `delivery` slot.
 
@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
     FactoryMetadata, HostServices, PluginComponent, ServiceBindings,
 };
 
-const TRACKED_NOTIFIER: &str = "stockroom/tracked-notifier";
+const TRACKED_NOTIFIER: &str = "stockroom.reaction/tracked-notifier";
 
 // ANCHOR: tracked-factory
 pub(crate) struct TrackedNotifierFactory;
