@@ -619,9 +619,11 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
             ResourceHandle::new(
                 ResourcePurpose::State,
                 Arc::new(
-                    PluginProcessingResource::new(provider).with_scheduling_clock(clock.clone()),
+                    PluginProcessingResource::new(provider.clone())
+                        .with_scheduling_clock(clock.clone()),
                 ),
-            ),
+            )
+            .with_claims(drasi_lib::graph::state_store_claims(provider.as_ref())),
         )?
         .source(
             ComponentName::try_new("source")?,

@@ -232,9 +232,9 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             resource,
             ResourceHandle::new(
                 ResourcePurpose::State,
-                Arc::new(plugins::PluginProcessingResource::new(indexes)),
+                Arc::new(plugins::PluginProcessingResource::new(indexes.clone())),
             )
-            .with_persistence(persistent),
+            .with_claims(drasi_lib::graph::state_store_claims(indexes.as_ref())),
         )?;
     let received = Arc::new(Mutex::new(Vec::new()));
     let notification = Arc::new(Notify::new());

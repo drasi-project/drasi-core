@@ -793,10 +793,11 @@ async fn graph_query(
             ResourceHandle::new(
                 ResourcePurpose::State,
                 Arc::new(
-                    plugins::PluginProcessingResource::new(provider).with_publication(publication),
+                    plugins::PluginProcessingResource::new(provider.clone())
+                        .with_publication(publication),
                 ),
             )
-            .with_persistence(persistent),
+            .with_claims(drasi_lib::graph::state_store_claims(provider.as_ref())),
         )?;
     let mut graph = builder
         .source(

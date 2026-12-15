@@ -220,7 +220,9 @@ impl Fixture {
                         &root.join("query"),
                     )?)),
                 )
-                .with_persistence(true),
+                .with_claims(drasi_contracts::state_store_claims(
+                    drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART,
+                )),
             )?
             .source(
                 drasi_lib::graph::ComponentName::try_new("fixture-source-1")

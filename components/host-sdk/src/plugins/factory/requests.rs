@@ -36,6 +36,21 @@ impl PluginComponentFactory {
                 lists.requires.push(claim);
             }
         }
+        // The Host reads and writes the store behind each service it gives
+        // a plugin, so it states which storage service that takes. A
+        // delivery reaction's `delivery` slot is always bound; the
+        // requirement of any other slot applies only while it is bound.
+        for (slot, claim) in storage_services(&metadata) {
+            let lists = &mut metadata.kind_capabilities;
+            if lists.requires.contains(&claim) || lists.may_require.contains(&claim) {
+                continue;
+            }
+            if slot == DELIVERY_SLOT {
+                lists.requires.push(claim);
+            } else {
+                lists.may_require.push(claim);
+            }
+        }
         let services = &metadata.capabilities.services;
         anyhow::ensure!(
             extensions.recovery.is_some() == services.source_progress
@@ -305,6 +320,7 @@ impl PluginComponentFactory {
         bound: drasi_lib::graph::BoundClaims,
         unresolved: &[String],
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        let bound_slots: Vec<String> = bound.keys().cloned().collect();
         let payload = serde_json::to_vec(&drasi_plugin_sdk::wire::DeclareRequest {
             request: request.clone(),
             descriptor: descriptor.clone(),
@@ -338,19 +354,29 @@ impl PluginComponentFactory {
                 return Err(anyhow::Error::new(refusal))
             }
         };
-        self.checked_declaration(declaration, descriptor)
+        self.checked_declaration(declaration, descriptor, &bound_slots)
     }
     /// The Host's checks of a plugin's declaration, which the plugin SDK
     /// made too: consistent with the descriptor and within the kind's lists.
-    /// The Host adds the bootstrap port facts it owns.
+    /// The Host adds what it owns: the bootstrap port facts, `persistence`
+    /// of a delivery reaction's `delivery` slot, and the storage service it
+    /// uses of each bound slot it serves the plugin from
+    /// ([`storage_services`]).
     fn checked_declaration(
         &self,
         mut declaration: drasi_lib::graph::InstanceDeclaration,
         descriptor: &ComponentDescriptor,
+        bound_slots: &[String],
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
         let claim = delivery_persistence();
         if self.delivery_reaction_mode().is_some() && !declaration.requires.contains(&claim) {
             declaration = declaration.requiring(claim);
+        }
+        for (slot, claim) in storage_services(&self.metadata) {
+            let bound = slot == DELIVERY_SLOT || bound_slots.iter().any(|bound| bound == slot);
+            if bound && !declaration.requires.contains(&claim) {
+                declaration = declaration.requiring(claim);
+            }
         }
         anyhow::ensure!(
             declaration
@@ -437,7 +463,45 @@ impl PluginComponentFactory {
     }
 }
 
+/// The slot of a delivery reaction's delivery tracking.
+const DELIVERY_SLOT: &str = "delivery";
+
 /// `persistence` of a delivery reaction's `delivery` slot.
 fn delivery_persistence() -> drasi_contracts::Claim {
-    drasi_contracts::Claim::slot(drasi_contracts::Capability::Persistence, "delivery")
+    drasi_contracts::Claim::slot(drasi_contracts::Capability::Persistence, DELIVERY_SLOT)
+}
+
+/// The storage service the Host uses of the resource bound to each slot it
+/// serves a plugin's declared services from. A plugin never opens a store:
+/// it declares a service and the Host does the reading and writing, so the
+/// Host states the requirement.
+///
+/// - `processing` keeps a continuous model's indexes, output and input
+///   progress in one commit: `indexedState`.
+/// - `state`, `source_progress`, `input_progress` and `delivery` keep values
+///   by key (the component's own entries, confirmed and saved positions,
+///   the delivery ledger): `keyValueState`.
+///
+/// `admission` is bound to a journal, not a store; DrasiLib checks the store
+/// a journal is kept in.
+const SERVICE_STORAGE: [(&str, drasi_contracts::Capability); 5] = [
+    ("processing", drasi_contracts::Capability::IndexedState),
+    ("state", drasi_contracts::Capability::KeyValueState),
+    (
+        "source_progress",
+        drasi_contracts::Capability::KeyValueState,
+    ),
+    ("input_progress", drasi_contracts::Capability::KeyValueState),
+    (DELIVERY_SLOT, drasi_contracts::Capability::KeyValueState),
+];
+
+/// The storage-service requirement of each slot of [`SERVICE_STORAGE`] that
+/// `metadata`'s kind has.
+fn storage_services(metadata: &FactoryMetadata) -> Vec<(&'static str, drasi_contracts::Claim)> {
+    let slots = metadata.slots();
+    SERVICE_STORAGE
+        .iter()
+        .filter(|(slot, _)| slots.contains(slot))
+        .map(|(slot, capability)| (*slot, drasi_contracts::Claim::slot(*capability, *slot)))
+        .collect()
 }

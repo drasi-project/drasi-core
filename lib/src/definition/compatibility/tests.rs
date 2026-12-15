@@ -492,6 +492,69 @@ fn a_slot_requires_a_storage_service_of_its_store() {
     );
 }
 
+/// M1.h: delivery tracking keeps its ledger by key, and a durable journal is
+/// kept in its store's indexes. Only a store object the program supplies can
+/// lack a storage service.
+#[test]
+fn delivery_tracking_and_journals_require_a_storage_service_of_their_store() {
+    const SHARED: &str = "stateStores:\n  shared: {kind: drasi.state-store/application}\n";
+    let persistence = Claim::component(Capability::Persistence);
+    let key_value = vec![persistence.clone(), Claim::component(Capability::KeyValueState)];
+    let indexed = vec![persistence, Claim::component(Capability::IndexedState)];
+    let store = |claims: &[Claim]| host().with_application_store("shared", claims.to_vec());
+
+    let delivery = format!(
+        "version: 1\n{SHARED}sources:\n  feed: {{kind: test.source/restartable}}\nreactions:\n  r: {{kind: test.reaction/delivering, stateStore: shared, delivery: {{maxStreams: 4, receiptsPerStream: 4}}, inputs: [feed]}}\n"
+    );
+    accepted(&delivery, &store(&key_value));
+    let message = refused(&delivery, &store(&indexed), "reactions.r.delivery", "M1.h");
+    assert!(
+        message.contains("requires `keyValueState` of its delivery tracking"),
+        "{message}"
+    );
+    // A slot that requires two capabilities reports only the one its store
+    // does not provide.
+    let volatile = store(&drasi_contracts::state_services());
+    let error = matched(&delivery, &volatile).expect_err("the definition is refused");
+    assert_eq!(error.issues.len(), 1, "{error}");
+    assert!(
+        error.issues[0]
+            .message
+            .contains("requires `persistence` of its delivery tracking"),
+        "{error}"
+    );
+
+    let admission = format!(
+        "version: 1\n{SHARED}sources:\n  orders: {{kind: test.source/admitting, admission: {{stateStore: shared}}}}\n"
+    );
+    accepted(&admission, &store(&indexed));
+    let message = refused(
+        &admission,
+        &store(&key_value),
+        "sources.orders.admission.stateStore",
+        "M1.h",
+    );
+    assert!(
+        message.contains("requires `indexedState` of its store"),
+        "{message}"
+    );
+
+    let pipe = format!(
+        "version: 1\n{SHARED}sources:\n  feed: {{kind: test.source/claiming}}\ncontinuousModels:\n  r: {{kind: test.continuous-model/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, stateStore: shared, capacity: 8}}}}]}}\n"
+    );
+    accepted(&pipe, &store(&indexed));
+    let message = refused(
+        &pipe,
+        &store(&key_value),
+        "continuousModels.r.inputs[0].pipe.stateStore",
+        "M1.h",
+    );
+    assert!(
+        message.contains("requires `indexedState` of its store"),
+        "{message}"
+    );
+}
+
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {

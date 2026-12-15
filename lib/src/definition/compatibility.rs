@@ -144,6 +144,12 @@ pub fn check_configuration(
     }
 }
 
+/// The refusal of a durable journal whose store does not provide
+/// `indexedState` (M1.h).
+const JOURNAL_REQUIRES_INDEXED_STATE: &str =
+    "a durable journal is kept in its store's indexes and requires `indexedState` of its store \
+     [M1.h]; the store provides none: name a store that provides `indexedState`";
+
 /// Check point 2 (creation): the stored state `desired` matched again with
 /// this run's values and this process's facts (its configuration store, its
 /// temporary directory, its child instances and the application objects the
@@ -1220,15 +1226,31 @@ impl<'d, 'c> Matcher<'d, 'c> {
             })
     }
 
-    /// A `qos` pipe with replay `recovery` keeps its receipts in its channel,
-    /// which requires `persistence` of the store it is kept in (M1.h), and
-    /// identifies the outputs it receives again by their producer's durable
-    /// identity, which requires `outputIdentity(durable)` of the producer's
-    /// output (M1.o).
+    /// A durable journal (a `qos` channel or a retained history) is kept in
+    /// its store's indexes, which requires `indexedState` of that store
+    /// (M1.h). A `qos` pipe with replay `recovery` keeps its receipts in its
+    /// channel, which requires `persistence` of the store it is kept in
+    /// (M1.h), and identifies the outputs it receives again by their
+    /// producer's durable identity, which requires `outputIdentity(durable)`
+    /// of the producer's output (M1.o).
     fn channels(&mut self, id: &g::ComponentId) {
         let mut refused = Vec::new();
         for (relationship, location) in self.data_inputs(id) {
             let edge = &relationship.definition;
+            let journal = match &relationship.pipe {
+                g::DesiredPipe::Qos(config) => Some(&config.resource),
+                g::DesiredPipe::Retained(config) => Some(&config.resource),
+                _ => None,
+            };
+            // A source's admission journal is refused at the source.
+            if journal.is_some_and(|resource| {
+                !self.is_admission_journal(resource) && self.journal_lacks_indexed_state(resource)
+            }) {
+                refused.push((
+                    location.key("pipe").key("stateStore"),
+                    JOURNAL_REQUIRES_INDEXED_STATE.to_owned(),
+                ));
+            }
             let g::DesiredPipe::Qos(config) = &relationship.pipe else {
                 continue;
             };
@@ -1442,11 +1464,35 @@ impl<'d, 'c> Matcher<'d, 'c> {
             if derived {
                 claims = claims.requiring(Claim::slot(Capability::Persistence, slot.to_string()));
             }
+            // Delivery tracking keeps its ledger by key in its store.
+            let tracking = resources.iter().any(|resource| {
+                matches!(
+                    self.desired.topology.resource_configurations.get(resource),
+                    Some(g::ResourceEntry::DeliveryReaction(_))
+                )
+            });
+            if tracking {
+                claims = claims.requiring(Claim::slot(Capability::KeyValueState, slot.to_string()));
+            }
         }
         let name = known.component.name.to_string();
         let location = known.location.clone();
         let store = self.store_name(known);
         let mut refused = Vec::new();
+        // A durable admission journal is kept in its store's indexes. The
+        // journal uses the store, not the component, so the slot carries no
+        // storage-service requirement.
+        let journal = specification
+            .dependencies
+            .values()
+            .flatten()
+            .any(|resource| self.journal_lacks_indexed_state(resource));
+        if journal {
+            refused.push((
+                location.key("admission").key("stateStore"),
+                JOURNAL_REQUIRES_INDEXED_STATE.to_owned(),
+            ));
+        }
         let mut required: Vec<(String, Capability)> = claims
             .requires
             .iter()
@@ -1479,7 +1525,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 continue;
             }
             let provided = provided.unwrap_or_default();
-            if drasi_contracts::check_dependency(&claims, &slot, &provided).is_ok()
+            // One capability at a time: a slot may require several, and each
+            // refusal names the one the store does not provide.
+            let one = drasi_contracts::InstanceClaims::new()
+                .requiring(Claim::slot(capability, slot.clone()));
+            if drasi_contracts::check_dependency(&one, &slot, &provided).is_ok()
                 && resources.is_some_and(|resources| !resources.is_empty())
             {
                 continue;
@@ -1503,6 +1553,31 @@ impl<'d, 'c> Matcher<'d, 'c> {
         for (at, message) in refused {
             self.issue(Some(id), &at, message);
         }
+    }
+
+    /// Whether `resource` is a source's admission journal.
+    fn is_admission_journal(&self, resource: &g::ResourceId) -> bool {
+        matches!(
+            self.desired.topology.resource_configurations.get(resource),
+            Some(g::ResourceEntry::Qos {
+                recovery: Some(drasi_contracts::resources::QosRecovery::Admission { .. }),
+                ..
+            })
+        )
+    }
+
+    /// Whether `resource` is a durable journal (a `qos` channel or a retained
+    /// history) whose store is known not to provide `indexedState`.
+    fn journal_lacks_indexed_state(&self, resource: &g::ResourceId) -> bool {
+        let durable = match self.desired.topology.resource_configurations.get(resource) {
+            Some(g::ResourceEntry::Qos { channel, .. }) => channel.durable,
+            Some(g::ResourceEntry::RetainedHistory { durable, .. }) => *durable,
+            _ => false,
+        };
+        durable
+            && self
+                .resource_claims(resource)
+                .is_some_and(|claims| !claims.contains(&Claim::component(Capability::IndexedState)))
     }
 
     /// The store a component names, else its section's default, else

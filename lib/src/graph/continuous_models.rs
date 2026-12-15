@@ -24,9 +24,10 @@ pub(in crate::graph) mod transaction;
 /// store bound to `slot` when `persistent`: it then provides `persistence`,
 /// and its outputs a durable producer identity with `replay`, published in
 /// the commit of its state and input progress (`atomicCommit`); it requires
-/// `persistence` of that store, `restartableOutput` of each producer it
-/// reads (it resumes from the input position it committed) and
-/// `stableComponentIds` (its state is keyed by its ID). Otherwise its
+/// `persistence` and `indexedState` of that store (it keeps its state in
+/// the store's indexes), `restartableOutput` of each producer it reads (it
+/// resumes from the input position it committed) and `stableComponentIds`
+/// (its state is keyed by its ID). Otherwise it opens no store, and its
 /// outputs carry a volatile identity, new on every construction.
 pub(in crate::graph) fn built_in_declaration(
     descriptor: &crate::graph::ComponentDescriptor,
@@ -39,6 +40,7 @@ pub(in crate::graph) fn built_in_declaration(
         declaration
             .providing_on_outputs(descriptor, Capability::AtomicCommit)
             .requiring(Claim::slot(Capability::Persistence, slot))
+            .requiring(Claim::slot(Capability::IndexedState, slot))
             .requiring_on_inputs(descriptor, Capability::RestartableOutput)
             .requiring(Claim::component(Capability::StableComponentIds))
     } else {
@@ -55,6 +57,7 @@ pub(in crate::graph) fn built_in_kind_capabilities(
     KindCapabilities::origin_outputs()
         .with_may_provide(Claim::any_output(Capability::AtomicCommit))
         .with_may_require(Claim::slot(Capability::Persistence, slot))
+        .with_may_require(Claim::slot(Capability::IndexedState, slot))
         .with_may_require(Claim::any_input(Capability::RestartableOutput))
         .with_may_require(Claim::component(Capability::StableComponentIds))
 }

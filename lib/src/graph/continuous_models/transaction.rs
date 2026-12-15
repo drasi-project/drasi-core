@@ -1229,6 +1229,7 @@ impl ComponentFactory for TransactionModelFactory {
             .with_provides(Claim::any_output(Capability::Replay))
             .with_provides(Claim::any_output(Capability::AtomicCommit))
             .with_requires(Claim::slot(Capability::Persistence, "indexes"))
+            .with_requires(Claim::slot(Capability::IndexedState, "indexes"))
             .with_requires(Claim::any_input(Capability::RestartableOutput))
             .with_requires(Claim::component(Capability::StableComponentIds))
     }

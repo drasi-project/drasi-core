@@ -238,7 +238,8 @@ fn validate_journal_storage(
     Ok(())
 }
 
-/// The state store of an entry's single store dependency.
+/// The state store of a journal's single store dependency. A durable journal
+/// is kept in the store's indexes, so the store must provide `indexedState`.
 fn store_provider(
     dependencies: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> Result<Arc<dyn drasi_core::graph::StateStore>> {
@@ -246,6 +247,14 @@ fn store_provider(
         .values()
         .next()
         .context("the journal's store dependency is unavailable")?;
+    anyhow::ensure!(
+        store
+            .claims()
+            .iter()
+            .any(|claim| claim.capability == drasi_lib::graph::Capability::IndexedState),
+        "a durable journal is kept in its store's indexes and requires `indexedState` of its \
+         store [M1.h], which does not provide it"
+    );
     Ok(store.get::<QueryStateStoreResource>()?.0.clone())
 }
 

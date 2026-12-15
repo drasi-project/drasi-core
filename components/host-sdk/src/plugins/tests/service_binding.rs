@@ -156,6 +156,63 @@ fn declared_services_are_bound_together_through_one_create() -> anyhow::Result<(
     Ok(())
 }
 
+/// The Host reads and writes the store behind each service, so it states
+/// the storage service each slot takes: in the kind's lists, and in a
+/// declaration for each slot that is bound.
+#[test]
+fn the_host_states_the_storage_service_of_each_bound_slot() -> anyhow::Result<()> {
+    use drasi_contracts::{Capability, Claim};
+    let plugin = plugin(Arc::new(Received::default()))?;
+    let factory = &plugin.factories()[0];
+    let processing = Claim::slot(Capability::IndexedState, "processing");
+    let input_progress = Claim::slot(Capability::KeyValueState, "input_progress");
+    let lists = drasi_lib::graph::ComponentFactory::kind_capabilities(factory.as_ref());
+    assert!(lists.requires.is_empty(), "{lists:?}");
+    for claim in [&processing, &input_progress] {
+        assert!(lists.may_require.contains(claim), "{claim:?}: {lists:?}");
+    }
+    // `output_snapshots` is bound to no store.
+    assert!(
+        !lists
+            .may_require
+            .iter()
+            .any(|claim| claim.site == drasi_contracts::Site::Slot("output_snapshots".into())),
+        "{lists:?}"
+    );
+
+    let specification = factory.specification(component_id(PRODUCER), json!({}))?;
+    let request = sdk::wire::CreateRequest {
+        id: component_id(PRODUCER),
+        implementation: specification.implementation.clone(),
+        configuration_version: specification.configuration_version,
+        configuration: json!({}),
+        scope: None,
+        inputs: Vec::new(),
+        activation_credentials_bound: false,
+        update_directive: None,
+    };
+    let declare = |bound: &[&str]| {
+        factory.declare_request(
+            &request,
+            &specification.descriptor,
+            bound
+                .iter()
+                .map(|slot| (slot.to_string(), Vec::new()))
+                .collect(),
+            &[],
+        )
+    };
+    assert!(declare(&[])?.requires.is_empty());
+    assert_eq!(
+        declare(&["processing"])?.requires,
+        std::slice::from_ref(&processing)
+    );
+    let both = declare(&["processing", "input_progress", "output_snapshots"])?.requires;
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(both.contains(&processing) && both.contains(&input_progress));
+    Ok(())
+}
+
 #[test]
 fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result<()> {
     let received = Arc::new(Received::default());

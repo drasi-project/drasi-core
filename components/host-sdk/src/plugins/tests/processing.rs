@@ -1144,7 +1144,8 @@ async fn graph_case() -> anyhow::Result<()> {
             ResourceHandle::new(
                 ResourcePurpose::State,
                 Arc::new(PluginProcessingResource::new(provider.clone())),
-            ),
+            )
+            .with_claims(drasi_lib::graph::state_store_claims(provider.as_ref())),
         )?
         .source(
             ComponentName::try_new("source")?,

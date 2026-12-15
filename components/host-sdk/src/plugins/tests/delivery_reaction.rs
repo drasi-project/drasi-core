@@ -642,7 +642,7 @@ async fn delivery_reaction_graph_factory_requires_and_resolves_delivery_resource
                     options: options(),
                 }),
             )
-            .with_persistence(true),
+            .with_claims(persistent_store_claims()),
         )?
         .component(ComponentName::try_new("reaction")?, specification, factory)
         .source(
@@ -729,7 +729,7 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
                         options: options(),
                     }),
                 )
-                .with_persistence(true),
+                .with_claims(persistent_store_claims()),
             )?
             .declare_resource(ResourceSpecification {
                 id: memory.clone(),
@@ -1299,6 +1299,14 @@ async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_i
     Ok(())
 }
 
+/// What a persistent state store provides, for a resource a test builds by
+/// hand over one: `persistence` and the two storage services.
+pub(super) fn persistent_store_claims() -> Vec<drasi_contracts::Claim> {
+    drasi_contracts::state_store_claims(
+        drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART,
+    )
+}
+
 #[test]
 fn delivery_reaction_factories_declare_their_keyed_inputs() -> anyhow::Result<()> {
     use drasi_plugin_sdk::contracts::DeliveryGuarantee;
@@ -1306,15 +1314,22 @@ fn delivery_reaction_factories_declare_their_keyed_inputs() -> anyhow::Result<()
     let external = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
     let transactional = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
     // The kind's lists cross the boundary with the laws applied; the Host
-    // adds the requirement of the `delivery` slot it binds.
+    // adds the requirements of the `delivery` slot it binds: the tracking
+    // survives a restart and keeps its ledger by key.
+    let delivery = [
+        drasi_contracts::Claim::slot(drasi_contracts::Capability::Persistence, "delivery"),
+        drasi_contracts::Claim::slot(drasi_contracts::Capability::KeyValueState, "delivery"),
+    ];
     for factory in [&external, &transactional] {
         assert_eq!(
             drasi_lib::graph::ComponentFactory::kind_capabilities(factory.as_ref()),
-            sdk::wire::kind_lists::delivery_reaction()
-                .with_requires(drasi_contracts::Claim::slot(
-                    drasi_contracts::Capability::Persistence,
-                    "delivery"
-                ))
+            delivery
+                .iter()
+                .cloned()
+                .fold(
+                    sdk::wire::kind_lists::delivery_reaction(),
+                    drasi_contracts::KindCapabilities::with_requires
+                )
                 .with_laws()
         );
     }

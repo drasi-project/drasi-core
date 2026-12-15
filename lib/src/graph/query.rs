@@ -108,9 +108,13 @@ impl QueryStateStoreResource {
 /// identity with `replay` (and `atomicCommit` under `atomic` publication),
 /// and it requires `restartableOutput` of each producer it reads and
 /// `stableComponentIds`; on another, its outputs a volatile identity; with
-/// no provider known, no storage. A query reads durable or quiescent
-/// initialization on its bootstrap input and serves its committed output
-/// snapshot on its bootstrap output.
+/// no provider known, no storage. It states no storage service of its
+/// `indexes` slot: that slot takes only a state store object of this
+/// process ([`QueryStateStoreResource`]), which keeps indexes by its type,
+/// and a store supplied with a process-local batch has no claims to match
+/// at check point 1. A query reads durable or quiescent initialization on
+/// its bootstrap input and serves its committed output snapshot on its
+/// bootstrap output.
 pub(super) fn indexed_declaration(
     descriptor: &ComponentDescriptor,
     persistence: Option<bool>,
@@ -152,7 +156,9 @@ pub(super) fn indexed_declaration(
 
 /// The kind lists of a query declared by [`indexed_declaration`]: the query
 /// plugin's lists (`drasi_plugin_sdk::continuous_model::kind_capabilities`), so
-/// one kind publishes one set of lists for both of its forms.
+/// one kind publishes one set of lists for both of its forms. The plugin's
+/// own form requires `indexedState` of its `processing` slot, which the Host
+/// adds to its declaration.
 pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
     use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities, PortId};
     KindCapabilities::new()
@@ -164,6 +170,7 @@ pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
         .with_may_provide(Claim::any_output(Capability::Replay))
         .with_may_provide(Claim::any_output(Capability::AtomicCommit))
         .with_may_require(Claim::slot(Capability::Persistence, "processing"))
+        .with_may_require(Claim::slot(Capability::IndexedState, "processing"))
         .with_may_require(Claim::any_input(Capability::RestartableOutput))
         .with_may_require(Claim::component(Capability::StableComponentIds))
 }

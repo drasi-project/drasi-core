@@ -513,7 +513,10 @@ mod graph_inputs {
                         ResourcePurpose::Checkpoint,
                         Arc::new(QuerySourceProgressResource(owner.clone())),
                     )
-                };
+                }
+                // The progress is kept in a state store, which provides
+                // both storage services.
+                .with_claims(drasi_contracts::state_services());
                 let (send, receive) = mpsc::channel(1);
                 let graph = Graph::builder(GRAPH)
                     .declare_resource(ResourceSpecification {

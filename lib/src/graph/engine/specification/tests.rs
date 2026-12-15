@@ -243,6 +243,7 @@ fn built_in_continuous_models_declare_the_claims_of_their_storage_profile() {
         ]);
         if !slot.is_empty() {
             requires.insert(Claim::slot(Capability::Persistence, slot));
+            requires.insert(Claim::slot(Capability::IndexedState, slot));
         }
         (provides, requires)
     };
@@ -296,6 +297,15 @@ fn built_in_continuous_models_declare_the_claims_of_their_storage_profile() {
             crate::graph::query::indexed_kind_capabilities(),
             crate::graph::query::indexed_declaration(&descriptor, Some(false), true),
             volatile(true),
+        ),
+        (
+            "query with no store known",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, None, true),
+            (
+                BTreeSet::from([Claim::output(Capability::StartingState, out())]),
+                BTreeSet::new(),
+            ),
         ),
     ];
     for (name, lists, declaration, (provides, requires)) in cases {

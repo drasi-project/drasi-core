@@ -993,7 +993,8 @@ mod traces {
                         Arc::new(plugins::PluginProcessingResource::new(Arc::new(
                             InMemoryStateStore,
                         ))),
-                    ),
+                    )
+                    .with_claims(drasi_contracts::state_services()),
                 )?
                 .source(
                     ComponentName::try_new("source")?,

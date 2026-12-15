@@ -487,7 +487,7 @@ async fn storage_failure_case(
                     options: options(),
                 }),
             )
-            .with_persistence(true),
+            .with_claims(persistent_store_claims()),
         )?
         .component(ComponentName::try_new("reaction")?, specification, factory)
         .source(

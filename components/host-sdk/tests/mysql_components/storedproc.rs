@@ -48,7 +48,10 @@ pub(crate) fn declare_delivery(
                     provider: rocks(path)?,
                     options: delivery_options(),
                 }),
-            ),
+            )
+            .with_claims(drasi_contracts::state_store_claims(
+                drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART,
+            )),
         )?)
 }
 
@@ -758,7 +761,10 @@ async fn graph_refuses_volatile_queries(
                         provider: rocks(&directory.path().join("delivery"))?,
                         options: delivery_options(),
                     }),
-                ),
+                )
+                .with_claims(drasi_contracts::state_store_claims(
+                    drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART,
+                )),
             )?
             .source(
                 name("graph-feed"),

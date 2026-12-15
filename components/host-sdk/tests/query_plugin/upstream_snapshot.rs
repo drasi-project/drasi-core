@@ -127,7 +127,8 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
                     Arc::new(plugins::PluginProcessingResource::new(Arc::new(
                         drasi_core::graph::InMemoryStateStore,
                     ))),
-                ),
+                )
+                .with_claims(drasi_contracts::state_services()),
             )?;
     }
     let release = Arc::new(Notify::new());

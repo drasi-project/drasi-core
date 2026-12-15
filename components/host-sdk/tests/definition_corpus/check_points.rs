@@ -56,11 +56,13 @@ fn delivery_on_a_store_that_no_longer_persists_is_not_created_at_a_start() -> an
     let facts = |persistent: bool| {
         host_facts(directory.path(), ["orders".to_owned()].into()).with_application_store(
             "main",
-            if persistent {
-                vec![Claim::component(Capability::Persistence)]
+            // A store provides both storage services whether or not it
+            // persists.
+            drasi_contracts::state_store_claims(if persistent {
+                drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
             } else {
-                Vec::new()
-            },
+                drasi_core::interface::StorageDurability::VOLATILE
+            }),
         )
     };
     let host = host();
