@@ -3,7 +3,7 @@ name: Publish Component Graph Plugins
 on:
   push:
     branches:
-      - main-cg
+      - agentofreality-parallel-computation-graph-recovery
       - cg-crates-and-plugins
 
 permissions:
