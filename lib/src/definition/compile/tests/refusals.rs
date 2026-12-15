@@ -51,7 +51,7 @@ fn names_of_components_stores_and_providers() {
     let error = compile_yaml(
         r#"
 version: 1
-storage:
+stateStores:
   memory: {kind: drasi.state-store/memory}
   vault: {kind: test.state-store/indexes, config: {path: /x}}
 secretStores:
@@ -66,8 +66,8 @@ continuousModels:
     )
     .unwrap_err();
     assert!(refused_at(&error, "continuousModels.orders").contains("also declared under sources"));
-    assert!(refused_at(&error, "storage.memory").contains("`memory` is reserved"));
-    assert!(refused_at(&error, "storage.vault").contains("also declared under secretStores"));
+    assert!(refused_at(&error, "stateStores.memory").contains("`memory` is reserved"));
+    assert!(refused_at(&error, "stateStores.vault").contains("also declared under secretStores"));
     assert!(refused_at(&error, "identityProviders.a/b").contains("contains no `/`"));
 }
 
@@ -77,25 +77,25 @@ fn undeclared_names_and_fields_that_do_not_apply() {
         r#"
 version: 1
 instance: {id: elsewhere}
-defaults: {storage: {reactions: nowhere}, identity: nobody}
+defaults: {stateStore: {reactions: nowhere}, identity: nobody}
 sources:
   orders:
     kind: test.source/feed
     inputs: [orders]
     streams: {late: x}
     bootstrap: none
-    admission: {storage: memory}
+    admission: {stateStore: memory}
     completion: handled
 continuousModels:
   late:
     kind: test.continuous-model/model
-    storage: missing
+    stateStore: missing
     identity: someone
     controlInputs: [ghost]
-    inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 4}}]
+    inputs: [{from: orders, pipe: {kind: retained, stateStore: memory, capacity: 4}}]
   tail:
     kind: test.continuous-model/model
-    inputs: [{from: orders, pipe: {kind: bounded, storage: memory, capacity: 0}}]
+    inputs: [{from: orders, pipe: {kind: bounded, stateStore: memory, capacity: 0}}]
 reactions:
   log:
     kind: test.reaction/plain
@@ -107,7 +107,10 @@ reactions:
     .unwrap_err();
     for (location, expected) in [
         ("instance.id", "the definition is for instance `elsewhere`"),
-        ("defaults.storage.reactions", "declares no store `nowhere`"),
+        (
+            "defaults.stateStore.reactions",
+            "declares no store `nowhere`",
+        ),
         (
             "defaults.identity",
             "declares no identity provider `nobody`",
@@ -121,7 +124,7 @@ reactions:
         ),
         ("sources.orders.completion", "declares its own"),
         (
-            "continuousModels.late.storage",
+            "continuousModels.late.stateStore",
             "declares no store `missing`",
         ),
         (
@@ -133,13 +136,13 @@ reactions:
             "declares no component `ghost`",
         ),
         (
-            "continuousModels.tail.inputs[0].pipe.storage",
+            "continuousModels.tail.inputs[0].pipe.stateStore",
             "does not apply to a bounded pipe",
         ),
         ("reactions.log.publication", "takes no `publication`"),
         (
-            "reactions.log.inputs[0].pipe.storage",
-            "a qos pipe names its `storage`",
+            "reactions.log.inputs[0].pipe.stateStore",
+            "a qos pipe names its `stateStore`",
         ),
     ] {
         let message = refused_at(&error, location);
@@ -156,7 +159,7 @@ fn providers_are_checked_against_the_host_s_provider_factories() {
     let error = compile_yaml(
         r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {}}
   other: {kind: test.state-store/unknown}
   ram: {kind: drasi.state-store/memory, config: {size: 4}}
@@ -165,12 +168,14 @@ secretStores:
 "#,
     )
     .unwrap_err();
-    assert!(refused_at(&error, "storage.main.config").contains("missing configuration field path"));
+    assert!(
+        refused_at(&error, "stateStores.main.config").contains("missing configuration field path")
+    );
     assert_eq!(
-        refused_at(&error, "storage.other.kind"),
+        refused_at(&error, "stateStores.other.kind"),
         "kind `test.state-store/unknown` is not a registered index provider"
     );
-    assert!(refused_at(&error, "storage.ram.config.size").contains("`enableArchive`"));
+    assert!(refused_at(&error, "stateStores.ram.config.size").contains("`enableArchive`"));
     assert!(refused_at(&error, "secretStores.vault.version").contains("no registered version `9`"));
 }
 
@@ -236,14 +241,14 @@ reactions:
 fn committed_processing_with_non_atomic_publication() {
     let text = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: test.source/feed}
 continuousModels:
   late:
     kind: test.continuous-model/model
-    storage: main
+    stateStore: main
     publication: nonAtomic
     recovery: {guarantees: [committedProcessing]}
     inputs: [orders]

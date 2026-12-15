@@ -1,12 +1,12 @@
 # R2: a MySQL source takes its snapshot from the provider that pairs with
 # it, coordinated with its binlog position (5.5).
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
   binlog:
     kind: drasi.source/mysql-transactions
-    storage: durable
+    stateStore: durable
     bootstrap: {provider: binlog-snapshot}
     config:
       host: db.example

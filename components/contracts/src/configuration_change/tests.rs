@@ -44,7 +44,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         resources: BTreeSet::new(),
         host_plugin: None,
         bindings: ComponentBindings {
-            storage: Some("main".into()),
+            state_store: Some("main".into()),
             identity: Some(IdentityBinding::None),
             ..ComponentBindings::default()
         },
@@ -176,7 +176,7 @@ fn a_change_round_trips_in_its_published_form() {
     assert_eq!(operations[1]["record"]["record"], json!("resource"));
     assert_eq!(
         operations[1]["record"]["origin"],
-        json!({"provider": {"section": "storage", "name": "main"}})
+        json!({"provider": {"section": "stateStores", "name": "main"}})
     );
     let after = &operations[2]["after"];
     assert_eq!(after["record"], json!("component"));
@@ -185,7 +185,7 @@ fn a_change_round_trips_in_its_published_form() {
     assert_eq!(after["inputMerge"], json!("arrival"));
     assert_eq!(
         after["bindings"],
-        json!({"storage": "main", "identity": "none"})
+        json!({"stateStore": "main", "identity": "none"})
     );
     assert_eq!(
         operations[2]["plan"],
@@ -564,14 +564,14 @@ fn a_component_node_loses_nothing_of_its_record() {
     let elements = publication::configuration_elements([&record], &publication).unwrap();
     let mut node = properties(&elements[0]);
     assert_eq!(node["role"], json!("continuousModel"));
-    assert_eq!(node["storage"], json!("main"));
+    assert_eq!(node["stateStore"], json!("main"));
     assert_eq!(node["identity"], json!("none"));
     assert_eq!(
         node["config"]["query"],
         json!({"Literal": "MATCH (o) RETURN o"})
     );
     let mut bindings = serde_json::Map::new();
-    for name in ["storage", "identity"] {
+    for name in ["stateStore", "identity"] {
         bindings.insert(name.into(), node.remove(name).unwrap());
     }
     node.insert("bindings".into(), bindings.into());

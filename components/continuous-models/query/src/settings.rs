@@ -3,7 +3,7 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: cf030b52a5746f4e
+// Digest: c2e852bc519de470
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
@@ -67,7 +67,7 @@ impl ContinuousQuery {
     }
 
     /// Returns the entry of these settings, to set what has no field here:
-    /// `setting(key, value)` for a reference, `storage` or `auto_start`.
+    /// `setting(key, value)` for a reference, `state_store` or `auto_start`.
     pub fn entry(self) -> Entry {
         Entry::kind(Self::KIND).version(Self::VERSION).config(self)
     }

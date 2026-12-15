@@ -3,7 +3,7 @@
 # expect: sources.orders.kind :: is not registered
 # expect: continuousModels.relay.inputs[0] :: missing
 # expect: continuousModels.totals.config.stream :: derived
-# expect: reactions.archive.storage :: nowhere
+# expect: reactions.archive.stateStore :: nowhere
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
@@ -17,7 +17,7 @@ continuousModels:
     inputs: [shipments]
     config: {query: "MATCH (o:Order) RETURN o.id AS id", stream: totals/out}
 reactions:
-  archive: {kind: drasi.reaction/application, completion: handled, storage: nowhere, inputs: [shipments]}
+  archive: {kind: drasi.reaction/application, completion: handled, stateStore: nowhere, inputs: [shipments]}
   audit:
     kind: drasi.reaction/log
     inputs:

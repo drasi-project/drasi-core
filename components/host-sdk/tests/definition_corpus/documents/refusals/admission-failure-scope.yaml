@@ -2,7 +2,7 @@
 # survives a process restart, so `admission` has no `failureScope`.
 # expect: sources.orders.admission.failureScope :: unknown key
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: /var/lib/drasi/indexes}}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: durable, failureScope: processRestart}}
+  orders: {kind: drasi.source/application, admission: {stateStore: durable, failureScope: processRestart}}

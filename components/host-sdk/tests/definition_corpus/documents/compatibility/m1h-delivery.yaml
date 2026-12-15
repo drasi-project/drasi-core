@@ -1,14 +1,14 @@
 # M1.h: a delivery reaction keeps its delivery tracking in a store that
 # provides `persistence`, which its `delivery` requires (5.5).
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: durable}}
+  orders: {kind: drasi.source/application, admission: {stateStore: durable}}
 reactions:
   notify:
     kind: drasi.reaction/http-delivery
     inputs: [orders]
-    storage: durable
+    stateStore: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}
     config: {url: "https://hooks.example.com/orders"}

@@ -31,7 +31,7 @@ instance:
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   durable:
     kind: drasi.state-store/rocksdb
     config:
@@ -45,7 +45,7 @@ secretStores:
 sources:
   inventory:
     kind: drasi.source/sqlite-replay-transactions
-    storage: durable
+    stateStore: durable
     bootstrap:
       provider: inventory-snapshot
     config:
@@ -78,7 +78,7 @@ continuousModels:
   low-stock:
     kind: drasi.continuous-model/query
     inputs: [inventory]
-    storage: durable
+    stateStore: durable
     config:
       query: |
         MATCH (p:Product)
@@ -94,13 +94,13 @@ reactions:
     - from: low-stock
       pipe:
         kind: qos
-        storage: durable
+        stateStore: durable
         capacity: 128
         retention: backpressure
         subscriber: alerts
         start: earliest
         recovery: {kind: replay, receiptCapacity: 128}
         maxEntryBytes: 1048576
-    storage: durable
+    stateStore: durable
     completion: handled
     delivery: {maxStreams: 1, receiptsPerStream: 128}

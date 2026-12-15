@@ -2,7 +2,7 @@
 # its producer's output identity; a counter carries none (5.5).
 # expect: reactions.procedures.inputs[0].from :: [M1.b]
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
   ticks: {kind: drasi.source/counter, config: {count: 4}}
@@ -10,7 +10,7 @@ reactions:
   procedures:
     kind: drasi.reaction/mysql-storedproc
     inputs: [ticks]
-    storage: durable
+    stateStore: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}
     config:
       host: db.example

@@ -136,7 +136,7 @@ impl Run {
             drasi_continuous_query::default_middleware_registry(),
         )?
         .with_storage_root(self.directory.path().join("storage"));
-        for (name, store) in &self.definition.storage {
+        for (name, store) in &self.definition.state_stores {
             if is_application_kind(&store.kind) {
                 resources = resources.with_application_provider(
                     name,
@@ -224,7 +224,7 @@ impl Run {
                         .storage
                         .lock()
                         .expect("program")
-                        .push((name.clone(), context.storage.clone()));
+                        .push((name.clone(), context.state_store.clone()));
                     program
                         .reactions
                         .lock()

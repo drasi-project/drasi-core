@@ -333,7 +333,7 @@ pub(crate) struct Kept {
 
 /// Compiles the entries of `definition` merged into the current state of
 /// `context` (7.8): nothing the definition does not mention is compiled
-/// again. A name in `inputs`, `controlInputs`, `bootstrap`, `storage`,
+/// again. A name in `inputs`, `controlInputs`, `bootstrap`, `stateStore`,
 /// `identity` or a position that names a component resolves to the
 /// definition's entry, else to what the instance has: its components (by
 /// their stored IDs, ports and streams), its declared stores and providers
@@ -367,22 +367,22 @@ pub(crate) fn compile_merge(
         merged.isolation.entry(name).or_insert(group);
     }
     let named: BTreeSet<&String> = definition
-        .storage
+        .state_stores
         .keys()
         .chain(definition.secret_stores.keys())
         .chain(definition.identity_providers.keys())
         .collect();
     let framed: BTreeSet<String> = frame
-        .storage
+        .state_stores
         .keys()
         .chain(frame.secret_stores.keys())
         .chain(frame.identity_providers.keys())
         .filter(|name| !named.contains(name))
         .cloned()
         .collect();
-    for (name, entry) in frame.storage {
+    for (name, entry) in frame.state_stores {
         if !named.contains(&name) {
-            merged.storage.insert(name, entry);
+            merged.state_stores.insert(name, entry);
         }
     }
     for (name, entry) in frame.secret_stores {
@@ -524,7 +524,7 @@ fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
                     version,
                     id: Some(id.clone()),
                     isolation: current.configuration.isolation(id).map(str::to_owned),
-                    storage: bindings.storage,
+                    state_store: bindings.state_store,
                     admission: bindings.admission,
                     publication: bindings.publication,
                     bootstrap,
@@ -995,8 +995,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
         };
         let location = Location::root().key("defaults");
         let mut named = Vec::new();
-        match &defaults.storage {
-            Some(StorageDefault::All(store)) => named.push((location.key("storage"), store)),
+        match &defaults.state_store {
+            Some(StorageDefault::All(store)) => named.push((location.key("stateStore"), store)),
             Some(StorageDefault::ByRole(roles)) => {
                 for (key, store) in [
                     ("sources", &roles.sources),
@@ -1006,7 +1006,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     ("services", &roles.services),
                 ] {
                     if let Some(store) = store {
-                        named.push((location.key("storage").key(key), store));
+                        named.push((location.key("stateStore").key(key), store));
                     }
                 }
             }
@@ -1044,7 +1044,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .definition
             .defaults
             .as_ref()
-            .and_then(|defaults| defaults.storage.as_ref());
+            .and_then(|defaults| defaults.state_store.as_ref());
         match defaults {
             Some(StorageDefault::All(store)) => store.clone(),
             Some(StorageDefault::ByRole(roles)) => match section {
@@ -1083,7 +1083,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 inputs: Vec::new(),
                 bootstrap: false,
                 store: entry
-                    .storage
+                    .state_store
                     .clone()
                     .unwrap_or_else(|| self.default_store(section)),
                 journal: None,
@@ -1246,10 +1246,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
     fn fields(&mut self, member: &Member<'_>) {
         let entry = member.entry;
         let location = &member.location;
-        if let Some(store) = &entry.storage {
+        if let Some(store) = &entry.state_store {
             if !self.stores.contains_key(store) {
                 self.issue(
-                    &location.key("storage"),
+                    &location.key("stateStore"),
                     undeclared_store(&format!("`{}`", member.name), store),
                 );
             }
@@ -1593,7 +1593,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             };
             let store = kept
                 .entry
-                .storage
+                .state_store
                 .clone()
                 .unwrap_or_else(|| self.default_store(kept.section));
             self.by_name.insert(kept.name.clone(), self.members.len());
@@ -1805,7 +1805,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     .as_deref()
                     .and_then(|text| values::literal_text(text).ok()),
                 bindings: ComponentBindings {
-                    storage: entry.storage.clone(),
+                    state_store: entry.state_store.clone(),
                     identity: entry.identity.as_ref().map(|identity| {
                         if identity == super::NO_IDENTITY {
                             IdentityBinding::None
@@ -1947,7 +1947,7 @@ fn lit<T: Clone>(setting: &Option<super::Setting<T>>) -> Option<T> {
 fn undeclared_store(who: &str, store: &str) -> String {
     format!(
         "{who} requires store `{store}` [R3]; this definition declares no store `{store}` under \
-         `storage`: declare it there, or name a declared store or `memory`, which always exists"
+         `stateStores`: declare it there, or name a declared store or `memory`, which always exists"
     )
 }
 

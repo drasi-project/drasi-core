@@ -36,7 +36,7 @@ instance:
     traceDirectives: drasi=debug
     linkLimits: {maxLinks: 64, maxBytes: 32768}
 defaults:
-  storage:
+  stateStore:
     sources: main
     bootstrapProviders: main
     continuousModels: main
@@ -48,7 +48,7 @@ defaults:
   bootstrapPipeCapacity: 16
   pipeRequirements: [fifoPerStream]
   snapshots: {maxReaders: 8, timeoutMs: 10000}
-storage:
+stateStores:
   main:
     kind: drasi.state-store/rocksdb
     version: "1"
@@ -78,7 +78,7 @@ sources:
 continuousModels:
   large-orders:
     kind: drasi.continuous-model/query
-    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
+    inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 64}}]
     config:
       query: MATCH (o:orders) WHERE o.total > ${param:THRESHOLD} RETURN o.id AS id, o.total AS total
 reactions:

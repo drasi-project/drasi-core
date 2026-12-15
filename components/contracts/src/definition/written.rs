@@ -100,9 +100,9 @@ impl Entry {
     }
 
     /// Sets the store for the component's state. Default: the definition's
-    /// `defaults.storage`, else `memory`.
-    pub fn storage(mut self, store: impl Into<String>) -> Self {
-        self.entry.storage = Some(store.into());
+    /// `defaults.stateStore`, else `memory`.
+    pub fn state_store(mut self, store: impl Into<String>) -> Self {
+        self.entry.state_store = Some(store.into());
         self
     }
 
@@ -167,7 +167,7 @@ mod tests {
             .input("east.out")
             .config(json!({"format": "compact"}))
             .setting("level", "debug")
-            .storage("durable")
+            .state_store("durable")
             .auto_start(false)
             .into_component_entry()
             .expect("an entry");
@@ -184,7 +184,7 @@ mod tests {
             Value::Object(entry.config.expect("settings")),
             json!({"format": "compact", "level": "debug"})
         );
-        assert_eq!(entry.storage.as_deref(), Some("durable"));
+        assert_eq!(entry.state_store.as_deref(), Some("durable"));
         assert_eq!(entry.auto_start, Some(false));
     }
 

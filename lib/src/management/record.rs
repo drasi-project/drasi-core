@@ -299,9 +299,9 @@ impl ComponentRecord {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentBindings {
-    /// The named store.
+    /// The named state store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storage: Option<String>,
+    pub state_store: Option<String>,
     /// The named identity provider, or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<IdentityBinding>,
@@ -380,8 +380,8 @@ pub enum ResourceOrigin {
         component: ComponentId,
         /// The producer's port.
         port: PortId,
-        /// The store's name.
-        storage: String,
+        /// The state store's name.
+        state_store: String,
     },
     /// The history of the `retained` pipe of one connection.
     Pipe {
@@ -389,7 +389,7 @@ pub enum ResourceOrigin {
         edge: EdgeDefinition,
         /// The store that keeps the history, named also when it is volatile
         /// and the entry depends on no store resource.
-        storage: String,
+        state_store: String,
     },
     /// The graph as a whole, for a graph-wide entry such as `configuration`.
     Graph,

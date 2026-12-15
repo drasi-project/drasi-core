@@ -1,5 +1,5 @@
 # A program-built store that is `temporary`.
-# expect: storage.main.temporary :: temporary
+# expect: stateStores.main.temporary :: temporary
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application, temporary: true}

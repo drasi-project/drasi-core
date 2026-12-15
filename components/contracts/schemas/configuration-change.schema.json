@@ -122,13 +122,13 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "The store that holds the journal.",
+        "stateStore": {
+          "description": "The state store that holds the journal.",
           "type": "string"
         }
       },
       "required": [
-        "storage"
+        "stateStore"
       ],
       "type": "object"
     },
@@ -743,8 +743,8 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "The named store.",
+        "stateStore": {
+          "description": "The named state store.",
           "type": [
             "string",
             "null"
@@ -1228,8 +1228,8 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "The store of every component that names none. Default `memory`.",
+        "stateStore": {
+          "description": "The state store of every component that names none. Default\n`memory`.",
           "else": {
             "$ref": "#/definitions/StorageDefault"
           },
@@ -1951,8 +1951,8 @@
       "description": "The section that declares a store or provider. Serialized as its key in a\ndefinition.",
       "oneOf": [
         {
-          "const": "storage",
-          "description": "`storage`.",
+          "const": "stateStores",
+          "description": "`stateStores`.",
           "type": "string"
         },
         {
@@ -2790,15 +2790,15 @@
                   "description": "The producer's port.",
                   "type": "string"
                 },
-                "storage": {
-                  "description": "The store's name.",
+                "stateStore": {
+                  "description": "The state store's name.",
                   "type": "string"
                 }
               },
               "required": [
                 "component",
                 "port",
-                "storage"
+                "stateStore"
               ],
               "type": "object"
             }
@@ -2823,14 +2823,14 @@
                   ],
                   "description": "The connection."
                 },
-                "storage": {
-                  "description": "The store that keeps the history.",
+                "stateStore": {
+                  "description": "The state store that keeps the history.",
                   "type": "string"
                 }
               },
               "required": [
                 "connection",
-                "storage"
+                "stateStore"
               ],
               "type": "object"
             }

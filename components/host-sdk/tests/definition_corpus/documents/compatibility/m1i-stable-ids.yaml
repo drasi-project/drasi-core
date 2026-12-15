@@ -3,13 +3,13 @@
 # persistent store; it reads a counter through a persistent lossless
 # channel, which restarts it (M1.a) (5.5).
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   ticks: {kind: drasi.source/counter, config: {count: 4}}
 continuousModels:
   totals:
     kind: drasi.continuous-model/query
-    storage: main
-    inputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 64}}]
+    stateStore: main
+    inputs: [{from: ticks, pipe: {kind: qos, stateStore: main, capacity: 64}}]
     config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

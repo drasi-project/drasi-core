@@ -30,10 +30,10 @@ parameters:
 instance:
   id: server-sqlite
 defaults:
-  storage: indexes
+  stateStore: indexes
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   indexes:
     kind: drasi.state-store/rocksdb
     config:

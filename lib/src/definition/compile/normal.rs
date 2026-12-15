@@ -35,8 +35,8 @@ impl Compiler<'_, '_> {
         normal.instance = authored.instance.as_ref().and_then(instance);
         normal.defaults = authored.defaults.as_ref().and_then(defaults);
         normal.isolation = authored.isolation.clone();
-        for (name, entry) in &authored.storage {
-            normal.storage.insert(
+        for (name, entry) in &authored.state_stores {
+            normal.state_stores.insert(
                 name.clone(),
                 StoreEntry {
                     kind: entry.kind.clone(),
@@ -156,7 +156,7 @@ impl Compiler<'_, '_> {
                 names
             },
             bootstrap,
-            storage: written.storage.clone(),
+            state_store: written.state_store.clone(),
             publication: written.publication,
             identity: written.identity.clone(),
             admission: written.admission.clone(),

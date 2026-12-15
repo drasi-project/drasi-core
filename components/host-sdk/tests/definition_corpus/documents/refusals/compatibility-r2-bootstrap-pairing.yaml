@@ -2,12 +2,12 @@
 # a PostgreSQL provider cannot give a MySQL source its snapshot (5.5).
 # expect: sources.binlog.bootstrap.provider :: [R2]
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
   binlog:
     kind: drasi.source/mysql-transactions
-    storage: durable
+    stateStore: durable
     bootstrap: {provider: wal-snapshot}
     config: {host: db.example, database: app, user: drasi, password: "${env:MYSQL_PASSWORD}", serverId: 7, tables: [items], startFrom: snapshot}
 bootstrapProviders:

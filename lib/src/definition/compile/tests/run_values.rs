@@ -23,7 +23,7 @@ parameters:
   DIR: {default: /data}
 defaults:
   pipeCapacity: ${env:DRASI_RUN_VALUES_PIPES:-32}
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: "${param:DIR}/indexes"}}
 sources:
   orders:
@@ -31,7 +31,7 @@ sources:
     config: {port: "${param:PORT}"}
   feed:
     kind: test.source/admitting
-    admission: {storage: main, capacity: "${param:CAP}"}
+    admission: {stateStore: main, capacity: "${param:CAP}"}
 continuousModels:
   late:
     kind: test.continuous-model/model
@@ -45,12 +45,12 @@ continuousModels:
       query: "MATCH (o) WHERE o.total > ${param:LIMIT} RETURN o"
   kept:
     kind: test.continuous-model/stateful
-    inputs: [{from: late, pipe: {kind: qos, storage: main, capacity: "${param:CAP}"}}]
+    inputs: [{from: late, pipe: {kind: qos, stateStore: main, capacity: "${param:CAP}"}}]
     snapshots: {maxReaders: "${param:CAP}"}
 reactions:
   audit:
     kind: test.reaction/delivering
-    storage: main
+    stateStore: main
     inputs: [late]
     delivery: {maxStreams: "${param:CAP}", receiptsPerStream: 4}
 "#;
@@ -152,7 +152,7 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
             vec![connection(&audit, ConnectionSetting::Capacity)],
         ),
         (
-            "storage.main.config.path".into(),
+            "stateStores.main.config.path".into(),
             vec![ReferenceAddress::Provider {
                 section: super::super::super::ProviderSection::Storage,
                 name: "main".into(),
@@ -313,7 +313,7 @@ fn a_reference_that_does_not_resolve_is_refused_at_its_field() {
 fn a_reference_where_the_graph_s_shape_is_written_is_refused_naming_the_field() {
     let text = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: "${env:STORE_KIND}"}
 identityProviders:
   login: {kind: test.identity-provider/identity, context: {tenant: "${param:TENANT}"}}
@@ -326,24 +326,24 @@ bootstrapProviders:
 continuousModels:
   late:
     kind: test.continuous-model/model
-    storage: "${env:STORE}"
+    stateStore: "${env:STORE}"
     identity: "${env:IDENTITY}"
     controlInputs: ["${env:CONTROL}"]
     bootstrap: {provider: "${env:PROVIDER}"}
     inputs:
       - "${env:INPUT}"
-      - {from: "${param:FROM}", port: "${env:PORT}", toPort: "${env:TO_PORT}", as: "${env:LABEL}", pipe: {storage: "${env:PIPE_STORE}"}}
+      - {from: "${param:FROM}", port: "${env:PORT}", toPort: "${env:TO_PORT}", as: "${env:LABEL}", pipe: {stateStore: "${env:PIPE_STORE}"}}
 "#;
     let error = compile_yaml(text).unwrap_err();
     for (location, field) in [
-        ("storage.main.kind", "kind"),
+        ("stateStores.main.kind", "kind"),
         ("identityProviders.login.context.tenant", "tenant"),
         ("sources.${env:NAME}", "name"),
         ("sources.orders.kind", "kind"),
         ("sources.orders.version", "version"),
         ("sources.feed.description", "description"),
         ("sources.feed.streams.out", "out"),
-        ("continuousModels.late.storage", "storage"),
+        ("continuousModels.late.stateStore", "stateStore"),
         ("continuousModels.late.identity", "identity"),
         ("continuousModels.late.controlInputs[0]", "controlInputs"),
         ("continuousModels.late.bootstrap.provider", "provider"),
@@ -352,7 +352,10 @@ continuousModels:
         ("continuousModels.late.inputs[1].port", "port"),
         ("continuousModels.late.inputs[1].toPort", "toPort"),
         ("continuousModels.late.inputs[1].as", "as"),
-        ("continuousModels.late.inputs[1].pipe.storage", "storage"),
+        (
+            "continuousModels.late.inputs[1].pipe.stateStore",
+            "stateStore",
+        ),
     ] {
         assert!(
             error.issues.contains(&DefinitionIssue::new(
@@ -389,10 +392,10 @@ fn a_parameter_cannot_fill_a_secret_setting() {
 #[test]
 fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     let text = "version: 1\nparameters:\n  ARCHIVE: {default: false}\n  DIR: {default: /data}\n\
-                storage:\n  history: {kind: drasi.state-store/memory, config: {enableArchive: \"${param:ARCHIVE}\"}}\n  \
+                stateStores:\n  history: {kind: drasi.state-store/memory, config: {enableArchive: \"${param:ARCHIVE}\"}}\n  \
                 main: {kind: test.state-store/indexes, config: {path: \"${param:DIR}/indexes\"}}\n\
-                continuousModels:\n  past: {kind: test.continuous-model/stateful, storage: history}\n  \
-                kept: {kind: test.continuous-model/stateful, storage: main}\n";
+                continuousModels:\n  past: {kind: test.continuous-model/stateful, stateStore: history}\n  \
+                kept: {kind: test.continuous-model/stateful, stateStore: main}\n";
     let stored = compile_with(text, &BTreeMap::new()).unwrap();
     let entry = |desired: &DesiredInstance, name: &str| {
         desired.topology.resource_configurations[&ResourceId::try_new(name).unwrap()].clone()

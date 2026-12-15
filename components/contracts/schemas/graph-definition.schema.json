@@ -105,13 +105,13 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "The store that holds the journal.",
+        "stateStore": {
+          "description": "The state store that holds the journal.",
           "type": "string"
         }
       },
       "required": [
-        "storage"
+        "stateStore"
       ],
       "type": "object"
     },
@@ -403,8 +403,8 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "The store for the component's state. Default `defaults.storage`,\nelse `memory`.",
+        "stateStore": {
+          "description": "The state store for the component's state. Default\n`defaults.stateStore`, else `memory`.",
           "type": [
             "string",
             "null"
@@ -514,8 +514,8 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "The store of every component that names none. Default `memory`.",
+        "stateStore": {
+          "description": "The state store of every component that names none. Default\n`memory`.",
           "else": {
             "$ref": "#/definitions/StorageDefault"
           },
@@ -1254,8 +1254,8 @@
           },
           "then": true
         },
-        "storage": {
-          "description": "`retained`, `qos`: the store that keeps the history; required.",
+        "stateStore": {
+          "description": "`retained`, `qos`: the state store that keeps the history; required.",
           "type": [
             "string",
             "null"
@@ -2322,7 +2322,7 @@
       "description": "Sources, by name.",
       "type": "object"
     },
-    "storage": {
+    "stateStores": {
       "additionalProperties": {
         "$ref": "#/definitions/StoreEntry"
       },

@@ -3,10 +3,10 @@
 # the default store, `memory`, provides none (5.5).
 # expect: reactions.notify.delivery :: `persistence` of its delivery tracking [M1.h]
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: durable}}
+  orders: {kind: drasi.source/application, admission: {stateStore: durable}}
 reactions:
   notify:
     kind: drasi.reaction/http-delivery

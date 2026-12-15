@@ -1217,7 +1217,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
             };
             if !claims.contains(&Claim::component(Capability::Persistence)) {
                 refused.push((
-                    location.key("pipe").key("storage"),
+                    location.key("pipe").key("stateStore"),
                     "`recovery` keeps the channel's replay receipts and requires `persistence` of \
                      its store [M1.h]; the store provides none: name a store that provides \
                      `persistence`"
@@ -1456,10 +1456,10 @@ impl<'d, 'c> Matcher<'d, 'c> {
             let (at, what) = match slot.as_str() {
                 "delivery" => (location.key("delivery"), "its delivery tracking".to_owned()),
                 "admission" => (
-                    location.key("admission").key("storage"),
+                    location.key("admission").key("stateStore"),
                     "its admission journal".to_owned(),
                 ),
-                _ => (location.key("storage"), format!("its `{slot}`")),
+                _ => (location.key("stateStore"), format!("its `{slot}`")),
             };
             refused.push((
                 at,
@@ -1482,13 +1482,13 @@ impl<'d, 'c> Matcher<'d, 'c> {
             .configuration
             .components
             .get(known.component.descriptor.id())
-            .and_then(|record| record.bindings.storage.clone())
+            .and_then(|record| record.bindings.state_store.clone())
             .or_else(|| {
                 match self
                     .desired
                     .defaults
                     .as_ref()
-                    .and_then(|defaults| defaults.storage.as_ref())
+                    .and_then(|defaults| defaults.state_store.as_ref())
                 {
                     Some(super::StorageDefault::All(store)) => Some(store.clone()),
                     Some(super::StorageDefault::ByRole(roles)) => match section {
@@ -1656,11 +1656,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
     }
 
     /// Where a persistent component's data is kept, for a refusal: its
-    /// admission journal when that is what persists (at `admission.storage`),
-    /// else its store (at `storage`).
+    /// admission journal when that is what persists (at `admission.stateStore`),
+    /// else its store (at `stateStore`).
     fn persistent_place(&self, known: &Known<'_>, store: &str) -> (Location, String) {
         let g::ComponentConstruction::Factory(specification) = &known.component.construction else {
-            return (known.location.key("storage"), store.to_owned());
+            return (known.location.key("stateStore"), store.to_owned());
         };
         let persistence = Claim::component(Capability::Persistence);
         let journal = specification
@@ -1682,43 +1682,44 @@ impl<'d, 'c> Matcher<'d, 'c> {
         match journal {
             Some(resource) if !own => {
                 let storage = match self.desired.configuration.resource_origins.get(resource) {
-                    Some(crate::management::ResourceOrigin::Channel { storage, .. }) => {
-                        storage.clone()
-                    }
+                    Some(crate::management::ResourceOrigin::Channel {
+                        state_store: storage,
+                        ..
+                    }) => storage.clone(),
                     _ => store.to_owned(),
                 };
-                (known.location.key("admission").key("storage"), storage)
+                (known.location.key("admission").key("stateStore"), storage)
             }
             _ => (self.store_location(known), store.to_owned()),
         }
     }
 
-    /// Where a component's store is named: its `storage`, else the default
-    /// it takes (`defaults.storage`, or its role's there).
+    /// Where a component's store is named: its `stateStore`, else the default
+    /// it takes (`defaults.stateStore`, or its role's there).
     fn store_location(&self, known: &Known<'_>) -> Location {
         let named = self
             .desired
             .configuration
             .components
             .get(known.component.descriptor.id())
-            .is_some_and(|record| record.bindings.storage.is_some());
+            .is_some_and(|record| record.bindings.state_store.is_some());
         match self
             .desired
             .defaults
             .as_ref()
-            .and_then(|defaults| defaults.storage.as_ref())
+            .and_then(|defaults| defaults.state_store.as_ref())
         {
             Some(super::StorageDefault::All(_)) if !named => {
-                Location::root().key("defaults").key("storage")
+                Location::root().key("defaults").key("stateStore")
             }
             Some(super::StorageDefault::ByRole(_)) if !named => {
                 let section = RoleSection::of(known.component.role);
                 Location::root()
                     .key("defaults")
-                    .key("storage")
+                    .key("stateStore")
                     .key(section.key())
             }
-            _ => known.location.key("storage"),
+            _ => known.location.key("stateStore"),
         }
     }
 

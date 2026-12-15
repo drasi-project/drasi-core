@@ -343,17 +343,17 @@ async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
     let definition = GraphDefinition::from_yaml(
         r#"
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: test.source/definition}
 continuousModels:
   big:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     # The source numbers its changes again in each process: the query
     # restarts from it through a persistent lossless channel (M1.a).
-    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
+    inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 64}}]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 reactions:
   watch: {kind: test.reaction/definition-results, inputs: [big]}
@@ -554,15 +554,15 @@ async fn builder_supplied_store() -> anyhow::Result<()> {
 version: 1
 instance:
   allowExternalComponentIds: true
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {id: 00000000-0000-4000-8000-0000000000b1, kind: drasi.source/application, admission: {storage: main}}
+  orders: {id: 00000000-0000-4000-8000-0000000000b1, kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   big:
     id: 00000000-0000-4000-8000-0000000000b2
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 "#;
@@ -575,7 +575,7 @@ continuousModels:
         .err()
         .context("an application store nobody supplies is refused")?;
     let message = format!("{error:#}");
-    assert!(message.contains("storage.main.kind"), "{message}");
+    assert!(message.contains("stateStores.main.kind"), "{message}");
 
     // Both supply it: the query opens its indexes in the builder's.
     let (builders, hosts) = (tempfile::tempdir()?, tempfile::tempdir()?);

@@ -1,7 +1,7 @@
 # M1.m (finding 16): a temporary store requires the instance's temporary
 # directory, which this program does not give (5.5).
 # host: no-temporary-directory
-# expect: storage.scratch.temporary :: [M1.m]
+# expect: stateStores.scratch.temporary :: [M1.m]
 version: 1
-storage:
+stateStores:
   scratch: {kind: drasi.state-store/rocksdb, temporary: true}

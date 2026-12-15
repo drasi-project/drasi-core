@@ -13,7 +13,7 @@ use crate::management::DesiredInstance;
 
 const BASE: &str = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: /data/main}}
   scratch: {kind: test.state-store/indexes, config: {path: /data/scratch}}
 sources:
@@ -27,7 +27,7 @@ continuousModels:
   lower:
     kind: test.continuous-model/fingerprinted
     inputs: [upper]
-    storage: main
+    stateStore: main
     config: {state: 1, runtime: 1, live: 1}
 "#;
 
@@ -102,7 +102,7 @@ fn a_predictable_id_changes_with_what_makes_the_component_the_same() {
     let moved = changed("inputs: [feed]", "inputs: [other]");
     assert_ne!(moved["upper"], base["upper"]);
     // The store it keeps its state in.
-    let stored = changed("storage: main", "storage: scratch");
+    let stored = changed("stateStore: main", "stateStore: scratch");
     assert_ne!(stored["lower"], base["lower"]);
     assert_eq!(stored["upper"], base["upper"]);
     // Its kind.

@@ -3,16 +3,16 @@
 # of its sources, and its reader reads it through a durable `qos` pipe.
 
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: main}}
-  shipments: {kind: drasi.source/application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {stateStore: main}}
+  shipments: {kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   ordered:
     kind: drasi.continuous-model/source-time-merge
     inputs: [orders, shipments]
-    storage: main
+    stateStore: main
     config:
       reorderWindowMs: 5000
       maxWaitMs: 50
@@ -22,4 +22,4 @@ reactions:
   sorted:
     kind: drasi.reaction/application
     completion: handled
-    inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 16}}]
+    inputs: [{from: ordered, pipe: {kind: qos, stateStore: main, capacity: 16}}]

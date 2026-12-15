@@ -17,14 +17,14 @@ use drasi_test_components::control;
 const GRAPH: &str = r#"
 version: 1
 instance: {id: log-catch-up}
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: main}}
 defaults:
-  storage: {continuousModels: main}
+  stateStore: {continuousModels: main}
 sources:
   rows:
     kind: drasi.source/test-sequence
-    admission: {storage: main, capacity: 1000}
+    admission: {stateStore: main, capacity: 1000}
     config: {seed: 7, keys: 4, groups: 2, label: Row}
 continuousModels:
   current:

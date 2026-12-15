@@ -54,13 +54,13 @@ fn definition(port: u16) -> Result<GraphDefinition> {
     let document = serde_json::json!({
         "version": 1,
         "instance": {"id": "delivery-restart", "allowExternalComponentIds": true},
-        "storage": {"durable": {"kind": "drasi.state-store/rocksdb", "config": {"path": "durable"}}},
-        "defaults": {"storage": "durable"},
+        "stateStores": {"durable": {"kind": "drasi.state-store/rocksdb", "config": {"path": "durable"}}},
+        "defaults": {"stateStore": "durable"},
         "sources": {
             "rows": {
                 "kind": "drasi.source/test-sequence",
                 "id": SOURCE_ID,
-                "admission": {"storage": "durable", "capacity": 10000},
+                "admission": {"stateStore": "durable", "capacity": 10000},
                 "config": {"seed": SETTINGS.seed, "keys": SETTINGS.keys, "groups": SETTINGS.groups, "label": "Row"},
             },
         },

@@ -37,7 +37,7 @@ defaults:
   snapshots:
     maxReaders: 16
     timeoutMs: 5000
-storage:
+stateStores:
   gpu-db-indexes:
     kind: drasi.state-store/rocksdb
     config:
@@ -48,7 +48,7 @@ storage:
 sources:
   postgres:
     kind: drasi.source/postgres-transactions
-    storage: gpu-db-indexes
+    stateStore: gpu-db-indexes
     bootstrap: {provider: postgres-bootstrap}
     config:
       host: ${env:PGHOST}
@@ -102,7 +102,7 @@ continuousModels:
     inputs:
     - from: postgres
       pipe: {capacity: 1}
-    storage: gpu-db-indexes
+    stateStore: gpu-db-indexes
     config:
       middleware: []
       pipeline: []

@@ -434,7 +434,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         ),
     );
     external_ids(&mut config)?;
-    config.definition.storage.insert(
+    config.definition.state_stores.insert(
         "persistent".into(),
         serde_json::from_value(json!({"kind": "drasi.state-store/application"}))?,
     );
@@ -451,7 +451,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .get_mut("bridge-in")
         .context("bridge source")?
         .admission = Some(serde_json::from_value(json!({
-        "storage": "persistent", "capacity": 2,
+        "stateStore": "persistent", "capacity": 2,
         "maxProducers": 1, "receiptsPerProducer": 1
     }))?);
     standard(

@@ -1,7 +1,7 @@
 # One name for a store and a secret store.
-# expect: storage.vault :: also declared under secretStores
+# expect: stateStores.vault :: also declared under secretStores
 version: 1
-storage:
+stateStores:
   vault: {kind: drasi.state-store/memory}
 secretStores:
   vault:

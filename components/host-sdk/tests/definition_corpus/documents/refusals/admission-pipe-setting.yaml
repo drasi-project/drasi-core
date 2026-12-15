@@ -2,10 +2,10 @@
 # source with `admission`.
 # expect: reactions.audit.inputs[0].pipe.capacity :: admission
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {stateStore: main}}
 reactions:
   audit:
     kind: drasi.reaction/application

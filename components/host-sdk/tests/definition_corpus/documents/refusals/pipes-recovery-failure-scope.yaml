@@ -2,7 +2,7 @@
 # `{kind: replay, receiptCapacity}`, with no `failureScope`.
 # expect: reactions.watch.inputs[0].pipe.recovery.failureScope :: unknown key
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: /var/lib/drasi/indexes}}
 sources:
   orders: {kind: drasi.source/application}
@@ -12,4 +12,4 @@ reactions:
     completion: handled
     inputs:
     - from: orders
-      pipe: {kind: qos, storage: durable, capacity: 8, recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 4}}
+      pipe: {kind: qos, stateStore: durable, capacity: 8, recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 4}}

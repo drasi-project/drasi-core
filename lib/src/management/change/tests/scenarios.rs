@@ -25,7 +25,7 @@ reactions:
 /// A definition with stores, providers, slots and generated entries.
 pub(super) const STORES: &str = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: /data}}
 secretStores:
   vault: {kind: test.secret-store/secrets, config: {path: /secrets, key: "${env:DRASI_CHANGE_TESTS_KEY}"}}
@@ -87,7 +87,7 @@ fn store_in_use(key: RecordKey) -> Expected {
         .field(
             "/origin",
             Value::Null,
-            json!({"provider": {"name": "main", "section": "storage"}}),
+            json!({"provider": {"name": "main", "section": "stateStores"}}),
         )
         .field(
             "/specification",
@@ -872,7 +872,7 @@ fn a_component_s_store_moves_its_slot_entries() {
         &edit(
             STORES,
             "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
-            "totals: {kind: test.continuous-model/stateful, inputs: [orders], storage: main}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], stateStore: main}",
         ),
     );
     let moved = |key: RecordKey| {
@@ -900,7 +900,7 @@ fn a_component_s_store_moves_its_slot_entries() {
             ),
             store_in_use(resource("storage/main")),
             updated(component(&base, "totals"))
-                .field("/bindings", Value::Null, json!({"storage": "main"}))
+                .field("/bindings", Value::Null, json!({"stateStore": "main"}))
                 .field("/config/volatile/Literal", json!(true), json!(false)),
         ],
     );
@@ -1054,7 +1054,7 @@ fn admission_generates_a_journal_in_its_store() {
         &edit(
             STORES,
             "feed: {kind: test.source/admitting}",
-            "feed: {kind: test.source/admitting, admission: {storage: main, capacity: 50}}",
+            "feed: {kind: test.source/admitting, admission: {stateStore: main, capacity: 50}}",
         ),
     );
     let feed = id(&base, "feed").to_string();
@@ -1070,14 +1070,14 @@ fn admission_generates_a_journal_in_its_store() {
                 .with("/dependencies", json!({"storage/main": "IndexBackend"}))
                 .with(
                     "/origin",
-                    json!({"channel": {"component": feed, "port": "out", "storage": "main"}}),
+                    json!({"channel": {"component": feed, "port": "out", "stateStore": "main"}}),
                 ),
             store_in_use(resource("storage/main")),
             updated(component(&base, "feed"))
                 .field(
                     "/bindings",
                     Value::Null,
-                    json!({"admission": {"storage": "main", "capacity": 50}}),
+                    json!({"admission": {"stateStore": "main", "capacity": 50}}),
                 )
                 .field("/dependencies/admission", Value::Null, json!([journal]))
                 .field(
@@ -1093,7 +1093,7 @@ fn admission_generates_a_journal_in_its_store() {
         &edit(
             STORES,
             "feed: {kind: test.source/admitting}",
-            "feed: {kind: test.source/admitting, admission: {storage: main, capacity: 60}}",
+            "feed: {kind: test.source/admitting, admission: {stateStore: main, capacity: 60}}",
         ),
     );
     assert_change(
@@ -1314,7 +1314,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
             &format!("totals: {{kind: test.continuous-model/stateful, inputs: [{{from: orders, pipe: {pipe}}}]}}"),
         )
     };
-    let qos = apply(&base, &with("{kind: qos, storage: main, capacity: 10}"));
+    let qos = apply(&base, &with("{kind: qos, stateStore: main, capacity: 10}"));
     let definition = |capacity: u64| json!({"capacity": capacity, "durable": true, "retention": "Backpressure", "stream": format!("{orders}/out")});
     assert_change(
         &base,
@@ -1324,7 +1324,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
                 .with("/entry/channel/capacity", json!(10))
                 .with(
                     "/origin",
-                    json!({"channel": {"component": orders, "port": "out", "storage": "main"}}),
+                    json!({"channel": {"component": orders, "port": "out", "stateStore": "main"}}),
                 ),
             store_in_use(resource("storage/main")),
             updated(totals.clone())
@@ -1349,7 +1349,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
     );
     // A channel setting updates the channel and every pipe that shares it;
     // a subscription setting only its own pipe.
-    let larger = apply(&qos, &with("{kind: qos, storage: main, capacity: 20}"));
+    let larger = apply(&qos, &with("{kind: qos, stateStore: main, capacity: 20}"));
     assert_change(
         &qos,
         &larger,
@@ -1360,7 +1360,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
     );
     let latest = apply(
         &qos,
-        &with("{kind: qos, storage: main, capacity: 10, subscriber: reader, start: latest}"),
+        &with("{kind: qos, stateStore: main, capacity: 10, subscriber: reader, start: latest}"),
     );
     assert_change(
         &qos,
@@ -1386,7 +1386,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
     let history = format!("retained/{}/in/{orders}/out", id(&base, "totals"));
     let retained = apply(
         &qos,
-        &with("{kind: retained, storage: main, capacity: 100}"),
+        &with("{kind: retained, stateStore: main, capacity: 100}"),
     );
     assert_change(
         &qos,
@@ -1395,7 +1395,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
             deleted(resource(&channel)),
             added(resource(&history))
                 .with("/entry/kind", json!("retainedHistory"))
-                .with("/origin/pipe/storage", json!("main"))
+                .with("/origin/pipe/stateStore", json!("main"))
                 .with("/origin/pipe/connection/producer", json!(orders)),
             updated(totals)
                 .field("/pipe/Qos", qos_pipe(&qos), Value::Null)
@@ -1533,7 +1533,7 @@ continuousModels:
 fn a_declared_store_is_a_resource_before_anything_uses_it() {
     let base = seed(BASE);
     let declared = format!(
-        "{BASE}storage:\n  main: {{kind: test.state-store/indexes, config: {{path: /data}}}}\n"
+        "{BASE}stateStores:\n  main: {{kind: test.state-store/indexes, config: {{path: /data}}}}\n"
     );
     let added_store = apply(&base, &declared);
     assert_change(
@@ -1541,7 +1541,7 @@ fn a_declared_store_is_a_resource_before_anything_uses_it() {
         &added_store,
         vec![added(resource("storage/main")).with(
             "/declaration",
-            json!({"config": {"path": {"Literal": "/data"}}, "kind": "test.state-store/indexes", "name": "main", "section": "storage", "version": "1"}),
+            json!({"config": {"path": {"Literal": "/data"}}, "kind": "test.state-store/indexes", "name": "main", "section": "stateStores", "version": "1"}),
         )],
     );
     let moved = apply(
@@ -1589,7 +1589,7 @@ fn a_store_in_use_changes_its_entry_and_declaration_together() {
         &edit(
             STORES,
             "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
-            "totals: {kind: test.continuous-model/stateful, inputs: [orders], storage: main}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], stateStore: main}",
         ),
     );
     let moved = apply(
@@ -1598,7 +1598,7 @@ fn a_store_in_use_changes_its_entry_and_declaration_together() {
             &edit(
                 STORES,
                 "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
-                "totals: {kind: test.continuous-model/stateful, inputs: [orders], storage: main}",
+                "totals: {kind: test.continuous-model/stateful, inputs: [orders], stateStore: main}",
             ),
             "path: /data",
             "path: /other",
@@ -1839,7 +1839,7 @@ fn defaults_update_the_graph_and_every_value_they_fill() {
 #[test]
 fn a_default_store_moves_every_component_that_names_none() {
     let base = stores();
-    let next = apply(&base, &format!("{STORES}defaults: {{storage: main}}\n"));
+    let next = apply(&base, &format!("{STORES}defaults: {{stateStore: main}}\n"));
     let moved = |key: RecordKey| {
         updated(key)
             .field(
@@ -1857,7 +1857,11 @@ fn a_default_store_moves_every_component_that_names_none() {
         &base,
         &next,
         vec![
-            updated(RecordKey::Graph).field("/defaults", Value::Null, json!({"storage": "main"})),
+            updated(RecordKey::Graph).field(
+                "/defaults",
+                Value::Null,
+                json!({"stateStore": "main"}),
+            ),
             moved(generated(&base, "delivery", "alerts")),
             moved(generated(&base, "processing", "totals")),
             moved(generated(&base, "source-progress", "totals")).field(

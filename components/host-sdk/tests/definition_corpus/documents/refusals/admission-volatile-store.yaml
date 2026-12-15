@@ -1,5 +1,5 @@
 # An admission journal on a store that provides no `persistence` (M1.h).
-# expect: sources.orders.admission.storage :: [M1.h]
+# expect: sources.orders.admission.stateStore :: [M1.h]
 version: 1
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: memory}}
+  orders: {kind: drasi.source/application, admission: {stateStore: memory}}

@@ -1,5 +1,5 @@
 # A declared store named `memory`, which always exists.
-# expect: storage.memory :: reserved
+# expect: stateStores.memory :: reserved
 version: 1
-storage:
+stateStores:
   memory: {kind: drasi.state-store/memory}

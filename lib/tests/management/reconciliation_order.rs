@@ -34,7 +34,7 @@ use crate::support::definition;
 /// application reaction, a durable store and two probe services.
 const BASE: &str = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: drasi.source/application}
@@ -56,7 +56,7 @@ services:
     config: {live: 1, runtime: 1, state: 1}
   keeper:
     kind: test.service/probe
-    storage: main
+    stateStore: main
     config: {live: 1, runtime: 1, state: 1}
 "#;
 
@@ -124,7 +124,7 @@ fn edit(from: &str, to: &str) -> String {
 
 const PROBE: &str =
     "  probe:\n    kind: test.service/probe\n    config: {live: 1, runtime: 1, state: 1}\n";
-const KEEPER: &str = "  keeper:\n    kind: test.service/probe\n    storage: main\n    config: {live: 1, runtime: 1, state: 1}\n";
+const KEEPER: &str = "  keeper:\n    kind: test.service/probe\n    stateStore: main\n    config: {live: 1, runtime: 1, state: 1}\n";
 const TOTALS: &str = "  totals:\n    kind: drasi.continuous-model/query\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
 
 /// The probe changed so that its fingerprints and its live object give the
@@ -258,13 +258,13 @@ fn catalogue() -> Vec<Case> {
         // Resources.
         Case::new(
             "a declared store nothing uses",
-            edit("storage:\n", "storage:\n  spare: {kind: drasi.state-store/memory}\n"),
+            edit("stateStores:\n", "stateStores:\n  spare: {kind: drasi.state-store/memory}\n"),
             &[],
         ),
         Case::new(
             "a component's store",
-            edit(KEEPER, &KEEPER.replace("storage: main", "storage: scratch"))
-                .replacen("storage:\n", "storage:\n  scratch: {kind: drasi.state-store/memory}\n", 1),
+            edit(KEEPER, &KEEPER.replace("stateStore: main", "stateStore: scratch"))
+                .replacen("stateStores:\n", "stateStores:\n  scratch: {kind: drasi.state-store/memory}\n", 1),
             &["putResource storage/scratch", "removeResource storage/main", "replace keeper"],
         ),
         // Plans.

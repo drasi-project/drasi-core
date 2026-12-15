@@ -673,7 +673,7 @@ impl Structure {
                 writeln!(
                     out,
                     "    /// Returns the entry of these settings, to set what has no field here:\n    \
-                     /// `setting(key, value)` for a reference, `storage` or `auto_start`.\n    \
+                     /// `setting(key, value)` for a reference, `state_store` or `auto_start`.\n    \
                      pub fn entry(self) -> Entry {{\n        \
                      Entry::kind(Self::KIND).version(Self::VERSION).config(self)\n    }}"
                 )?;

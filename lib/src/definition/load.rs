@@ -87,7 +87,7 @@ const SECTIONS: [&str; 12] = [
     "parameters",
     "instance",
     "defaults",
-    "storage",
+    "stateStores",
     "secretStores",
     "identityProviders",
     "sources",

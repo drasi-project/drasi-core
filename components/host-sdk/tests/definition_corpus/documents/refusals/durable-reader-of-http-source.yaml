@@ -3,7 +3,7 @@
 # runs, so the query cannot read them again after a restart.
 # expect: continuousModels.locations.inputs[0].from :: [M1.a]
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   tracker:
@@ -12,6 +12,6 @@ sources:
 continuousModels:
   locations:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [tracker]
     config: {query: "MATCH (l:Location) RETURN l.id AS id"}

@@ -205,14 +205,14 @@ fn a_provider_depends_on_the_resources_its_settings_read_from() {
 version: 1
 secretStores:
   vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: "${env:DATA_DIR}"}}
   spare: {kind: test.state-store/indexes, config: {path: "${env:SPARE_DIR:-/var/lib/spare}"}}
   fixed: {kind: test.state-store/indexes, config: {path: /var/lib/fixed}}
 continuousModels:
-  kept: {kind: test.continuous-model/stateful, storage: main}
-  also: {kind: test.continuous-model/stateful, storage: spare}
-  plain: {kind: test.continuous-model/stateful, storage: fixed}
+  kept: {kind: test.continuous-model/stateful, stateStore: main}
+  also: {kind: test.continuous-model/stateful, stateStore: spare}
+  plain: {kind: test.continuous-model/stateful, stateStore: fixed}
 "#,
     )
     .unwrap();
@@ -254,16 +254,16 @@ fn stores_and_providers_are_declared_with_their_entries() {
     let desired = compile_yaml(
         r#"
 version: 1
-storage:
+stateStores:
   history: {kind: drasi.state-store/memory, config: {enableArchive: true}}
   scratch: {kind: test.state-store/volatile-indexes}
   shared: {kind: drasi.state-store/application}
 identityProviders:
   login: {kind: test.identity-provider/identity, context: {tenant: shop}}
 continuousModels:
-  late: {kind: test.continuous-model/stateful, storage: scratch, identity: login}
-  kept: {kind: test.continuous-model/stateful, storage: shared}
-  past: {kind: test.continuous-model/stateful, storage: history}
+  late: {kind: test.continuous-model/stateful, stateStore: scratch, identity: login}
+  kept: {kind: test.continuous-model/stateful, stateStore: shared}
+  past: {kind: test.continuous-model/stateful, stateStore: history}
 "#,
     )
     .unwrap();

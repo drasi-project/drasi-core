@@ -71,7 +71,8 @@ fn accepted(text: &str, host: &HostFacts) -> DesiredInstance {
     matched(text, host).unwrap_or_else(|error| panic!("{error}"))
 }
 
-const STORES: &str = "storage:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\n";
+const STORES: &str =
+    "stateStores:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\n";
 
 // --- (a) Connection ------------------------------------------------------
 
@@ -81,7 +82,7 @@ const STORES: &str = "storage:\n  main: {kind: test.state-store/indexes, config:
 #[test]
 fn finding_01_persistent_reader_of_a_process_local_source() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test.source/feed}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, storage: main, inputs: [counter]}}\n"
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test.source/feed}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, stateStore: main, inputs: [counter]}}\n"
     );
     let message = refused(&text, &host(), "continuousModels.q.inputs[0].from", "M1.a");
     assert!(
@@ -97,7 +98,7 @@ fn finding_01_persistent_reader_of_a_process_local_source() {
         &text.replace("test.source/feed", "test.source/restartable"),
         &host(),
     );
-    accepted(&text.replace(", storage: main", ""), &host());
+    accepted(&text.replace(", stateStore: main", ""), &host());
 }
 
 /// M1.a through a persistent lossless channel: a `qos` pipe on a store that
@@ -105,7 +106,7 @@ fn finding_01_persistent_reader_of_a_process_local_source() {
 #[test]
 fn a_persistent_lossless_channel_restarts_a_persistent_reader() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  counter: {{kind: test.source/feed}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, storage: main, inputs: [{{from: counter, pipe: {{kind: qos, storage: main, capacity: 8}}}}]}}\n"
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test.source/feed}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, stateStore: main, inputs: [{{from: counter, pipe: {{kind: qos, stateStore: main, capacity: 8}}}}]}}\n"
     );
     accepted(&text, &host());
     // A channel that drops its oldest entries is lossy.
@@ -146,7 +147,7 @@ fn finding_13_exactly_once_behind_a_volatile_producer() {
     accepted(
         &text.replace(
             "test.continuous-model/durable-subscriber}",
-            "test.continuous-model/durable-subscriber, storage: main}",
+            "test.continuous-model/durable-subscriber, stateStore: main}",
         ),
         &host(),
     );
@@ -395,7 +396,7 @@ fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_init
 #[test]
 fn committed_processing_requires_atomic_commit_along_the_path() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  m: {{kind: test.continuous-model/durable-subscriber, storage: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test.continuous-model/durable-subscriber, storage: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  m: {{kind: test.continuous-model/durable-subscriber, stateStore: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test.continuous-model/durable-subscriber, stateStore: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
     );
     let message = refused(&text, &host(), "continuousModels.t.inputs[0].from", "M1.e");
     assert!(message.contains("`m`"), "{message}");
@@ -409,7 +410,7 @@ fn an_acknowledged_persistent_output_needs_a_persistent_connection() {
     // Applies only through declarations: `test.continuous-model/durable-subscriber`'s output
     // asks for no acknowledgement, so any pipe reads it.
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  m: {{kind: test.continuous-model/durable-subscriber, storage: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test.reaction/plain, inputs: [m]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  m: {{kind: test.continuous-model/durable-subscriber, stateStore: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test.reaction/plain, inputs: [m]}}\n"
     );
     accepted(&text, &host());
 }
@@ -425,20 +426,20 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
     assert!(message.contains("its delivery tracking"), "{message}");
     accepted(
         &format!(
-            "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\nreactions:\n  r: {{kind: test.reaction/delivering, storage: main, delivery: {{maxStreams: 4, receiptsPerStream: 4}}, inputs: [feed]}}\n"
+            "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\nreactions:\n  r: {{kind: test.reaction/delivering, stateStore: main, delivery: {{maxStreams: 4, receiptsPerStream: 4}}, inputs: [feed]}}\n"
         ),
         &host(),
     );
     let admission =
-        "version: 1\nsources:\n  orders: {kind: test.source/admitting, admission: {storage: memory}}\n";
+        "version: 1\nsources:\n  orders: {kind: test.source/admitting, admission: {stateStore: memory}}\n";
     refused(
         admission,
         &host(),
-        "sources.orders.admission.storage",
+        "sources.orders.admission.stateStore",
         "M1.h",
     );
     accepted(
-        &format!("version: 1\n{STORES}sources:\n  orders: {{kind: test.source/admitting, admission: {{storage: main}}}}\n"),
+        &format!("version: 1\n{STORES}sources:\n  orders: {{kind: test.source/admitting, admission: {{stateStore: main}}}}\n"),
         &host(),
     );
 }
@@ -446,11 +447,11 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
 #[test]
 fn qos_replay_recovery_requires_a_persistent_channel() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test.state-store/volatile-indexes}\nsources:\n  feed: {kind: test.source/claiming}\ncontinuousModels:\n  r: {kind: test.continuous-model/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
+    let text = "version: 1\nstateStores:\n  scratch: {kind: test.state-store/volatile-indexes}\nsources:\n  feed: {kind: test.source/claiming}\ncontinuousModels:\n  r: {kind: test.continuous-model/passthrough, inputs: [{from: feed, pipe: {kind: qos, stateStore: scratch, capacity: 8, recovery: {kind: replay, receiptCapacity: 4}}}]}\n";
     refused(
         text,
         &host(),
-        "continuousModels.r.inputs[0].pipe.storage",
+        "continuousModels.r.inputs[0].pipe.stateStore",
         "M1.h",
     );
     accepted(
@@ -471,7 +472,7 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
     const RECOVERY: &str = ", recovery: {kind: replay, receiptCapacity: 4}";
     let read = |producer: &str| {
         format!(
-            "  r: {{kind: test.continuous-model/passthrough, inputs: [{{from: {producer}, pipe: {{kind: qos, storage: main, capacity: 8{RECOVERY}}}}}]}}\n"
+            "  r: {{kind: test.continuous-model/passthrough, inputs: [{{from: {producer}, pipe: {{kind: qos, stateStore: main, capacity: 8{RECOVERY}}}}}]}}\n"
         )
     };
     let source = |kind: &str| {
@@ -517,10 +518,10 @@ fn qos_replay_recovery_requires_a_durable_producer_identity() {
 #[test]
 fn persistent_data_needs_stable_component_ids() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, storage: main, inputs: [feed]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, stateStore: main, inputs: [feed]}}\n"
     );
     let memory = HostFacts::new();
-    let message = refused(&text, &memory, "continuousModels.q.storage", "M1.i");
+    let message = refused(&text, &memory, "continuousModels.q.stateStore", "M1.i");
     assert!(
         message.contains("predictable component IDs are off"),
         "{message}"
@@ -539,16 +540,16 @@ fn persistent_data_needs_stable_component_ids() {
 }
 
 /// M1.i asks the effective store: a store a component takes from
-/// `defaults.storage` (for every section, or for its role) keeps its data as
+/// `defaults.stateStore` (for every section, or for its role) keeps its data as
 /// one it names does, and the refusal is at the default it took.
 #[test]
 fn persistent_data_through_defaults_needs_stable_component_ids() {
     let memory = HostFacts::new();
     for (defaults, location) in [
-        ("defaults:\n  storage: main\n", "defaults.storage"),
+        ("defaults:\n  stateStore: main\n", "defaults.stateStore"),
         (
-            "defaults:\n  storage:\n    continuousModels: main\n",
-            "defaults.storage.continuousModels",
+            "defaults:\n  stateStore:\n    continuousModels: main\n",
+            "defaults.stateStore.continuousModels",
         ),
     ] {
         let text = format!(
@@ -619,13 +620,13 @@ fn identity_is_asked_of_the_scope() {
 /// requires the instance's temporary directory.
 #[test]
 fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persistence() {
-    let text = "version: 1\nstorage:\n  scratch: {kind: test.state-store/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test.source/feed}\ncontinuousModels:\n  q: {kind: test.continuous-model/durable-subscriber, storage: scratch, inputs: [feed]}\n";
+    let text = "version: 1\nstateStores:\n  scratch: {kind: test.state-store/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test.source/feed}\ncontinuousModels:\n  q: {kind: test.continuous-model/durable-subscriber, stateStore: scratch, inputs: [feed]}\n";
     refused(
         text,
         &HostFacts::new()
             .with_configuration_store(persistent())
             .with_child_instances(true),
-        "storage.scratch.temporary",
+        "stateStores.scratch.temporary",
         "M1.m",
     );
     // With the directory it is accepted, and a persistent subscriber of a
@@ -784,7 +785,7 @@ fn kept_declarations_are_reused_only_for_the_same_values() {
 #[test]
 fn finding_15_duplicate_qos_subscriber() {
     let text = format!(
-        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  a: {{kind: test.continuous-model/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n  b: {{kind: test.continuous-model/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n"
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test.source/restartable}}\ncontinuousModels:\n  a: {{kind: test.continuous-model/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, stateStore: main, capacity: 8, subscriber: shared}}}}]}}\n  b: {{kind: test.continuous-model/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, stateStore: main, capacity: 8, subscriber: shared}}}}]}}\n"
     );
     refused(
         &text,
@@ -803,7 +804,7 @@ fn finding_15_duplicate_qos_subscriber() {
 #[test]
 fn finding_12_persistent_reader_across_isolation() {
     let text = format!(
-        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test.source/source}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, storage: main, isolation: gpu, inputs: [feed]}}\n"
+        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test.source/source}}\ncontinuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, stateStore: main, isolation: gpu, inputs: [feed]}}\n"
     );
     let error = matched(&text, &host()).expect_err("refused");
     assert!(

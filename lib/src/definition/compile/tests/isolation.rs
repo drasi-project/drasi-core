@@ -470,11 +470,11 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
     let qos = ISOLATED
         .replace(
             "inputs: [orders]}",
-            "inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 8}}]}",
+            "inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 8}}]}",
         )
         .replace(
             "sources:",
-            "storage:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\nsources:",
+            "stateStores:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\nsources:",
         );
     assert!(refused(&qos, "continuousModels.heavy.inputs[0].pipe.kind").contains("volatile bridge"));
     let control = ISOLATED.replace(

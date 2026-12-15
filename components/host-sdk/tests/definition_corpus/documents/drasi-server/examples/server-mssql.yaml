@@ -28,7 +28,7 @@ instance:
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
-storage:
+stateStores:
   delivery-state: {kind: drasi.state-store/rocksdb, config: {path: delivery-state}}
 sources:
   items:
@@ -66,7 +66,7 @@ reactions:
     kind: drasi.reaction/mssql-storedproc
     inputs: [all]
     bootstrap: none
-    storage: delivery-state
+    stateStore: delivery-state
     delivery:
       maxStreams: 2
       receiptsPerStream: 64

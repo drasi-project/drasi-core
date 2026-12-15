@@ -1,5 +1,5 @@
 # A store the definition does not declare.
-# expect: sources.orders.storage :: nowhere
+# expect: sources.orders.stateStore :: nowhere
 version: 1
 sources:
-  orders: {kind: drasi.source/application, storage: nowhere}
+  orders: {kind: drasi.source/application, stateStore: nowhere}

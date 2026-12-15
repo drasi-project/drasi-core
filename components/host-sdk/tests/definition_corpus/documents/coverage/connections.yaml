@@ -4,7 +4,7 @@
 # and a state transfer through a temporary file.
 
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
   history:
     kind: drasi.state-store/memory
@@ -71,7 +71,7 @@ reactions:
     inputs:
     - from: totals
       as: order-totals
-      pipe: {kind: retained, storage: history, capacity: 100, retention: pruneOldest, gapPolicy: skipWithNotification}
+      pipe: {kind: retained, stateStore: history, capacity: 100, retention: pruneOldest, gapPolicy: skipWithNotification}
   watch:
     kind: drasi.reaction/application
     completion: accepted
@@ -83,4 +83,4 @@ reactions:
     kind: drasi.reaction/log
     inputs:
     - from: ordered
-      pipe: {kind: qos, storage: main, capacity: 16, start: {after: 5}}
+      pipe: {kind: qos, stateStore: main, capacity: 16, start: {after: 5}}

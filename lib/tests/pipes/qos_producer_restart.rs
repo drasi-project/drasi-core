@@ -36,16 +36,16 @@ use crate::support::{
 
 const RENUMBERING: &str = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: drasi.source/application}
 continuousModels:
   names:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
-    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
+    inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 64}}]
     config: {query: "MATCH (o:Order) RETURN o.name AS name"}
 reactions:
   watch: {kind: drasi.reaction/application, completion: accepted, inputs: [names]}
@@ -53,14 +53,14 @@ reactions:
 
 const DURABLE: &str = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   names:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.name AS name"}

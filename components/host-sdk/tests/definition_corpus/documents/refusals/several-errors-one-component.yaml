@@ -2,7 +2,7 @@
 # reports every error it finds, not only the first).
 # expect: continuousModels.totals.inputs[0] :: missing
 # expect: continuousModels.totals.config.stream :: derived
-# expect: reactions.audit.storage :: nowhere
+# expect: reactions.audit.stateStore :: nowhere
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
@@ -16,7 +16,7 @@ continuousModels:
 reactions:
   audit:
     kind: drasi.reaction/log
-    storage: nowhere
+    stateStore: nowhere
     inputs:
     - {from: shipments, as: events}
     - {from: orders, as: events}

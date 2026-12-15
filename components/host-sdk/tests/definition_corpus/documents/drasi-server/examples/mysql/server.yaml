@@ -12,12 +12,12 @@
 version: 1
 instance:
   id: mysql
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
   mysql-source:
     kind: drasi.source/mysql-transactions
-    storage: durable
+    stateStore: durable
     bootstrap:
       provider: mysql-source-bootstrap
     config:
@@ -50,7 +50,7 @@ reactions:
   mysql-procedures:
     kind: drasi.reaction/mysql-storedproc
     inputs: [all-items, selected-items]
-    storage: durable
+    stateStore: durable
     delivery: {maxStreams: 2, receiptsPerStream: 64}
     config:
       # The queries keep their state in memory, so their outputs carry a

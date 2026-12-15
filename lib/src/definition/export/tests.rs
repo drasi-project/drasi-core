@@ -130,9 +130,9 @@ continuousModels:
   late: {kind: test.continuous-model/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
 sources:
   orders: {kind: test.source/source}
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: ./data}}
-defaults: {storage: main}
+defaults: {stateStore: main}
 parameters:
   P: {default: 1}
 instance: {shutdownTimeoutMs: 1000}
@@ -144,7 +144,7 @@ instance: {shutdownTimeoutMs: 1000}
         "parameters:",
         "instance:",
         "defaults:",
-        "storage:",
+        "stateStores:",
         "sources:",
         "continuousModels:",
     ]
@@ -268,14 +268,14 @@ fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)>
             "telemetry",
             json!({"profile": "off", "linkLimits": {"maxLinks": 128}}),
         ),
-        ("defaults", "", "storage", json!("memory")),
+        ("defaults", "", "stateStore", json!("memory")),
         ("defaults", "", "autoStart", json!(true)),
         ("defaults", "", "pipeCapacity", json!(32)),
         ("defaults", "", "snapshots", json!({"maxReaders": 16})),
-        ("storage", "main", "temporary", json!(false)),
+        ("stateStores", "main", "temporary", json!(false)),
         ("sources", "orders", "autoStart", json!(true)),
         ("sources", "orders", "waitForSubscribers", json!(false)),
-        ("continuousModels", "late", "storage", json!("memory")),
+        ("continuousModels", "late", "stateStore", json!("memory")),
         ("continuousModels", "late", "publication", json!("atomic")),
         ("continuousModels", "late", "inputMerge", json!("arrival")),
         ("continuousModels", "late", "identity", json!("none")),
@@ -321,7 +321,7 @@ fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)>
                 "from": "late",
                 "pipe": {
                     "kind": "qos",
-                    "storage": "main",
+                    "stateStore": "main",
                     "capacity": 10,
                     "maxEntryBytes": drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES.get(),
                     "recovery": {"kind": "replay", "receiptCapacity": 8}
@@ -337,7 +337,7 @@ fn written(fields: &[(&str, &str, &str, Value)]) -> GraphDefinition {
     let mut document = json!({
         "version": 1,
         "instance": {"allowExternalComponentIds": true},
-        "storage": {"main": {"kind": "test.state-store/indexes", "config": {"path": "./data"}}},
+        "stateStores": {"main": {"kind": "test.state-store/indexes", "config": {"path": "./data"}}},
         "sources": {"orders": {"kind": "test.source/source"}},
         "continuousModels": {
             "late": {"kind": "test.continuous-model/stateful", "id": LATE, "inputs": ["orders"]},
@@ -422,29 +422,29 @@ fn rule_5_an_authored_store_and_capacity_equal_to_the_default_stay_when_defaults
     let exported = host.round(
         r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: ./data}}
 sources:
   orders: {kind: test.source/source}
 continuousModels:
-  late: {kind: test.continuous-model/stateful, storage: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
+  late: {kind: test.continuous-model/stateful, stateStore: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
   other: {kind: test.continuous-model/stateful, inputs: [orders]}
 "#,
     );
     assert_eq!(
-        value(&exported)["continuousModels"]["late"]["storage"],
+        value(&exported)["continuousModels"]["late"]["stateStore"],
         json!("memory")
     );
     assert_eq!(
-        value(&exported)["continuousModels"]["other"].get("storage"),
+        value(&exported)["continuousModels"]["other"].get("stateStore"),
         None
     );
-    // The author adds `defaults.storage` to the exported document: the
+    // The author adds `defaults.stateStore` to the exported document: the
     // component that named `memory` stays on it, the one that inherited
     // the default moves.
     let mut edited = exported.clone();
     edited.defaults =
-        Some(serde_json::from_value(json!({"storage": "main", "pipeCapacity": 64})).unwrap());
+        Some(serde_json::from_value(json!({"stateStore": "main", "pipeCapacity": 64})).unwrap());
     let stored = host.seed(&edited);
     let slot_store = |name: &str| {
         let component = stored
@@ -504,11 +504,11 @@ continuousModels:
     );
     let again = host.export(&stored, false);
     assert_eq!(
-        value(&again)["continuousModels"]["late"]["storage"],
+        value(&again)["continuousModels"]["late"]["stateStore"],
         json!("memory")
     );
     assert_eq!(
-        value(&again)["continuousModels"]["other"].get("storage"),
+        value(&again)["continuousModels"]["other"].get("stateStore"),
         None
     );
 }
@@ -689,7 +689,7 @@ fn rule_9_every_component_store_and_provider_with_a_factory_carries_its_version(
 version: 1
 secretStores:
   vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: ./data}}
   scratch: {kind: drasi.state-store/memory, config: {enableArchive: true}}
 sources:
@@ -700,9 +700,9 @@ reactions:
     );
     let written = value(&exported);
     assert_eq!(written["sources"]["orders"]["version"], json!("1"));
-    assert_eq!(written["storage"]["main"]["version"], json!("1"));
+    assert_eq!(written["stateStores"]["main"]["version"], json!("1"));
     assert_eq!(written["secretStores"]["vault"]["version"], json!("1"));
-    assert_eq!(written["storage"]["scratch"].get("version"), None);
+    assert_eq!(written["stateStores"]["scratch"].get("version"), None);
     assert_eq!(written["reactions"]["audit"].get("version"), None);
     assert_eq!(
         written["reactions"]["audit"]["completion"],
@@ -1133,7 +1133,7 @@ instance: {startupTimeoutMs: "${param:P}", telemetry: {traceDirectives: "info,${
 defaults: {pipeCapacity: "${env:CAP:-32}"}
 secretStores:
   vault: {kind: test.secret-store/secrets, config: {path: "${env:VAULT_PATH:-/run}", key: "${env:VAULT_KEY}"}}
-storage:
+stateStores:
   disk: {kind: test.state-store/indexes, config: {path: "${definition:dir}/data-${param:P}"}}
 sources:
   s:

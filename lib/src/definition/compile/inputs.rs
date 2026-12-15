@@ -1045,7 +1045,7 @@ impl Compiler<'_, '_> {
             ("capacity", entry.capacity.is_some()),
             ("maxBytes", entry.max_bytes.is_some()),
             ("lagPolicy", entry.lag_policy.is_some()),
-            ("storage", entry.storage.is_some()),
+            ("stateStore", entry.state_store.is_some()),
             ("retention", entry.retention.is_some()),
             ("gapPolicy", entry.gap_policy.is_some()),
             ("maxEntryBytes", entry.max_entry_bytes.is_some()),
@@ -1103,9 +1103,9 @@ impl Compiler<'_, '_> {
         let allowed: &[&str] = match kind {
             PipeKind::Bounded => &["capacity", "maxBytes"],
             PipeKind::Broadcast => &["capacity", "lagPolicy"],
-            PipeKind::Retained => &["storage", "capacity", "retention", "gapPolicy"],
+            PipeKind::Retained => &["stateStore", "capacity", "retention", "gapPolicy"],
             PipeKind::Qos => &[
-                "storage",
+                "stateStore",
                 "capacity",
                 "retention",
                 "maxEntryBytes",
@@ -1120,7 +1120,7 @@ impl Compiler<'_, '_> {
             ("capacity", entry.capacity.is_some()),
             ("maxBytes", entry.max_bytes.is_some()),
             ("lagPolicy", entry.lag_policy.is_some()),
-            ("storage", entry.storage.is_some()),
+            ("stateStore", entry.state_store.is_some()),
             ("retention", entry.retention.is_some()),
             ("gapPolicy", entry.gap_policy.is_some()),
             ("maxEntryBytes", entry.max_entry_bytes.is_some()),
@@ -1224,13 +1224,16 @@ impl Compiler<'_, '_> {
         location: &Location,
     ) -> Option<g::DesiredPipe> {
         let subscriber = &edge.to.component;
-        let Some(storage) = entry.storage.clone() else {
-            self.issue(&location.key("storage"), "a qos pipe names its `storage`");
+        let Some(storage) = entry.state_store.clone() else {
+            self.issue(
+                &location.key("stateStore"),
+                "a qos pipe names its `stateStore`",
+            );
             return None;
         };
         let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
             self.issue(
-                &location.key("storage"),
+                &location.key("stateStore"),
                 super::undeclared_store("this pipe", &storage),
             );
             return None;
@@ -1344,7 +1347,7 @@ impl Compiler<'_, '_> {
                     ResourceOrigin::Channel {
                         component: producer_id.clone(),
                         port: port.clone(),
-                        storage: storage.clone(),
+                        state_store: storage.clone(),
                     },
                 );
                 self.channels.insert(
@@ -1594,16 +1597,16 @@ impl Compiler<'_, '_> {
         edge: &g::EdgeDefinition,
         location: &Location,
     ) -> Option<g::DesiredPipe> {
-        let Some(storage) = entry.storage.clone() else {
+        let Some(storage) = entry.state_store.clone() else {
             self.issue(
-                &location.key("storage"),
-                "a retained pipe names its `storage`",
+                &location.key("stateStore"),
+                "a retained pipe names its `stateStore`",
             );
             return None;
         };
         let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
             self.issue(
-                &location.key("storage"),
+                &location.key("stateStore"),
                 super::undeclared_store("this pipe", &storage),
             );
             return None;
@@ -1640,7 +1643,7 @@ impl Compiler<'_, '_> {
             },
             ResourceOrigin::Pipe {
                 edge: edge.clone(),
-                storage: storage.clone(),
+                state_store: storage.clone(),
             },
         );
         self.resource_sites(

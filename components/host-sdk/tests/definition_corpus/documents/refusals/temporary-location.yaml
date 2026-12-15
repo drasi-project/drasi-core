@@ -1,7 +1,7 @@
 # The location of a temporary store, written by the author.
-# expect: storage.scratch.config.path :: temporary
+# expect: stateStores.scratch.config.path :: temporary
 version: 1
-storage:
+stateStores:
   scratch:
     kind: drasi.state-store/rocksdb
     temporary: true

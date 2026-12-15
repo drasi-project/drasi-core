@@ -131,10 +131,10 @@ pub struct ApplicationContext {
     pub streams: BTreeMap<PortId, StreamId>,
     /// The journal's admission service, for a source with `admission`.
     pub admission: Option<Arc<SourceAdmission>>,
-    /// The component's store, when it names a `storage`; for a reaction with
+    /// The component's store, when it names a `stateStore`; for a reaction with
     /// `delivery`, its delivery store (a `deliveryReaction` resource on that
     /// store) instead.
-    pub storage: Option<ResourceHandle>,
+    pub state_store: Option<ResourceHandle>,
     /// The credentials provider, when it names an `identity`.
     pub identity: Option<ResourceHandle>,
     descriptor: ComponentDescriptor,
@@ -405,7 +405,7 @@ impl ComponentFactory for ApplicationFactory {
                 graph_id: context.graph_id.to_string(),
                 streams,
                 admission,
-                storage,
+                state_store: storage,
                 identity,
                 descriptor: descriptor.clone(),
             })

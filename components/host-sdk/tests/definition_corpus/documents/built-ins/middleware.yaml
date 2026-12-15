@@ -3,15 +3,15 @@
 # read through a durable `qos` pipe.
 
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   cleaned:
     kind: drasi.continuous-model/transactional-middleware
     inputs: [orders]
-    storage: main
+    stateStore: main
     config:
       middleware: []
       pipeline: []
@@ -20,4 +20,4 @@ reactions:
   audit:
     kind: drasi.reaction/application
     completion: handled
-    inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 16}}]
+    inputs: [{from: cleaned, pipe: {kind: qos, stateStore: main, capacity: 16}}]

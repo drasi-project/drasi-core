@@ -67,7 +67,7 @@ mod tests {
         for changed in [
             "kind: drasi.continuous-model/time-merge\nconfig: {a: 2}\n",
             "kind: drasi.continuous-model/other\nconfig: {a: 1}\n",
-            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\nstorage: main\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\nstateStore: main\n",
         ] {
             assert_eq!(
                 fallback_fingerprints(&entry(changed)).change_from(&base),

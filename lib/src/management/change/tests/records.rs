@@ -26,11 +26,11 @@ parameters:
   CAP: {default: 16}
   DIR: {default: /data}
   PORT: {default: 5432}
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: "${param:DIR}/indexes"}}
 sources:
   orders: {kind: test.source/source, config: {port: "${param:PORT}"}}
-  feed: {kind: test.source/admitting, admission: {storage: main, capacity: "${param:CAP}"}}
+  feed: {kind: test.source/admitting, admission: {stateStore: main, capacity: "${param:CAP}"}}
 continuousModels:
   late:
     kind: test.continuous-model/model
@@ -115,7 +115,7 @@ fn each_reference_site_is_in_the_record_its_value_lands_in() {
     // A declared store's site is in its resource, with its declaration.
     assert_eq!(
         expressions(&desired, &records[&resource("storage/main")]),
-        site("storage.main.config.path", "${param:DIR}/indexes")
+        site("stateStores.main.config.path", "${param:DIR}/indexes")
     );
     let total: usize = records
         .values()

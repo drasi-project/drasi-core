@@ -38,14 +38,14 @@ instance:
   shutdownTimeoutMs: 30000
 defaults:
   pipeCapacity: ${param:CAPACITY}
-storage:
+stateStores:
   history: {kind: drasi.state-store/memory, config: {enableArchive: true}}
 sources:
   orders: {kind: drasi.source/application, description: Orders from the program.}
 continuousModels:
   relay: {kind: drasi.continuous-model/application, inputs: [orders]}
 reactions:
-  audit: {kind: drasi.reaction/application, completion: accepted, inputs: [relay], storage: history}
+  audit: {kind: drasi.reaction/application, completion: accepted, inputs: [relay], stateStore: history}
 "#;
 
 /// What each constructor call received.
@@ -64,7 +64,7 @@ impl Calls {
             context.name.to_string(),
             context.component_id.clone(),
             context.streams.clone(),
-            context.storage.is_some(),
+            context.state_store.is_some(),
         ));
     }
 
@@ -513,10 +513,10 @@ async fn a_durable_instance_seeds_once_and_then_uses_its_stored_configuration() 
 
 const TEMPORARY: &str = r#"
 version: 1
-storage:
+stateStores:
   scratch: {kind: drasi.state-store/rocksdb, temporary: true}
 reactions:
-  keeper: {kind: drasi.reaction/application, completion: accepted, storage: scratch}
+  keeper: {kind: drasi.reaction/application, completion: accepted, stateStore: scratch}
 "#;
 
 fn host() -> anyhow::Result<(
@@ -545,7 +545,7 @@ fn keeper(builder: DrasiLibBuilder, seen: &Seen) -> DrasiLibBuilder {
         let (component, receiver) =
             ApplicationReaction::channel_for(&context, NonZeroUsize::new(1).context("capacity")?)?;
         let mut seen = seen.lock().expect("seen");
-        seen.0 = Some(context.storage.is_some());
+        seen.0 = Some(context.state_store.is_some());
         seen.1.push(receiver);
         Ok(ConstructedComponent::reaction(Box::new(component)))
     })
@@ -569,7 +569,7 @@ async fn temporary_store() -> anyhow::Result<()> {
         .err()
         .context("a temporary store needs the temporary directory")?;
     assert!(
-        format!("{error:#}").contains("storage.scratch.temporary"),
+        format!("{error:#}").contains("stateStores.scratch.temporary"),
         "{error:#}"
     );
     let written = TEMPORARY.replace("temporary: true}", "temporary: true, config: {path: data}}");
@@ -582,7 +582,7 @@ async fn temporary_store() -> anyhow::Result<()> {
         .err()
         .context("an author does not write a temporary store's location")?;
     assert!(
-        format!("{error:#}").contains("storage.scratch.config.path"),
+        format!("{error:#}").contains("stateStores.scratch.config.path"),
         "{error:#}"
     );
 
@@ -654,7 +654,7 @@ async fn restored_snapshot() -> anyhow::Result<()> {
         .context("the snapshot's temporary store needs a temporary directory")?;
     let message = format!("{error:#}");
     assert!(
-        message.contains("storage.scratch.temporary") && message.contains("[M1.m]"),
+        message.contains("stateStores.scratch.temporary") && message.contains("[M1.m]"),
         "{message}"
     );
     assert_eq!(core.desired_configuration()?.revision, revision);
@@ -686,7 +686,7 @@ fn late_provider() -> anyhow::Result<ProviderDescriptor> {
 
 #[tokio::test]
 async fn a_provider_registered_after_build_is_visible_to_the_next_compile() -> anyhow::Result<()> {
-    let text = "version: 1\nstorage:\n  late: {kind: test.state-store/late-indexes}\n";
+    let text = "version: 1\nstateStores:\n  late: {kind: test.state-store/late-indexes}\n";
     let registry = drasi_lib::definition::ProviderRegistry::new();
     let first = DrasiLib::builder()
         .with_provider_registry(registry.clone())
@@ -700,7 +700,7 @@ async fn a_provider_registered_after_build_is_visible_to_the_next_compile() -> a
         .err()
         .context("the kind is not registered yet")?;
     assert!(
-        format!("{error:#}").contains("storage.late.kind"),
+        format!("{error:#}").contains("stateStores.late.kind"),
         "{error:#}"
     );
     // The host registers a factory with the running instance's registry.

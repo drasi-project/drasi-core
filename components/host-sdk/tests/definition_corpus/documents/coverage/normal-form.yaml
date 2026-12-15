@@ -11,14 +11,14 @@ instance:
   shutdownTimeoutMs: 60000
   telemetry: {profile: "off", tracing: true, linkLimits: {maxLinks: 128}}
 defaults:
-  storage: memory
+  stateStore: memory
   autoStart: true
   pipeCapacity: 32
   bootstrapPipeCapacity: 32
   snapshots: {maxReaders: 16, timeoutMs: 300000}
 secretStores:
   vault: {kind: drasi.secret-store/file, config: {path: ./secrets.json}}
-storage:
+stateStores:
   main:
     kind: drasi.state-store/rocksdb
     temporary: false
@@ -37,7 +37,7 @@ sources:
 continuousModels:
   late-orders:
     kind: drasi.continuous-model/query
-    storage: memory
+    stateStore: memory
     publication: atomic
     inputMerge: arrival
     bootstrap: inputs

@@ -86,7 +86,7 @@ mod tests {
                     Entry::kind("drasi.reaction/log")
                         .input("events")
                         .config(json!({"format": "compact"}))
-                        .storage("memory")
+                        .state_store("memory")
                         .auto_start(false),
                 ),
             ]),
@@ -101,7 +101,7 @@ mod tests {
             log.config.as_ref().map(|config| &config["format"]),
             Some(&json!("compact"))
         );
-        assert_eq!(log.storage.as_deref(), Some("memory"));
+        assert_eq!(log.state_store.as_deref(), Some("memory"));
         assert_eq!(log.auto_start, Some(false));
     }
 

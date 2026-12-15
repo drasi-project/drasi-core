@@ -62,7 +62,7 @@ impl Compiler<'_, '_> {
                 context: Some(&entry.context),
             });
         }
-        for (name, entry) in &definition.storage {
+        for (name, entry) in &definition.state_stores {
             declared.push(Declared {
                 section: ProviderSection::Storage,
                 name,

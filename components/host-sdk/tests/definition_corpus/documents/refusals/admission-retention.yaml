@@ -2,7 +2,7 @@
 # the submission, so `admission` has no `retention`.
 # expect: sources.orders.admission.retention :: unknown key
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: /var/lib/drasi/indexes}}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: durable, retention: pruneOldest}}
+  orders: {kind: drasi.source/application, admission: {stateStore: durable, retention: pruneOldest}}

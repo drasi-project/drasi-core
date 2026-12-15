@@ -1,12 +1,12 @@
 # M1.m: a temporary store, with the test host's temporary directory (5.5).
 version: 1
-storage:
+stateStores:
   scratch: {kind: drasi.state-store/rocksdb, temporary: true}
 sources:
   ticks: {kind: drasi.source/counter, config: {count: 4}}
 continuousModels:
   totals:
     kind: drasi.continuous-model/query
-    storage: scratch
+    stateStore: scratch
     inputs: [ticks]
     config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

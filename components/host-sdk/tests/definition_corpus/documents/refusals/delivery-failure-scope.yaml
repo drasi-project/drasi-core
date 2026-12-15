@@ -2,7 +2,7 @@
 # store, so it has no `failureScope`.
 # expect: reactions.notify.delivery.failureScope :: unknown key
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: /var/lib/drasi/indexes}}
 sources:
   orders: {kind: drasi.source/application}
@@ -10,6 +10,6 @@ reactions:
   notify:
     kind: drasi.reaction/http-delivery
     inputs: [orders]
-    storage: durable
+    stateStore: durable
     delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 8}
     config: {url: "https://hooks.example.com/orders"}

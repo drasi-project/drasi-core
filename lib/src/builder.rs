@@ -697,7 +697,7 @@ impl DrasiLibBuilder {
     /// namespace of the provider, scoped by instance, graph and query.
     ///
     /// The provider also supplies a graph definition's store of the same
-    /// name declared `kind: application` (`storage: {rocks: {kind:
+    /// name declared `kind: application` (`stateStores: {rocks: {kind:
     /// application}}`), ahead of a host resolver that supplies that name too
     /// ([`ManagementResourceResolver::application_stores`](crate::management::ManagementResourceResolver::application_stores)).
     /// `build` refuses a configuration with an application store that

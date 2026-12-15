@@ -532,9 +532,9 @@ pub enum ConnectionSetting {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComponentBindings {
-    /// The named store.
+    /// The named state store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storage: Option<String>,
+    pub state_store: Option<String>,
     /// The named identity provider, or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<IdentityBinding>,
@@ -742,15 +742,17 @@ pub enum ResourceOrigin {
         /// The producer's port.
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
         port: PortId,
-        /// The store's name.
-        storage: String,
+        /// The state store's name.
+        #[serde(rename = "stateStore")]
+        state_store: String,
     },
     /// The history of the `retained` pipe of one connection.
     Pipe {
         /// The connection.
         connection: ConnectionKey,
-        /// The store that keeps the history.
-        storage: String,
+        /// The state store that keeps the history.
+        #[serde(rename = "stateStore")]
+        state_store: String,
     },
     /// The graph as a whole.
     Graph,

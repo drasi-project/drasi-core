@@ -17,392 +17,9 @@ topology:
   graph_id: __drasi_lib_runtime__
   revision: 0
   components:
-  - name: printer
-    descriptor:
-      id: 299e75cf-34ba-8735-a3c5-ced745b5a6cc
-      ports:
-      - id: in
-        direction: Input
-        schema:
-          id: drasi.graph-change
-          version: 2
-          encoding: drasi-element-msgpack-v2
-          definition:
-          - 69
-          - 108
-          - 101
-          - 109
-          - 101
-          - 110
-          - 116
-          - 73
-          - 109
-          - 97
-          - 103
-          - 101
-          - 45
-          - 118
-          - 50
-          - 59
-          - 69
-          - 108
-          - 101
-          - 109
-          - 101
-          - 110
-          - 116
-          - 82
-          - 101
-          - 102
-          - 101
-          - 114
-          - 101
-          - 110
-          - 99
-          - 101
-          - 45
-          - 110
-          - 97
-          - 109
-          - 101
-          - 115
-          - 112
-          - 97
-          - 99
-          - 101
-          - 45
-          - 109
-          - 115
-          - 103
-          - 112
-          - 97
-          - 99
-          - 107
-          - 45
-          - 107
-          - 101
-          - 121
-          - 59
-          - 97
-          - 100
-          - 100
-          - 47
-          - 102
-          - 117
-          - 108
-          - 108
-          - 59
-          - 114
-          - 101
-          - 112
-          - 108
-          - 97
-          - 99
-          - 101
-          - 47
-          - 102
-          - 117
-          - 108
-          - 108
-          - 59
-          - 112
-          - 97
-          - 116
-          - 99
-          - 104
-          - 47
-          - 69
-          - 108
-          - 101
-          - 109
-          - 101
-          - 110
-          - 116
-          - 80
-          - 97
-          - 116
-          - 99
-          - 104
-          - 59
-          - 100
-          - 101
-          - 108
-          - 101
-          - 116
-          - 101
-          - 47
-          - 69
-          - 108
-          - 101
-          - 109
-          - 101
-          - 110
-          - 116
-          - 66
-          - 101
-          - 102
-          - 111
-          - 114
-          - 101
-          - 73
-          - 109
-          - 97
-          - 103
-          - 101
-          - 45
-          - 111
-          - 114
-          - 45
-          - 105
-          - 100
-          - 101
-          - 110
-          - 116
-          - 105
-          - 116
-          - 121
-          - 59
-          - 101
-          - 118
-          - 101
-          - 110
-          - 116
-          - 45
-          - 108
-          - 111
-          - 99
-          - 97
-          - 108
-          - 45
-          - 103
-          - 114
-          - 97
-          - 112
-          - 104
-          - 45
-          - 99
-          - 111
-          - 110
-          - 116
-          - 114
-          - 111
-          - 108
-          - 115
-          - 45
-          - 118
-          - 49
-        requirements:
-          required: []
-      plugin_identity:
-        id: drasi-reaction-log
-        version: 0.11.3
-    role: reaction
-    completion: Handled
-    streams: {}
-    lifecycle:
-      auto_start: true
-    input_merge: Arrival
-    construction: !Factory
-      descriptor:
-        id: 299e75cf-34ba-8735-a3c5-ced745b5a6cc
-        ports:
-        - id: in
-          direction: Input
-          schema:
-            id: drasi.graph-change
-            version: 2
-            encoding: drasi-element-msgpack-v2
-            definition:
-            - 69
-            - 108
-            - 101
-            - 109
-            - 101
-            - 110
-            - 116
-            - 73
-            - 109
-            - 97
-            - 103
-            - 101
-            - 45
-            - 118
-            - 50
-            - 59
-            - 69
-            - 108
-            - 101
-            - 109
-            - 101
-            - 110
-            - 116
-            - 82
-            - 101
-            - 102
-            - 101
-            - 114
-            - 101
-            - 110
-            - 99
-            - 101
-            - 45
-            - 110
-            - 97
-            - 109
-            - 101
-            - 115
-            - 112
-            - 97
-            - 99
-            - 101
-            - 45
-            - 109
-            - 115
-            - 103
-            - 112
-            - 97
-            - 99
-            - 107
-            - 45
-            - 107
-            - 101
-            - 121
-            - 59
-            - 97
-            - 100
-            - 100
-            - 47
-            - 102
-            - 117
-            - 108
-            - 108
-            - 59
-            - 114
-            - 101
-            - 112
-            - 108
-            - 97
-            - 99
-            - 101
-            - 47
-            - 102
-            - 117
-            - 108
-            - 108
-            - 59
-            - 112
-            - 97
-            - 116
-            - 99
-            - 104
-            - 47
-            - 69
-            - 108
-            - 101
-            - 109
-            - 101
-            - 110
-            - 116
-            - 80
-            - 97
-            - 116
-            - 99
-            - 104
-            - 59
-            - 100
-            - 101
-            - 108
-            - 101
-            - 116
-            - 101
-            - 47
-            - 69
-            - 108
-            - 101
-            - 109
-            - 101
-            - 110
-            - 116
-            - 66
-            - 101
-            - 102
-            - 111
-            - 114
-            - 101
-            - 73
-            - 109
-            - 97
-            - 103
-            - 101
-            - 45
-            - 111
-            - 114
-            - 45
-            - 105
-            - 100
-            - 101
-            - 110
-            - 116
-            - 105
-            - 116
-            - 121
-            - 59
-            - 101
-            - 118
-            - 101
-            - 110
-            - 116
-            - 45
-            - 108
-            - 111
-            - 99
-            - 97
-            - 108
-            - 45
-            - 103
-            - 114
-            - 97
-            - 112
-            - 104
-            - 45
-            - 99
-            - 111
-            - 110
-            - 116
-            - 114
-            - 111
-            - 108
-            - 115
-            - 45
-            - 118
-            - 49
-          requirements:
-            required: []
-        plugin_identity:
-          id: drasi-reaction-log
-          version: 0.11.3
-      role: reaction
-      completion: Handled
-      implementation:
-        name: drasi.reaction/log
-        version: '1'
-        plugin:
-          id: drasi-reaction-log
-          version: 0.11.3
-      configuration_version: 1
-      configuration:
-        format: !Literal compact
-        output: !Literal stdout
-        outputs: !Literal
-          evens:
-            component: 57b1232b-a28e-8139-afb7-567ba545d1b6
-            port: out
-      dependencies:
-        input_progress:
-        - source-progress/299e75cf-34ba-8735-a3c5-ced745b5a6cc
   - name: evens
     descriptor:
-      id: 57b1232b-a28e-8139-afb7-567ba545d1b6
+      id: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5
       ports:
       - id: in
         direction: Input
@@ -1103,13 +720,13 @@ topology:
     role: continuousModel
     completion: null
     streams:
-      out: 57b1232b-a28e-8139-afb7-567ba545d1b6/out
+      out: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5/out
     lifecycle:
       auto_start: true
     input_merge: Arrival
     construction: !Factory
       descriptor:
-        id: 57b1232b-a28e-8139-afb7-567ba545d1b6
+        id: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5
         ports:
         - id: in
           direction: Input
@@ -1819,18 +1436,18 @@ topology:
       configuration:
         bootstrap: !Literal false
         inputs: !Literal
-        - component: eeea8b81-c49e-8661-bd1a-39812d26b710
+        - component: f716d2ff-6295-89be-83a5-0b5b9bc800df
           port: out
         publication: !Literal atomic
         query: !Literal MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
-        stream: !Literal 57b1232b-a28e-8139-afb7-567ba545d1b6/out
+        stream: !Literal 8cec0eb1-30d7-8580-a49c-46bd93b5dce5/out
         volatile: !Literal true
       dependencies:
         processing:
-        - processing/57b1232b-a28e-8139-afb7-567ba545d1b6
+        - processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5
   - name: numbers
     descriptor:
-      id: eeea8b81-c49e-8661-bd1a-39812d26b710
+      id: f716d2ff-6295-89be-83a5-0b5b9bc800df
       ports:
       - id: out
         direction: Output
@@ -2356,13 +1973,13 @@ topology:
     role: source
     completion: null
     streams:
-      out: eeea8b81-c49e-8661-bd1a-39812d26b710/out
+      out: f716d2ff-6295-89be-83a5-0b5b9bc800df/out
     lifecycle:
       auto_start: true
     input_merge: Arrival
     construction: !Factory
       descriptor:
-        id: eeea8b81-c49e-8661-bd1a-39812d26b710
+        id: f716d2ff-6295-89be-83a5-0b5b9bc800df
         ports:
         - id: out
           direction: Output
@@ -2898,15 +2515,398 @@ topology:
         count: !Literal 10
         intervalMs: !Literal 500
         start: !Literal 1
-        stream: !Literal eeea8b81-c49e-8661-bd1a-39812d26b710/out
+        stream: !Literal f716d2ff-6295-89be-83a5-0b5b9bc800df/out
       dependencies: {}
+  - name: printer
+    descriptor:
+      id: f94576f1-6a16-8e5b-866a-b5db62fe1281
+      ports:
+      - id: in
+        direction: Input
+        schema:
+          id: drasi.graph-change
+          version: 2
+          encoding: drasi-element-msgpack-v2
+          definition:
+          - 69
+          - 108
+          - 101
+          - 109
+          - 101
+          - 110
+          - 116
+          - 73
+          - 109
+          - 97
+          - 103
+          - 101
+          - 45
+          - 118
+          - 50
+          - 59
+          - 69
+          - 108
+          - 101
+          - 109
+          - 101
+          - 110
+          - 116
+          - 82
+          - 101
+          - 102
+          - 101
+          - 114
+          - 101
+          - 110
+          - 99
+          - 101
+          - 45
+          - 110
+          - 97
+          - 109
+          - 101
+          - 115
+          - 112
+          - 97
+          - 99
+          - 101
+          - 45
+          - 109
+          - 115
+          - 103
+          - 112
+          - 97
+          - 99
+          - 107
+          - 45
+          - 107
+          - 101
+          - 121
+          - 59
+          - 97
+          - 100
+          - 100
+          - 47
+          - 102
+          - 117
+          - 108
+          - 108
+          - 59
+          - 114
+          - 101
+          - 112
+          - 108
+          - 97
+          - 99
+          - 101
+          - 47
+          - 102
+          - 117
+          - 108
+          - 108
+          - 59
+          - 112
+          - 97
+          - 116
+          - 99
+          - 104
+          - 47
+          - 69
+          - 108
+          - 101
+          - 109
+          - 101
+          - 110
+          - 116
+          - 80
+          - 97
+          - 116
+          - 99
+          - 104
+          - 59
+          - 100
+          - 101
+          - 108
+          - 101
+          - 116
+          - 101
+          - 47
+          - 69
+          - 108
+          - 101
+          - 109
+          - 101
+          - 110
+          - 116
+          - 66
+          - 101
+          - 102
+          - 111
+          - 114
+          - 101
+          - 73
+          - 109
+          - 97
+          - 103
+          - 101
+          - 45
+          - 111
+          - 114
+          - 45
+          - 105
+          - 100
+          - 101
+          - 110
+          - 116
+          - 105
+          - 116
+          - 121
+          - 59
+          - 101
+          - 118
+          - 101
+          - 110
+          - 116
+          - 45
+          - 108
+          - 111
+          - 99
+          - 97
+          - 108
+          - 45
+          - 103
+          - 114
+          - 97
+          - 112
+          - 104
+          - 45
+          - 99
+          - 111
+          - 110
+          - 116
+          - 114
+          - 111
+          - 108
+          - 115
+          - 45
+          - 118
+          - 49
+        requirements:
+          required: []
+      plugin_identity:
+        id: drasi-reaction-log
+        version: 0.11.3
+    role: reaction
+    completion: Handled
+    streams: {}
+    lifecycle:
+      auto_start: true
+    input_merge: Arrival
+    construction: !Factory
+      descriptor:
+        id: f94576f1-6a16-8e5b-866a-b5db62fe1281
+        ports:
+        - id: in
+          direction: Input
+          schema:
+            id: drasi.graph-change
+            version: 2
+            encoding: drasi-element-msgpack-v2
+            definition:
+            - 69
+            - 108
+            - 101
+            - 109
+            - 101
+            - 110
+            - 116
+            - 73
+            - 109
+            - 97
+            - 103
+            - 101
+            - 45
+            - 118
+            - 50
+            - 59
+            - 69
+            - 108
+            - 101
+            - 109
+            - 101
+            - 110
+            - 116
+            - 82
+            - 101
+            - 102
+            - 101
+            - 114
+            - 101
+            - 110
+            - 99
+            - 101
+            - 45
+            - 110
+            - 97
+            - 109
+            - 101
+            - 115
+            - 112
+            - 97
+            - 99
+            - 101
+            - 45
+            - 109
+            - 115
+            - 103
+            - 112
+            - 97
+            - 99
+            - 107
+            - 45
+            - 107
+            - 101
+            - 121
+            - 59
+            - 97
+            - 100
+            - 100
+            - 47
+            - 102
+            - 117
+            - 108
+            - 108
+            - 59
+            - 114
+            - 101
+            - 112
+            - 108
+            - 97
+            - 99
+            - 101
+            - 47
+            - 102
+            - 117
+            - 108
+            - 108
+            - 59
+            - 112
+            - 97
+            - 116
+            - 99
+            - 104
+            - 47
+            - 69
+            - 108
+            - 101
+            - 109
+            - 101
+            - 110
+            - 116
+            - 80
+            - 97
+            - 116
+            - 99
+            - 104
+            - 59
+            - 100
+            - 101
+            - 108
+            - 101
+            - 116
+            - 101
+            - 47
+            - 69
+            - 108
+            - 101
+            - 109
+            - 101
+            - 110
+            - 116
+            - 66
+            - 101
+            - 102
+            - 111
+            - 114
+            - 101
+            - 73
+            - 109
+            - 97
+            - 103
+            - 101
+            - 45
+            - 111
+            - 114
+            - 45
+            - 105
+            - 100
+            - 101
+            - 110
+            - 116
+            - 105
+            - 116
+            - 121
+            - 59
+            - 101
+            - 118
+            - 101
+            - 110
+            - 116
+            - 45
+            - 108
+            - 111
+            - 99
+            - 97
+            - 108
+            - 45
+            - 103
+            - 114
+            - 97
+            - 112
+            - 104
+            - 45
+            - 99
+            - 111
+            - 110
+            - 116
+            - 114
+            - 111
+            - 108
+            - 115
+            - 45
+            - 118
+            - 49
+          requirements:
+            required: []
+        plugin_identity:
+          id: drasi-reaction-log
+          version: 0.11.3
+      role: reaction
+      completion: Handled
+      implementation:
+        name: drasi.reaction/log
+        version: '1'
+        plugin:
+          id: drasi-reaction-log
+          version: 0.11.3
+      configuration_version: 1
+      configuration:
+        format: !Literal compact
+        output: !Literal stdout
+        outputs: !Literal
+          evens:
+            component: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5
+            port: out
+      dependencies:
+        input_progress:
+        - source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281
   relationships:
   - definition:
       from:
-        component: 57b1232b-a28e-8139-afb7-567ba545d1b6
+        component: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5
         port: out
       to:
-        component: 299e75cf-34ba-8735-a3c5-ced745b5a6cc
+        component: f94576f1-6a16-8e5b-866a-b5db62fe1281
         port: in
     policy:
       state_transfer: stream
@@ -2925,10 +2925,10 @@ topology:
       capacity: 32
   - definition:
       from:
-        component: eeea8b81-c49e-8661-bd1a-39812d26b710
+        component: f716d2ff-6295-89be-83a5-0b5b9bc800df
         port: out
       to:
-        component: 57b1232b-a28e-8139-afb7-567ba545d1b6
+        component: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5
         port: in
     policy:
       initial_state: false
@@ -2947,55 +2947,55 @@ topology:
     pipe: !Bounded
       capacity: 32
   resources:
-  - id: processing/57b1232b-a28e-8139-afb7-567ba545d1b6
+  - id: processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5
     role: StateStore
     ownership: Graph
-    binding: processing/57b1232b-a28e-8139-afb7-567ba545d1b6
-  - id: source-progress/299e75cf-34ba-8735-a3c5-ced745b5a6cc
+    binding: processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5
+  - id: source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281
     role: Checkpoint
     ownership: Graph
-    binding: source-progress/299e75cf-34ba-8735-a3c5-ced745b5a6cc
+    binding: source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281
   - id: storage/memory
     role: IndexBackend
     ownership: Graph
     binding: memory
   resource_configurations:
-    processing/57b1232b-a28e-8139-afb7-567ba545d1b6:
+    processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5:
       kind: processing
       publication: atomic
-    source-progress/299e75cf-34ba-8735-a3c5-ced745b5a6cc:
+    source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281:
       kind: sourceProgress
-      component: 299e75cf-34ba-8735-a3c5-ced745b5a6cc
+      component: f94576f1-6a16-8e5b-866a-b5db62fe1281
       indexes: storage/memory
     storage/memory:
       kind: memoryIndexes
   resource_dependencies:
-    processing/57b1232b-a28e-8139-afb7-567ba545d1b6:
+    processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5:
       storage/memory: IndexBackend
-    source-progress/299e75cf-34ba-8735-a3c5-ced745b5a6cc:
+    source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281:
       storage/memory: IndexBackend
   requirements:
     required: []
   boundary_relationships: []
 configuration:
   components:
-    57b1232b-a28e-8139-afb7-567ba545d1b6:
+    8cec0eb1-30d7-8580-a49c-46bd93b5dce5:
       fingerprints:
         version: 1
-        state: 4cfa41c6d5a4a71ac415855f47b6201e2622ef8065e2f5d75420f667fa8bb9eb
-        runtime: 4cfa41c6d5a4a71ac415855f47b6201e2622ef8065e2f5d75420f667fa8bb9eb
-    eeea8b81-c49e-8661-bd1a-39812d26b710:
+        state: 690bf622d955716663f3e0e9e1194959ad5e4d015d7ed1169b586eef56362064
+        runtime: 690bf622d955716663f3e0e9e1194959ad5e4d015d7ed1169b586eef56362064
+    f716d2ff-6295-89be-83a5-0b5b9bc800df:
       fingerprints:
         version: 1
         state: 052f9b496385d1cd4cfea5532cdd4a3e7ca56549b8d9700ccd369443891c97c9
         runtime: 052f9b496385d1cd4cfea5532cdd4a3e7ca56549b8d9700ccd369443891c97c9
   resource_origins:
-    processing/57b1232b-a28e-8139-afb7-567ba545d1b6: !Slot
-      component: 57b1232b-a28e-8139-afb7-567ba545d1b6
+    processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5: !Slot
+      component: 8cec0eb1-30d7-8580-a49c-46bd93b5dce5
       slot: processing
-    source-progress/299e75cf-34ba-8735-a3c5-ced745b5a6cc: !Slot
-      component: 299e75cf-34ba-8735-a3c5-ced745b5a6cc
+    source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281: !Slot
+      component: f94576f1-6a16-8e5b-866a-b5db62fe1281
       slot: input_progress
     storage/memory: !Provider
-      section: storage
+      section: stateStores
       name: memory

@@ -2,15 +2,15 @@
 # together, on a durable store.
 
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   normalize:
     kind: drasi.continuous-model/transaction
     inputs: [orders]
-    storage: main
+    stateStore: main
     config:
       outboxCapacity: 16
       steps:
@@ -24,4 +24,4 @@ reactions:
   audit:
     kind: drasi.reaction/application
     completion: handled
-    inputs: [{from: normalize, pipe: {kind: qos, storage: main, capacity: 16}}]
+    inputs: [{from: normalize, pipe: {kind: qos, stateStore: main, capacity: 16}}]

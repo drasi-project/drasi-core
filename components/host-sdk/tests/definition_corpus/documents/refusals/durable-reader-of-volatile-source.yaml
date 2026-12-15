@@ -2,13 +2,13 @@
 # source without `admission`, which it cannot read again after a restart.
 # expect: continuousModels.totals.inputs[0].from :: [M1.a]
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: drasi.source/application}
 continuousModels:
   totals:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}

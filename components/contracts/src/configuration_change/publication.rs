@@ -26,7 +26,7 @@
 //! change set loses nothing: `config` holds literals and unresolved
 //! references, never a resolved secret. A component's role is written as a
 //! definition names it (`source`, `continuousModel`, `reaction`, `service`,
-//! `bootstrapProvider`); its author-named bindings (`storage`, `identity`,
+//! `bootstrapProvider`); its author-named bindings (`stateStore`, `identity`,
 //! `delivery` and the rest) and a resource's declaration (`role`,
 //! `ownership`, `binding`) and entry (`kind` and its settings) are
 //! properties of their own. An update carries its record's before image, a

@@ -121,7 +121,7 @@ impl Walk {
 /// number changed), so that the store's resource entry changes in place.
 fn store_variants(definition: &GraphDefinition) -> Vec<(String, GraphDefinition)> {
     let mut found = Vec::new();
-    for (name, store) in &definition.storage {
+    for (name, store) in &definition.state_stores {
         let Some(config) = &store.config else {
             continue;
         };
@@ -142,7 +142,7 @@ fn store_variants(definition: &GraphDefinition) -> Vec<(String, GraphDefinition)
         if let Some((key, value)) = edit {
             let mut edited = definition.clone();
             if let Some(config) = edited
-                .storage
+                .state_stores
                 .get_mut(name)
                 .and_then(|store| store.config.as_mut())
             {

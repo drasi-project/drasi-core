@@ -375,7 +375,7 @@ async fn retire_removes_a_protected_domain() -> Result<()> {
     const DURABLE: &str = r#"
 version: 1
 instance: {id: retire}
-storage:
+stateStores:
   durable:
     kind: drasi.state-store/rocksdb
     config: {path: indexes}
@@ -386,10 +386,10 @@ sources:
 continuousModels:
   kept:
     kind: drasi.continuous-model/query
-    storage: durable
+    stateStore: durable
     # The mock source numbers its changes again in each process: the query
     # restarts through a persistent lossless channel (5.5, M1.a).
-    inputs: [{from: feed, pipe: {kind: qos, storage: durable, capacity: 64}}]
+    inputs: [{from: feed, pipe: {kind: qos, stateStore: durable, capacity: 64}}]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
 reactions:
   logger:
@@ -426,7 +426,7 @@ reactions:
     let mut removed = seeded.clone();
     removed.continuous_models.clear();
     removed.reactions.clear();
-    removed.storage.clear();
+    removed.state_stores.clear();
     removed.sources.clear();
     let checked = harness::apply(
         &core,

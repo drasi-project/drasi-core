@@ -125,7 +125,7 @@ fn definition(names: &[&str]) -> String {
         .iter()
         .map(|name| format!("  {name}: {{kind: drasi.source/application}}\n"))
         .collect();
-    format!("version: 1\nstorage:\n  data: {{kind: drasi.state-store/application}}\nsources:\n{sources}")
+    format!("version: 1\nstateStores:\n  data: {{kind: drasi.state-store/application}}\nsources:\n{sources}")
 }
 
 fn id_of(core: &DrasiLib, name: &str) -> ComponentId {
@@ -245,7 +245,7 @@ async fn authored_ids_keep_every_partition_of_a_kept_component() {
     let store = Faulty::new(directory.path());
     let id = ComponentId::generate();
     let yaml = format!(
-        "version: 1\ninstance: {{allowExternalComponentIds: true}}\nstorage:\n  data: {{kind: drasi.state-store/application}}\nsources:\n  app: {{kind: drasi.source/application, id: {id}}}\n"
+        "version: 1\ninstance: {{allowExternalComponentIds: true}}\nstateStores:\n  data: {{kind: drasi.state-store/application}}\nsources:\n  app: {{kind: drasi.source/application, id: {id}}}\n"
     );
     let (first, _handles) = start(&store, &yaml, &["app"]).await;
     assert_eq!(id_of(&first, "app"), id);

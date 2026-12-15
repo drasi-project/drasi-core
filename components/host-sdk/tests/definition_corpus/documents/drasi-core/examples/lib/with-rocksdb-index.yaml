@@ -26,7 +26,7 @@ version: 1
 instance:
   id: rocksdb-example
   allowExternalComponentIds: true
-storage:
+stateStores:
   rocksdb:
     kind: drasi.state-store/rocksdb
     config:
@@ -40,7 +40,7 @@ sources:
       host: 127.0.0.1
       port: 9000
     admission:
-      storage: rocksdb
+      stateStore: rocksdb
       capacity: 1000
       maxProducers: 4
       receiptsPerProducer: 64
@@ -58,7 +58,7 @@ continuousModels:
       pipe: {subscriber: all-prices, start: earliest}
     bootstrap:
       provider: stock-prices-bootstrap
-    storage: rocksdb
+    stateStore: rocksdb
     config:
       query: >-
         MATCH (sp:stock_prices) RETURN sp.symbol AS symbol, sp.price AS price,

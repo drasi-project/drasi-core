@@ -4,7 +4,7 @@
 # waiting for its readers.
 
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 identityProviders:
   db-login:
@@ -17,18 +17,18 @@ sources:
     kind: drasi.source/postgres-changes
     identity: db-login
     autoStart: false
-    storage: main
+    stateStore: main
     config:
       database: shop
       user: drasi
       publication: orders_pub
       tables: [orders]
       persistent: true
-  shipments: {kind: drasi.source/application, admission: {storage: main}}
+  shipments: {kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   late-orders:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     publication: nonAtomic
     inputMerge: eventTime
     waitForSubscribers: true
@@ -40,7 +40,7 @@ continuousModels:
   # `committedProcessing` needs `publication: atomic`.
   shipped:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     recovery: {failureScope: processRestart, guarantees: [committedProcessing]}
     inputs: [shipments]
     config:

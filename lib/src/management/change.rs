@@ -898,7 +898,7 @@ pub(super) fn record_specification(
 impl From<&ComponentBindings> for change::ComponentBindings {
     fn from(bindings: &ComponentBindings) -> Self {
         Self {
-            storage: bindings.storage.clone(),
+            state_store: bindings.state_store.clone(),
             identity: bindings.identity.as_ref().map(|identity| match identity {
                 IdentityBinding::Provider(name) => change::IdentityBinding::Provider(name.clone()),
                 IdentityBinding::None => change::IdentityBinding::None,
@@ -914,7 +914,7 @@ impl From<&ComponentBindings> for change::ComponentBindings {
 impl From<&change::ComponentBindings> for ComponentBindings {
     fn from(bindings: &change::ComponentBindings) -> Self {
         Self {
-            storage: bindings.storage.clone(),
+            state_store: bindings.state_store.clone(),
             identity: bindings.identity.as_ref().map(|identity| match identity {
                 change::IdentityBinding::Provider(name) => IdentityBinding::Provider(name.clone()),
                 change::IdentityBinding::None => IdentityBinding::None,
@@ -941,15 +941,18 @@ impl From<&ResourceOrigin> for change::ResourceOrigin {
             ResourceOrigin::Channel {
                 component,
                 port,
-                storage,
+                state_store: storage,
             } => Self::Channel {
                 component: component.clone(),
                 port: port.clone(),
-                storage: storage.clone(),
+                state_store: storage.clone(),
             },
-            ResourceOrigin::Pipe { edge, storage } => Self::Pipe {
+            ResourceOrigin::Pipe {
+                edge,
+                state_store: storage,
+            } => Self::Pipe {
                 connection: connection_key(edge),
-                storage: storage.clone(),
+                state_store: storage.clone(),
             },
             ResourceOrigin::Graph => Self::Graph,
         }
@@ -964,18 +967,18 @@ impl From<change::ResourceOrigin> for ResourceOrigin {
             change::ResourceOrigin::Channel {
                 component,
                 port,
-                storage,
+                state_store: storage,
             } => Self::Channel {
                 component,
                 port,
-                storage,
+                state_store: storage,
             },
             change::ResourceOrigin::Pipe {
                 connection,
-                storage,
+                state_store: storage,
             } => Self::Pipe {
                 edge: edge(&connection),
-                storage,
+                state_store: storage,
             },
             change::ResourceOrigin::Graph => Self::Graph,
         }

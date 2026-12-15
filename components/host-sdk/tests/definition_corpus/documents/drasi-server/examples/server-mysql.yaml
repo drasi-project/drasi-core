@@ -42,7 +42,7 @@ defaults:
 parameters:
   MYSQL_INDEX_DIR:
     description: The persistent index directory of the queries.
-storage:
+stateStores:
   # The source's progress survives a restart, so its store is not temporary
   # (5.5, M1.h).
   source-progress:
@@ -55,7 +55,7 @@ storage:
 sources:
   mysql-source:
     kind: drasi.source/mysql-transactions
-    storage: source-progress
+    stateStore: source-progress
     bootstrap:
       provider: mysql-source-bootstrap
     config:
@@ -75,7 +75,7 @@ continuousModels:
   all-items:
     kind: drasi.continuous-model/query
     inputs: [mysql-source]
-    storage: queries
+    stateStore: queries
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value
       sourceTransactions: &source-transactions
@@ -86,7 +86,7 @@ continuousModels:
   selected-items:
     kind: drasi.continuous-model/query
     inputs: [mysql-source]
-    storage: queries
+    stateStore: queries
     config:
       query: MATCH (n:items) WHERE n.id >= 2 RETURN n.id AS id,n.value AS value
       sourceTransactions: *source-transactions
@@ -97,7 +97,7 @@ reactions:
     inputs: [all-items, selected-items]
     bootstrap: none
     # Delivery tracking requires `persistence` of its store (5.5, M1.h).
-    storage: queries
+    stateStore: queries
     delivery:
       maxStreams: 2
       receiptsPerStream: 64

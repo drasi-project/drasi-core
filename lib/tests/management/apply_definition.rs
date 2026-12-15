@@ -231,18 +231,18 @@ version: 1
 parameters:
   LIMIT: {default: 5}
   UNUSED: {default: 1}
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 services:
   ledger:
     kind: test.service/keeper
     version: "1"
-    storage: main
+    stateStore: main
     config: {token: "${env:KEEPER_TOKEN}", limit: "${param:LIMIT}"}
   journal:
     kind: test.service/keeper
     version: "1"
-    storage: main
+    stateStore: main
   scratch:
     kind: test.service/keeper
     version: "1"

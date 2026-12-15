@@ -3,12 +3,12 @@
 # expect: reactions.audit.completion :: completion
 # expect: continuousModels.relay.admission :: admission
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: drasi.source/application}
 continuousModels:
-  relay: {kind: drasi.continuous-model/application, inputs: [orders], admission: {storage: main}}
+  relay: {kind: drasi.continuous-model/application, inputs: [orders], admission: {stateStore: main}}
 reactions:
   audit:
     kind: drasi.reaction/log

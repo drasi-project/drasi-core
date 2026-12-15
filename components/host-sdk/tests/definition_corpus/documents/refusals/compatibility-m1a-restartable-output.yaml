@@ -3,13 +3,13 @@
 # cannot restart from the position it kept (5.5).
 # expect: continuousModels.totals.inputs[0].from :: [M1.a]
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   ticks: {kind: drasi.source/counter, config: {count: 4}}
 continuousModels:
   totals:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [ticks]
     config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

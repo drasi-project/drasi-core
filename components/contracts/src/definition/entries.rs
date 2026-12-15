@@ -180,9 +180,10 @@ pub struct LinkLimits {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Defaults {
-    /// The store of every component that names none. Default `memory`.
+    /// The state store of every component that names none. Default
+    /// `memory`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storage: Option<StorageDefault>,
+    pub state_store: Option<StorageDefault>,
     /// The identity provider of every component that takes credentials and
     /// names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -313,9 +314,9 @@ pub struct PipeEntry {
     /// `broadcast`: what a receiver that falls behind does. Default `report`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lag_policy: Option<Setting<LagPolicy>>,
-    /// `retained`, `qos`: the store that keeps the history; required.
+    /// `retained`, `qos`: the state store that keeps the history; required.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storage: Option<String>,
+    pub state_store: Option<String>,
     /// `retained`, `qos`: what happens when full. Default `backpressure`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Setting<Retention>>,

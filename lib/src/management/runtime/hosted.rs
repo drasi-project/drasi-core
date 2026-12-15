@@ -84,7 +84,7 @@ impl Driver {
             .map(|(section, name, _)| (name, format!("put.{}.{name}", section.key())))
             .collect();
         for (key, names) in [
-            ("storage", put.storage.keys().collect::<Vec<_>>()),
+            ("stateStores", put.state_stores.keys().collect::<Vec<_>>()),
             ("secretStores", put.secret_stores.keys().collect()),
             ("identityProviders", put.identity_providers.keys().collect()),
         ] {

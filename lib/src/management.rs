@@ -1260,7 +1260,7 @@ mod tests {
                 ComponentRecord {
                     description: Some("Late orders.".into()),
                     bindings: ComponentBindings {
-                        storage: Some("main".into()),
+                        state_store: Some("main".into()),
                         identity: Some(IdentityBinding::None),
                         delivery: Some(Delivery {
                             max_streams: 4.into(),
@@ -1333,7 +1333,7 @@ mod tests {
             },
         ];
         desired.defaults = Some(Defaults {
-            storage: Some(StorageDefault::All("main".into())),
+            state_store: Some(StorageDefault::All("main".into())),
             identity: Some("db-login".into()),
             ..Default::default()
         });
@@ -1396,7 +1396,7 @@ mod tests {
             .normalized()
             .unwrap_err()
             .to_string()
-            .contains("storage declares 'main' more than once"));
+            .contains("stateStores declares 'main' more than once"));
         let mut shared = authored();
         let mut vault = shared.providers[1].clone();
         vault.section = ProviderSection::SecretStores;
@@ -1405,7 +1405,7 @@ mod tests {
             .normalized()
             .unwrap_err()
             .to_string()
-            .contains("'main' is declared in both storage and secretStores"));
+            .contains("'main' is declared in both stateStores and secretStores"));
     }
 
     #[test]

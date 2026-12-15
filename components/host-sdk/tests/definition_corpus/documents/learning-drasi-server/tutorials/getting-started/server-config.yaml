@@ -7,9 +7,9 @@ instance:
   id: getting-started-server
   allowExternalComponentIds: true
 defaults:
-  storage:
+  stateStore:
     continuousModels: indexes
-storage:
+stateStores:
   indexes:
     kind: drasi.state-store/rocksdb
     config:
@@ -94,7 +94,7 @@ continuousModels:
     kind: drasi.continuous-model/query
     id: 1261cc70-9cbe-47b9-8ab3-eada717ac2b3
     inputs: [all-messages, location-tracker]
-    storage: memory
+    stateStore: memory
     config:
       query: |
         MATCH (m:Message)-[:FROM_USER]->(u:UserLocation)

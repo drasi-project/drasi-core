@@ -239,14 +239,14 @@ impl ComponentFactory for FedInputFactory {
 const DURABLE_QUERY: &str = r#"
 version: 1
 instance: {id: durable-query-update}
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   source: {kind: test.source/durable-query-input}
 continuousModels:
   query:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config: {query: "MATCH (n:Item) RETURN n.value AS value"}
@@ -474,14 +474,14 @@ async fn next_held(output: &mut tokio::sync::mpsc::Receiver<InputEnvelope>) -> R
 const DURABLE_CHAINED_WAIT: &str = r#"
 version: 1
 instance: {id: durable-chained-wait}
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   source: {kind: test.source/durable-query-input}
 continuousModels:
   items:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config:
@@ -489,7 +489,7 @@ continuousModels:
       result: {label: Held}
   query:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [items]
     config: {query: "MATCH (n:Held) RETURN n.value AS value, drasi.trueFor(n.value > 0, duration({milliseconds: 4000})) AS held"}
 reactions:
@@ -611,7 +611,7 @@ async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
 const DURABLE_QUERY_OF_A_QUERY: &str = r#"
 version: 1
 instance: {id: durable-query-new-store}
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
   other: {kind: drasi.state-store/rocksdb, config: {path: other}}
 sources:
@@ -619,7 +619,7 @@ sources:
 continuousModels:
   items:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config:
@@ -627,7 +627,7 @@ continuousModels:
       result: {label: Held}
   query:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [items]
     config: {query: "MATCH (n:Held) RETURN n.value AS value"}
 reactions:
@@ -751,8 +751,8 @@ async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_
         .apply_definition(
             &drasi_lib::definition::GraphDefinitionExt::from_yaml(
                 &DURABLE_QUERY_OF_A_QUERY.replace(
-                    "    storage: main\n    bootstrap: none",
-                    "    storage: other\n    bootstrap: none",
+                    "    stateStore: main\n    bootstrap: none",
+                    "    stateStore: other\n    bootstrap: none",
                 ),
             )?,
             drasi_lib::management::ApplyOptions::default(),
@@ -812,7 +812,7 @@ version: 1
 instance: {id: durable-directives}
 parameters:
   LIMIT: {default: 1}
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   source: {kind: test.source/durable-query-input}
@@ -820,7 +820,7 @@ sources:
 continuousModels:
   query:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config: {query: "MATCH (n:Item) WHERE n.value > ${param:LIMIT} RETURN n.value AS value"}
@@ -975,20 +975,20 @@ reactions:
 const TWO_QUERIES: &str = r#"
 version: 1
 instance: {id: durable-removal}
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   source: {kind: test.source/durable-query-input}
 continuousModels:
   kept:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config: {query: "MATCH (n:Item) RETURN n.value AS value"}
   gone:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config: {query: "MATCH (n:Item) RETURN n.value AS doubled"}
@@ -1264,7 +1264,7 @@ async fn removing_a_journal_reader_releases_its_cursor() -> Result<()> {
     )?);
     let input = Arc::new(FedInputFactory::new()?);
     let outputs = Outputs::default();
-    let journal = "inputs: [{from: source, pipe: {kind: qos, storage: main, capacity: 2}}]";
+    let journal = "inputs: [{from: source, pipe: {kind: qos, stateStore: main, capacity: 2}}]";
     let yaml = TWO_QUERIES.replace("inputs: [source]", journal);
     let core = two_queries(&yaml, directory.path(), store, &input, &outputs)?
         .build()
@@ -1304,7 +1304,7 @@ async fn remove_component_of_a_component_that_owns_nothing_is_a_no_op_erase() ->
     let outputs = Outputs::default();
     let yaml = TWO_QUERIES.replace(
         "  source: {kind: test.source/durable-query-input}\n",
-        "  source: {kind: test.source/durable-query-input}\n  spare: {kind: test.source/stateful-input, storage: main}\n",
+        "  source: {kind: test.source/durable-query-input}\n  spare: {kind: test.source/stateful-input, stateStore: main}\n",
     );
     let core = two_queries(&yaml, directory.path(), store, &input, &outputs)?
         .build()
@@ -3817,14 +3817,14 @@ mod unread_channel_reaction {
             r#"
 version: 1
 instance: {{id: unread-channel}}
-storage:
+stateStores:
   main: {{kind: drasi.state-store/rocksdb, config: {{path: indexes}}}}
 sources:
   source: {{kind: test.source/durable-query-input}}
 continuousModels:
   kept:
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     bootstrap: none
     inputs: [source]
     config: {{query: "MATCH (n:Item) RETURN n.value AS value"}}

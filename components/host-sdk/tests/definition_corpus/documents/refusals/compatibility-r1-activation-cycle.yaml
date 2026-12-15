@@ -3,12 +3,12 @@
 # provider): neither starts (5.5).
 # expect: continuousModels.orders.inputs[0].policy.activation :: [R1]
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   wal:
     kind: drasi.source/postgres-transactions
-    storage: main
+    stateStore: main
     bootstrap: {provider: wal-snapshot}
     config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true}
 bootstrapProviders:

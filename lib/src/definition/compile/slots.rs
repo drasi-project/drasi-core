@@ -190,10 +190,10 @@ impl Compiler<'_, '_> {
         admission: &Admission,
         location: &Location,
     ) -> Option<Journal> {
-        let storage = admission.storage.clone();
+        let storage = admission.state_store.clone();
         let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
             self.issue(
-                &location.key("storage"),
+                &location.key("stateStore"),
                 super::undeclared_store("`admission`", &storage),
             );
             return None;
@@ -260,7 +260,7 @@ impl Compiler<'_, '_> {
             ResourceOrigin::Channel {
                 component: component.clone(),
                 port: port.clone(),
-                storage,
+                state_store: storage,
             },
         );
         self.resource_sites(
@@ -332,7 +332,7 @@ impl Compiler<'_, '_> {
                     return;
                 }
             }
-        } else if let Some(store) = &entry.storage {
+        } else if let Some(store) = &entry.state_store {
             self.use_store(store)
         } else {
             None
@@ -460,9 +460,9 @@ impl Compiler<'_, '_> {
                 Ok(None) if requirement.minimum > 0 => {
                     let at = match binding {
                         Binding::DurableStore | Binding::DurableProgress
-                            if entry.storage.is_some() =>
+                            if entry.state_store.is_some() =>
                         {
-                            location.key("storage")
+                            location.key("stateStore")
                         }
                         _ => location.clone(),
                     };
@@ -547,7 +547,7 @@ impl Compiler<'_, '_> {
                 Some(resource)
             }
             Binding::State => {
-                if journal.is_some() && entry.storage.is_none() {
+                if journal.is_some() && entry.state_store.is_none() {
                     None
                 } else {
                     self.use_store(&store)
@@ -881,8 +881,8 @@ impl Compiler<'_, '_> {
         {
             issues.push(("identity", format!("kind `{kind}` takes no credentials")));
         }
-        if entry.storage.is_some() && !uses_store {
-            issues.push(("storage", format!("kind `{kind}` keeps no state")));
+        if entry.state_store.is_some() && !uses_store {
+            issues.push(("stateStore", format!("kind `{kind}` keeps no state")));
         }
         for (field, message) in issues {
             self.issue(&location.key(field), message);

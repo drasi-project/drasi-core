@@ -30,17 +30,19 @@ fn compile_with_directory(
 
 const TEMPORARY: &str = r#"
 version: 1
-storage:
+stateStores:
   scratch: {kind: test.state-store/temporary-indexes, temporary: true}
 continuousModels:
-  late: {kind: test.continuous-model/stateful, storage: scratch}
+  late: {kind: test.continuous-model/stateful, stateStore: scratch}
 "#;
 
 #[test]
 fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_drasi_lib() {
     let error = compile_with_directory(TEMPORARY, None).unwrap_err();
-    assert!(refused_at(&error, "storage.scratch.temporary").contains("with_temporary_directory"));
-    assert!(refused_at(&error, "storage.scratch.temporary").contains("[M1.m]"));
+    assert!(
+        refused_at(&error, "stateStores.scratch.temporary").contains("with_temporary_directory")
+    );
+    assert!(refused_at(&error, "stateStores.scratch.temporary").contains("[M1.m]"));
 
     let desired = compile_with_directory(TEMPORARY, Some(Path::new("/tmp/drasi"))).unwrap();
     let ResourceEntry::Indexes {
@@ -57,14 +59,14 @@ fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_d
 
     let written = TEMPORARY.replace("temporary: true}", "temporary: true, config: {path: /x}}");
     let error = compile_with_directory(&written, Some(Path::new("/tmp/drasi"))).unwrap_err();
-    assert!(refused_at(&error, "storage.scratch.config.path").contains("DrasiLib fills"));
+    assert!(refused_at(&error, "stateStores.scratch.config.path").contains("DrasiLib fills"));
 
     let unmarked = TEMPORARY.replace(
         "test.state-store/temporary-indexes",
         "test.state-store/volatile-indexes",
     );
     let error = compile_with_directory(&unmarked, Some(Path::new("/tmp/drasi"))).unwrap_err();
-    assert!(refused_at(&error, "storage.scratch.temporary").contains("marks no location"));
+    assert!(refused_at(&error, "stateStores.scratch.temporary").contains("marks no location"));
 }
 
 #[test]
@@ -73,13 +75,13 @@ fn a_temporary_store_is_volatile_whatever_its_provider_declares() {
         format!(
             r#"
 version: 1
-storage:
+stateStores:
   scratch: {{kind: test.state-store/temporary-indexes, {temporary}}}
 sources:
   orders: {{kind: test.source/feed}}
-  tracked: {{kind: test.source/progress, storage: scratch}}
+  tracked: {{kind: test.source/progress, stateStore: scratch}}
 continuousModels:
-  totals: {{kind: test.continuous-model/stateful, storage: scratch, inputs: [orders]}}
+  totals: {{kind: test.continuous-model/stateful, stateStore: scratch, inputs: [orders]}}
 "#
         )
     };

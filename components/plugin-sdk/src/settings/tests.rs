@@ -289,7 +289,7 @@ fn the_entry_takes_what_a_struct_has_no_field_for() {
     }
     .entry()
     .setting("port", "${param:port}")
-    .storage("durable")
+    .state_store("durable")
     .auto_start(false)
     .into_component_entry()
     .expect("an entry");
@@ -297,7 +297,7 @@ fn the_entry_takes_what_a_struct_has_no_field_for() {
         Value::Object(entry.config.unwrap_or_default()),
         json!({"label": "Beat", "port": "${param:port}"})
     );
-    assert_eq!(entry.storage.as_deref(), Some("durable"));
+    assert_eq!(entry.state_store.as_deref(), Some("durable"));
     assert_eq!(entry.auto_start, Some(false));
 }
 

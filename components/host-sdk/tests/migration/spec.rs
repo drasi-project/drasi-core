@@ -239,10 +239,10 @@ impl Spec {
         document.insert("version".into(), json!(1));
         if self.durable() {
             document.insert(
-                "storage".into(),
+                "stateStores".into(),
                 json!({"main": {"kind": "drasi.state-store/rocksdb", "config": {"path": "main"}}}),
             );
-            document.insert("defaults".into(), json!({"storage": "main"}));
+            document.insert("defaults".into(), json!({"stateStore": "main"}));
         }
         let mut sources = Map::new();
         let mut providers = Map::new();
@@ -260,7 +260,7 @@ impl Spec {
             if self.durable() {
                 entry.insert(
                     "admission".into(),
-                    json!({"storage": "main", "capacity": 100000}),
+                    json!({"stateStore": "main", "capacity": 100000}),
                 );
             } else {
                 let provider = format!("{name}-rows");

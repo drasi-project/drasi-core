@@ -13,9 +13,9 @@ instance:
     profile: basic
 
 defaults:
-  storage: main
+  stateStore: main
 
-storage:
+stateStores:
   main:
     kind: drasi.state-store/rocksdb
     config:
@@ -54,7 +54,7 @@ continuousModels:
 
   late-by-customer:
     kind: drasi.continuous-model/query
-    storage: memory
+    stateStore: memory
     inputs:
       - from: late-orders
         pipe: {capacity: 256}
@@ -87,7 +87,7 @@ fn the_complete_example_reads_every_section() {
     let definition = parse(COMPLETE_EXAMPLE).unwrap();
     assert_eq!(definition.version, GRAPH_DEFINITION_VERSION);
     assert_eq!(
-        definition.defaults.clone().unwrap().storage,
+        definition.defaults.clone().unwrap().state_store,
         Some(StorageDefault::All("main".into()))
     );
     let orders = &definition.sources["orders"];
@@ -156,7 +156,7 @@ fn a_definition_writes_its_sections_in_normal_form_order_and_reads_back() {
             "version",
             "instance",
             "defaults",
-            "storage",
+            "stateStores",
             "secretStores",
             "sources",
             "bootstrapProviders",
@@ -190,11 +190,11 @@ fn an_unknown_key_is_refused_at_every_level_except_inside_config() {
             "activate",
         ),
         (
-            "version: 1\nstorage: {main: {kind: k, context: {}}}\n",
+            "version: 1\nstateStores: {main: {kind: k, context: {}}}\n",
             "context",
         ),
         (
-            "version: 1\nsources: {s: {kind: k, admission: {storage: main, size: 3}}}\n",
+            "version: 1\nsources: {s: {kind: k, admission: {stateStore: main, size: 3}}}\n",
             "size",
         ),
     ] {
@@ -213,13 +213,13 @@ fn an_unknown_key_is_refused_at_every_level_except_inside_config() {
 fn shorthand_and_map_forms_read_the_same_settings() {
     let definition = parse(
         "version: 1\n\
-         defaults:\n  storage: {continuousModels: main}\n\
+         defaults:\n  stateStore: {continuousModels: main}\n\
          instance:\n  telemetry: {sampling: 0.25}\n\
-         continuousModels:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, pipe: {kind: qos, storage: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
+         continuousModels:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, pipe: {kind: qos, stateStore: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
     )
     .unwrap();
     assert_eq!(
-        definition.defaults.clone().unwrap().storage,
+        definition.defaults.clone().unwrap().state_store,
         Some(StorageDefault::ByRole(RoleStorage {
             continuous_models: Some("main".into()),
             ..RoleStorage::default()

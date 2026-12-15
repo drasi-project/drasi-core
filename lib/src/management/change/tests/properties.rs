@@ -57,7 +57,7 @@ reactions:
 "#,
     r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: /data}}
   spare: {kind: test.state-store/volatile-indexes}
 identityProviders:
@@ -65,30 +65,30 @@ identityProviders:
 defaults: {identity: login, snapshots: {maxReaders: 3}}
 sources:
   orders: {kind: test.source/source}
-  feed: {kind: test.source/admitting, admission: {storage: main}, waitForSubscribers: true}
+  feed: {kind: test.source/admitting, admission: {stateStore: main}, waitForSubscribers: true}
 bootstrapProviders:
   snap: {kind: test.bootstrap-provider/provider}
 continuousModels:
-  totals: {kind: test.continuous-model/stateful, storage: main, publication: nonAtomic, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 10}}]}
-  plan: {kind: test.continuous-model/scheduled, inputs: [{from: orders, pipe: {kind: retained, storage: main, capacity: 100}}, {from: feed, pipe: {subscriber: planner}}]}
+  totals: {kind: test.continuous-model/stateful, stateStore: main, publication: nonAtomic, inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 10}}]}
+  plan: {kind: test.continuous-model/scheduled, inputs: [{from: orders, pipe: {kind: retained, stateStore: main, capacity: 100}}, {from: feed, pipe: {subscriber: planner}}]}
   late: {kind: test.continuous-model/model, inputs: [orders], bootstrap: {provider: snap}}
 reactions:
   alerts:
     kind: test.reaction/delivering
-    storage: main
+    stateStore: main
     inputs: [totals]
     delivery: {maxStreams: 8, receiptsPerStream: 4}
 "#,
     r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: /other}}
-defaults: {storage: main}
+defaults: {stateStore: main}
 sources:
   orders: {kind: test.source/source}
-  feed: {kind: test.source/admitting, admission: {storage: main, capacity: 20}}
+  feed: {kind: test.source/admitting, admission: {stateStore: main, capacity: 20}}
 continuousModels:
-  totals: {kind: test.continuous-model/stateful, identity: none, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 20, start: latest}}]}
+  totals: {kind: test.continuous-model/stateful, identity: none, inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 20, start: latest}}]}
 reactions:
   audit: {kind: test.reaction/plain, inputs: [totals, orders]}
 "#,
@@ -124,10 +124,10 @@ fn states() -> Vec<DesiredInstance> {
         scenarios::STORES.to_owned(),
         scenarios::STORES.replace(
             "test.continuous-model/stateful, inputs: [orders]}",
-            "test.continuous-model/stateful, inputs: [orders], storage: main}",
+            "test.continuous-model/stateful, inputs: [orders], stateStore: main}",
         ),
         format!(
-            "{}defaults: {{storage: main, pipeCapacity: 8}}\n",
+            "{}defaults: {{stateStore: main, pipeCapacity: 8}}\n",
             scenarios::STORES
         ),
         scenarios::BASE.replace("stock:", "inventory:"),

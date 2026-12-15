@@ -936,7 +936,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
 
     // A declared store: add one, and remove one nothing uses.
     let mut edited = definition.clone();
-    edited.storage.insert(
+    edited.state_stores.insert(
         "mutation-store".into(),
         StoreEntry {
             kind: "drasi.state-store/memory".into(),
@@ -959,7 +959,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             _ => Err(format!("{} operations", operations.len())),
         }),
     });
-    for name in definition.storage.keys() {
+    for name in definition.state_stores.keys() {
         let resource = format!("storage/{name}");
         if stored
             .topology
@@ -970,7 +970,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             continue;
         }
         let mut edited = definition.clone();
-        edited.storage.remove(name);
+        edited.state_stores.remove(name);
         variants.push(Variant {
             operator: "remove a declared store",
             target: name.clone(),

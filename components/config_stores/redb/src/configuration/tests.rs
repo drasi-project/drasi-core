@@ -41,7 +41,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         description: Some("Orders.".into()),
         ..Default::default()
     };
-    record.bindings.storage = Some("main".into());
+    record.bindings.state_store = Some("main".into());
     record.bindings.identity = Some(drasi_lib::management::IdentityBinding::None);
     desired
         .configuration
@@ -67,7 +67,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         )])),
     }];
     desired.defaults = Some(drasi_contracts::definition::Defaults {
-        storage: Some(drasi_contracts::definition::StorageDefault::All(
+        state_store: Some(drasi_contracts::definition::StorageDefault::All(
             "main".into(),
         )),
         ..Default::default()

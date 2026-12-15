@@ -17,7 +17,7 @@ instance:
   allowExternalComponentIds: true
 defaults:
   pipeCapacity: 32
-storage:
+stateStores:
   indexes:
     kind: drasi.state-store/rocksdb
     temporary: true
@@ -36,7 +36,7 @@ continuousModels:
     id: 00000000-0000-0000-0000-0000000003e8
     inputs: [input]
     bootstrap: none
-    storage: indexes
+    stateStore: indexes
     config:
       query: MATCH (n:Bench) RETURN sum(n.value) AS value
       outboxCapacity: 32
@@ -45,7 +45,7 @@ continuousModels:
     id: 00000000-0000-0000-0000-0000000003e9
     inputs: [input]
     bootstrap: none
-    storage: indexes
+    stateStore: indexes
     config:
       query: MATCH (n:Bench) RETURN sum(n.value) AS value
       outboxCapacity: 32

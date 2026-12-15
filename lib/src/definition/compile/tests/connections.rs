@@ -15,7 +15,7 @@ defaults:
   bootstrapPipeCapacity: 8
   autoStart: false
   pipeRequirements: [fifoPerStream]
-storage:
+stateStores:
   main:
     kind: test.state-store/indexes
     description: Durable indexes.
@@ -31,7 +31,7 @@ sources:
 continuousModels:
   late:
     kind: test.continuous-model/model
-    storage: main
+    stateStore: main
     publication: nonAtomic
     inputMerge: eventTime
     recovery: {failureScope: processRestart, guarantees: [replay]}
@@ -163,7 +163,7 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
         InputMergePolicy::EventTimeAcrossStreams
     );
     let late_record = record(&desired, "late");
-    assert_eq!(late_record.bindings.storage.as_deref(), Some("main"));
+    assert_eq!(late_record.bindings.state_store.as_deref(), Some("main"));
     assert_eq!(
         late_record.bindings.publication,
         Some(super::super::super::Publication::NonAtomic)
@@ -314,11 +314,11 @@ fn an_input_from_a_source_that_waits_for_its_subscribers_does_not_wait_for_it() 
     let desired = compile_yaml(
         r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
   volatile: {kind: test.source/progress}
-  kept: {kind: test.source/progress, storage: main}
+  kept: {kind: test.source/progress, stateStore: main}
 continuousModels:
   first: {kind: test.continuous-model/model, inputs: [volatile]}
   second: {kind: test.continuous-model/model, inputs: [kept]}
@@ -339,17 +339,17 @@ continuousModels:
 fn qos_pipes_share_one_channel_per_producer_port_and_store() {
     let text = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
   orders: {kind: test.source/feed}
 continuousModels:
   a:
     kind: test.continuous-model/model
-    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 100}}]
+    inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 100}}]
   b:
     kind: test.continuous-model/model
-    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 100, subscriber: b-reader, start: latest}}]
+    inputs: [{from: orders, pipe: {kind: qos, stateStore: main, capacity: 100, subscriber: b-reader, start: latest}}]
 "#;
     let desired = compile_yaml(text).unwrap();
     let orders = id(&desired, "orders");
@@ -387,7 +387,7 @@ continuousModels:
         ResourceOrigin::Channel {
             component: orders,
             port: PortId::try_new("out").unwrap(),
-            storage: "main".into()
+            state_store: "main".into()
         }
     );
 

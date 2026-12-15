@@ -2,7 +2,7 @@
 # producer's output identity; a query's output carries one, volatile while
 # the query keeps its state in memory (5.5).
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
   orders: {kind: drasi.source/application}
@@ -15,7 +15,7 @@ reactions:
   procedures:
     kind: drasi.reaction/mysql-storedproc
     inputs: [big]
-    storage: durable
+    stateStore: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}
     config:
       host: db.example

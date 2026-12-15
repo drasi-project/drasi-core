@@ -7,7 +7,7 @@ version: 1
 instance:
   id: getting-started-server
   allowExternalComponentIds: true
-storage:
+stateStores:
   # The source keeps its progress here across restarts, so the store is not
   # temporary: a temporary store provides no `persistence` (5.5, M1.h).
   durable:
@@ -17,7 +17,7 @@ sources:
   my-postgres:
     kind: drasi.source/postgres-changes
     id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
-    storage: durable
+    stateStore: durable
     bootstrap:
       provider: my-postgres-bootstrap
     config:

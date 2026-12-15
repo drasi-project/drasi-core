@@ -153,8 +153,8 @@ async fn an_otel_source_on_a_memory_store_builds() -> Result<()> {
 async fn an_otel_source_on_a_durable_store_without_admission_builds() -> Result<()> {
     // The query stays on memory: a durable query refuses a volatile producer.
     exports_reach_the_query(
-        json!({"storage": durable_store()}),
-        json!({"storage": "durable"}),
+        json!({"stateStores": durable_store()}),
+        json!({"stateStore": "durable"}),
     )
     .await
 }
@@ -162,8 +162,8 @@ async fn an_otel_source_on_a_durable_store_without_admission_builds() -> Result<
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_otel_source_with_durable_admission_builds() -> Result<()> {
     exports_reach_the_query(
-        json!({"storage": durable_store(), "defaults": {"storage": "durable"}}),
-        json!({"admission": {"storage": "durable", "capacity": 1000}}),
+        json!({"stateStores": durable_store(), "defaults": {"stateStore": "durable"}}),
+        json!({"admission": {"stateStore": "durable", "capacity": 1000}}),
     )
     .await
 }

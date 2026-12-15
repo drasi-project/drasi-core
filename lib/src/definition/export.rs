@@ -508,7 +508,7 @@ impl<'a> Exporter<'a> {
         let description = provider.description.as_deref().map(escape_literal);
         match provider.section {
             ProviderSection::Storage => {
-                definition.storage.insert(
+                definition.state_stores.insert(
                     provider.name.clone(),
                     StoreEntry {
                         kind: provider.kind.clone(),
@@ -674,7 +674,7 @@ impl<'a> Exporter<'a> {
             inputs,
             control_inputs,
             bootstrap,
-            storage: bindings.storage,
+            state_store: bindings.state_store,
             publication: bindings.publication,
             identity: bindings.identity.map(|identity| match identity {
                 IdentityBinding::Provider(name) => name,
@@ -1123,8 +1123,8 @@ impl<'a> Exporter<'a> {
             }
             g::DesiredPipe::Retained(retained) => {
                 pipe.kind = Some(PipeKind::Retained);
-                pipe.storage = self.store_of(&retained.resource);
-                if pipe.storage.is_none() {
+                pipe.state_store = self.store_of(&retained.resource);
+                if pipe.state_store.is_none() {
                     let item = format!(
                         "the retained pipe of the connection {} keeps no record of its store",
                         self.edge(edge)
@@ -1213,13 +1213,16 @@ impl<'a> Exporter<'a> {
             return;
         }
         pipe.kind = Some(PipeKind::Qos);
-        pipe.storage = match self
+        pipe.state_store = match self
             .desired
             .configuration
             .resource_origins
             .get(&qos.resource)
         {
-            Some(ResourceOrigin::Channel { storage, .. }) => Some(storage.clone()),
+            Some(ResourceOrigin::Channel {
+                state_store: storage,
+                ..
+            }) => Some(storage.clone()),
             _ => None,
         };
         pipe.capacity = self.setting(
@@ -1274,7 +1277,10 @@ impl<'a> Exporter<'a> {
     /// The store of the retained pipe whose history is `resource`.
     fn store_of(&self, resource: &g::ResourceId) -> Option<String> {
         match self.desired.configuration.resource_origins.get(resource)? {
-            ResourceOrigin::Pipe { storage, .. } => Some(storage.clone()),
+            ResourceOrigin::Pipe {
+                state_store: storage,
+                ..
+            } => Some(storage.clone()),
             _ => None,
         }
     }

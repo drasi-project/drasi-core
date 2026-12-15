@@ -4,10 +4,10 @@
 # (5.5).
 # expect: reactions.notify.inputs[0].from :: [M1.c]
 version: 1
-storage:
+stateStores:
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: durable}}
+  orders: {kind: drasi.source/application, admission: {stateStore: durable}}
 continuousModels:
   big:
     kind: drasi.continuous-model/query
@@ -17,6 +17,6 @@ reactions:
   notify:
     kind: drasi.reaction/http-delivery
     inputs: [big]
-    storage: durable
+    stateStore: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}
     config: {url: "https://hooks.example.com/orders"}

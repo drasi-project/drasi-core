@@ -1,8 +1,8 @@
 # References where the graph's shape is written.
-# expect: sources.orders.storage :: takes no reference
+# expect: sources.orders.stateStore :: takes no reference
 # expect: reactions.audit.inputs[0] :: takes no reference
 version: 1
 sources:
-  orders: {kind: drasi.source/application, storage: "${env:ORDERS_STORE}"}
+  orders: {kind: drasi.source/application, stateStore: "${env:ORDERS_STORE}"}
 reactions:
   audit: {kind: drasi.reaction/application, completion: handled, inputs: ["${env:AUDIT_INPUT}"]}

@@ -32,16 +32,16 @@ use crate::host::{host, host_facts, temporary_directory};
 /// `main`, reading a source admitted on a store that always persists.
 const DELIVERY: &str = r#"
 version: 1
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
   durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: drasi.source/application, admission: {storage: durable}}
+  orders: {kind: drasi.source/application, admission: {stateStore: durable}}
 reactions:
   notify:
     kind: drasi.reaction/http-delivery
     inputs: [orders]
-    storage: main
+    stateStore: main
     delivery: {maxStreams: 1, receiptsPerStream: 64}
     config: {url: "https://hooks.example.com/orders"}
 "#;

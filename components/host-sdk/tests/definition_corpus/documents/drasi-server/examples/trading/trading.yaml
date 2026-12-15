@@ -32,7 +32,7 @@
 #   server-postgres.rs (postgres_literals, then persistent: false); `publication` is the recipe's publicationName.
 # Note: dropped Drasi Server's generated plumbing: postgres-query-results (query-results outlet), the query-results
 #   catalog, the postgres-configuration store (its values become ${env:} references), and the per-query
-#   sourceProgress and per-source consumerProgress resources; query-indexes (memoryIndexes) becomes `storage: memory`.
+#   sourceProgress and per-source consumerProgress resources; query-indexes (memoryIndexes) becomes `stateStore: memory`.
 # Note: data connections have capacity 32 and bootstrap connections 8, as in the bundle.
 # Note: query text is queries.ts's template literal without its leading newline and 4-space indent (trailing
 #   spaces kept); descriptions come from queries.ts (the exporter drops them). The queries use Cypher, outboxCapacity 1000
@@ -50,7 +50,7 @@ version: 1
 instance:
   id: trading-server
 defaults:
-  storage: memory
+  stateStore: memory
   pipeCapacity: 32
   bootstrapPipeCapacity: 8
 sources:

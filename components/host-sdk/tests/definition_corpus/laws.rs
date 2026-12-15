@@ -442,15 +442,15 @@ fn the_normal_form_document_exports_in_normal_form() {
     assert_eq!(
         value["defaults"],
         serde_json::json!({
-            "storage": "memory",
+            "stateStore": "memory",
             "autoStart": true,
             "pipeCapacity": 32,
             "bootstrapPipeCapacity": 32,
             "snapshots": {"maxReaders": 16, "timeoutMs": 300000}
         })
     );
-    assert_eq!(value["storage"]["main"]["temporary"], false);
-    assert_eq!(value["storage"]["main"]["version"], "1");
+    assert_eq!(value["stateStores"]["main"]["temporary"], false);
+    assert_eq!(value["stateStores"]["main"]["version"], "1");
     assert_eq!(
         value["sources"]["orders"]["config"]["password"],
         "${secret:PG_PASSWORD}"
@@ -458,7 +458,7 @@ fn the_normal_form_document_exports_in_normal_form() {
     assert_eq!(value["sources"]["orders"]["autoStart"], true);
     assert_eq!(value["sources"]["orders"]["waitForSubscribers"], false);
     let query = &value["continuousModels"]["late-orders"];
-    assert_eq!(query["storage"], "memory");
+    assert_eq!(query["stateStore"], "memory");
     assert_eq!(query["publication"], "atomic");
     assert_eq!(query["inputMerge"], "arrival");
     // `bootstrap: inputs` with every input declining starting state says
@@ -494,7 +494,7 @@ async fn seeded_instance(
         drasi_continuous_query::default_middleware_registry(),
     )?
     .with_storage_root(directory.join("storage"));
-    for (name, store) in &definition.storage {
+    for (name, store) in &definition.state_stores {
         if is_application_kind(&store.kind) {
             resources = resources.with_application_provider(
                 name,

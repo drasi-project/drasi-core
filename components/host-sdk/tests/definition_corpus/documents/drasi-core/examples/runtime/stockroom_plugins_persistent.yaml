@@ -24,7 +24,7 @@
 version: 1
 instance:
   id: stockroom-plugin-persistent
-storage:
+stateStores:
   durable:
     kind: drasi.state-store/rocksdb
     config:
@@ -37,7 +37,7 @@ sources:
     kind: drasi.source/application
     description: Publishes the input admitted into its durable journal.
     admission:
-      storage: durable
+      stateStore: durable
       capacity: 32
       maxProducers: 1
       receiptsPerProducer: 32
@@ -49,7 +49,7 @@ continuousModels:
     - from: inventory
       pipe: {subscriber: low-stock, start: earliest}
     bootstrap: none
-    storage: durable
+    stateStore: durable
     config:
       query: MATCH (p:Product) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity
       outboxCapacity: 32
@@ -61,14 +61,14 @@ reactions:
     - from: low-stock
       pipe:
         kind: qos
-        storage: durable
+        stateStore: durable
         capacity: 32
         retention: backpressure
         subscriber: alerts
         start: earliest
         recovery: {kind: replay, receiptCapacity: 32}
         maxEntryBytes: 1048576
-    storage: durable
+    stateStore: durable
     completion: handled
     delivery:
       maxStreams: 1

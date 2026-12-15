@@ -810,21 +810,21 @@ const DURABLE: &str = r#"
 version: 1
 instance:
   allowExternalComponentIds: true
-storage:
+stateStores:
   main: {kind: drasi.state-store/application}
 sources:
-  orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: drasi.source/application, admission: {storage: main}}
+  orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: drasi.source/application, admission: {stateStore: main}}
 continuousModels:
   late:
     id: 00000000-0000-4000-8000-0000000000a2
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
     id: 00000000-0000-4000-8000-0000000000a3
     kind: drasi.continuous-model/query
-    storage: main
+    stateStore: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
 "#;

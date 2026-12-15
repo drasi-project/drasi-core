@@ -66,7 +66,7 @@ pub struct GraphDefinition {
     pub isolation: BTreeMap<String, IsolationGroup>,
     /// Named stores for component state. `memory` always exists.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub storage: BTreeMap<String, StoreEntry>,
+    pub state_stores: BTreeMap<String, StoreEntry>,
     /// Named secret stores.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secret_stores: BTreeMap<String, SecretStoreEntry>,
@@ -158,7 +158,8 @@ impl RoleSection {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ProviderSection {
-    /// `storage`.
+    /// `stateStores`.
+    #[serde(rename = "stateStores")]
     Storage,
     /// `secretStores`.
     SecretStores,
@@ -179,7 +180,7 @@ impl ProviderSection {
     /// The section's key in a definition.
     pub fn key(self) -> &'static str {
         match self {
-            Self::Storage => "storage",
+            Self::Storage => "stateStores",
             Self::SecretStores => "secretStores",
             Self::IdentityProviders => "identityProviders",
         }
@@ -279,10 +280,10 @@ pub struct ComponentEntry {
     /// Where the component's starting state comes from. Default `inputs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<BootstrapEntry>,
-    /// The store for the component's state. Default `defaults.storage`,
-    /// else `memory`.
+    /// The state store for the component's state. Default
+    /// `defaults.stateStore`, else `memory`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storage: Option<String>,
+    pub state_store: Option<String>,
     /// Whether output is published in the same commit as the component's
     /// state. Default `atomic`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -544,8 +545,8 @@ pub enum GapPolicy {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Admission {
-    /// The store that holds the journal.
-    pub storage: String,
+    /// The state store that holds the journal.
+    pub state_store: String,
     /// The journal's capacity. Default 10000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<Setting<u64>>,

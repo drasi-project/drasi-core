@@ -8,7 +8,7 @@
 use super::*;
 
 const STORE: &str = "
-storage:
+stateStores:
   main: {kind: test.state-store/indexes, config: {path: data}}
   scratch: {kind: test.state-store/volatile-indexes}
 ";
@@ -222,7 +222,7 @@ continuousModels:
   ordered:
     kind: drasi.continuous-model/source-time-merge
     inputs: [orders, shipments]
-    storage: main
+    stateStore: main
     config:
       reorderWindowMs: 5000
       maxWaitMs: 30000
@@ -231,8 +231,8 @@ continuousModels:
       maxBufferedBytes: 268435456
       latePolicy: route
 reactions:
-  sorted: {kind: drasi.reaction/application, completion: handled, inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 64}}]}
-  stragglers: {kind: drasi.reaction/application, completion: handled, inputs: [{from: ordered, port: late, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  sorted: {kind: drasi.reaction/application, completion: handled, inputs: [{from: ordered, pipe: {kind: qos, stateStore: main, capacity: 64}}]}
+  stragglers: {kind: drasi.reaction/application, completion: handled, inputs: [{from: ordered, port: late, pipe: {kind: qos, stateStore: main, capacity: 64}}]}
 ";
 
 #[test]
@@ -274,8 +274,8 @@ fn a_durable_time_merge_keeps_its_buffer_on_its_store() {
 
     // A volatile store keeps no buffer, and its subscribers need no qos pipes.
     let volatile = TIME_MERGE
-        .replace("storage: main\n", "storage: scratch\n")
-        .replace(", pipe: {kind: qos, storage: main, capacity: 64}", "");
+        .replace("stateStore: main\n", "stateStore: scratch\n")
+        .replace(", pipe: {kind: qos, stateStore: main, capacity: 64}", "");
     let desired = compile_built_ins(&format!("version: 1\n{STORE}{volatile}"), None).unwrap();
     assert_eq!(setting(&desired, "ordered", "volatile"), json!(true));
     assert!(!specification(&desired, "ordered")
@@ -296,7 +296,7 @@ fn time_merge_refusals_are_located() {
     let text = format!(
         "version: 1\n{STORE}{}",
         TIME_MERGE.replace(
-            "inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 64}}]",
+            "inputs: [{from: ordered, pipe: {kind: qos, stateStore: main, capacity: 64}}]",
             "inputs: [ordered]"
         )
     );
@@ -322,14 +322,14 @@ continuousModels:
   cleaned:
     kind: drasi.continuous-model/transactional-middleware
     inputs: [orders]
-    storage: main
+    stateStore: main
     config:
       middleware:
         - {kind: map, name: rename-order, config: {}}
       pipeline: [rename-order]
       outboxCapacity: 1024
 reactions:
-  audit: {kind: drasi.reaction/application, completion: handled, inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [{from: cleaned, pipe: {kind: qos, stateStore: main, capacity: 64}}]}
 ";
 
 #[test]
@@ -356,9 +356,9 @@ fn a_middleware_model_is_durable_exactly_with_a_durable_store() {
     ));
 
     let volatile = MIDDLEWARE
-        .replace("    storage: main\n", "")
+        .replace("    stateStore: main\n", "")
         .replace("      outboxCapacity: 1024\n", "")
-        .replace(", pipe: {kind: qos, storage: main, capacity: 64}", "");
+        .replace(", pipe: {kind: qos, stateStore: main, capacity: 64}", "");
     let desired = compile_built_ins(&format!("version: 1\n{volatile}"), None).unwrap();
     assert_eq!(setting(&desired, "cleaned", "volatile"), json!(true));
     let dependencies = &specification(&desired, "cleaned").dependencies;
@@ -373,8 +373,8 @@ fn a_middleware_model_is_durable_exactly_with_a_durable_store() {
     );
     assert!(message.contains("durable store"), "{message}");
     let on_volatile = MIDDLEWARE
-        .replace("storage: main\n", "storage: scratch\n")
-        .replace(", pipe: {kind: qos, storage: main, capacity: 64}", "");
+        .replace("stateStore: main\n", "stateStore: scratch\n")
+        .replace(", pipe: {kind: qos, stateStore: main, capacity: 64}", "");
     let message = refused(
         &format!("version: 1\n{STORE}{on_volatile}"),
         "continuousModels.cleaned.config.outboxCapacity",
@@ -389,7 +389,7 @@ continuousModels:
   normalize:
     kind: drasi.continuous-model/transaction
     inputs: [orders]
-    storage: main
+    stateStore: main
     config:
       outboxCapacity: 1024
       steps:
@@ -400,7 +400,7 @@ continuousModels:
           kind: test.continuous-model/step
           config: {add: 2}
 reactions:
-  audit: {kind: drasi.reaction/application, completion: handled, inputs: [{from: normalize, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [{from: normalize, pipe: {kind: qos, stateStore: main, capacity: 64}}]}
 ";
 
 /// The stored steps of `name`.
@@ -552,10 +552,10 @@ fn transaction_refusals_are_located() {
     let message = refused(
         &text(
             TRANSACTION
-                .replace("storage: main\n", "storage: scratch\n")
-                .replace(", pipe: {kind: qos, storage: main, capacity: 64}", ""),
+                .replace("stateStore: main\n", "stateStore: scratch\n")
+                .replace(", pipe: {kind: qos, stateStore: main, capacity: 64}", ""),
         ),
-        "continuousModels.normalize.storage",
+        "continuousModels.normalize.stateStore",
     );
     assert!(message.contains("[M1.h]"), "{message}");
 }
